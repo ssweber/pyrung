@@ -840,6 +840,8 @@ class _InstructionMixin:
             return self._fn("call", _quote(str(instruction.subroutine_name)))
         if instruction_type == "ReturnInstruction":
             return self._fn("return")
+        if instruction_type == "EndInstruction":
+            return self._fn("end")
         if instruction_type == "BreakInstruction":
             return self._fn("break")
         if instruction_type == "ContinueInstruction":

@@ -310,6 +310,7 @@ _DSL_NAMES = {
     "BlockCopyInstruction": "blockcopy",
     "ForLoopInstruction": "forloop",
     "ReturnInstruction": "return_early",
+    "EndInstruction": "end_early",
     "BreakInstruction": "break_loop",
     "ContinueInstruction": "continue_loop",
     "ModbusSendInstruction": "send",

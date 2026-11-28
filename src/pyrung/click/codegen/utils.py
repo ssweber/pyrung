@@ -781,6 +781,7 @@ _RESERVED_IMPORT_NAMES: frozenset[str] = frozenset(
         "flasher",
         "timed",
         "return_early",
+        "end_early",
         "send",
         "receive",
         # Tag types

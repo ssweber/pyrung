@@ -11,6 +11,16 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### What's new
+
+- `end_early()` ends the main program's scan when its rung is true. A CLICK's conditional END does the same. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes `end_early()` back as a conditional END.
+
+### Fixes
+
+- `program.check()` reports a stuck coil when a `return_early()` inside a `forloop()` can skip its `out()` (it reported nothing).
+
 ## v0.19.0 (2026-11-28)
 
 Upgrade if you use TXT tags or `math()`, or if you import CLICK projects. A TXT tag now holds only text. When you build the program, pyrung refuses each write that would store a number or a bit in a TXT tag. `ladder_to_pyrung()` now groups a Math formula in CLICK's order. `math()` now matches a CLICK on hex division, powers, fault flags and the sign of a zero that it stores in a Real. Read Behaviour changes and Fixes first.

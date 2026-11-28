@@ -1,4 +1,7 @@
-"""CLICK drops return() from the main program and end() from a subroutine, so the importer refuses them."""
+"""CLICK drops return() from the main program and end() from a subroutine, so the importer refuses them.
+
+A conditional end() in the main program imports as end_early().
+"""
 
 from __future__ import annotations
 
@@ -7,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from pyrung.click import pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung
+from tests.click.helpers import exec_with_source
 
 _HEADER = ["marker", *(chr(65 + i) for i in range(26)), "AA", "AB", "AC", "AD", "AE", "AF"]
 
@@ -75,3 +80,27 @@ def test_import_accepts_end_in_main_and_return_in_a_subroutine(tmp_path: Path):
     _write(tmp_path / "main.csv", [_CALL, _END])
     _write(tmp_path / "subroutines" / "sub.csv", [_CONDITIONAL_RETURN, _OUT, _RETURN])
     assert "return_early()" in ladder_to_pyrung(tmp_path)
+
+
+_LATER_OUT = _row(["X003"], "out(Y002)")
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[_OUT, _CONDITIONAL_END, _LATER_OUT, _END], [_OUT, _CONDITIONAL_END, _END]],
+    ids=["mid", "last-before-the-end"],
+)
+def test_a_conditional_end_in_main_round_trips_as_end_early(tmp_path: Path, rows):
+    _write(tmp_path / "main.csv", rows)
+    code = ladder_to_pyrung(tmp_path)
+    assert "        end_early()\n" in code
+    namespace = exec_with_source(code)
+    bundle = pyrung_to_ladder(namespace["logic"], namespace["mapping"])
+    assert [list(row) for row in bundle.main_rows[1:]] == rows
+
+
+def test_the_import_keeps_a_conditional_end_in_the_last_rung(tmp_path: Path):
+    _write(tmp_path / "main.csv", [_OUT, _CONDITIONAL_END])
+    namespace = exec_with_source(ladder_to_pyrung(tmp_path))
+    bundle = pyrung_to_ladder(namespace["logic"], namespace["mapping"])
+    assert [list(row) for row in bundle.main_rows[1:]] == [_OUT, _CONDITIONAL_END, _END]

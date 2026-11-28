@@ -12,6 +12,7 @@ from pyrung.core.expression import (
 )
 from pyrung.core.instruction.control import (
     CallInstruction,
+    EndInstruction,
     ForLoopInstruction,
     ReturnInstruction,
     iter_loop_body_rungs,
@@ -684,7 +685,22 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                                 suggestion="Drop oneshot= from the inner loop.",
                             )
                         )
-                if any(isinstance(instr, ReturnInstruction) for instr in _flat_loop(loop)):
+                exits = [i for i in _flat_loop(loop) if isinstance(i, ReturnInstruction)]
+                if any(isinstance(instr, EndInstruction) for instr in exits):
+                    findings.append(
+                        ClickFinding(
+                            code=CLK_FORLOOP_RETURN_INSIDE,
+                            severity=_route_severity(CLK_FORLOOP_RETURN_INSIDE, mode),
+                            message=(
+                                f"end_early() inside the forloop at {location}. CLICK does "
+                                "not allow RETURN between For and Next. No one has tested "
+                                "END there, so pyrung refuses it too."
+                            ),
+                            location=location,
+                            suggestion="Use break_loop() to leave the loop, then end after it.",
+                        )
+                    )
+                elif exits:
                     findings.append(
                         ClickFinding(
                             code=CLK_FORLOOP_RETURN_INSIDE,

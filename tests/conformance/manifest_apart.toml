@@ -403,3 +403,12 @@ slots = 4
 low_bits_into_dd = 1
 double_low_bits = 2
 infinite_power = 3
+
+[groups.end_early]
+base = 2451 # Conf_EndEarly: DS2451..DS2490
+slots = 3
+
+[groups.end_early.cases]
+tof_held = 1
+seconds_held = 2
+down_counter = 3

@@ -358,9 +358,13 @@ def _simulate_scan(
 
         execute_program(logic, ctx, capture_rungs=True)
     else:
+        from pyrung.core.executor import evaluate_main_rung
+
         for i, rung in enumerate(logic):
             with ctx.capturing_rung(i):
-                rung.evaluate(ctx)
+                ended = evaluate_main_rung(rung, ctx)
+            if ended:
+                break
 
     state_after = ctx.commit(dt=0.0)
     return SimulatedScan(state_after=state_after, rung_writes=ctx.rung_firings)

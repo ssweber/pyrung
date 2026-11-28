@@ -1,4 +1,4 @@
-"""Shared subroutine-entry and ``return_early()`` control-flow guards."""
+"""Shared subroutine-entry, ``return_early()`` and ``end_early()`` control-flow guards."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class ReachChain:
 
     @property
     def return_stable(self) -> bool:
-        """Whether no earlier ``return_early()`` can suppress this path."""
+        """Whether no earlier ``return_early()`` or ``end_early()`` can suppress this path."""
         return self.complete and not self.return_guards
 
 
@@ -95,6 +95,7 @@ def return_early_guard_exprs(
 ) -> tuple[Any, ...]:
     """Negated conditions of returns that may gate ``rung_node``.
 
+    In the main program, the returns are its ``end_early()`` instructions.
     Branch return conditions retain their inherited parent condition structure.
     An unconditional prior return is represented as ``Const(False)`` rather than
     disappearing, so callers can distinguish unreachable from unguarded code.
@@ -102,12 +103,16 @@ def return_early_guard_exprs(
     top-level rung when instruction ordering is unavailable to the consumer.
     """
     if rung_node.subroutine is None:
-        return ()
-    sub_rungs = program.subroutines.get(rung_node.subroutine)
-    if sub_rungs is None:
-        return ()
+        scope_rungs = program.rungs
+    else:
+        sub_rungs = program.subroutines.get(rung_node.subroutine)
+        if sub_rungs is None:
+            return ()
+        scope_rungs = sub_rungs
     stop = rung_node.rung_index + int(include_current)
-    return tuple(guard for rung in sub_rungs[:stop] for guard in _return_guard_exprs_in_rung(rung))
+    return tuple(
+        guard for rung in scope_rungs[:stop] for guard in _return_guard_exprs_in_rung(rung)
+    )
 
 
 def _rung_conditions(program: Program, node: RungNode) -> tuple[Condition, ...]:

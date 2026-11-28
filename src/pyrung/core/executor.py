@@ -1124,15 +1124,35 @@ def execute_program(
     observer: ExecutionObserver = NOOP_OBSERVER,
     capture_rungs: bool = False,
 ) -> None:
-    """Execute top-level program rungs with shared traversal semantics."""
+    """Execute top-level program rungs with shared traversal semantics.
+
+    An ``end_early()`` that fires ends the loop. The rungs after it keep their state.
+    """
     _validate_mode(mode)
     if mode == "natural" and observer is NOOP_OBSERVER:
         _execute_program_natural(program, ctx, capture_rungs=capture_rungs)
         return
-    for rung_index, rung in enumerate(program.rungs):
-        if capture_rungs:
-            journal = ctx._begin_capture()
-            try:
+    try:
+        for rung_index, rung in enumerate(program.rungs):
+            if capture_rungs:
+                journal = ctx._begin_capture()
+                try:
+                    _execute_rung(
+                        program,
+                        ctx,
+                        rung_index,
+                        rung,
+                        mode=mode,
+                        observer=observer,
+                        kind="rung",
+                        depth=0,
+                        parent_enabled=True,
+                        subroutine_name=None,
+                        call_stack=(),
+                    )
+                finally:
+                    ctx._finish_rung_capture(rung_index, journal)
+            else:
                 _execute_rung(
                     program,
                     ctx,
@@ -1146,22 +1166,8 @@ def execute_program(
                     subroutine_name=None,
                     call_stack=(),
                 )
-            finally:
-                ctx._finish_rung_capture(rung_index, journal)
-        else:
-            _execute_rung(
-                program,
-                ctx,
-                rung_index,
-                rung,
-                mode=mode,
-                observer=observer,
-                kind="rung",
-                depth=0,
-                parent_enabled=True,
-                subroutine_name=None,
-                call_stack=(),
-            )
+    except SubroutineReturnSignal:
+        pass
 
 
 def execute_observed_rung(
@@ -1203,15 +1209,31 @@ def _execute_program_natural(
     capture_rungs: bool,
 ) -> None:
     """Observer-free natural execution path used by ordinary interpreted scans."""
-    for rung_index, rung in enumerate(program.rungs):
-        if capture_rungs:
-            journal = ctx._begin_capture()
-            try:
+    try:
+        for rung_index, rung in enumerate(program.rungs):
+            if capture_rungs:
+                journal = ctx._begin_capture()
+                try:
+                    _execute_rung_natural(program, ctx, rung_index, rung)
+                finally:
+                    ctx._finish_rung_capture(rung_index, journal)
+            else:
                 _execute_rung_natural(program, ctx, rung_index, rung)
-            finally:
-                ctx._finish_rung_capture(rung_index, journal)
-        else:
-            _execute_rung_natural(program, ctx, rung_index, rung)
+    except SubroutineReturnSignal:
+        pass
+
+
+def evaluate_main_rung(rung: Rung, ctx: ScanContext) -> bool:
+    """Evaluate one main-program rung, and return True if an ``end_early()`` in it fired.
+
+    A loop over main rungs that does not go through :func:`execute_program` calls this,
+    and stops when it returns True.
+    """
+    try:
+        rung.evaluate(ctx)
+    except SubroutineReturnSignal:
+        return True
+    return False
 
 
 def _execute_rung_natural(

@@ -154,6 +154,7 @@ _INSTRUCTION_NAMES = {
     "timed",
     "call",
     "return",
+    "end",
     "break",
     "continue",
     "for",

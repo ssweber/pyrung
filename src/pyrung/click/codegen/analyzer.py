@@ -823,11 +823,15 @@ def _analyze_rungs(
                     "Use end() in the main program."
                 )
 
-    # Strip trailing end() rung (auto-appended by pyrung_to_ladder, not part of user logic).
+    # Strip the trailing unconditional end() rung. CLICK needs it, and pyrung_to_ladder
+    # appends it. A conditional end() is the program's own end_early(), so it stays.
     if raw_rungs:
         last = raw_rungs[-1]
-        last_af = last.rows[0][-1] if last.rows else ""
-        if last_af == "end()":
+        if (
+            len(last.rows) == 1
+            and last.rows[0][-1] == "end()"
+            and all(cell == "-" for cell in last.rows[0][1:-1])
+        ):
             raw_rungs = raw_rungs[:-1]
 
     # First pass: detect for/next grouping

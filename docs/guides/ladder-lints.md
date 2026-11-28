@@ -149,7 +149,7 @@ The check ignores instruction operands, because they always see every write abov
 | Code | Severity | What it detects |
 |---|---|---|
 | `COIL_CONFLICTING_OUTPUT` | Error | Multiple `out`/timer/counter/drum/shift instructions target the same tag from paths that are not provably mutually exclusive. Whichever wrote last wins. |
-| `COIL_STUCK_HIGH` | Warning | A tag is latched but never reset. An `out` inside a skippable subroutine counts as a latch; see [Outputs in skippable subroutines](#outputs-in-skippable-subroutines). |
+| `COIL_STUCK_HIGH` | Warning | A tag is latched but never reset. An `out` that a scan can skip counts as a latch. See [Outputs that a scan can skip](#outputs-that-a-scan-can-skip). |
 | `COIL_STUCK_LOW` | Warning | A tag is reset but never latched anywhere in the program. |
 
 For conflicting outputs, the lint treats two paths as mutually exclusive in these cases:
@@ -231,9 +231,9 @@ report = logic.check(dt=0.05)
 |---|---|---|
 | `STEP_NO_ESCAPE` | Warning | A step's only advance requires something the program cannot supply, with no escape that can fire unaided. The machine can remain in that step forever. See [Wait edges without escape](analysis-coverage.md#wait-edges-without-escape). |
 
-## Outputs in skippable subroutines
+## Outputs that a scan can skip
 
-An `out` coil de-energizes only on scans where its instruction runs. If a conditional `call` skips the subroutine, or `return_early()` skips the rung, the coil retains its last value. The `out` therefore needs another path that can reset it:
+An `out` coil de-energizes only on scans where its instruction runs. If a conditional `call` skips the subroutine, or `return_early()` or `end_early()` skips the rung, the coil retains its last value. The `out` therefore needs another path that can reset it:
 
 ```python
 with rung(Running):
