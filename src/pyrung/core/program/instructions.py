@@ -559,9 +559,9 @@ def return_early() -> None:
 
 
 def end_early() -> None:
-    """End this scan of the main program here, as CLICK's conditional END does.
+    """End this scan of the main program here. This is CLICK's conditional END.
 
-    The rungs after it do not run on this scan, and each keeps its state.
+    The rungs after it do not run on this scan. Each of them keeps its state.
 
     Example:
         with Program():

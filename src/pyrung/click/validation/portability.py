@@ -686,24 +686,31 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                             )
                         )
                 exits = [i for i in _flat_loop(loop) if isinstance(i, ReturnInstruction)]
-                if exits:
-                    # No one has read a CLICK with an END between For and Next.  pyrung
-                    # refuses it as CLICK refuses a RETURN there.
-                    end = isinstance(exits[0], EndInstruction)
+                if any(isinstance(instr, EndInstruction) for instr in exits):
                     findings.append(
                         ClickFinding(
                             code=CLK_FORLOOP_RETURN_INSIDE,
                             severity=_route_severity(CLK_FORLOOP_RETURN_INSIDE, mode),
                             message=(
-                                f"{dsl_call(exits[0])} inside the forloop at {location}; "
-                                "CLICK does not allow RETURN between For and Next"
-                                + (", and pyrung assumes the same of END." if end else ".")
+                                f"end_early() inside the forloop at {location}. CLICK does "
+                                "not allow RETURN between For and Next. No one has tested "
+                                "END there, so pyrung refuses it too."
                             ),
                             location=location,
-                            suggestion=(
-                                "Use break_loop() to leave the loop, then "
-                                + ("end the scan after it." if end else "return after it.")
+                            suggestion="Use break_loop() to leave the loop, then end after it.",
+                        )
+                    )
+                elif exits:
+                    findings.append(
+                        ClickFinding(
+                            code=CLK_FORLOOP_RETURN_INSIDE,
+                            severity=_route_severity(CLK_FORLOOP_RETURN_INSIDE, mode),
+                            message=(
+                                f"return_early() inside the forloop at {location}; CLICK does "
+                                "not allow RETURN between For and Next."
                             ),
+                            location=location,
+                            suggestion="Use break_loop() to leave the loop, then return after it.",
                         )
                     )
     return findings

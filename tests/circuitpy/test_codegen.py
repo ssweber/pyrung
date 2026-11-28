@@ -4158,3 +4158,47 @@ class TestCharAgainstChar:
         assert isinstance(a == b, CompareEq)
         assert isinstance(a > b, CompareGt)
         assert isinstance(b == a, CompareEq)
+
+
+class TestEndEarly:
+    """The generated code.py ends the main program's scan where the interpreter does."""
+
+    @pytest.mark.parametrize(
+        ("scans", "expected"),
+        [(5, (2, True, 1)), (6, (3, False, 2))],
+        ids=["during-the-end", "after-it"],
+    )
+    def test_skipped_rungs_keep_their_state(self, monkeypatch, scans, expected):
+        """Scans 3 to 5 stop at the end, so the counter misses scan 4's pulse."""
+        from pyrung.core import Or, end_early
+
+        scan, after, held = Int("Scan"), Int("After"), Bool("Held")
+        cnt = Counter.clone("Cnt")
+        with Program(strict=False) as prog:
+            with rung():
+                math(scan + 1, scan)
+            with rung(scan >= 3, scan <= 5):
+                end_early()
+            with rung():
+                math(after + 1, after)
+            with rung(scan <= 2):
+                out(held)
+            with rung(Or(scan == 1, scan == 4, scan >= 6)):
+                count_up(cnt, 100).reset(Bool("Never"))
+
+        results = _on_every_backend(prog, monkeypatch, (after, held, cnt.Acc), scans=scans)
+        assert results == {name: expected for name in results}
+
+    @pytest.mark.parametrize(("scans", "expected"), [(1, 0), (2, 1)])
+    def test_the_first_scan_stops_at_the_end(self, monkeypatch, scans, expected):
+        from pyrung.core import end_early, system
+
+        after = Int("After")
+        with Program(strict=False) as prog:
+            with rung(system.sys.first_scan):
+                end_early()
+            with rung():
+                math(after + 1, after)
+
+        results = _on_every_backend(prog, monkeypatch, (after,), scans=scans)
+        assert results == {name: (expected,) for name in results}

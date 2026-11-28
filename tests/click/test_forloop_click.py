@@ -163,6 +163,22 @@ with Program(strict=False) as p:
     assert _loop_codes(source) == ["CLK_FORLOOP_INNER_ONESHOT", "CLK_FORLOOP_RETURN_INSIDE"]
 
 
+def test_validation_flags_end_early_inside_a_loop():
+    from pyrung.click.validation import validate_click_program
+
+    source = """
+with Program(strict=False) as p:
+    with rung(X1):
+        with forloop(3):
+            with rung(X2):
+                end_early()
+"""
+    logic, mapping = build_program(source)
+    report = validate_click_program(logic, mapping, mode="strict")
+    [finding] = [f for f in report.errors if f.code == "CLK_FORLOOP_RETURN_INSIDE"]
+    assert finding.message.startswith("end_early() inside the forloop at main rung 1.")
+
+
 def test_validation_sees_body_rung_contacts():
     from pyrung.click import ClickBlocks, TagMap
     from pyrung.click.validation import validate_click_program
