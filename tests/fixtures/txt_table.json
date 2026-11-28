@@ -1,0 +1,1547 @@
+{
+ "source": [
+  "A CLICK C2-03CPU on firmware 4.00 was observed for each of the 256 bytes of a TXT.",
+  "'character' is the character that CLICK's project database holds for the byte, and the character that a nickname CSV cell holds in cp1252.",
+  "For 01h..08h, 0Bh, 0Ch and 0Eh..1Fh, the database holds no character, and 'character' is the control character with the byte's code.",
+  "'import' is CLICK's answer to a nickname CSV import that sets the character as a TXT initial value. 00h was not written, because a CSV cell cannot hold NUL.",
+  "'initial value loads' is the byte that the PLC held after a write of that project."
+ ],
+ "rows": [
+  {
+   "byte": "00",
+   "character": "U+0000",
+   "import": "not written",
+   "initial value loads": null
+  },
+  {
+   "byte": "01",
+   "character": "U+0001",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "02",
+   "character": "U+0002",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "03",
+   "character": "U+0003",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "04",
+   "character": "U+0004",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "05",
+   "character": "U+0005",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "06",
+   "character": "U+0006",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "07",
+   "character": "U+0007",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "08",
+   "character": "U+0008",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "09",
+   "character": "U+0009",
+   "import": "accepted",
+   "initial value loads": "09"
+  },
+  {
+   "byte": "0A",
+   "character": "U+000A",
+   "import": "refused",
+   "initial value loads": null
+  },
+  {
+   "byte": "0B",
+   "character": "U+000B",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "0C",
+   "character": "U+000C",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "0D",
+   "character": "U+000D",
+   "import": "refused",
+   "initial value loads": null
+  },
+  {
+   "byte": "0E",
+   "character": "U+000E",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "0F",
+   "character": "U+000F",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "10",
+   "character": "U+0010",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "11",
+   "character": "U+0011",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "12",
+   "character": "U+0012",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "13",
+   "character": "U+0013",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "14",
+   "character": "U+0014",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "15",
+   "character": "U+0015",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "16",
+   "character": "U+0016",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "17",
+   "character": "U+0017",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "18",
+   "character": "U+0018",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "19",
+   "character": "U+0019",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1A",
+   "character": "U+001A",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1B",
+   "character": "U+001B",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1C",
+   "character": "U+001C",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1D",
+   "character": "U+001D",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1E",
+   "character": "U+001E",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "1F",
+   "character": "U+001F",
+   "import": "accepted",
+   "initial value loads": "00"
+  },
+  {
+   "byte": "20",
+   "character": "U+0020",
+   "import": "accepted",
+   "initial value loads": "20"
+  },
+  {
+   "byte": "21",
+   "character": "U+0021",
+   "import": "accepted",
+   "initial value loads": "21"
+  },
+  {
+   "byte": "22",
+   "character": "U+0022",
+   "import": "accepted",
+   "initial value loads": "22"
+  },
+  {
+   "byte": "23",
+   "character": "U+0023",
+   "import": "accepted",
+   "initial value loads": "23"
+  },
+  {
+   "byte": "24",
+   "character": "U+0024",
+   "import": "accepted",
+   "initial value loads": "24"
+  },
+  {
+   "byte": "25",
+   "character": "U+0025",
+   "import": "accepted",
+   "initial value loads": "25"
+  },
+  {
+   "byte": "26",
+   "character": "U+0026",
+   "import": "accepted",
+   "initial value loads": "26"
+  },
+  {
+   "byte": "27",
+   "character": "U+0027",
+   "import": "accepted",
+   "initial value loads": "27"
+  },
+  {
+   "byte": "28",
+   "character": "U+0028",
+   "import": "accepted",
+   "initial value loads": "28"
+  },
+  {
+   "byte": "29",
+   "character": "U+0029",
+   "import": "accepted",
+   "initial value loads": "29"
+  },
+  {
+   "byte": "2A",
+   "character": "U+002A",
+   "import": "accepted",
+   "initial value loads": "2A"
+  },
+  {
+   "byte": "2B",
+   "character": "U+002B",
+   "import": "accepted",
+   "initial value loads": "2B"
+  },
+  {
+   "byte": "2C",
+   "character": "U+002C",
+   "import": "accepted",
+   "initial value loads": "2C"
+  },
+  {
+   "byte": "2D",
+   "character": "U+002D",
+   "import": "accepted",
+   "initial value loads": "2D"
+  },
+  {
+   "byte": "2E",
+   "character": "U+002E",
+   "import": "accepted",
+   "initial value loads": "2E"
+  },
+  {
+   "byte": "2F",
+   "character": "U+002F",
+   "import": "accepted",
+   "initial value loads": "2F"
+  },
+  {
+   "byte": "30",
+   "character": "U+0030",
+   "import": "accepted",
+   "initial value loads": "30"
+  },
+  {
+   "byte": "31",
+   "character": "U+0031",
+   "import": "accepted",
+   "initial value loads": "31"
+  },
+  {
+   "byte": "32",
+   "character": "U+0032",
+   "import": "accepted",
+   "initial value loads": "32"
+  },
+  {
+   "byte": "33",
+   "character": "U+0033",
+   "import": "accepted",
+   "initial value loads": "33"
+  },
+  {
+   "byte": "34",
+   "character": "U+0034",
+   "import": "accepted",
+   "initial value loads": "34"
+  },
+  {
+   "byte": "35",
+   "character": "U+0035",
+   "import": "accepted",
+   "initial value loads": "35"
+  },
+  {
+   "byte": "36",
+   "character": "U+0036",
+   "import": "accepted",
+   "initial value loads": "36"
+  },
+  {
+   "byte": "37",
+   "character": "U+0037",
+   "import": "accepted",
+   "initial value loads": "37"
+  },
+  {
+   "byte": "38",
+   "character": "U+0038",
+   "import": "accepted",
+   "initial value loads": "38"
+  },
+  {
+   "byte": "39",
+   "character": "U+0039",
+   "import": "accepted",
+   "initial value loads": "39"
+  },
+  {
+   "byte": "3A",
+   "character": "U+003A",
+   "import": "accepted",
+   "initial value loads": "3A"
+  },
+  {
+   "byte": "3B",
+   "character": "U+003B",
+   "import": "accepted",
+   "initial value loads": "3B"
+  },
+  {
+   "byte": "3C",
+   "character": "U+003C",
+   "import": "accepted",
+   "initial value loads": "3C"
+  },
+  {
+   "byte": "3D",
+   "character": "U+003D",
+   "import": "accepted",
+   "initial value loads": "3D"
+  },
+  {
+   "byte": "3E",
+   "character": "U+003E",
+   "import": "accepted",
+   "initial value loads": "3E"
+  },
+  {
+   "byte": "3F",
+   "character": "U+003F",
+   "import": "accepted",
+   "initial value loads": "3F"
+  },
+  {
+   "byte": "40",
+   "character": "U+0040",
+   "import": "accepted",
+   "initial value loads": "40"
+  },
+  {
+   "byte": "41",
+   "character": "U+0041",
+   "import": "accepted",
+   "initial value loads": "41"
+  },
+  {
+   "byte": "42",
+   "character": "U+0042",
+   "import": "accepted",
+   "initial value loads": "42"
+  },
+  {
+   "byte": "43",
+   "character": "U+0043",
+   "import": "accepted",
+   "initial value loads": "43"
+  },
+  {
+   "byte": "44",
+   "character": "U+0044",
+   "import": "accepted",
+   "initial value loads": "44"
+  },
+  {
+   "byte": "45",
+   "character": "U+0045",
+   "import": "accepted",
+   "initial value loads": "45"
+  },
+  {
+   "byte": "46",
+   "character": "U+0046",
+   "import": "accepted",
+   "initial value loads": "46"
+  },
+  {
+   "byte": "47",
+   "character": "U+0047",
+   "import": "accepted",
+   "initial value loads": "47"
+  },
+  {
+   "byte": "48",
+   "character": "U+0048",
+   "import": "accepted",
+   "initial value loads": "48"
+  },
+  {
+   "byte": "49",
+   "character": "U+0049",
+   "import": "accepted",
+   "initial value loads": "49"
+  },
+  {
+   "byte": "4A",
+   "character": "U+004A",
+   "import": "accepted",
+   "initial value loads": "4A"
+  },
+  {
+   "byte": "4B",
+   "character": "U+004B",
+   "import": "accepted",
+   "initial value loads": "4B"
+  },
+  {
+   "byte": "4C",
+   "character": "U+004C",
+   "import": "accepted",
+   "initial value loads": "4C"
+  },
+  {
+   "byte": "4D",
+   "character": "U+004D",
+   "import": "accepted",
+   "initial value loads": "4D"
+  },
+  {
+   "byte": "4E",
+   "character": "U+004E",
+   "import": "accepted",
+   "initial value loads": "4E"
+  },
+  {
+   "byte": "4F",
+   "character": "U+004F",
+   "import": "accepted",
+   "initial value loads": "4F"
+  },
+  {
+   "byte": "50",
+   "character": "U+0050",
+   "import": "accepted",
+   "initial value loads": "50"
+  },
+  {
+   "byte": "51",
+   "character": "U+0051",
+   "import": "accepted",
+   "initial value loads": "51"
+  },
+  {
+   "byte": "52",
+   "character": "U+0052",
+   "import": "accepted",
+   "initial value loads": "52"
+  },
+  {
+   "byte": "53",
+   "character": "U+0053",
+   "import": "accepted",
+   "initial value loads": "53"
+  },
+  {
+   "byte": "54",
+   "character": "U+0054",
+   "import": "accepted",
+   "initial value loads": "54"
+  },
+  {
+   "byte": "55",
+   "character": "U+0055",
+   "import": "accepted",
+   "initial value loads": "55"
+  },
+  {
+   "byte": "56",
+   "character": "U+0056",
+   "import": "accepted",
+   "initial value loads": "56"
+  },
+  {
+   "byte": "57",
+   "character": "U+0057",
+   "import": "accepted",
+   "initial value loads": "57"
+  },
+  {
+   "byte": "58",
+   "character": "U+0058",
+   "import": "accepted",
+   "initial value loads": "58"
+  },
+  {
+   "byte": "59",
+   "character": "U+0059",
+   "import": "accepted",
+   "initial value loads": "59"
+  },
+  {
+   "byte": "5A",
+   "character": "U+005A",
+   "import": "accepted",
+   "initial value loads": "5A"
+  },
+  {
+   "byte": "5B",
+   "character": "U+005B",
+   "import": "accepted",
+   "initial value loads": "5B"
+  },
+  {
+   "byte": "5C",
+   "character": "U+005C",
+   "import": "accepted",
+   "initial value loads": "5C"
+  },
+  {
+   "byte": "5D",
+   "character": "U+005D",
+   "import": "accepted",
+   "initial value loads": "5D"
+  },
+  {
+   "byte": "5E",
+   "character": "U+005E",
+   "import": "accepted",
+   "initial value loads": "5E"
+  },
+  {
+   "byte": "5F",
+   "character": "U+005F",
+   "import": "accepted",
+   "initial value loads": "5F"
+  },
+  {
+   "byte": "60",
+   "character": "U+0060",
+   "import": "accepted",
+   "initial value loads": "60"
+  },
+  {
+   "byte": "61",
+   "character": "U+0061",
+   "import": "accepted",
+   "initial value loads": "61"
+  },
+  {
+   "byte": "62",
+   "character": "U+0062",
+   "import": "accepted",
+   "initial value loads": "62"
+  },
+  {
+   "byte": "63",
+   "character": "U+0063",
+   "import": "accepted",
+   "initial value loads": "63"
+  },
+  {
+   "byte": "64",
+   "character": "U+0064",
+   "import": "accepted",
+   "initial value loads": "64"
+  },
+  {
+   "byte": "65",
+   "character": "U+0065",
+   "import": "accepted",
+   "initial value loads": "65"
+  },
+  {
+   "byte": "66",
+   "character": "U+0066",
+   "import": "accepted",
+   "initial value loads": "66"
+  },
+  {
+   "byte": "67",
+   "character": "U+0067",
+   "import": "accepted",
+   "initial value loads": "67"
+  },
+  {
+   "byte": "68",
+   "character": "U+0068",
+   "import": "accepted",
+   "initial value loads": "68"
+  },
+  {
+   "byte": "69",
+   "character": "U+0069",
+   "import": "accepted",
+   "initial value loads": "69"
+  },
+  {
+   "byte": "6A",
+   "character": "U+006A",
+   "import": "accepted",
+   "initial value loads": "6A"
+  },
+  {
+   "byte": "6B",
+   "character": "U+006B",
+   "import": "accepted",
+   "initial value loads": "6B"
+  },
+  {
+   "byte": "6C",
+   "character": "U+006C",
+   "import": "accepted",
+   "initial value loads": "6C"
+  },
+  {
+   "byte": "6D",
+   "character": "U+006D",
+   "import": "accepted",
+   "initial value loads": "6D"
+  },
+  {
+   "byte": "6E",
+   "character": "U+006E",
+   "import": "accepted",
+   "initial value loads": "6E"
+  },
+  {
+   "byte": "6F",
+   "character": "U+006F",
+   "import": "accepted",
+   "initial value loads": "6F"
+  },
+  {
+   "byte": "70",
+   "character": "U+0070",
+   "import": "accepted",
+   "initial value loads": "70"
+  },
+  {
+   "byte": "71",
+   "character": "U+0071",
+   "import": "accepted",
+   "initial value loads": "71"
+  },
+  {
+   "byte": "72",
+   "character": "U+0072",
+   "import": "accepted",
+   "initial value loads": "72"
+  },
+  {
+   "byte": "73",
+   "character": "U+0073",
+   "import": "accepted",
+   "initial value loads": "73"
+  },
+  {
+   "byte": "74",
+   "character": "U+0074",
+   "import": "accepted",
+   "initial value loads": "74"
+  },
+  {
+   "byte": "75",
+   "character": "U+0075",
+   "import": "accepted",
+   "initial value loads": "75"
+  },
+  {
+   "byte": "76",
+   "character": "U+0076",
+   "import": "accepted",
+   "initial value loads": "76"
+  },
+  {
+   "byte": "77",
+   "character": "U+0077",
+   "import": "accepted",
+   "initial value loads": "77"
+  },
+  {
+   "byte": "78",
+   "character": "U+0078",
+   "import": "accepted",
+   "initial value loads": "78"
+  },
+  {
+   "byte": "79",
+   "character": "U+0079",
+   "import": "accepted",
+   "initial value loads": "79"
+  },
+  {
+   "byte": "7A",
+   "character": "U+007A",
+   "import": "accepted",
+   "initial value loads": "7A"
+  },
+  {
+   "byte": "7B",
+   "character": "U+007B",
+   "import": "accepted",
+   "initial value loads": "7B"
+  },
+  {
+   "byte": "7C",
+   "character": "U+007C",
+   "import": "accepted",
+   "initial value loads": "7C"
+  },
+  {
+   "byte": "7D",
+   "character": "U+007D",
+   "import": "accepted",
+   "initial value loads": "7D"
+  },
+  {
+   "byte": "7E",
+   "character": "U+007E",
+   "import": "accepted",
+   "initial value loads": "7E"
+  },
+  {
+   "byte": "7F",
+   "character": "U+007F",
+   "import": "accepted",
+   "initial value loads": "7F"
+  },
+  {
+   "byte": "80",
+   "character": "U+20AC",
+   "import": "accepted",
+   "initial value loads": "AC"
+  },
+  {
+   "byte": "81",
+   "character": "U+0081",
+   "import": "accepted",
+   "initial value loads": "81"
+  },
+  {
+   "byte": "82",
+   "character": "U+201A",
+   "import": "accepted",
+   "initial value loads": "1A"
+  },
+  {
+   "byte": "83",
+   "character": "U+0192",
+   "import": "accepted",
+   "initial value loads": "92"
+  },
+  {
+   "byte": "84",
+   "character": "U+201E",
+   "import": "accepted",
+   "initial value loads": "1E"
+  },
+  {
+   "byte": "85",
+   "character": "U+2026",
+   "import": "accepted",
+   "initial value loads": "26"
+  },
+  {
+   "byte": "86",
+   "character": "U+2020",
+   "import": "accepted",
+   "initial value loads": "20"
+  },
+  {
+   "byte": "87",
+   "character": "U+2021",
+   "import": "accepted",
+   "initial value loads": "21"
+  },
+  {
+   "byte": "88",
+   "character": "U+02C6",
+   "import": "accepted",
+   "initial value loads": "C6"
+  },
+  {
+   "byte": "89",
+   "character": "U+2030",
+   "import": "accepted",
+   "initial value loads": "30"
+  },
+  {
+   "byte": "8A",
+   "character": "U+0160",
+   "import": "accepted",
+   "initial value loads": "60"
+  },
+  {
+   "byte": "8B",
+   "character": "U+2039",
+   "import": "accepted",
+   "initial value loads": "39"
+  },
+  {
+   "byte": "8C",
+   "character": "U+0152",
+   "import": "accepted",
+   "initial value loads": "52"
+  },
+  {
+   "byte": "8D",
+   "character": "U+008D",
+   "import": "accepted",
+   "initial value loads": "8D"
+  },
+  {
+   "byte": "8E",
+   "character": "U+017D",
+   "import": "accepted",
+   "initial value loads": "7D"
+  },
+  {
+   "byte": "8F",
+   "character": "U+008F",
+   "import": "accepted",
+   "initial value loads": "8F"
+  },
+  {
+   "byte": "90",
+   "character": "U+0090",
+   "import": "accepted",
+   "initial value loads": "90"
+  },
+  {
+   "byte": "91",
+   "character": "U+2018",
+   "import": "accepted",
+   "initial value loads": "18"
+  },
+  {
+   "byte": "92",
+   "character": "U+2019",
+   "import": "accepted",
+   "initial value loads": "19"
+  },
+  {
+   "byte": "93",
+   "character": "U+201C",
+   "import": "accepted",
+   "initial value loads": "1C"
+  },
+  {
+   "byte": "94",
+   "character": "U+201D",
+   "import": "accepted",
+   "initial value loads": "1D"
+  },
+  {
+   "byte": "95",
+   "character": "U+2022",
+   "import": "accepted",
+   "initial value loads": "22"
+  },
+  {
+   "byte": "96",
+   "character": "U+2013",
+   "import": "accepted",
+   "initial value loads": "13"
+  },
+  {
+   "byte": "97",
+   "character": "U+2014",
+   "import": "accepted",
+   "initial value loads": "14"
+  },
+  {
+   "byte": "98",
+   "character": "U+02DC",
+   "import": "accepted",
+   "initial value loads": "DC"
+  },
+  {
+   "byte": "99",
+   "character": "U+2122",
+   "import": "accepted",
+   "initial value loads": "22"
+  },
+  {
+   "byte": "9A",
+   "character": "U+0161",
+   "import": "accepted",
+   "initial value loads": "61"
+  },
+  {
+   "byte": "9B",
+   "character": "U+203A",
+   "import": "accepted",
+   "initial value loads": "3A"
+  },
+  {
+   "byte": "9C",
+   "character": "U+0153",
+   "import": "accepted",
+   "initial value loads": "53"
+  },
+  {
+   "byte": "9D",
+   "character": "U+009D",
+   "import": "accepted",
+   "initial value loads": "9D"
+  },
+  {
+   "byte": "9E",
+   "character": "U+017E",
+   "import": "accepted",
+   "initial value loads": "7E"
+  },
+  {
+   "byte": "9F",
+   "character": "U+0178",
+   "import": "accepted",
+   "initial value loads": "78"
+  },
+  {
+   "byte": "A0",
+   "character": "U+00A0",
+   "import": "accepted",
+   "initial value loads": "A0"
+  },
+  {
+   "byte": "A1",
+   "character": "U+00A1",
+   "import": "accepted",
+   "initial value loads": "A1"
+  },
+  {
+   "byte": "A2",
+   "character": "U+00A2",
+   "import": "accepted",
+   "initial value loads": "A2"
+  },
+  {
+   "byte": "A3",
+   "character": "U+00A3",
+   "import": "accepted",
+   "initial value loads": "A3"
+  },
+  {
+   "byte": "A4",
+   "character": "U+00A4",
+   "import": "accepted",
+   "initial value loads": "A4"
+  },
+  {
+   "byte": "A5",
+   "character": "U+00A5",
+   "import": "accepted",
+   "initial value loads": "A5"
+  },
+  {
+   "byte": "A6",
+   "character": "U+00A6",
+   "import": "accepted",
+   "initial value loads": "A6"
+  },
+  {
+   "byte": "A7",
+   "character": "U+00A7",
+   "import": "accepted",
+   "initial value loads": "A7"
+  },
+  {
+   "byte": "A8",
+   "character": "U+00A8",
+   "import": "accepted",
+   "initial value loads": "A8"
+  },
+  {
+   "byte": "A9",
+   "character": "U+00A9",
+   "import": "accepted",
+   "initial value loads": "A9"
+  },
+  {
+   "byte": "AA",
+   "character": "U+00AA",
+   "import": "accepted",
+   "initial value loads": "AA"
+  },
+  {
+   "byte": "AB",
+   "character": "U+00AB",
+   "import": "accepted",
+   "initial value loads": "AB"
+  },
+  {
+   "byte": "AC",
+   "character": "U+00AC",
+   "import": "accepted",
+   "initial value loads": "AC"
+  },
+  {
+   "byte": "AD",
+   "character": "U+00AD",
+   "import": "accepted",
+   "initial value loads": "AD"
+  },
+  {
+   "byte": "AE",
+   "character": "U+00AE",
+   "import": "accepted",
+   "initial value loads": "AE"
+  },
+  {
+   "byte": "AF",
+   "character": "U+00AF",
+   "import": "accepted",
+   "initial value loads": "AF"
+  },
+  {
+   "byte": "B0",
+   "character": "U+00B0",
+   "import": "accepted",
+   "initial value loads": "B0"
+  },
+  {
+   "byte": "B1",
+   "character": "U+00B1",
+   "import": "accepted",
+   "initial value loads": "B1"
+  },
+  {
+   "byte": "B2",
+   "character": "U+00B2",
+   "import": "accepted",
+   "initial value loads": "B2"
+  },
+  {
+   "byte": "B3",
+   "character": "U+00B3",
+   "import": "accepted",
+   "initial value loads": "B3"
+  },
+  {
+   "byte": "B4",
+   "character": "U+00B4",
+   "import": "accepted",
+   "initial value loads": "B4"
+  },
+  {
+   "byte": "B5",
+   "character": "U+00B5",
+   "import": "accepted",
+   "initial value loads": "B5"
+  },
+  {
+   "byte": "B6",
+   "character": "U+00B6",
+   "import": "accepted",
+   "initial value loads": "B6"
+  },
+  {
+   "byte": "B7",
+   "character": "U+00B7",
+   "import": "accepted",
+   "initial value loads": "B7"
+  },
+  {
+   "byte": "B8",
+   "character": "U+00B8",
+   "import": "accepted",
+   "initial value loads": "B8"
+  },
+  {
+   "byte": "B9",
+   "character": "U+00B9",
+   "import": "accepted",
+   "initial value loads": "B9"
+  },
+  {
+   "byte": "BA",
+   "character": "U+00BA",
+   "import": "accepted",
+   "initial value loads": "BA"
+  },
+  {
+   "byte": "BB",
+   "character": "U+00BB",
+   "import": "accepted",
+   "initial value loads": "BB"
+  },
+  {
+   "byte": "BC",
+   "character": "U+00BC",
+   "import": "accepted",
+   "initial value loads": "BC"
+  },
+  {
+   "byte": "BD",
+   "character": "U+00BD",
+   "import": "accepted",
+   "initial value loads": "BD"
+  },
+  {
+   "byte": "BE",
+   "character": "U+00BE",
+   "import": "accepted",
+   "initial value loads": "BE"
+  },
+  {
+   "byte": "BF",
+   "character": "U+00BF",
+   "import": "accepted",
+   "initial value loads": "BF"
+  },
+  {
+   "byte": "C0",
+   "character": "U+00C0",
+   "import": "accepted",
+   "initial value loads": "C0"
+  },
+  {
+   "byte": "C1",
+   "character": "U+00C1",
+   "import": "accepted",
+   "initial value loads": "C1"
+  },
+  {
+   "byte": "C2",
+   "character": "U+00C2",
+   "import": "accepted",
+   "initial value loads": "C2"
+  },
+  {
+   "byte": "C3",
+   "character": "U+00C3",
+   "import": "accepted",
+   "initial value loads": "C3"
+  },
+  {
+   "byte": "C4",
+   "character": "U+00C4",
+   "import": "accepted",
+   "initial value loads": "C4"
+  },
+  {
+   "byte": "C5",
+   "character": "U+00C5",
+   "import": "accepted",
+   "initial value loads": "C5"
+  },
+  {
+   "byte": "C6",
+   "character": "U+00C6",
+   "import": "accepted",
+   "initial value loads": "C6"
+  },
+  {
+   "byte": "C7",
+   "character": "U+00C7",
+   "import": "accepted",
+   "initial value loads": "C7"
+  },
+  {
+   "byte": "C8",
+   "character": "U+00C8",
+   "import": "accepted",
+   "initial value loads": "C8"
+  },
+  {
+   "byte": "C9",
+   "character": "U+00C9",
+   "import": "accepted",
+   "initial value loads": "C9"
+  },
+  {
+   "byte": "CA",
+   "character": "U+00CA",
+   "import": "accepted",
+   "initial value loads": "CA"
+  },
+  {
+   "byte": "CB",
+   "character": "U+00CB",
+   "import": "accepted",
+   "initial value loads": "CB"
+  },
+  {
+   "byte": "CC",
+   "character": "U+00CC",
+   "import": "accepted",
+   "initial value loads": "CC"
+  },
+  {
+   "byte": "CD",
+   "character": "U+00CD",
+   "import": "accepted",
+   "initial value loads": "CD"
+  },
+  {
+   "byte": "CE",
+   "character": "U+00CE",
+   "import": "accepted",
+   "initial value loads": "CE"
+  },
+  {
+   "byte": "CF",
+   "character": "U+00CF",
+   "import": "accepted",
+   "initial value loads": "CF"
+  },
+  {
+   "byte": "D0",
+   "character": "U+00D0",
+   "import": "accepted",
+   "initial value loads": "D0"
+  },
+  {
+   "byte": "D1",
+   "character": "U+00D1",
+   "import": "accepted",
+   "initial value loads": "D1"
+  },
+  {
+   "byte": "D2",
+   "character": "U+00D2",
+   "import": "accepted",
+   "initial value loads": "D2"
+  },
+  {
+   "byte": "D3",
+   "character": "U+00D3",
+   "import": "accepted",
+   "initial value loads": "D3"
+  },
+  {
+   "byte": "D4",
+   "character": "U+00D4",
+   "import": "accepted",
+   "initial value loads": "D4"
+  },
+  {
+   "byte": "D5",
+   "character": "U+00D5",
+   "import": "accepted",
+   "initial value loads": "D5"
+  },
+  {
+   "byte": "D6",
+   "character": "U+00D6",
+   "import": "accepted",
+   "initial value loads": "D6"
+  },
+  {
+   "byte": "D7",
+   "character": "U+00D7",
+   "import": "accepted",
+   "initial value loads": "D7"
+  },
+  {
+   "byte": "D8",
+   "character": "U+00D8",
+   "import": "accepted",
+   "initial value loads": "D8"
+  },
+  {
+   "byte": "D9",
+   "character": "U+00D9",
+   "import": "accepted",
+   "initial value loads": "D9"
+  },
+  {
+   "byte": "DA",
+   "character": "U+00DA",
+   "import": "accepted",
+   "initial value loads": "DA"
+  },
+  {
+   "byte": "DB",
+   "character": "U+00DB",
+   "import": "accepted",
+   "initial value loads": "DB"
+  },
+  {
+   "byte": "DC",
+   "character": "U+00DC",
+   "import": "accepted",
+   "initial value loads": "DC"
+  },
+  {
+   "byte": "DD",
+   "character": "U+00DD",
+   "import": "accepted",
+   "initial value loads": "DD"
+  },
+  {
+   "byte": "DE",
+   "character": "U+00DE",
+   "import": "accepted",
+   "initial value loads": "DE"
+  },
+  {
+   "byte": "DF",
+   "character": "U+00DF",
+   "import": "accepted",
+   "initial value loads": "DF"
+  },
+  {
+   "byte": "E0",
+   "character": "U+00E0",
+   "import": "accepted",
+   "initial value loads": "E0"
+  },
+  {
+   "byte": "E1",
+   "character": "U+00E1",
+   "import": "accepted",
+   "initial value loads": "E1"
+  },
+  {
+   "byte": "E2",
+   "character": "U+00E2",
+   "import": "accepted",
+   "initial value loads": "E2"
+  },
+  {
+   "byte": "E3",
+   "character": "U+00E3",
+   "import": "accepted",
+   "initial value loads": "E3"
+  },
+  {
+   "byte": "E4",
+   "character": "U+00E4",
+   "import": "accepted",
+   "initial value loads": "E4"
+  },
+  {
+   "byte": "E5",
+   "character": "U+00E5",
+   "import": "accepted",
+   "initial value loads": "E5"
+  },
+  {
+   "byte": "E6",
+   "character": "U+00E6",
+   "import": "accepted",
+   "initial value loads": "E6"
+  },
+  {
+   "byte": "E7",
+   "character": "U+00E7",
+   "import": "accepted",
+   "initial value loads": "E7"
+  },
+  {
+   "byte": "E8",
+   "character": "U+00E8",
+   "import": "accepted",
+   "initial value loads": "E8"
+  },
+  {
+   "byte": "E9",
+   "character": "U+00E9",
+   "import": "accepted",
+   "initial value loads": "E9"
+  },
+  {
+   "byte": "EA",
+   "character": "U+00EA",
+   "import": "accepted",
+   "initial value loads": "EA"
+  },
+  {
+   "byte": "EB",
+   "character": "U+00EB",
+   "import": "accepted",
+   "initial value loads": "EB"
+  },
+  {
+   "byte": "EC",
+   "character": "U+00EC",
+   "import": "accepted",
+   "initial value loads": "EC"
+  },
+  {
+   "byte": "ED",
+   "character": "U+00ED",
+   "import": "accepted",
+   "initial value loads": "ED"
+  },
+  {
+   "byte": "EE",
+   "character": "U+00EE",
+   "import": "accepted",
+   "initial value loads": "EE"
+  },
+  {
+   "byte": "EF",
+   "character": "U+00EF",
+   "import": "accepted",
+   "initial value loads": "EF"
+  },
+  {
+   "byte": "F0",
+   "character": "U+00F0",
+   "import": "accepted",
+   "initial value loads": "F0"
+  },
+  {
+   "byte": "F1",
+   "character": "U+00F1",
+   "import": "accepted",
+   "initial value loads": "F1"
+  },
+  {
+   "byte": "F2",
+   "character": "U+00F2",
+   "import": "accepted",
+   "initial value loads": "F2"
+  },
+  {
+   "byte": "F3",
+   "character": "U+00F3",
+   "import": "accepted",
+   "initial value loads": "F3"
+  },
+  {
+   "byte": "F4",
+   "character": "U+00F4",
+   "import": "accepted",
+   "initial value loads": "F4"
+  },
+  {
+   "byte": "F5",
+   "character": "U+00F5",
+   "import": "accepted",
+   "initial value loads": "F5"
+  },
+  {
+   "byte": "F6",
+   "character": "U+00F6",
+   "import": "accepted",
+   "initial value loads": "F6"
+  },
+  {
+   "byte": "F7",
+   "character": "U+00F7",
+   "import": "accepted",
+   "initial value loads": "F7"
+  },
+  {
+   "byte": "F8",
+   "character": "U+00F8",
+   "import": "accepted",
+   "initial value loads": "F8"
+  },
+  {
+   "byte": "F9",
+   "character": "U+00F9",
+   "import": "accepted",
+   "initial value loads": "F9"
+  },
+  {
+   "byte": "FA",
+   "character": "U+00FA",
+   "import": "accepted",
+   "initial value loads": "FA"
+  },
+  {
+   "byte": "FB",
+   "character": "U+00FB",
+   "import": "accepted",
+   "initial value loads": "FB"
+  },
+  {
+   "byte": "FC",
+   "character": "U+00FC",
+   "import": "accepted",
+   "initial value loads": "FC"
+  },
+  {
+   "byte": "FD",
+   "character": "U+00FD",
+   "import": "accepted",
+   "initial value loads": "FD"
+  },
+  {
+   "byte": "FE",
+   "character": "U+00FE",
+   "import": "accepted",
+   "initial value loads": "FE"
+  },
+  {
+   "byte": "FF",
+   "character": "U+00FF",
+   "import": "accepted",
+   "initial value loads": "FF"
+  }
+ ]
+}

@@ -1,0 +1,345 @@
+"""A TXT holds one byte, and pyrung shows each byte as its Windows-1252 character.
+
+``tests/fixtures/txt_table.json`` holds the character that a CLICK's project database
+holds for each of the 256 bytes.  Every runtime must store the byte of that table for a
+text constant and for a default, and show the table's character for a byte.
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pyclickplc.modbus import plc_to_modbus
+from pyclickplc.server import MemoryDataProvider, _answer, _ClickDeviceContext
+
+from pyrung.circuitpy.codegen._helpers import holds_char_source, txt_byte_source, txt_char_source
+from pyrung.click import ClickBlocks, ClickDataProvider, TagMap
+from pyrung.click.ladder import pyrung_to_ladder
+from pyrung.click.validation import CLK_TXT_INITIAL_VALUE, click_loaded_initial_value
+from pyrung.core import (
+    PLC,
+    Block,
+    Bool,
+    Char,
+    Int,
+    Program,
+    TagType,
+    blockcopy,
+    copy,
+    fill,
+    out,
+    rung,
+    to_ascii,
+    to_binary,
+)
+from pyrung.core.instruction.send_receive import (
+    ModbusAddress,
+    ModbusTcpTarget,
+    RegisterType,
+    receive,
+    send,
+)
+from pyrung.core.storage import TXT_CHARS, byte_to_char, char_to_byte, holds_char
+from tests.circuitpy.test_codegen import _IdleBase, _run_single_scan_source
+from tests.circuitpy.test_modbus_codegen import _ctx_and_source, _mbap
+from tests.core import test_char_holds_text
+from tests.core.test_char_holds_text import _on_every_backend
+
+#: A soft PLC served from memory on a free local port, as a fixture.
+soft_plc = test_char_holds_text.soft_plc
+
+_TABLE = json.loads((Path(__file__).parents[1] / "fixtures" / "txt_table.json").read_text())
+ROWS = _TABLE["rows"]
+#: Characters that no TXT byte shows.  U+0100 is the first past Latin-1, and U+20AD sits
+#: beside the euro sign.
+OUTSIDE = ("Ā", "₭", "‘‘", "")
+
+
+def _character(row: dict[str, Any]) -> str:
+    return chr(int(row["character"][2:], 16))
+
+
+def test_the_table_has_one_row_for_each_byte() -> None:
+    assert [int(row["byte"], 16) for row in ROWS] == list(range(256))
+    assert len(set(TXT_CHARS)) == 256
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda row: row["byte"])
+def test_each_byte_shows_the_character_that_a_click_holds(row: dict[str, Any]) -> None:
+    byte, char = int(row["byte"], 16), _character(row)
+    assert byte_to_char(byte) == TXT_CHARS[byte] == char
+    assert char_to_byte(char) == byte
+    assert holds_char(char)
+
+
+def test_a_character_outside_the_table_has_no_byte() -> None:
+    for char in OUTSIDE[:3]:
+        assert not holds_char(char)
+        with pytest.raises(ValueError, match="no TXT byte shows the character"):
+            char_to_byte(char)
+    with pytest.raises(ValueError, match="a TXT byte is 0..255, not 256"):
+        byte_to_char(256)
+
+
+def test_the_generated_code_reads_the_same_table() -> None:
+    """The generated CircuitPython renders the table as source, so it gets its own check."""
+    to_byte = eval(f"lambda ch: {txt_byte_source('ch')}")
+    to_char = eval(f"lambda b: {txt_char_source('b')}")
+    holds = eval(f"lambda ch: {holds_char_source('ch')}")
+    assert [to_char(b) for b in range(256)] == list(TXT_CHARS)
+    assert [to_byte(ch) for ch in TXT_CHARS] == list(range(256))
+    assert all(holds(ch) for ch in TXT_CHARS)
+    assert [holds(ch) for ch in OUTSIDE] == [False, False, False, True]
+    assert txt_byte_source("ch").isascii() and holds_char_source("ch").isascii()
+
+
+# --- Every runtime ----------------------------------------------------------------------
+
+
+def test_text_constants_and_defaults_hold_the_table_byte_on_every_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bytes 01h..FFh go three ways into Char tags, and to_ascii reads each byte back:
+
+    - a default of the byte's character;
+    - a copy() of a text constant;
+    - a copy() of the byte with to_binary.
+    """
+    count = 255
+    defaults = Block("D", TagType.CHAR, 1, count, default_factory=lambda addr: TXT_CHARS[addr])
+    copied = Block("K", TagType.CHAR, 1, count)
+    binary = Block("U", TagType.CHAR, 1, count)
+    numbers = Block("B", TagType.INT, 1, count, default_factory=lambda addr: addr)
+    read = {name: Block(f"{name}N", TagType.INT, 1, count) for name in ("D", "K", "U")}
+    with Program(strict=False) as program:
+        with rung():
+            copy(TXT_CHARS[1:], copied[1])
+            for i in range(1, count + 1):
+                copy(numbers[i], binary[i], convert=to_binary)
+        with rung():
+            for name, chars in (("D", defaults), ("K", copied), ("U", binary)):
+                blockcopy(chars.select(1, count), read[name].select(1, count), convert=to_ascii)
+    watch = [
+        *(defaults[i] for i in range(1, count + 1)),
+        *(read[name][i] for name in ("D", "K", "U") for i in range(1, count + 1)),
+    ]
+    expected = (*TXT_CHARS[1:], *[i for _ in range(3) for i in range(1, count + 1)])
+    results = _on_every_backend(program, monkeypatch, watch)
+    assert results == {name: expected for name in results}
+
+
+def test_a_copy_and_a_fill_store_the_windows_1252_byte(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A CLICK was observed storing 80h for a text Copy of "€" and 92h for "’"."""
+    txt = ClickBlocks().txt
+    euro, quote = Int("Euro"), Int("Quote")
+    with Program(strict=False) as program:
+        with rung():
+            copy("€", txt[1])
+            fill("’", txt.select(2, 3))
+            copy(txt[1], euro, convert=to_ascii)
+            copy(txt[3], quote, convert=to_ascii)
+    results = _on_every_backend(program, monkeypatch, [euro, quote, txt[1], txt[2]])
+    expected = (0x80, 0x92, "€", "’")
+    assert results == {name: expected for name in results}
+
+
+# --- Modbus -----------------------------------------------------------------------------
+
+
+def _server(runner: PLC) -> Any:
+    """Return a function that sends a request PDU to a soft PLC that serves *runner*."""
+    provider = ClickDataProvider(runner, TagMap({}, include_system=False), blocks=ClickBlocks())
+    context = _ClickDeviceContext(provider)
+    return lambda pdu: _answer(context, pdu)
+
+
+def test_a_modbus_client_reads_and_writes_the_table_bytes() -> None:
+    """Registers TXT1..TXT256 hold bytes 00h..FFh, each in turn, the odd TXT in the low byte."""
+    txt1 = plc_to_modbus("TXT", 1)[0]
+    runner = PLC(logic=[])
+    send = _server(runner)
+    words = [lo | (lo + 1) << 8 for lo in range(0, 256, 2)]
+    for start in range(0, len(words), 64):
+        chunk = words[start : start + 64]
+        pdu = struct.pack(
+            f">BHHB{len(chunk)}H", 16, txt1 + start, len(chunk), 2 * len(chunk), *chunk
+        )
+        assert send(pdu)[0] == 16
+    runner.step()
+    tags = runner.current_state.tags
+    assert [tags[f"TXT{b + 1}"] for b in range(256)] == list(TXT_CHARS)
+    answer = send(struct.pack(">BHH", 3, txt1, 64)) + send(struct.pack(">BHH", 3, txt1 + 64, 64))
+    read = [*struct.unpack(">64H", answer[2:130]), *struct.unpack(">64H", answer[132:])]
+    assert read == words
+
+
+def test_a_txt_that_holds_80h_shows_the_euro_sign_over_modbus() -> None:
+    runner = PLC(logic=[])
+    send = _server(runner)
+    runner.patch({"TXT1": "€", "TXT2": "’"})
+    runner.step()
+    answer = send(struct.pack(">BHH", 3, plc_to_modbus("TXT", 1)[0], 1))
+    assert struct.unpack(">H", answer[2:])[0] == 0x9280
+
+
+# --- Initial values ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("row", ROWS, ids=lambda row: row["byte"])
+def test_the_click_load_of_each_initial_value_matches_a_click(row: dict[str, Any]) -> None:
+    char = _character(row)
+    if row["import"] == "refused":
+        assert click_loaded_initial_value(char) is None
+    elif row["import"] == "accepted":
+        assert click_loaded_initial_value(char) == byte_to_char(int(row["initial value loads"], 16))
+
+
+def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
+    tag = Char("Greeting", default=default)
+    with Program() as logic:
+        with rung(tag == "A"):
+            out(Bool("Hello"))
+    report = TagMap({tag: ClickBlocks().txt[1]}, include_system=False).validate(logic)
+    return tag, [f for f in report.hints if f.code == CLK_TXT_INITIAL_VALUE]
+
+
+@pytest.mark.parametrize(
+    ("default", "starts"),
+    [
+        ("€", "A CLICK starts TXT1 with '¬' (ACh)."),
+        ("\x07", "A CLICK starts TXT1 blank."),
+        ("\n", "CLICK's nickname import refuses it, so the tag has no initial value in CLICK."),
+    ],
+    ids=["euro", "bell", "line-feed"],
+)
+def test_an_initial_value_that_a_click_loads_differently_gets_a_finding(
+    default: str, starts: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tag, findings = _txt_initial_value_findings(default)
+    assert [f.message for f in findings] == [
+        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). The "
+        f"exported project does not round-trip this initial value. {starts}"
+    ]
+    assert findings[0].suggestion == (
+        f"Leave the default blank, and store {default!r} with copy() in a rung on "
+        "system.sys.first_scan."
+    )
+    with Program(strict=False) as program:
+        with rung():
+            out(Bool("Run"))
+        with rung(tag == "A"):
+            out(Bool("Hello"))
+    results = _on_every_backend(program, monkeypatch, [tag])
+    assert results == {name: (default,) for name in results}
+
+
+@pytest.mark.parametrize("default", ["A", "\t", "\xe9", "\x81", ""], ids=repr)
+def test_an_initial_value_that_a_click_loads_as_written_gets_no_finding(default: str) -> None:
+    assert _txt_initial_value_findings(default)[1] == []
+
+
+# --- send() and receive() ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("remote", ["TXT1", "raw"])
+def test_text_sent_to_a_soft_plc_holds_the_table_bytes(
+    remote: str, soft_plc: tuple[int, MemoryDataProvider]
+) -> None:
+    """A send of "€’" stores 80h and 92h, and a receive reads "€’" back.
+
+    pyclickplc's memory provider shows a TXT byte as the character with that code.
+    """
+    port, provider = soft_plc
+    peer = ModbusTcpTarget(name="soft", ip="127.0.0.1", port=port)
+    start = remote if remote == "TXT1" else ModbusAddress(36864, RegisterType.HOLDING)
+    sent = Block("S", TagType.CHAR, 1, 2, default_factory=lambda addr: "\u20ac\u2019"[addr - 1])
+    back = Block("R", TagType.CHAR, 1, 2)
+    sent_ok, back_ok = Bool("SentOk"), Bool("BackOk")
+    with Program(strict=False) as program:
+        with rung(~sent_ok):
+            send(target=peer, remote_start=start, source=sent.select(1, 2), success=sent_ok)
+        with rung(sent_ok):
+            receive(target=peer, remote_start=start, dest=back.select(1, 2), success=back_ok)
+
+    plc = PLC(program)
+    deadline = time.monotonic() + 10
+    while not plc.current_state.tags.get("BackOk") and time.monotonic() < deadline:
+        plc.step()
+        time.sleep(0.005)
+    assert [provider.read(f"TXT{i}") for i in (1, 2)] == ["\x80", "\x92"]
+    assert [plc.current_state.tags[f"R{i}"] for i in (1, 2)] == ["\u20ac", "\u2019"]
+
+
+# --- The generated Modbus server --------------------------------------------------------
+
+
+def _generated_server(program: Program, mapping: TagMap, monkeypatch: pytest.MonkeyPatch) -> dict:
+    result = _ctx_and_source(program, mapping)
+    return _run_single_scan_source(
+        result.code, monkeypatch, _IdleBase(), runtime_source=result.runtime
+    )
+
+
+def test_the_generated_server_serves_the_table_bytes_of_mapped_tags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    txt = ClickBlocks().txt
+    first, second = Char("First", default="\u20ac"), Char("Second", default="\u2019")
+    with Program(strict=False) as program:
+        pass
+    ns = _generated_server(program, TagMap({first: txt[1], second: txt[2]}), monkeypatch)
+    txt1 = plc_to_modbus("TXT", 1)[0]
+    answer = ns["_mb_handle"](_mbap(1, struct.pack(">BHH", 3, txt1, 1)), 12)
+    assert struct.unpack(">H", answer[-2:])[0] == 0x9280
+    ns["_mb_handle"](_mbap(2, struct.pack(">BHH", 6, txt1, 0x9A8A)), 12)
+    assert (ns["_t_First"], ns["_t_Second"]) == ("\u0160", "\u0161")
+
+
+def test_the_generated_server_serves_the_table_bytes_of_a_bank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fill() makes the code keep TXT1..TXT4 in an array, which the server reads and writes."""
+    txt = ClickBlocks().txt
+    with Program(strict=False) as program:
+        with rung():
+            fill("\u20ac", txt.select(1, 2))
+    ns = _generated_server(program, TagMap({}, include_system=False), monkeypatch)
+    txt1 = plc_to_modbus("TXT", 1)[0]
+    answer = ns["_mb_handle"](_mbap(1, struct.pack(">BHH", 3, txt1, 1)), 12)
+    assert struct.unpack(">H", answer[-2:])[0] == 0x8080
+    ns["_mb_handle"](_mbap(2, struct.pack(">BHH", 6, txt1, 0x9A8A)), 12)
+    answer = ns["_mb_handle"](_mbap(3, struct.pack(">BHH", 3, txt1, 1)), 12)
+    assert struct.unpack(">H", answer[-2:])[0] == 0x9A8A
+
+
+def test_a_nickname_file_keeps_the_initial_value_that_the_program_shows(tmp_path: Path) -> None:
+    """The nickname CSV is Windows-1252, so "€" is written as byte 80h and read back as "€"."""
+    tag, _ = _txt_initial_value_findings("\u20ac")
+    path = tmp_path / "nicknames.csv"
+    TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    assert b",\x80," in path.read_bytes()
+    imported = TagMap.from_nickname_file(path)
+    greeting = next(e.logical for e in imported.tags() if e.logical.name == "Greeting")
+    assert greeting.default == "\u20ac"
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    found = [f for f in imported.validate(logic).hints if f.code == CLK_TXT_INITIAL_VALUE]
+    assert [f.message.split(". ")[0] for f in found] == [
+        "TXT1 (Greeting) has the initial value '€' (U+20AC)"
+    ]
+
+
+def test_the_ladder_export_warns_about_the_initial_value() -> None:
+    blocks = ClickBlocks()
+    tag = Char("Greeting", default="\u20ac")
+    with Program() as logic:
+        with rung(tag == "A"):
+            out(blocks.y[1])
+    with pytest.warns(UserWarning, match=r"\[CLK_TXT_INITIAL_VALUE\] warning"):
+        pyrung_to_ladder(logic, TagMap({tag: blocks.txt[1]}, include_system=False))

@@ -19,6 +19,7 @@ from pyrung.click.validation.findings import (
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
+    CLK_TXT_INITIAL_VALUE,
 )
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
 from pyrung.core.instruction import ForLoopInstruction
@@ -71,12 +72,15 @@ class _ValidationMixin:
         #   CLICK's Copy accepts a register source, which saves no end address.
         # - A pointer that can run past its bank, because CLICK takes the write.
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
+        # - A TXT initial value that a CLICK loads as another character.  The nickname file
+        #   keeps the character that the program shows.
         warn_only = (
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,
             CLK_TEXT_PAST_BLOCK,
             CLK_PTR_PAST_BANK,
             CLK_NOP_NO_COIL,
+            CLK_TXT_INITIAL_VALUE,
         )
         # The step limit warns whatever *allow* holds.  The strict report ranks every
         # finding as an error.  The export only warns for these, so their text says warning.
