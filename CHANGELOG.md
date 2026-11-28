@@ -15,45 +15,37 @@
 
 ### What's new
 
-- `end_early()` ends the main program's scan when its rung is true. A CLICK's conditional END does the same. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes `end_early()` back as a conditional END.
-- CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
+- `end_early()` ends the main program's scan when its rung is true, as a CLICK's conditional END does. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes it back.
+- A TXT now holds the 27 Windows-1252 characters of the bytes 80h..9Fh, such as `€`, as a CLICK does (0.19.0 refused them). `copy("€", ...)` stores the byte 80h, and Modbus, `send()`, `receive()` and the generated CircuitPython code use that byte too.
+- CLICK validation reports `CLK_TXT_INITIAL_VALUE` for a TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
 
 ### Behaviour changes
 
-- `forloop()` now raises `TypeError` when you build it with its count in `immediate()` (it read a `Dint` count as 16 bits). CLICK's For has no immediate count.
+- `forloop()` now raises `TypeError` at build when its count is in `immediate()` (it read a `Dint` count as 16 bits). CLICK's For has no immediate count.
   Pass the count tag without `immediate()`.
-- `send()` and `receive()` now raise `TypeError` when you build them with a status that is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
+- `send()` and `receive()` now raise `TypeError` at build when a status is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
   Pass one tag, without `immediate()`.
-- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"`. CLICK's Math reads only numbers. (0.19.0 stored the number that the text spells, such as 72 for `TXT1 + TXT2` holding "7" and "2". It raised at the scan when the text was not a number or met a number.)
+- `math()` now raises `TypeError` at build for text anywhere in its formula, such as a TXT tag or `"5"` (0.19.0 stored the number that the text spells). CLICK's Math reads only numbers.
   Copy the text into a number tag first, with `copy(..., convert=to_value)`.
-- `math()` into a `Word` now raises `TypeError` when you build it with a formula that reads or computes a `Real` (it built). That is a `Real` tag, a constant with a fraction such as 1.5, a function such as `sqrt()`, or `**`. A Math into a Word computes only whole numbers.
+- `math()` into a `Word` now raises `TypeError` at build when its formula reads or computes a `Real`, such as a `Real` tag, `1.5`, `sqrt()` or `**` (it built).
   Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
-- `math()` of a range alone into a `Bool` now raises `TypeError` when you build it (`PLC` stored True, and `CompiledPLC` raised at the scan).
+- `math()` of a range alone into a `Bool` now raises `TypeError` at build (`PLC` stored True, and `CompiledPLC` raised at the scan).
   Pass one value, such as the range's `.sum()`.
-- `search()` now raises when you build it with one of these forms (each raised at the scan in at least one runner).
-  - an operator other than `==` or `!=` over TXT tags
-  - empty text as the value
-  - `None`, a condition or a range as the value
-  - a range of `Bool` tags
-
-  Search TXT tags with `==` or `!=` for at least one character. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
-- `search()` over TXT tags now raises `TypeError` when you build it with an expression as the value, such as `TXT5 + TXT6` (it searched for the text that the expression built). CLICK's Search takes only text or a TXT tag there.
-  Pass text or a TXT tag.
-- A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` now raises `ValueError`.
+- `search()` now raises at build for a value or a range that it cannot search, such as empty text, `None` or a range of `Bool` tags (it raised at the scan in some runners). Over TXT tags, it also raises for an operator other than `==` or `!=`, and for an expression as the value (it searched for the text that the expression built).
+  Search TXT tags with `==` or `!=` for text or a TXT tag. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
+- A TXT now reads 27 of the bytes 80h..9Fh as their Windows-1252 characters, such as `€` for 80h (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` raises `ValueError`.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
 - The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_LINE_BREAK` for a TXT initial value of a line feed or a carriage return (they wrote it).
   Leave the default blank, and `copy()` the character on the first scan.
 
 ### Fixes
 
-- `program.check()` reports a stuck coil when a `return_early()` inside a `forloop()` can skip its `out()` (it reported nothing).
-- `shift()` with a pointer range outside its block now sets `system.fault.address_error` and writes nothing (it raised at the scan, even with its rung off).
-- `shift()`, `search()`, `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts a range's start past its end (they raised `ValueError` at the scan).
-- `shift()` over a pointer range that falls in a gap of a sparse block, such as X, now shifts nothing (it raised `ValueError`).
-- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers past the double range is Inf there, as in a `math()` (it became 0 when it met a float).
-- The CLICK export now writes a minus sign at the start of a hex Math as a minus sign, so `- 5h MOD DH1` stays as it is (it wrote `( 0h - 5h ) MOD DH1`).
-- A TXT now holds the 27 characters such as `€` that a CLICK stores (0.19.0 refused them). `copy("€", ...)` stores 80h, as a CLICK does, and `to_ascii` reads 128. Modbus, `send()`, `receive()` and the generated CircuitPython code store and send the same byte.
-- `ladder_to_pyrung()` again imports a project whose TXT initial value is one of these 27 characters (0.19.0 raised).
+- `program.check()` now reports a stuck coil when a `return_early()` inside a `forloop()` can skip its `out()` (it reported nothing).
+- `shift()`, `search()`, `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts a range's start past its end (they raised `ValueError` at the scan). `shift()` does the same for a pointer range outside its block.
+- `shift()` over a pointer range in a gap of a sparse block, such as X, now shifts nothing (it raised `ValueError`).
+- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers past the double range gives Inf there, as in a `math()`.
+- The CLICK export now keeps a minus sign at the start of a hex Math as typed, such as `- 5h MOD DH1` (it wrote `( 0h - 5h ) MOD DH1`). A CLICK computes the same value from both.
+- `ladder_to_pyrung()` again imports a project whose TXT initial value is one of the 27 Windows-1252 characters (0.19.0 raised).
 - The ladder export writes a text constant of one control character other than tab, such as a line feed, as its ASCII code `$0A` (0.19.0 wrote the raw character).
 
 ## v0.19.0 (2026-11-28)
