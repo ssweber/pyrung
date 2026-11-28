@@ -210,7 +210,8 @@ class ClickDataProvider:
                 return value
         value = self._runner.current_state.tags.get(mapped.logical_name, mapped.default)
         if normalized.startswith("TXT") and isinstance(value, str):
-            # pyclickplc packs a TXT character by its code, so it gets the byte's code.
+            # pyclickplc packs a TXT character by its code point, so the provider hands it chr()
+            # of the byte.
             return chr(char_to_byte(store_char(value)))
         return value
 
@@ -232,7 +233,8 @@ class ClickDataProvider:
                     self._runner.stop()
             return
         if bank == "TXT" and isinstance(value, str) and value:
-            # pyclickplc unpacks a TXT byte as the character with that code.
+            # pyclickplc unpacks a TXT byte as chr() of the byte, so the provider looks up the
+            # character in the table.
             value = byte_to_char(ord(value))
         self._runner.patch({mapped.logical_name: value})
 

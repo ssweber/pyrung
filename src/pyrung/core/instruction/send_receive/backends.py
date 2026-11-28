@@ -92,7 +92,8 @@ def _run_click_send_request(
     if len(addresses) != len(values):
         return _RequestResult(ok=False, exception_code=0)
     if bank == "TXT":
-        # ClickClient packs a TXT character by its code, so it gets the byte's code.
+        # ClickClient packs a TXT character by its code point, so the send hands it chr() of
+        # the byte.
         values = tuple(chr(char_to_byte(store_char(value))) for value in values)
 
     async def _run() -> _RequestResult:
@@ -148,7 +149,8 @@ def _run_click_receive_request(
                     response = await plc.addr.read(f"{start_addr}-{end_addr}")
                 values = tuple(response.values())
                 if bank == "TXT":
-                    # ClickClient reads a TXT byte as the character with that code.
+                    # ClickClient reads a TXT byte as chr() of the byte, so the receive looks up
+                    # the character in the table.
                     values = tuple(
                         byte_to_char(ord(str(value)) if value else 0) for value in values
                     )
