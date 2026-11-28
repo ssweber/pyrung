@@ -115,11 +115,10 @@ def holds_char(value: Any) -> bool:
 
 
 def text_refusal(text: str) -> str | None:
-    """Return why no Char holds a character of *text*, or None if a Char holds each one.
+    """Return the refusal for the first character of *text* that no Char holds, or None.
 
-    Every text constant that meets a Char is checked here when the program is built.  This
-    covers a write, a fill, a compare, a search and a choice of a Char tag.  A compare with
-    such text would never find it.
+    copy(), fill(), a compare, a search, a Char choice key and a link trigger check their
+    text here.  No Char holds such text, so the program is refused when it is built.
     """
     wide = next((ch for ch in text if not holds_char(ch)), None)
     if wide is None:

@@ -124,7 +124,7 @@ def _resolve_trigger_value(trigger_raw: str, en_tag: Any) -> int | str:
                 return int(key) if isinstance(key, (int, float)) else key
     if getattr(en_tag, "type", None) == TagType.CHAR:
         if refused := text_refusal(trigger_raw):
-            raise ValueError(f"The trigger of {en_tag.name!r} is {trigger_raw!r}. {refused}")
+            raise ValueError(f"The link trigger on {en_tag.name!r} is {trigger_raw!r}. {refused}")
         return trigger_raw
     if choices is None:
         raise ValueError(

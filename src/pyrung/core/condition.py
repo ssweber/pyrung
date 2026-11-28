@@ -9,6 +9,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+from pyrung.core.storage import text_refusal
+
 if TYPE_CHECKING:
     from pyrung.core.context import ConditionView, ScanContext
     from pyrung.core.memory_block import IndirectExprRef, IndirectRef
@@ -102,13 +104,14 @@ class Condition(ABC):
 def refuse_char_text(left: Any, value: Any) -> None:
     """Raise ``ValueError`` when *left* holds text and *value* is text that no Char holds.
 
-    A compare with such text would never find it, so the program is refused when it is
-    built.
+    No Char holds such text, so the program is refused when it is built.
     """
+    if not isinstance(value, str):
+        return
+    # Imported here because operands imports this module.
     from pyrung.core.instruction.operands import _holds_text, describe
-    from pyrung.core.storage import text_refusal
 
-    if not isinstance(value, str) or not _holds_text(left):
+    if not _holds_text(left):
         return
     reason = text_refusal(value)
     if reason is not None:
