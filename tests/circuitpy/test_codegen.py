@@ -771,7 +771,6 @@ class TestInstructionCoverage:
         assert "blockcopy() needs ranges of the same length" in source_code
         assert "_blockcopy_values = []" in source_code
         assert "for _raw, _dst_idx in zip(_blockcopy_values," in source_code
-        assert "Indirect range start must be <= end" in source_code
 
     def test_search_shift_pack_unpack_and_forloop_emit(self):
         hw = P1AM()

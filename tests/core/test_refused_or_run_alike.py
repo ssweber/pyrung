@@ -14,21 +14,40 @@ import pytest
 from pyrung import (
     PLC,
     Program,
+    blockcopy,
+    copy,
+    fill,
     forloop,
     immediate,
     out,
+    pack_bits,
     receive,
     rung,
+    search,
     send,
+    shift,
+    system,
+    unpack_to_bits,
 )
 from pyrung.circuitpy import P1AM, generate_circuitpy
+from pyrung.circuitpy.codegen import compile_kernel
 from pyrung.click import ClickBlocks
 from pyrung.core import CompiledPLC, Tag
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
+from tests.core.kernel_step import step_compiled_kernel
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
-_ENGINES = ["interpreted", "compiled", "circuitpy"]
+# ``circuitpy_rt`` splits the generated code into ``code.py`` and ``pyrung_rt.py``,
+# which ``code.py`` imports its helpers from.
+_ENGINES = [
+    "interpreted",
+    "compiled",
+    "kernel_legacy",
+    "kernel_blockless",
+    "circuitpy",
+    "circuitpy_rt",
+]
 
 
 class _StubBase:
@@ -51,20 +70,28 @@ class _StubBase:
         return 0.0
 
 
-def _scans(prog: Program, engine: str, tags: tuple[Tag, ...], monkeypatch, scans: int = 1):
-    """Return the values of *tags* after *scans* scans of *prog* on *engine*."""
+def _first_scan(prog: Program, engine: str, tags: tuple[Tag, ...], monkeypatch) -> tuple:
+    """Return the values of *tags* after one scan of *prog* on *engine*."""
     if engine in ("interpreted", "compiled"):
         runner = (PLC if engine == "interpreted" else CompiledPLC)(prog, dt=0.010)
-        for _ in range(scans):
-            runner.step()
+        runner.step()
         state = runner.current_state.tags
         return tuple(state.get(tag.name, tag.default) for tag in tags)
+    if engine in ("kernel_legacy", "kernel_blockless"):
+        compiled = compile_kernel(prog, blockless=engine == "kernel_blockless")
+        kernel = compiled.create_kernel()
+        step_compiled_kernel(compiled, kernel, dt=0.010)
+        return tuple(kernel.tags.get(tag.name, tag.default) for tag in tags)
     hw = P1AM()
     hw.slot(1, "P1-08SIM")
-    result = generate_circuitpy(prog, hw, target_scan_ms=10.0, runstop=None)
-    namespace = _run_single_scan_source(result.code, monkeypatch, _StubBase(), scans=scans)
+    split = engine == "circuitpy_rt"
+    result = generate_circuitpy(prog, hw, target_scan_ms=10.0, runstop=None, force_runtime=split)
+    namespace = _run_single_scan_source(
+        result.code, monkeypatch, _StubBase(), runtime_source=result.runtime
+    )
     ctx = _context_for_program(prog, hw)
-    return tuple(namespace[ctx.symbol_for_tag(tag)] for tag in tags)
+    # A block slot's symbol is an item of the block's list, such as ``_b_DS[0]``.
+    return tuple(eval(ctx.symbol_for_tag(tag), namespace) for tag in tags)
 
 
 def _refusal(build: Any) -> str:
@@ -134,3 +161,84 @@ def test_an_immediate_forloop_count_is_refused() -> None:
 )
 def test_a_send_or_receive_status_that_is_not_one_tag_is_refused(build, message) -> None:
     assert _refusal(build) == message
+
+
+# Form 3: a range with a pointer that is outside its block, or whose start is past its
+# end.  Each of the six instructions sets SC44 and writes nothing.  A rung that is off
+# reads no range and raises nothing.
+
+_PTR = ds[50]
+_CLOCK = c[91]
+_DONE = c[200]
+
+# Each form, and the cells that it would write.
+_BAD_RANGE_FORMS = {
+    "blockcopy": (lambda r: blockcopy(r(ds), ds.select(11, 12)), (ds[11],)),
+    "fill": (lambda r: fill(3, r(ds)), (ds[1],)),
+    "pack_bits": (lambda r: pack_bits(r(c), dh[2]), (dh[2],)),
+    "unpack_to_bits": (lambda r: unpack_to_bits(dh[1], r(c)), (c[1], c[2])),
+    "shift": (lambda r: shift(r(c)).clock(_CLOCK).reset(c[92]), (c[1], c[2])),
+    "search": (lambda r: search(r(ds) == 7, result=ds[60], found=c[101]), (ds[60], c[101])),
+}
+
+_BAD_RANGES = {
+    "end-below-block": (lambda b: b.select(1, _PTR), 0),
+    "start-below-block": (lambda b: b.select(_PTR, 5), 0),
+    "start-past-end": (lambda b: b.select(_PTR, 5), 9),
+    "end-past-block": (lambda b: b.select(1, _PTR), 9999),
+}
+
+def _bad_range_program(form: str, bad_range: str, rung_on: bool) -> Program:
+    """Return a program whose second rung runs *form* over *bad_range*."""
+    select, pointer = _BAD_RANGES[bad_range]
+    with Program(strict=False) as prog:
+        with rung():
+            copy(pointer, _PTR)
+            copy(7, ds[1])
+            copy(5, dh[1])
+            out(c[1])
+            out(c[2])
+            out(_CLOCK)
+            out(c[95])
+        with rung(c[95] if rung_on else c[96]):
+            _BAD_RANGE_FORMS[form][0](select)
+        with rung():
+            out(_DONE)
+    return prog
+
+
+def _after_first_scan(form: str, bad_range: str, rung_on: bool, engine: str, monkeypatch):
+    """Return SC44, the last rung's coil and the cells that *form* would write."""
+    prog = _bad_range_program(form, bad_range, rung_on)
+    watched = (system.fault.address_error, _DONE, *_BAD_RANGE_FORMS[form][1])
+    return _first_scan(prog, engine, watched, monkeypatch)
+
+
+# Before the form runs, the first rung leaves C1 and C2 on, DS1 at 7 and the rest at 0.
+_UNWRITTEN = {
+    "blockcopy": (0,),
+    "fill": (7,),
+    "pack_bits": (0,),
+    "unpack_to_bits": (True, True),
+    "shift": (True, True),
+    "search": (0, False),
+}
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+@pytest.mark.parametrize("bad_range", list(_BAD_RANGES))
+@pytest.mark.parametrize("form", list(_BAD_RANGE_FORMS))
+def test_a_bad_pointer_range_sets_sc44_and_writes_nothing(form, bad_range, engine, monkeypatch):
+    after = _after_first_scan(form, bad_range, True, engine, monkeypatch)
+    assert after == (True, True, *_UNWRITTEN[form])
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+@pytest.mark.parametrize("bad_range", list(_BAD_RANGES))
+@pytest.mark.parametrize("form", list(_BAD_RANGE_FORMS))
+def test_a_bad_pointer_range_on_a_rung_that_is_off_raises_nothing(
+    form, bad_range, engine, monkeypatch
+):
+    after = _after_first_scan(form, bad_range, False, engine, monkeypatch)
+    # A shift acts on its clock's rising edge with its rung off too.
+    assert after == (form == "shift", True, *_UNWRITTEN[form])

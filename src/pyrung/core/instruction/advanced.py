@@ -380,19 +380,28 @@ class ShiftInstruction(Instruction):
             raise ValueError("shift requires a clock condition")
         if self.reset_condition is None:
             raise ValueError("shift requires a reset condition")
+        if isinstance(self.bit_range, PointerRangeArg):
+            # A range out of its block sets SC44.  The analyses (PDG, static facts) see
+            # the flag written where it can be.
+            self._fault_writes = ("fault.address_error",)
 
-    def _resolve_tags(self, ctx: ScanContext) -> list[Tag]:
+    def _resolve_tags(self, ctx: ScanContext) -> list[Tag] | None:
+        """Return the tags that the range holds on this scan.
+
+        Return None for a range with pointers that is outside its block, or whose start
+        is past its end.
+        """
         bit_range = self.bit_range
         match bit_range:
             case RangeArg(span=span):
-                tags = span.tags()
+                return span.tags()
             case PointerRangeArg(span=span):
-                tags = span.resolve_ctx(ctx).tags()
+                try:
+                    return span.resolve_ctx(ctx).tags()
+                except IndexError:
+                    return None
             case _:
                 assert_never(bit_range)
-        if not tags:
-            raise ValueError("shift bit_range resolved to an empty range")
-        return tags
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         tags = self._resolve_tags(ctx)
@@ -402,8 +411,16 @@ class ShiftInstruction(Instruction):
         clock_prev = bool(ctx.get_memory(self.memory_key("_shift_prev_clock"), False))
         reset_active = bool(self.reset_condition.evaluate(condition_view))
         rising_edge = clock_curr and not clock_prev
+        ctx.set_memory(self.memory_key("_shift_prev_clock"), clock_curr)
 
-        if rising_edge:
+        if not (rising_edge or reset_active):
+            return
+        if tags is None:
+            # A shift or a reset into a bad range writes nothing, as fill() does.
+            _set_fault_address_error(ctx)
+            return
+        # A range in a sparse block's gap holds no tags, so there is nothing to shift.
+        if rising_edge and tags:
             prev_values = [bool(ctx.get_tag(tag.name, tag.default)) for tag in tags]
             updates = {tags[0].name: bool(enabled)}
             for idx, tag in enumerate(tags[1:], start=1):
@@ -412,8 +429,6 @@ class ShiftInstruction(Instruction):
 
         if reset_active:
             ctx.set_tags({tag.name: False for tag in tags})
-
-        ctx.set_memory(self.memory_key("_shift_prev_clock"), clock_curr)
 
     def has_pins(self) -> bool:
         return True

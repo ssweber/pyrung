@@ -429,8 +429,6 @@ def _compile_shift_instruction(
         bit_range, ctx, stem=f"{stem}_rng", include_addresses=False
     )
     static_len = _static_range_length(bit_range)
-    if static_len == 0:
-        raise ValueError("shift bit_range resolved to an empty range")
     shift_len_expr = str(static_len) if static_len is not None else f"len({range_indices})"
     clock_expr = _get_condition_snapshot(instr, "clock_condition", ctx) or compile_condition(
         instr.clock_condition, ctx
@@ -438,39 +436,35 @@ def _compile_shift_instruction(
     reset_expr = _get_condition_snapshot(instr, "reset_condition", ctx) or compile_condition(
         instr.reset_condition, ctx
     )
-    # A dynamic window wholly in a sparse block's gap is refused every scan, clock or not.
-    empty_check = (
-        [
-            f"if not {range_indices}:",
-            '    raise ValueError("shift bit_range resolved to an empty range")',
+    # The shift reads its range only when it shifts or resets.  A range with pointers
+    # outside its block sets the address-error flag in the window helper, and the shift
+    # writes nothing.  A range in a sparse block's gap holds no tags and shifts nothing.
+    writes: list[str] = []
+    if static_len != 0:
+        shift_test = "_rising_edge" if static_len is not None else f"_rising_edge and {range_indices}"
+        writes = [
+            *range_setup,
+            f"if {shift_test}:",
+            f"    _prev_values = [{emit_truth(_range_item_read_expr(bit_range, range_symbol, '_idx', ctx))} for _idx in {range_indices}]",
+            f"    {_range_item_write_expr(range_symbol, f'{range_indices}[0]', f'bool({enabled_expr})')}",
+            f"    for _pos in range(1, {shift_len_expr}):",
+            f"        {_range_item_write_expr(range_symbol, f'{range_indices}[_pos]', '_prev_values[_pos - 1]')}",
+            "if _reset_now:",
+            f"    for _idx in {range_indices}:",
+            f"        {_range_item_write_expr(range_symbol, '_idx', 'False')}",
+            *_compile_range_flush(bit_range, range_symbol, ctx),
         ]
-        if static_len is None
-        else []
-    )
+        if static_len is None:
+            writes = ["try:", *_indent_body(writes, 4), "except IndexError:", "    pass"]
     lines = [
-        *range_setup,
-        *empty_check,
         f"_clock_curr = {clock_expr}",
         f"_clock_prev = {emit_prev(key)}",
         "_rising_edge = _clock_curr and not _clock_prev",
-        "if _rising_edge:",
-        f"    _prev_values = [{emit_truth(_range_item_read_expr(bit_range, range_symbol, '_idx', ctx))} for _idx in {range_indices}]",
-        f"    {_range_item_write_expr(range_symbol, f'{range_indices}[0]', f'bool({enabled_expr})')}",
-        f"    for _pos in range(1, {shift_len_expr}):",
-        f"        {_range_item_write_expr(range_symbol, f'{range_indices}[_pos]', '_prev_values[_pos - 1]')}",
-        f"if {reset_expr}:",
-        f"    for _idx in {range_indices}:",
-        f"        {_range_item_write_expr(range_symbol, '_idx', 'False')}",
+        f"_reset_now = bool({reset_expr})",
         emit_mem_set(key, "_clock_curr"),
     ]
-    range_flush = _compile_range_flush(bit_range, range_symbol, ctx)
-    if range_flush:
-        lines.extend(
-            [
-                f"if _rising_edge or bool({reset_expr}):",
-                *_indent_body(range_flush, 4),
-            ]
-        )
+    if writes:
+        lines.extend(["if _rising_edge or _reset_now:", *_indent_body(writes, 4)])
     return [" " * indent + line for line in lines]
 
 

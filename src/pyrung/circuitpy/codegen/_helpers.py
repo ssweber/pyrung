@@ -611,8 +611,8 @@ def _render_index_helpers(
     which ``_cond_elem`` reads as the type's zero.
 
     ``_window_addrs_*`` (the bounds of a dynamic window): the flag and a raise when
-    a bound is outside the block, past it too; otherwise the window's addresses,
-    without the gaps of a sparse block.
+    a bound is outside the block, past it too, or when the start is past the end;
+    otherwise the window's addresses, without the gaps of a sparse block.
 
     ``_cond_index_*`` (a rung condition): -1 anywhere outside the block, no flag.
     """
@@ -646,7 +646,7 @@ def _render_index_helpers(
         lines.append(f"def {ctx.window_addrs_helper_name(binding.block_id)}(lo, hi):")
         if fault_global is not None:
             lines.append(f"    global {fault_global}")
-        lines.append(f"    if lo < {binding.start} or hi > {binding.end}:")
+        lines.append(f"    if lo < {binding.start} or hi > {binding.end} or lo > hi:")
         lines.extend(fault_line)
         lines.append(
             f'        raise IndexError(f"Window {{lo}}..{{hi}} out of range for '

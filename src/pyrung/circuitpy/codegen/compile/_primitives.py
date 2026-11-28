@@ -1303,8 +1303,6 @@ def _compile_range_setup(
     lines = [
         f"{start_var} = int({start_expr})",
         f"{end_var} = int({end_expr})",
-        f"if {start_var} > {end_var}:",
-        '    raise ValueError("Indirect range start must be <= end")',
         f"{indices_var} = []",
     ]
     if include_addresses:

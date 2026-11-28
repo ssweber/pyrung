@@ -252,8 +252,8 @@ class TestShiftInstruction:
                 with pytest.raises(TypeError, match="of Int tags as bit_range"):
                     shift(DS.select(1, 3)).clock(Clock).reset(Reset)
 
-    def test_indirect_reversed_bounds_raises(self):
-        """Indirect resolved range with start > end is invalid."""
+    def test_indirect_reversed_bounds_sets_sc44_and_writes_nothing(self):
+        """A start past the end is an address error, as it is for fill()."""
         Data = Bool("Data")
         Clock = Bool("Clock")
         Reset = Bool("Reset")
@@ -266,13 +266,14 @@ class TestShiftInstruction:
                 shift(C.select(Start, End)).clock(Clock).reset(Reset)
 
         state = SystemState().with_tags(
-            {"Data": True, "Clock": False, "Reset": False, "Start": 8, "End": 2}
+            {"Data": True, "Clock": True, "Reset": False, "Start": 8, "End": 2}
         )
-        with pytest.raises(ValueError, match="must be <="):
-            evaluate_program(logic, state)
+        new_state = evaluate_program(logic, state)
+        assert new_state.tags["fault.address_error"] is True
+        assert new_state.tags.get("C2", False) is False
 
-    def test_indirect_empty_resolved_range_raises(self):
-        """Indirect resolved sparse range with no valid addresses is invalid."""
+    def test_indirect_range_in_a_gap_shifts_nothing(self):
+        """A sparse block's gap holds no tags, so the shift writes nothing and sets no flag."""
         Data = Bool("Data")
         Clock = Bool("Clock")
         Reset = Bool("Reset")
@@ -285,10 +286,11 @@ class TestShiftInstruction:
                 shift(X.select(Start, End)).clock(Clock).reset(Reset)
 
         state = SystemState().with_tags(
-            {"Data": True, "Clock": False, "Reset": False, "Start": 17, "End": 20}
+            {"Data": True, "Clock": True, "Reset": False, "Start": 17, "End": 20}
         )
-        with pytest.raises(ValueError, match="empty range"):
-            evaluate_program(logic, state)
+        new_state = evaluate_program(logic, state)
+        assert new_state.tags.get("fault.address_error", False) is False
+        assert new_state.tags.get("X21", False) is False
 
 
 class TestShiftBuilder:
