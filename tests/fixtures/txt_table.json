@@ -2,1546 +2,2059 @@
  "source": [
   "A CLICK C2-03CPU on firmware 4.00 was observed for each of the 256 bytes of a TXT.",
   "'character' is the character that CLICK's project database holds for the byte, and the character that a nickname CSV cell holds in cp1252.",
-  "For 01h..08h, 0Bh, 0Ch and 0Eh..1Fh, the database holds no character, and 'character' is the control character with the byte's code.",
-  "'import' is CLICK's answer to a nickname CSV import that sets the character as a TXT initial value. 00h was not written, because a CSV cell cannot hold NUL.",
-  "'initial value loads' is the byte that the PLC held after a write of that project."
+  "'cell' is the form of the Initial Value cell that the reading imported, which is empty, quoted or bare. pyrung's nickname CSV writes each byte that CLICK can take in the same form.",
+  "'loads' is the byte that the PLC held after a write of a project with that initial value. It is null when CLICK cannot take the byte.",
+  "'refused' says why CLICK cannot take the byte. Its nickname import drops the row, or CLICK cannot open the project after the import.",
+  "'reading' names the CLICK rounds that observed the row. No round imported 00h. 00h is the TXT's blank, which pyrung writes as an empty cell."
  ],
  "rows": [
   {
    "byte": "00",
    "character": "U+0000",
-   "import": "not written",
-   "initial value loads": null
+   "cell": "empty",
+   "loads": "00",
+   "refused": null,
+   "reading": "blank, written as an empty cell"
   },
   {
    "byte": "01",
    "character": "U+0001",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "01",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "02",
    "character": "U+0002",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "02",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "03",
    "character": "U+0003",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "03",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "04",
    "character": "U+0004",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "04",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "05",
    "character": "U+0005",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "05",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "06",
    "character": "U+0006",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "06",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "07",
    "character": "U+0007",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "07",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "08",
    "character": "U+0008",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "08",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "09",
    "character": "U+0009",
-   "import": "accepted",
-   "initial value loads": "09"
+   "cell": "quoted",
+   "loads": "09",
+   "refused": null,
+   "reading": "b29, b33"
   },
   {
    "byte": "0A",
    "character": "U+000A",
-   "import": "refused",
-   "initial value loads": null
+   "cell": "quoted",
+   "loads": null,
+   "refused": "the import drops the row",
+   "reading": "b29"
   },
   {
    "byte": "0B",
    "character": "U+000B",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "0B",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "0C",
    "character": "U+000C",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "0C",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "0D",
    "character": "U+000D",
-   "import": "refused",
-   "initial value loads": null
+   "cell": "quoted",
+   "loads": null,
+   "refused": "the import drops the row",
+   "reading": "b29"
   },
   {
    "byte": "0E",
    "character": "U+000E",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "0E",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "0F",
    "character": "U+000F",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "0F",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "10",
    "character": "U+0010",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "10",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "11",
    "character": "U+0011",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "11",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "12",
    "character": "U+0012",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "12",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "13",
    "character": "U+0013",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "13",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "14",
    "character": "U+0014",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "14",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "15",
    "character": "U+0015",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "15",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "16",
    "character": "U+0016",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "16",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "17",
    "character": "U+0017",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "17",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "18",
    "character": "U+0018",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "18",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "19",
    "character": "U+0019",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "19",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "1A",
    "character": "U+001A",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": null,
+   "refused": "the project does not open",
+   "reading": "b32, b33"
   },
   {
    "byte": "1B",
    "character": "U+001B",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "1B",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "1C",
    "character": "U+001C",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "1C",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "1D",
    "character": "U+001D",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "1D",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "1E",
    "character": "U+001E",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "1E",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "1F",
    "character": "U+001F",
-   "import": "accepted",
-   "initial value loads": "00"
+   "cell": "quoted",
+   "loads": "1F",
+   "refused": null,
+   "reading": "b33"
   },
   {
    "byte": "20",
    "character": "U+0020",
-   "import": "accepted",
-   "initial value loads": "20"
+   "cell": "quoted",
+   "loads": "20",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "21",
    "character": "U+0021",
-   "import": "accepted",
-   "initial value loads": "21"
+   "cell": "bare",
+   "loads": "21",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "22",
    "character": "U+0022",
-   "import": "accepted",
-   "initial value loads": "22"
+   "cell": "quoted",
+   "loads": "22",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "23",
    "character": "U+0023",
-   "import": "accepted",
-   "initial value loads": "23"
+   "cell": "bare",
+   "loads": "23",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "24",
    "character": "U+0024",
-   "import": "accepted",
-   "initial value loads": "24"
+   "cell": "bare",
+   "loads": "24",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "25",
    "character": "U+0025",
-   "import": "accepted",
-   "initial value loads": "25"
+   "cell": "bare",
+   "loads": "25",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "26",
    "character": "U+0026",
-   "import": "accepted",
-   "initial value loads": "26"
+   "cell": "bare",
+   "loads": "26",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "27",
    "character": "U+0027",
-   "import": "accepted",
-   "initial value loads": "27"
+   "cell": "bare",
+   "loads": "27",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "28",
    "character": "U+0028",
-   "import": "accepted",
-   "initial value loads": "28"
+   "cell": "bare",
+   "loads": "28",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "29",
    "character": "U+0029",
-   "import": "accepted",
-   "initial value loads": "29"
+   "cell": "bare",
+   "loads": "29",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2A",
    "character": "U+002A",
-   "import": "accepted",
-   "initial value loads": "2A"
+   "cell": "bare",
+   "loads": "2A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2B",
    "character": "U+002B",
-   "import": "accepted",
-   "initial value loads": "2B"
+   "cell": "bare",
+   "loads": "2B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2C",
    "character": "U+002C",
-   "import": "accepted",
-   "initial value loads": "2C"
+   "cell": "quoted",
+   "loads": "2C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2D",
    "character": "U+002D",
-   "import": "accepted",
-   "initial value loads": "2D"
+   "cell": "bare",
+   "loads": "2D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2E",
    "character": "U+002E",
-   "import": "accepted",
-   "initial value loads": "2E"
+   "cell": "bare",
+   "loads": "2E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "2F",
    "character": "U+002F",
-   "import": "accepted",
-   "initial value loads": "2F"
+   "cell": "bare",
+   "loads": "2F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "30",
    "character": "U+0030",
-   "import": "accepted",
-   "initial value loads": "30"
+   "cell": "bare",
+   "loads": "30",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "31",
    "character": "U+0031",
-   "import": "accepted",
-   "initial value loads": "31"
+   "cell": "bare",
+   "loads": "31",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "32",
    "character": "U+0032",
-   "import": "accepted",
-   "initial value loads": "32"
+   "cell": "bare",
+   "loads": "32",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "33",
    "character": "U+0033",
-   "import": "accepted",
-   "initial value loads": "33"
+   "cell": "bare",
+   "loads": "33",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "34",
    "character": "U+0034",
-   "import": "accepted",
-   "initial value loads": "34"
+   "cell": "bare",
+   "loads": "34",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "35",
    "character": "U+0035",
-   "import": "accepted",
-   "initial value loads": "35"
+   "cell": "bare",
+   "loads": "35",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "36",
    "character": "U+0036",
-   "import": "accepted",
-   "initial value loads": "36"
+   "cell": "bare",
+   "loads": "36",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "37",
    "character": "U+0037",
-   "import": "accepted",
-   "initial value loads": "37"
+   "cell": "bare",
+   "loads": "37",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "38",
    "character": "U+0038",
-   "import": "accepted",
-   "initial value loads": "38"
+   "cell": "bare",
+   "loads": "38",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "39",
    "character": "U+0039",
-   "import": "accepted",
-   "initial value loads": "39"
+   "cell": "bare",
+   "loads": "39",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3A",
    "character": "U+003A",
-   "import": "accepted",
-   "initial value loads": "3A"
+   "cell": "bare",
+   "loads": "3A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3B",
    "character": "U+003B",
-   "import": "accepted",
-   "initial value loads": "3B"
+   "cell": "bare",
+   "loads": "3B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3C",
    "character": "U+003C",
-   "import": "accepted",
-   "initial value loads": "3C"
+   "cell": "bare",
+   "loads": "3C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3D",
    "character": "U+003D",
-   "import": "accepted",
-   "initial value loads": "3D"
+   "cell": "bare",
+   "loads": "3D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3E",
    "character": "U+003E",
-   "import": "accepted",
-   "initial value loads": "3E"
+   "cell": "bare",
+   "loads": "3E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "3F",
    "character": "U+003F",
-   "import": "accepted",
-   "initial value loads": "3F"
+   "cell": "bare",
+   "loads": "3F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "40",
    "character": "U+0040",
-   "import": "accepted",
-   "initial value loads": "40"
+   "cell": "bare",
+   "loads": "40",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "41",
    "character": "U+0041",
-   "import": "accepted",
-   "initial value loads": "41"
+   "cell": "bare",
+   "loads": "41",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "42",
    "character": "U+0042",
-   "import": "accepted",
-   "initial value loads": "42"
+   "cell": "bare",
+   "loads": "42",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "43",
    "character": "U+0043",
-   "import": "accepted",
-   "initial value loads": "43"
+   "cell": "bare",
+   "loads": "43",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "44",
    "character": "U+0044",
-   "import": "accepted",
-   "initial value loads": "44"
+   "cell": "bare",
+   "loads": "44",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "45",
    "character": "U+0045",
-   "import": "accepted",
-   "initial value loads": "45"
+   "cell": "bare",
+   "loads": "45",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "46",
    "character": "U+0046",
-   "import": "accepted",
-   "initial value loads": "46"
+   "cell": "bare",
+   "loads": "46",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "47",
    "character": "U+0047",
-   "import": "accepted",
-   "initial value loads": "47"
+   "cell": "bare",
+   "loads": "47",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "48",
    "character": "U+0048",
-   "import": "accepted",
-   "initial value loads": "48"
+   "cell": "bare",
+   "loads": "48",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "49",
    "character": "U+0049",
-   "import": "accepted",
-   "initial value loads": "49"
+   "cell": "bare",
+   "loads": "49",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4A",
    "character": "U+004A",
-   "import": "accepted",
-   "initial value loads": "4A"
+   "cell": "bare",
+   "loads": "4A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4B",
    "character": "U+004B",
-   "import": "accepted",
-   "initial value loads": "4B"
+   "cell": "bare",
+   "loads": "4B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4C",
    "character": "U+004C",
-   "import": "accepted",
-   "initial value loads": "4C"
+   "cell": "bare",
+   "loads": "4C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4D",
    "character": "U+004D",
-   "import": "accepted",
-   "initial value loads": "4D"
+   "cell": "bare",
+   "loads": "4D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4E",
    "character": "U+004E",
-   "import": "accepted",
-   "initial value loads": "4E"
+   "cell": "bare",
+   "loads": "4E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "4F",
    "character": "U+004F",
-   "import": "accepted",
-   "initial value loads": "4F"
+   "cell": "bare",
+   "loads": "4F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "50",
    "character": "U+0050",
-   "import": "accepted",
-   "initial value loads": "50"
+   "cell": "bare",
+   "loads": "50",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "51",
    "character": "U+0051",
-   "import": "accepted",
-   "initial value loads": "51"
+   "cell": "bare",
+   "loads": "51",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "52",
    "character": "U+0052",
-   "import": "accepted",
-   "initial value loads": "52"
+   "cell": "bare",
+   "loads": "52",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "53",
    "character": "U+0053",
-   "import": "accepted",
-   "initial value loads": "53"
+   "cell": "bare",
+   "loads": "53",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "54",
    "character": "U+0054",
-   "import": "accepted",
-   "initial value loads": "54"
+   "cell": "bare",
+   "loads": "54",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "55",
    "character": "U+0055",
-   "import": "accepted",
-   "initial value loads": "55"
+   "cell": "bare",
+   "loads": "55",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "56",
    "character": "U+0056",
-   "import": "accepted",
-   "initial value loads": "56"
+   "cell": "bare",
+   "loads": "56",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "57",
    "character": "U+0057",
-   "import": "accepted",
-   "initial value loads": "57"
+   "cell": "bare",
+   "loads": "57",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "58",
    "character": "U+0058",
-   "import": "accepted",
-   "initial value loads": "58"
+   "cell": "bare",
+   "loads": "58",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "59",
    "character": "U+0059",
-   "import": "accepted",
-   "initial value loads": "59"
+   "cell": "bare",
+   "loads": "59",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5A",
    "character": "U+005A",
-   "import": "accepted",
-   "initial value loads": "5A"
+   "cell": "bare",
+   "loads": "5A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5B",
    "character": "U+005B",
-   "import": "accepted",
-   "initial value loads": "5B"
+   "cell": "bare",
+   "loads": "5B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5C",
    "character": "U+005C",
-   "import": "accepted",
-   "initial value loads": "5C"
+   "cell": "bare",
+   "loads": "5C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5D",
    "character": "U+005D",
-   "import": "accepted",
-   "initial value loads": "5D"
+   "cell": "bare",
+   "loads": "5D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5E",
    "character": "U+005E",
-   "import": "accepted",
-   "initial value loads": "5E"
+   "cell": "bare",
+   "loads": "5E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "5F",
    "character": "U+005F",
-   "import": "accepted",
-   "initial value loads": "5F"
+   "cell": "bare",
+   "loads": "5F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "60",
    "character": "U+0060",
-   "import": "accepted",
-   "initial value loads": "60"
+   "cell": "bare",
+   "loads": "60",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "61",
    "character": "U+0061",
-   "import": "accepted",
-   "initial value loads": "61"
+   "cell": "bare",
+   "loads": "61",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "62",
    "character": "U+0062",
-   "import": "accepted",
-   "initial value loads": "62"
+   "cell": "bare",
+   "loads": "62",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "63",
    "character": "U+0063",
-   "import": "accepted",
-   "initial value loads": "63"
+   "cell": "bare",
+   "loads": "63",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "64",
    "character": "U+0064",
-   "import": "accepted",
-   "initial value loads": "64"
+   "cell": "bare",
+   "loads": "64",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "65",
    "character": "U+0065",
-   "import": "accepted",
-   "initial value loads": "65"
+   "cell": "bare",
+   "loads": "65",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "66",
    "character": "U+0066",
-   "import": "accepted",
-   "initial value loads": "66"
+   "cell": "bare",
+   "loads": "66",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "67",
    "character": "U+0067",
-   "import": "accepted",
-   "initial value loads": "67"
+   "cell": "bare",
+   "loads": "67",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "68",
    "character": "U+0068",
-   "import": "accepted",
-   "initial value loads": "68"
+   "cell": "bare",
+   "loads": "68",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "69",
    "character": "U+0069",
-   "import": "accepted",
-   "initial value loads": "69"
+   "cell": "bare",
+   "loads": "69",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6A",
    "character": "U+006A",
-   "import": "accepted",
-   "initial value loads": "6A"
+   "cell": "bare",
+   "loads": "6A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6B",
    "character": "U+006B",
-   "import": "accepted",
-   "initial value loads": "6B"
+   "cell": "bare",
+   "loads": "6B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6C",
    "character": "U+006C",
-   "import": "accepted",
-   "initial value loads": "6C"
+   "cell": "bare",
+   "loads": "6C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6D",
    "character": "U+006D",
-   "import": "accepted",
-   "initial value loads": "6D"
+   "cell": "bare",
+   "loads": "6D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6E",
    "character": "U+006E",
-   "import": "accepted",
-   "initial value loads": "6E"
+   "cell": "bare",
+   "loads": "6E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "6F",
    "character": "U+006F",
-   "import": "accepted",
-   "initial value loads": "6F"
+   "cell": "bare",
+   "loads": "6F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "70",
    "character": "U+0070",
-   "import": "accepted",
-   "initial value loads": "70"
+   "cell": "bare",
+   "loads": "70",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "71",
    "character": "U+0071",
-   "import": "accepted",
-   "initial value loads": "71"
+   "cell": "bare",
+   "loads": "71",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "72",
    "character": "U+0072",
-   "import": "accepted",
-   "initial value loads": "72"
+   "cell": "bare",
+   "loads": "72",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "73",
    "character": "U+0073",
-   "import": "accepted",
-   "initial value loads": "73"
+   "cell": "bare",
+   "loads": "73",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "74",
    "character": "U+0074",
-   "import": "accepted",
-   "initial value loads": "74"
+   "cell": "bare",
+   "loads": "74",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "75",
    "character": "U+0075",
-   "import": "accepted",
-   "initial value loads": "75"
+   "cell": "bare",
+   "loads": "75",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "76",
    "character": "U+0076",
-   "import": "accepted",
-   "initial value loads": "76"
+   "cell": "bare",
+   "loads": "76",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "77",
    "character": "U+0077",
-   "import": "accepted",
-   "initial value loads": "77"
+   "cell": "bare",
+   "loads": "77",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "78",
    "character": "U+0078",
-   "import": "accepted",
-   "initial value loads": "78"
+   "cell": "bare",
+   "loads": "78",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "79",
    "character": "U+0079",
-   "import": "accepted",
-   "initial value loads": "79"
+   "cell": "bare",
+   "loads": "79",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7A",
    "character": "U+007A",
-   "import": "accepted",
-   "initial value loads": "7A"
+   "cell": "bare",
+   "loads": "7A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7B",
    "character": "U+007B",
-   "import": "accepted",
-   "initial value loads": "7B"
+   "cell": "bare",
+   "loads": "7B",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7C",
    "character": "U+007C",
-   "import": "accepted",
-   "initial value loads": "7C"
+   "cell": "bare",
+   "loads": "7C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7D",
    "character": "U+007D",
-   "import": "accepted",
-   "initial value loads": "7D"
+   "cell": "bare",
+   "loads": "7D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7E",
    "character": "U+007E",
-   "import": "accepted",
-   "initial value loads": "7E"
+   "cell": "bare",
+   "loads": "7E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "7F",
    "character": "U+007F",
-   "import": "accepted",
-   "initial value loads": "7F"
+   "cell": "bare",
+   "loads": "7F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "80",
    "character": "U+20AC",
-   "import": "accepted",
-   "initial value loads": "AC"
+   "cell": "bare",
+   "loads": "AC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "81",
    "character": "U+0081",
-   "import": "accepted",
-   "initial value loads": "81"
+   "cell": "bare",
+   "loads": "81",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "82",
    "character": "U+201A",
-   "import": "accepted",
-   "initial value loads": "1A"
+   "cell": "bare",
+   "loads": "1A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "83",
    "character": "U+0192",
-   "import": "accepted",
-   "initial value loads": "92"
+   "cell": "bare",
+   "loads": "92",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "84",
    "character": "U+201E",
-   "import": "accepted",
-   "initial value loads": "1E"
+   "cell": "bare",
+   "loads": "1E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "85",
    "character": "U+2026",
-   "import": "accepted",
-   "initial value loads": "26"
+   "cell": "bare",
+   "loads": "26",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "86",
    "character": "U+2020",
-   "import": "accepted",
-   "initial value loads": "20"
+   "cell": "bare",
+   "loads": "20",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "87",
    "character": "U+2021",
-   "import": "accepted",
-   "initial value loads": "21"
+   "cell": "bare",
+   "loads": "21",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "88",
    "character": "U+02C6",
-   "import": "accepted",
-   "initial value loads": "C6"
+   "cell": "bare",
+   "loads": "C6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "89",
    "character": "U+2030",
-   "import": "accepted",
-   "initial value loads": "30"
+   "cell": "bare",
+   "loads": "30",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8A",
    "character": "U+0160",
-   "import": "accepted",
-   "initial value loads": "60"
+   "cell": "bare",
+   "loads": "60",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8B",
    "character": "U+2039",
-   "import": "accepted",
-   "initial value loads": "39"
+   "cell": "bare",
+   "loads": "39",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8C",
    "character": "U+0152",
-   "import": "accepted",
-   "initial value loads": "52"
+   "cell": "bare",
+   "loads": "52",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8D",
    "character": "U+008D",
-   "import": "accepted",
-   "initial value loads": "8D"
+   "cell": "bare",
+   "loads": "8D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8E",
    "character": "U+017D",
-   "import": "accepted",
-   "initial value loads": "7D"
+   "cell": "bare",
+   "loads": "7D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "8F",
    "character": "U+008F",
-   "import": "accepted",
-   "initial value loads": "8F"
+   "cell": "bare",
+   "loads": "8F",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "90",
    "character": "U+0090",
-   "import": "accepted",
-   "initial value loads": "90"
+   "cell": "bare",
+   "loads": "90",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "91",
    "character": "U+2018",
-   "import": "accepted",
-   "initial value loads": "18"
+   "cell": "bare",
+   "loads": "18",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "92",
    "character": "U+2019",
-   "import": "accepted",
-   "initial value loads": "19"
+   "cell": "bare",
+   "loads": "19",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "93",
    "character": "U+201C",
-   "import": "accepted",
-   "initial value loads": "1C"
+   "cell": "bare",
+   "loads": "1C",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "94",
    "character": "U+201D",
-   "import": "accepted",
-   "initial value loads": "1D"
+   "cell": "bare",
+   "loads": "1D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "95",
    "character": "U+2022",
-   "import": "accepted",
-   "initial value loads": "22"
+   "cell": "bare",
+   "loads": "22",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "96",
    "character": "U+2013",
-   "import": "accepted",
-   "initial value loads": "13"
+   "cell": "bare",
+   "loads": "13",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "97",
    "character": "U+2014",
-   "import": "accepted",
-   "initial value loads": "14"
+   "cell": "bare",
+   "loads": "14",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "98",
    "character": "U+02DC",
-   "import": "accepted",
-   "initial value loads": "DC"
+   "cell": "bare",
+   "loads": "DC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "99",
    "character": "U+2122",
-   "import": "accepted",
-   "initial value loads": "22"
+   "cell": "bare",
+   "loads": "22",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9A",
    "character": "U+0161",
-   "import": "accepted",
-   "initial value loads": "61"
+   "cell": "bare",
+   "loads": "61",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9B",
    "character": "U+203A",
-   "import": "accepted",
-   "initial value loads": "3A"
+   "cell": "bare",
+   "loads": "3A",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9C",
    "character": "U+0153",
-   "import": "accepted",
-   "initial value loads": "53"
+   "cell": "bare",
+   "loads": "53",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9D",
    "character": "U+009D",
-   "import": "accepted",
-   "initial value loads": "9D"
+   "cell": "bare",
+   "loads": "9D",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9E",
    "character": "U+017E",
-   "import": "accepted",
-   "initial value loads": "7E"
+   "cell": "bare",
+   "loads": "7E",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "9F",
    "character": "U+0178",
-   "import": "accepted",
-   "initial value loads": "78"
+   "cell": "bare",
+   "loads": "78",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A0",
    "character": "U+00A0",
-   "import": "accepted",
-   "initial value loads": "A0"
+   "cell": "bare",
+   "loads": "A0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A1",
    "character": "U+00A1",
-   "import": "accepted",
-   "initial value loads": "A1"
+   "cell": "bare",
+   "loads": "A1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A2",
    "character": "U+00A2",
-   "import": "accepted",
-   "initial value loads": "A2"
+   "cell": "bare",
+   "loads": "A2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A3",
    "character": "U+00A3",
-   "import": "accepted",
-   "initial value loads": "A3"
+   "cell": "bare",
+   "loads": "A3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A4",
    "character": "U+00A4",
-   "import": "accepted",
-   "initial value loads": "A4"
+   "cell": "bare",
+   "loads": "A4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A5",
    "character": "U+00A5",
-   "import": "accepted",
-   "initial value loads": "A5"
+   "cell": "bare",
+   "loads": "A5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A6",
    "character": "U+00A6",
-   "import": "accepted",
-   "initial value loads": "A6"
+   "cell": "bare",
+   "loads": "A6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A7",
    "character": "U+00A7",
-   "import": "accepted",
-   "initial value loads": "A7"
+   "cell": "bare",
+   "loads": "A7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A8",
    "character": "U+00A8",
-   "import": "accepted",
-   "initial value loads": "A8"
+   "cell": "bare",
+   "loads": "A8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "A9",
    "character": "U+00A9",
-   "import": "accepted",
-   "initial value loads": "A9"
+   "cell": "bare",
+   "loads": "A9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AA",
    "character": "U+00AA",
-   "import": "accepted",
-   "initial value loads": "AA"
+   "cell": "bare",
+   "loads": "AA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AB",
    "character": "U+00AB",
-   "import": "accepted",
-   "initial value loads": "AB"
+   "cell": "bare",
+   "loads": "AB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AC",
    "character": "U+00AC",
-   "import": "accepted",
-   "initial value loads": "AC"
+   "cell": "bare",
+   "loads": "AC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AD",
    "character": "U+00AD",
-   "import": "accepted",
-   "initial value loads": "AD"
+   "cell": "bare",
+   "loads": "AD",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AE",
    "character": "U+00AE",
-   "import": "accepted",
-   "initial value loads": "AE"
+   "cell": "bare",
+   "loads": "AE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "AF",
    "character": "U+00AF",
-   "import": "accepted",
-   "initial value loads": "AF"
+   "cell": "bare",
+   "loads": "AF",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B0",
    "character": "U+00B0",
-   "import": "accepted",
-   "initial value loads": "B0"
+   "cell": "bare",
+   "loads": "B0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B1",
    "character": "U+00B1",
-   "import": "accepted",
-   "initial value loads": "B1"
+   "cell": "bare",
+   "loads": "B1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B2",
    "character": "U+00B2",
-   "import": "accepted",
-   "initial value loads": "B2"
+   "cell": "bare",
+   "loads": "B2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B3",
    "character": "U+00B3",
-   "import": "accepted",
-   "initial value loads": "B3"
+   "cell": "bare",
+   "loads": "B3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B4",
    "character": "U+00B4",
-   "import": "accepted",
-   "initial value loads": "B4"
+   "cell": "bare",
+   "loads": "B4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B5",
    "character": "U+00B5",
-   "import": "accepted",
-   "initial value loads": "B5"
+   "cell": "bare",
+   "loads": "B5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B6",
    "character": "U+00B6",
-   "import": "accepted",
-   "initial value loads": "B6"
+   "cell": "bare",
+   "loads": "B6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B7",
    "character": "U+00B7",
-   "import": "accepted",
-   "initial value loads": "B7"
+   "cell": "bare",
+   "loads": "B7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B8",
    "character": "U+00B8",
-   "import": "accepted",
-   "initial value loads": "B8"
+   "cell": "bare",
+   "loads": "B8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "B9",
    "character": "U+00B9",
-   "import": "accepted",
-   "initial value loads": "B9"
+   "cell": "bare",
+   "loads": "B9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BA",
    "character": "U+00BA",
-   "import": "accepted",
-   "initial value loads": "BA"
+   "cell": "bare",
+   "loads": "BA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BB",
    "character": "U+00BB",
-   "import": "accepted",
-   "initial value loads": "BB"
+   "cell": "bare",
+   "loads": "BB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BC",
    "character": "U+00BC",
-   "import": "accepted",
-   "initial value loads": "BC"
+   "cell": "bare",
+   "loads": "BC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BD",
    "character": "U+00BD",
-   "import": "accepted",
-   "initial value loads": "BD"
+   "cell": "bare",
+   "loads": "BD",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BE",
    "character": "U+00BE",
-   "import": "accepted",
-   "initial value loads": "BE"
+   "cell": "bare",
+   "loads": "BE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "BF",
    "character": "U+00BF",
-   "import": "accepted",
-   "initial value loads": "BF"
+   "cell": "bare",
+   "loads": "BF",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C0",
    "character": "U+00C0",
-   "import": "accepted",
-   "initial value loads": "C0"
+   "cell": "bare",
+   "loads": "C0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C1",
    "character": "U+00C1",
-   "import": "accepted",
-   "initial value loads": "C1"
+   "cell": "bare",
+   "loads": "C1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C2",
    "character": "U+00C2",
-   "import": "accepted",
-   "initial value loads": "C2"
+   "cell": "bare",
+   "loads": "C2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C3",
    "character": "U+00C3",
-   "import": "accepted",
-   "initial value loads": "C3"
+   "cell": "bare",
+   "loads": "C3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C4",
    "character": "U+00C4",
-   "import": "accepted",
-   "initial value loads": "C4"
+   "cell": "bare",
+   "loads": "C4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C5",
    "character": "U+00C5",
-   "import": "accepted",
-   "initial value loads": "C5"
+   "cell": "bare",
+   "loads": "C5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C6",
    "character": "U+00C6",
-   "import": "accepted",
-   "initial value loads": "C6"
+   "cell": "bare",
+   "loads": "C6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C7",
    "character": "U+00C7",
-   "import": "accepted",
-   "initial value loads": "C7"
+   "cell": "bare",
+   "loads": "C7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C8",
    "character": "U+00C8",
-   "import": "accepted",
-   "initial value loads": "C8"
+   "cell": "bare",
+   "loads": "C8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "C9",
    "character": "U+00C9",
-   "import": "accepted",
-   "initial value loads": "C9"
+   "cell": "bare",
+   "loads": "C9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CA",
    "character": "U+00CA",
-   "import": "accepted",
-   "initial value loads": "CA"
+   "cell": "bare",
+   "loads": "CA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CB",
    "character": "U+00CB",
-   "import": "accepted",
-   "initial value loads": "CB"
+   "cell": "bare",
+   "loads": "CB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CC",
    "character": "U+00CC",
-   "import": "accepted",
-   "initial value loads": "CC"
+   "cell": "bare",
+   "loads": "CC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CD",
    "character": "U+00CD",
-   "import": "accepted",
-   "initial value loads": "CD"
+   "cell": "bare",
+   "loads": "CD",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CE",
    "character": "U+00CE",
-   "import": "accepted",
-   "initial value loads": "CE"
+   "cell": "bare",
+   "loads": "CE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "CF",
    "character": "U+00CF",
-   "import": "accepted",
-   "initial value loads": "CF"
+   "cell": "bare",
+   "loads": "CF",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D0",
    "character": "U+00D0",
-   "import": "accepted",
-   "initial value loads": "D0"
+   "cell": "bare",
+   "loads": "D0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D1",
    "character": "U+00D1",
-   "import": "accepted",
-   "initial value loads": "D1"
+   "cell": "bare",
+   "loads": "D1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D2",
    "character": "U+00D2",
-   "import": "accepted",
-   "initial value loads": "D2"
+   "cell": "bare",
+   "loads": "D2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D3",
    "character": "U+00D3",
-   "import": "accepted",
-   "initial value loads": "D3"
+   "cell": "bare",
+   "loads": "D3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D4",
    "character": "U+00D4",
-   "import": "accepted",
-   "initial value loads": "D4"
+   "cell": "bare",
+   "loads": "D4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D5",
    "character": "U+00D5",
-   "import": "accepted",
-   "initial value loads": "D5"
+   "cell": "bare",
+   "loads": "D5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D6",
    "character": "U+00D6",
-   "import": "accepted",
-   "initial value loads": "D6"
+   "cell": "bare",
+   "loads": "D6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D7",
    "character": "U+00D7",
-   "import": "accepted",
-   "initial value loads": "D7"
+   "cell": "bare",
+   "loads": "D7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D8",
    "character": "U+00D8",
-   "import": "accepted",
-   "initial value loads": "D8"
+   "cell": "bare",
+   "loads": "D8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "D9",
    "character": "U+00D9",
-   "import": "accepted",
-   "initial value loads": "D9"
+   "cell": "bare",
+   "loads": "D9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DA",
    "character": "U+00DA",
-   "import": "accepted",
-   "initial value loads": "DA"
+   "cell": "bare",
+   "loads": "DA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DB",
    "character": "U+00DB",
-   "import": "accepted",
-   "initial value loads": "DB"
+   "cell": "bare",
+   "loads": "DB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DC",
    "character": "U+00DC",
-   "import": "accepted",
-   "initial value loads": "DC"
+   "cell": "bare",
+   "loads": "DC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DD",
    "character": "U+00DD",
-   "import": "accepted",
-   "initial value loads": "DD"
+   "cell": "bare",
+   "loads": "DD",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DE",
    "character": "U+00DE",
-   "import": "accepted",
-   "initial value loads": "DE"
+   "cell": "bare",
+   "loads": "DE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "DF",
    "character": "U+00DF",
-   "import": "accepted",
-   "initial value loads": "DF"
+   "cell": "bare",
+   "loads": "DF",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E0",
    "character": "U+00E0",
-   "import": "accepted",
-   "initial value loads": "E0"
+   "cell": "bare",
+   "loads": "E0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E1",
    "character": "U+00E1",
-   "import": "accepted",
-   "initial value loads": "E1"
+   "cell": "bare",
+   "loads": "E1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E2",
    "character": "U+00E2",
-   "import": "accepted",
-   "initial value loads": "E2"
+   "cell": "bare",
+   "loads": "E2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E3",
    "character": "U+00E3",
-   "import": "accepted",
-   "initial value loads": "E3"
+   "cell": "bare",
+   "loads": "E3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E4",
    "character": "U+00E4",
-   "import": "accepted",
-   "initial value loads": "E4"
+   "cell": "bare",
+   "loads": "E4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E5",
    "character": "U+00E5",
-   "import": "accepted",
-   "initial value loads": "E5"
+   "cell": "bare",
+   "loads": "E5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E6",
    "character": "U+00E6",
-   "import": "accepted",
-   "initial value loads": "E6"
+   "cell": "bare",
+   "loads": "E6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E7",
    "character": "U+00E7",
-   "import": "accepted",
-   "initial value loads": "E7"
+   "cell": "bare",
+   "loads": "E7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E8",
    "character": "U+00E8",
-   "import": "accepted",
-   "initial value loads": "E8"
+   "cell": "bare",
+   "loads": "E8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "E9",
    "character": "U+00E9",
-   "import": "accepted",
-   "initial value loads": "E9"
+   "cell": "bare",
+   "loads": "E9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "EA",
    "character": "U+00EA",
-   "import": "accepted",
-   "initial value loads": "EA"
+   "cell": "bare",
+   "loads": "EA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "EB",
    "character": "U+00EB",
-   "import": "accepted",
-   "initial value loads": "EB"
+   "cell": "bare",
+   "loads": "EB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "EC",
    "character": "U+00EC",
-   "import": "accepted",
-   "initial value loads": "EC"
+   "cell": "bare",
+   "loads": "EC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "ED",
    "character": "U+00ED",
-   "import": "accepted",
-   "initial value loads": "ED"
+   "cell": "bare",
+   "loads": "ED",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "EE",
    "character": "U+00EE",
-   "import": "accepted",
-   "initial value loads": "EE"
+   "cell": "bare",
+   "loads": "EE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "EF",
    "character": "U+00EF",
-   "import": "accepted",
-   "initial value loads": "EF"
+   "cell": "bare",
+   "loads": "EF",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F0",
    "character": "U+00F0",
-   "import": "accepted",
-   "initial value loads": "F0"
+   "cell": "bare",
+   "loads": "F0",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F1",
    "character": "U+00F1",
-   "import": "accepted",
-   "initial value loads": "F1"
+   "cell": "bare",
+   "loads": "F1",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F2",
    "character": "U+00F2",
-   "import": "accepted",
-   "initial value loads": "F2"
+   "cell": "bare",
+   "loads": "F2",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F3",
    "character": "U+00F3",
-   "import": "accepted",
-   "initial value loads": "F3"
+   "cell": "bare",
+   "loads": "F3",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F4",
    "character": "U+00F4",
-   "import": "accepted",
-   "initial value loads": "F4"
+   "cell": "bare",
+   "loads": "F4",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F5",
    "character": "U+00F5",
-   "import": "accepted",
-   "initial value loads": "F5"
+   "cell": "bare",
+   "loads": "F5",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F6",
    "character": "U+00F6",
-   "import": "accepted",
-   "initial value loads": "F6"
+   "cell": "bare",
+   "loads": "F6",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F7",
    "character": "U+00F7",
-   "import": "accepted",
-   "initial value loads": "F7"
+   "cell": "bare",
+   "loads": "F7",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F8",
    "character": "U+00F8",
-   "import": "accepted",
-   "initial value loads": "F8"
+   "cell": "bare",
+   "loads": "F8",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "F9",
    "character": "U+00F9",
-   "import": "accepted",
-   "initial value loads": "F9"
+   "cell": "bare",
+   "loads": "F9",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FA",
    "character": "U+00FA",
-   "import": "accepted",
-   "initial value loads": "FA"
+   "cell": "bare",
+   "loads": "FA",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FB",
    "character": "U+00FB",
-   "import": "accepted",
-   "initial value loads": "FB"
+   "cell": "bare",
+   "loads": "FB",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FC",
    "character": "U+00FC",
-   "import": "accepted",
-   "initial value loads": "FC"
+   "cell": "bare",
+   "loads": "FC",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FD",
    "character": "U+00FD",
-   "import": "accepted",
-   "initial value loads": "FD"
+   "cell": "bare",
+   "loads": "FD",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FE",
    "character": "U+00FE",
-   "import": "accepted",
-   "initial value loads": "FE"
+   "cell": "bare",
+   "loads": "FE",
+   "refused": null,
+   "reading": "b29"
   },
   {
    "byte": "FF",
    "character": "U+00FF",
-   "import": "accepted",
-   "initial value loads": "FF"
+   "cell": "bare",
+   "loads": "FF",
+   "refused": null,
+   "reading": "b29"
   }
  ]
 }

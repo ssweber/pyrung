@@ -17,7 +17,7 @@
 
 - `end_early()` ends the main program's scan when its rung is true, as a CLICK's conditional END does. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes it back.
 - A TXT now holds the 27 Windows-1252 characters of the bytes 80h..9Fh, such as `€`, as a CLICK does (0.19.0 refused them). `copy("€", ...)` stores the byte 80h, and Modbus, `send()`, `receive()` and the generated CircuitPython code use that byte too.
-- CLICK validation reports `CLK_TXT_INITIAL_VALUE` for a TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
+- CLICK validation reports `CLK_TXT_INITIAL_VALUE` for a TXT initial value that a CLICK loads as another byte, such as `€`. The ladder export warns about it.
 
 ### Behaviour changes
 
@@ -35,7 +35,7 @@
   Search TXT tags with `==` or `!=` for text or a TXT tag. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
 - A TXT now reads 27 of the bytes 80h..9Fh as their Windows-1252 characters, such as `€` for 80h (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` raises `ValueError`.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
-- The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_LINE_BREAK` for a TXT initial value of a line feed or a carriage return (they wrote it).
+- The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_REFUSED` for a TXT initial value of a line feed, a carriage return or 1Ah (they wrote it). CLICK cannot take these.
   Leave the default blank, and `copy()` the character on the first scan.
 
 ### Fixes
@@ -46,6 +46,7 @@
 - A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers past the double range gives Inf there, as in a `math()`.
 - The CLICK export now keeps a minus sign at the start of a hex Math as typed, such as `- 5h MOD DH1` (it wrote `( 0h - 5h ) MOD DH1`). A CLICK computes the same value from both.
 - `ladder_to_pyrung()` again imports a project whose TXT initial value is one of the 27 Windows-1252 characters (0.19.0 raised).
+- `to_nickname_file()` now writes a blank TXT initial value as an empty cell, as CLICK does (0.19.0 wrote a NUL byte).
 - The ladder export writes a text constant of one control character other than tab, such as a line feed, as its ASCII code `$0A` (0.19.0 wrote the raw character).
 
 ## v0.19.0 (2026-11-28)

@@ -19,7 +19,7 @@ from pyrung.click.validation.findings import (
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
-    CLK_TXT_INITIAL_LINE_BREAK,
+    CLK_TXT_INITIAL_REFUSED,
     CLK_TXT_INITIAL_VALUE,
 )
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
@@ -66,9 +66,9 @@ class _ValidationMixin:
         report = self._tag_map.validate(self._program, mode="strict")
         # We intentionally fail on warnings and hints to keep export deterministic.
         findings = [*report.errors, *report.warnings, *report.hints]
-        # CLICK's nickname import drops the row of a TXT initial value of a line break, and
-        # pyclickplc refuses to write it, so the export refuses it even when allowed.
-        refused = [f for f in findings if f.code == CLK_TXT_INITIAL_LINE_BREAK]
+        # CLICK cannot take such a TXT initial value, and pyclickplc refuses to write it, so
+        # the export refuses it even when allowed.
+        refused = [f for f in findings if f.code == CLK_TXT_INITIAL_REFUSED]
         # The step count is the whole project's, and an estimate.  Rows over the limit
         # still render faithfully, so it warns instead of refusing.  These warn too:
         # - A text past its block, which a CLICK writes on into the bank.
@@ -98,7 +98,7 @@ class _ValidationMixin:
         findings = [
             f
             for f in findings
-            if f.code not in (*warn_only, CLK_NESTED_CALL, CLK_TXT_INITIAL_LINE_BREAK, *allow)
+            if f.code not in (*warn_only, CLK_NESTED_CALL, CLK_TXT_INITIAL_REFUSED, *allow)
         ]
         findings += refused
         if findings:

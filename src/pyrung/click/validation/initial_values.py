@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 from pyclickplc.addresses import AddressRecord, format_address_display
 
 from pyrung.click.tag_map._nickname_io import nickname_records
-from pyrung.core.storage import BLANK_CHAR, TXT_CHARS, char_to_byte, code_point
+from pyrung.core.storage import TXT_CHARS, char_to_byte, code_point, holds_char
 
 from .findings import (
-    CLK_TXT_INITIAL_LINE_BREAK,
+    CLK_TXT_INITIAL_REFUSED,
     CLK_TXT_INITIAL_VALUE,
     ClickFinding,
     ValidationMode,
@@ -25,33 +25,18 @@ if TYPE_CHECKING:
     from pyrung.core.program import Program
     from pyrung.core.validation.walker import ProgramFacts
 
+_DROPS_ROW = "CLICK's nickname import drops the whole row, with its nickname and comment."
+_WONT_OPEN = "CLICK's nickname import keeps it, but then CLICK cannot open the project."
 
-def _click_loaded_initial_value(char: str) -> str | None:
-    """Return the character that a CLICK starts a TXT with when its initial value is *char*.
-
-    Return None for a line feed or a carriage return, because CLICK's nickname import
-    refuses the whole row.  A CLICK loads the low byte of the character's code point, not
-    the Windows-1252 byte that a Copy stores.  It loads a byte below 20h other than tab as a
-    blank.  A CLICK C2-03CPU was observed doing this for each byte from 01h to FFh but the
-    two line breaks, with the values set through CLICK's nickname import.  No one has tested
-    "\\x00".
-    """
-    if char in _LINE_BREAKS:
-        return None
-    code = ord(char)
-    if code < 0x20 and char != "\t":
-        return BLANK_CHAR
-    return TXT_CHARS[code & 0xFF]
-
-
-#: The initial values that CLICK's nickname import refuses with their whole row.
-_LINE_BREAKS = ("\n", "\r")
-
-
-def _starts(address: str, loaded: str) -> str:
-    if loaded == BLANK_CHAR:
-        return f"A CLICK starts {address} blank instead."
-    return f"A CLICK starts {address} with the byte {char_to_byte(loaded):02X}h instead."
+#: What a CLICK does with each byte as a TXT initial value in pyrung's nickname file.  Each
+#: entry is the byte that the PLC loads, or why CLICK cannot take the byte.  The PLC loads
+#: the low byte of the character's code point, not the byte that a Copy stores.
+#: ``tests/fixtures/txt_table.json`` holds the CLICK readings, and a test holds this table
+#: to them.
+_TXT_INITIAL_LOADS: tuple[int | str, ...] = tuple(
+    {0x0A: _DROPS_ROW, 0x0D: _DROPS_ROW, 0x1A: _WONT_OPEN}.get(byte, ord(char) & 0xFF)
+    for byte, char in enumerate(TXT_CHARS)
+)
 
 
 def _txt_initial_value_finding(
@@ -59,43 +44,38 @@ def _txt_initial_value_finding(
 ) -> ClickFinding | None:
     """Return the finding for *record*'s TXT initial value, or None if a CLICK loads it."""
     value = record.initial_value
-    if record.memory_type != "TXT" or len(value) != 1:
+    if record.memory_type != "TXT" or len(value) != 1 or not holds_char(value):
         return None
-    loaded = _click_loaded_initial_value(value)
-    if loaded == value:
+    loads = _TXT_INITIAL_LOADS[char_to_byte(value)]
+    if loads == char_to_byte(value):
         return None
     address = format_address_display(record.memory_type, record.address)
     named = f"{address} ({record.nickname})" if record.nickname else address
-    suggestion = (
-        f"Leave the default blank, and store {value!r} with copy() in a rung on "
-        "system.sys.first_scan."
-    )
-    if loaded is None:
+    has = f"{named} has the initial value {value!r} ({code_point(value)})."
+    if isinstance(loads, str):
         return ClickFinding(
-            code=CLK_TXT_INITIAL_LINE_BREAK,
+            code=CLK_TXT_INITIAL_REFUSED,
             severity="error",
             message=(
-                f"{named} has the initial value {value!r} ({code_point(value)}). CLICK's "
-                f"nickname import refuses the whole row for {address}, with its nickname and "
-                f"comment. Leave the default blank, and copy {value!r} into {address} on the "
-                "first scan."
+                f"{has} {loads} Leave the default blank, and copy {value!r} into {address} on "
+                "the first scan."
             ),
             location=location,
         )
     return ClickFinding(
         code=CLK_TXT_INITIAL_VALUE,
         severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
-        message=(
-            f"{named} has the initial value {value!r} ({code_point(value)}). "
-            f"{_starts(address, loaded)}"
-        ),
+        message=f"{has} A CLICK starts {address} with the byte {loads:02X}h instead.",
         location=location,
-        suggestion=suggestion,
+        suggestion=(
+            f"Leave the default blank, and store {value!r} with copy() in a rung on "
+            "system.sys.first_scan."
+        ),
     )
 
 
-def _refuse_txt_line_breaks(records: Iterable[AddressRecord], location: str) -> None:
-    """Raise ``ValueError`` with the finding for each TXT initial value of a line break.
+def _refuse_txt_initial_values(records: Iterable[AddressRecord], location: str) -> None:
+    """Raise ``ValueError`` with the finding for each TXT initial value that CLICK cannot take.
 
     pyclickplc refuses to write such a nickname file.  This gives pyrung's words first.
     """
@@ -103,7 +83,7 @@ def _refuse_txt_line_breaks(records: Iterable[AddressRecord], location: str) -> 
     refused = [
         str(finding)
         for finding in findings
-        if finding is not None and finding.code == CLK_TXT_INITIAL_LINE_BREAK
+        if finding is not None and finding.code == CLK_TXT_INITIAL_REFUSED
     ]
     if refused:
         raise ValueError("\n".join(refused))
@@ -126,7 +106,7 @@ def _evaluate_txt_initial_values(
 
 
 __all__ = [
-    "_click_loaded_initial_value",
+    "_TXT_INITIAL_LOADS",
     "_evaluate_txt_initial_values",
-    "_refuse_txt_line_breaks",
+    "_refuse_txt_initial_values",
 ]
