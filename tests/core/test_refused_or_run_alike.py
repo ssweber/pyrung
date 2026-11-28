@@ -21,6 +21,7 @@ from pyrung import (
     immediate,
     math,
     out,
+    randint,
     pack_bits,
     receive,
     rung,
@@ -372,6 +373,12 @@ _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with 
             f"{_TEXT}convert=to_value).",
         ),
         (
+            # A Real bound gives a draw of 0, but CLICK still refuses the Char tag.
+            lambda: math(randint(txt[1], 2.5), ds[3]),
+            f"TypeError: math() got the Char tag TXT1 inside the expression. "
+            f"{_TEXT}convert=to_value).",
+        ),
+        (
             lambda: math("5", ds[3]),
             "TypeError: math() got the text '5' as expression. A Math reads only numbers. Pass "
             "a number in its place.",
@@ -389,6 +396,7 @@ _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with 
         "char-pointer",
         "char-range-sum",
         "char-in-hex",
+        "char-in-randint-with-a-real-bound",
         "text-constant",
     ],
 )

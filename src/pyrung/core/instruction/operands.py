@@ -899,8 +899,8 @@ class MathFormula:
 def _formula_parts(value: Any) -> list[Any]:
     """Return *value* and each part of it, the formula first.
 
-    The parts are the tags, pointers, ranges, constants and steps of the expression.
-    The walk skips the bounds of a ``randint()`` with a Real bound, as the scan does.
+    The parts are the tags, pointers, ranges, constants and steps of the expression,
+    and the bounds of each ``randint()``.
     """
     parts: list[Any] = []
     pending = [value]
@@ -910,8 +910,6 @@ def _formula_parts(value: Any) -> list[Any]:
             parts.append(node.value)
             continue
         parts.append(node)
-        if type(node) is RandIntExpr and node.real_bounds:
-            continue
         if _is_expression(node):
             # A step also holds its symbol and its function.  Only its operands are parts.
             children = [
