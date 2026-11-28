@@ -1126,7 +1126,7 @@ def execute_program(
 ) -> None:
     """Execute top-level program rungs with shared traversal semantics.
 
-    An ``end_early()`` that fires ends the loop, so the rungs after it keep their state.
+    An ``end_early()`` that fires ends the loop. The rungs after it keep their state.
     """
     _validate_mode(mode)
     if mode == "natural" and observer is NOOP_OBSERVER:

@@ -104,7 +104,7 @@ class PLCDebugger:
 
         ctx, dt = runner.prepare_scan()
 
-        # An end_early() that fires ends the scan here, so the later rungs show no step.
+        # An end_early() that fires ends the scan here. The rungs after it yield no step.
         try:
             for i, rung in enumerate(runner.iter_top_level_rungs()):
                 with ctx.capturing_rung(i):

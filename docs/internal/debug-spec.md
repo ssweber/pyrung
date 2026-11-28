@@ -204,6 +204,7 @@ Each instruction solves the path from the rail to it, and the trace follows that
 - Every branch under a powered parent gets a `branch` step, powered or not, so its final region is in some event. Branch steps are not stop points for `next`/`stepIn`.
 - A box's pins are traced as the box read them, at box entry.
 - The whole-program trace is built from the last committed scan (Continue and scan frames). For each region of a rung's first event, it takes the region from the last event that carries it. Each branch therefore shows its solved state.
+- A rung that an `end_early()` skipped has no event in that scan. It gets no highlight and no condition text.
 - The trace matches regions by their place in the rung's tree. Each step carries its own place as `branch_path`. The trace does not match by source span, because branches built by one helper share a span.
 - The trace includes nested branches, including those under an unpowered branch. It skips steps of a called subroutine or a loop body.
 - `pyrungTrace` sends the debugger's current event (`runner.debug.last_event()`) as it stands.
