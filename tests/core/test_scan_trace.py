@@ -482,6 +482,41 @@ def _corpus_end_early() -> None:
         call(_sub)
 
 
+def _corpus_end_on_timer() -> None:
+    """End the scan while a timer's Acc is past half its preset, so the end moves in the loop."""
+    with rung(Run):
+        on_delay(T, 300)
+    with rung(T.Acc >= 150):
+        end_early()
+    with rung():
+        math(N + 1, N)
+    with rung(Run):
+        out(Lamp)
+    with rung(system.sys.clock_100ms):
+        count_up(Cnt, 25).reset(Hit)
+
+
+def _corpus_end_on_clock() -> None:
+    """End the scan on every other half second, on a clock the loop computes."""
+
+    @subroutine("TrEndClockSub")
+    def _sub() -> None:
+        with rung():
+            math(M + 1, M)
+
+    with rung(system.sys.clock_1s):
+        end_early()
+    with rung(Run):
+        on_delay(T, 1_000)
+        out(Lamp)
+    with rung():
+        math(N + 1, N)
+    with rung(system.sys.clock_100ms):
+        count_up(Cnt, 25).reset(Hit)
+    with rung():
+        call(_sub)
+
+
 def _corpus_rtc_apply() -> None:
     with rung(Run):
         on_delay(T, 2_000)
@@ -649,6 +684,16 @@ CORPUS: dict[str, tuple[Callable[[], None], float, list[tuple[float, dict[Any, A
         _corpus_end_early,
         0.01,
         [(1.0, {Run: True}), (0.7, {Rst: True}), (1.5, {Rst: False}), (0.5, {Run: False})],
+    ),
+    "end_on_timer": (
+        _corpus_end_on_timer,
+        0.01,
+        [(1.0, {Run: True}), (0.5, {Run: False}), (2.0, {Run: True}), (0.5, {Run: False})],
+    ),
+    "end_on_clock": (
+        _corpus_end_on_clock,
+        0.01,
+        [(1.0, {Run: True}), (3.0, {}), (1.0, {Run: False}), (2.0, {})],
     ),
     "rtc_apply": (_corpus_rtc_apply, 0.01, [(1.0, {Run: True}), (4.0, {}), (1.0, {Run: False})]),
     "rtc_apply_date": (_corpus_rtc_apply_date, 0.01, [(5.0, {Run: True}), (1.0, {})]),
