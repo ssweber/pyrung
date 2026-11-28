@@ -1679,9 +1679,7 @@ def test_hex_formula_with_a_leading_minus_sign_exports_as_typed(
         first = ladder_to_pyrung(_bundle(*_b20_rungs(text, True, registers, dest)))
     ns = exec_with_source(first)
     exported = pyrung_to_ladder(ns["logic"], ns["mapping"])
-    assert f"math({text},{dest},mode=hex)" in [
-        cell for row in exported.main_rows for cell in row
-    ]
+    assert f"math({text},{dest},mode=hex)" in [cell for row in exported.main_rows for cell in row]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         again = ladder_to_pyrung(exported)
