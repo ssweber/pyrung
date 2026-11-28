@@ -1091,7 +1091,7 @@ def text_constant_token(value: str) -> str:
         return BLANK_TEXT_CONSTANT
     if value == '"':
         return QUOTE_TEXT_CONSTANT
-    if value != "	" and holds_char(value) and unicodedata.category(value) == "Cc":
+    if value != "\t" and holds_char(value) and unicodedata.category(value) == "Cc":
         # A control character has nothing to show between quotes, so it exports as its
         # ASCII-code constant, as CLICK writes $00.  The importer reads $hh back as the byte.
         # A tab stays between quotes, because a CLICK was seen accepting that Copy.

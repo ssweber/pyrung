@@ -16,12 +16,13 @@
 ### What's new
 
 - CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
-- CLICK validation now reports `CLK_TXT_INITIAL_LINE_BREAK` as an error for a TXT initial value of a line feed or a carriage return, because CLICK's nickname import drops its whole row. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse it.
 
 ### Behaviour changes
 
 - A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` now raises `ValueError`.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
+- The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_LINE_BREAK` for a TXT initial value of a line feed or a carriage return (they wrote it).
+  Leave the default blank, and `copy()` the character on the first scan.
 
 ### Fixes
 

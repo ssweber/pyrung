@@ -50,8 +50,8 @@ _LINE_BREAKS = ("\n", "\r")
 
 def _starts(address: str, loaded: str) -> str:
     if loaded == BLANK_CHAR:
-        return f"A CLICK starts {address} blank."
-    return f"A CLICK starts {address} with the byte {char_to_byte(loaded):02X}h."
+        return f"A CLICK starts {address} blank instead."
+    return f"A CLICK starts {address} with the byte {char_to_byte(loaded):02X}h instead."
 
 
 def _txt_initial_value_finding(
@@ -86,8 +86,8 @@ def _txt_initial_value_finding(
         code=CLK_TXT_INITIAL_VALUE,
         severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
         message=(
-            f"{named} has the initial value {value!r} ({code_point(value)}). A CLICK loads "
-            f"it as another character. {_starts(address, loaded)}"
+            f"{named} has the initial value {value!r} ({code_point(value)}). "
+            f"{_starts(address, loaded)}"
         ),
         location=location,
         suggestion=suggestion,

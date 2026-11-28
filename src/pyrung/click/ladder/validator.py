@@ -66,7 +66,8 @@ class _ValidationMixin:
         report = self._tag_map.validate(self._program, mode="strict")
         # We intentionally fail on warnings and hints to keep export deterministic.
         findings = [*report.errors, *report.warnings, *report.hints]
-        # No nickname file can hold a line break, so it is refused even when allowed.
+        # CLICK's nickname import drops the row of a TXT initial value of a line break, and
+        # pyclickplc refuses to write it, so the export refuses it even when allowed.
         refused = [f for f in findings if f.code == CLK_TXT_INITIAL_LINE_BREAK]
         # The step count is the whole project's, and an estimate.  Rows over the limit
         # still render faithfully, so it warns instead of refusing.  These warn too:

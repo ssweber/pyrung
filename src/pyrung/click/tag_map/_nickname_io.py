@@ -953,8 +953,8 @@ def write_tag_map_to_nickname_file(
         Number of rows written.
 
     Raises:
-        ValueError: A TXT initial value is a line feed or a carriage return, which no
-            nickname file can hold.
+        ValueError: A TXT initial value is a line feed or a carriage return.  CLICK's
+            nickname import drops that row, and pyclickplc refuses to write it.
     """
     from pyrung.click.validation.initial_values import _refuse_txt_line_breaks
 

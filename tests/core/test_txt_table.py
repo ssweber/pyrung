@@ -225,8 +225,8 @@ def _line_break_message(default: str) -> str:
 @pytest.mark.parametrize(
     ("default", "loads"),
     [
-        ("€", "A CLICK loads it as another character. A CLICK starts TXT1 with the byte ACh."),
-        ("\x07", "A CLICK loads it as another character. A CLICK starts TXT1 blank."),
+        ("€", "A CLICK starts TXT1 with the byte ACh instead."),
+        ("\x07", "A CLICK starts TXT1 blank instead."),
         ("\n", None),
         ("\r", None),
     ],

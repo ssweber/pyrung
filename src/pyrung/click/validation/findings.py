@@ -59,7 +59,8 @@ CLK_COPY_WIDE_CONSTANT = "CLK_COPY_WIDE_CONSTANT"
 CLK_COPY_RANGE_NOT_CONSECUTIVE = "CLK_COPY_RANGE_NOT_CONSECUTIVE"
 CLK_NOP_NO_COIL = "CLK_NOP_NO_COIL"
 CLK_TXT_INITIAL_VALUE = "CLK_TXT_INITIAL_VALUE"
-# No nickname file can hold this one, so the ladder export refuses it even when allowed.
+# CLICK's nickname import drops the row, and pyclickplc refuses to write it, so the ladder
+# export refuses it even when allowed.
 CLK_TXT_INITIAL_LINE_BREAK = "CLK_TXT_INITIAL_LINE_BREAK"
 __all__ += [
     "CLK_PTR_CONTEXT_ONLY_COPY",
