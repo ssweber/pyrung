@@ -485,6 +485,14 @@ class ReturnInstruction(Instruction):
         raise SubroutineReturnSignal
 
 
+class EndInstruction(ReturnInstruction):
+    """End the main program's scan here (CLICK's conditional END).
+
+    It is a ``ReturnInstruction`` because both skip the rest of their scope the same way.
+    So every check that looks for a return also sees an end.
+    """
+
+
 class BreakInstruction(Instruction):
     """Leave the innermost forloop immediately (CLICK Break)."""
 

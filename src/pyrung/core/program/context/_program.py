@@ -254,6 +254,9 @@ class Program:
         return simplified_forms(self)
 
     def _evaluate(self, ctx: ScanContext) -> None:
-        """Evaluate all main rungs in order (not subroutines) within a ScanContext."""
+        """Evaluate the main rungs in order (not subroutines) within a ScanContext."""
+        from pyrung.core.executor import evaluate_main_rung
+
         for rung in self.rungs:
-            rung.evaluate(ctx)
+            if evaluate_main_rung(rung, ctx):
+                break

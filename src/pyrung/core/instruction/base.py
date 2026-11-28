@@ -177,7 +177,11 @@ class Instruction(ABC):
 
 
 class SubroutineReturnSignal(Exception):
-    """Internal control-flow signal used by return_early() inside subroutines."""
+    """Internal control-flow signal that ends the rungs of one scope.
+
+    ``return_early()`` raises it in a subroutine, and the call catches it.  ``end_early()``
+    raises it in the main program, and the scan catches it.
+    """
 
 
 class LoopBreakSignal(Exception):

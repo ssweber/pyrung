@@ -89,6 +89,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.circuitpy.codegen._helpers import _HELPER_DEFS
+from pyrung.circuitpy.codegen._util import MAIN_RUNGS_FUNCTION
 from pyrung.core import jit_stats
 from pyrung.core.bounds import TagConstraint, _check_one
 from pyrung.core.compiled_plc import _KernelRuntimeContext, _TrackedList
@@ -294,7 +295,9 @@ _HELPER_PREFIXES = (
 
 
 def _traceable_helper(name: str) -> bool:
-    return name in _HELPER_DEFS or name.startswith(_HELPER_PREFIXES)
+    return (
+        name in _HELPER_DEFS or name == MAIN_RUNGS_FUNCTION or name.startswith(_HELPER_PREFIXES)
+    )
 
 
 class KernelSource:

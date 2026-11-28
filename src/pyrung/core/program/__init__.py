@@ -67,6 +67,7 @@ from .instructions import (
     pack_text,
     pack_words,
     reset,
+    end_early,
     return_early,
     run_enabled_function,
     run_function,
@@ -105,6 +106,7 @@ __all__ = [
     "latch",
     "out",
     "reset",
+    "end_early",
     "return_early",
     "toggle",
     # Advanced Instructions

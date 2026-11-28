@@ -17,6 +17,7 @@ from pyrung.core.instruction import (
     ContinueInstruction,
     CopyInstruction,
     EnabledFunctionCallInstruction,
+    EndInstruction,
     FillInstruction,
     FunctionCallInstruction,
     Instruction,
@@ -551,9 +552,32 @@ def return_early() -> None:
     if prog._current_subroutine is None:
         raise RuntimeError(
             "return_early() ends a subroutine, so call it only inside one. "
-            "CLICK drops return() from the main program, which ends by itself."
+            "CLICK drops return() from the main program, which ends by itself. "
+            "Use end_early() to end the main program's scan early."
         )
     _attach_instruction(ctx, ReturnInstruction(), source_file, source_line)
+
+
+def end_early() -> None:
+    """End this scan of the main program here, as CLICK's conditional END does.
+
+    The rungs after it do not run on this scan, and each keeps its state.
+
+    Example:
+        with Program():
+            with rung(Hold):
+                end_early()
+    """
+    ctx, source_file, source_line = _capture_instruction_context("end_early", source_depth=3)
+    prog = Program._current()
+    if prog is None:
+        raise RuntimeError("end_early() must be called while a Program is open")
+    if prog._current_subroutine is not None:
+        raise RuntimeError(
+            "end_early() ends the main program's scan, so call it only in the main program. "
+            "CLICK drops end() from a subroutine. Use return_early() to leave a subroutine early."
+        )
+    _attach_instruction(ctx, EndInstruction(), source_file, source_line)
 
 
 def _loop_exit_context(func_name: str) -> tuple[Any, str | None, int | None]:

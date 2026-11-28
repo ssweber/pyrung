@@ -24,14 +24,17 @@ from pyrung.circuitpy.codegen._helpers import (
     _with_helper_deps,
 )
 from pyrung.circuitpy.codegen._util import (
+    MAIN_RUNGS_FUNCTION,
     _global_line,
     _subroutine_symbol,
 )
 from pyrung.circuitpy.codegen.compile import compile_rungs
 from pyrung.circuitpy.codegen.context import CodegenContext, describe_static_range
+from pyrung.core.instruction import EndInstruction, ForLoopInstruction
 from pyrung.core.kernel import BlockSpec, CompiledKernel, ForIterationsBeyondCap
 from pyrung.core.memory_block import Block, BlockRange
 from pyrung.core.program import Program
+from pyrung.core.rung import Rung
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag
 from pyrung.core.time_mode import dt_to_ns
@@ -317,7 +320,7 @@ def _render_kernel_source(ctx: CodegenContext, *, split_after: int | None = None
     rungs = ctx.program.rungs
     if split_after is None:
         pre_body: list[str] | None = None
-        main_body = _compile_rung_body(ctx, rungs, "_kernel_step")
+        main_body = _compile_main_body(ctx, rungs, sub_fn_lines)
     else:
         # Split the scan into a leading ``plant`` pre-pass and the main pass.  Both
         # compile against the *same* ctx (symbols already assigned over the whole
@@ -326,7 +329,7 @@ def _render_kernel_source(ctx: CodegenContext, *, split_after: int | None = None
         # load→run→flush, so a drain between the two passes is visible to the main
         # pass (it re-reads the tags dict).
         pre_body = _compile_rung_body(ctx, rungs[:split_after], "_kernel_step_pre")
-        main_body = _compile_rung_body(ctx, rungs[split_after:], "_kernel_step")
+        main_body = _compile_main_body(ctx, rungs[split_after:], sub_fn_lines)
 
     head: list[str] = []
     head.extend(_render_imports(ctx))
@@ -349,28 +352,64 @@ def _compile_subroutines(ctx: CodegenContext) -> list[str]:
     lines: list[str] = []
     for sub_name in ctx.subroutine_names:
         fn_name = _subroutine_symbol(sub_name)
-        ctx.function_globals[fn_name] = set()
-        ctx.set_current_function(fn_name)
-        body = compile_rungs(ctx.program.subroutines[sub_name], fn_name, ctx, indent=4)
-        ctx.set_current_function(None)
-        globals_needed = ctx.globals_for_function(fn_name)
-        if ctx.blockless:
-            globals_needed = [name for name in globals_needed if name not in {"_mem", "_prev"}]
-        globals_line = _global_line(globals_needed, indent=4)
-        if ctx.blockless:
-            lines.append(f"def {fn_name}(tags, _mem, _prev, dt):")
-        elif ctx.kernel_runtime:
-            lines.append(f"def {fn_name}(tags):")
-        else:
-            lines.append(f"def {fn_name}():")
-        if globals_line is not None:
-            lines.append(globals_line)
-        if body:
-            lines.extend(body)
-        else:
-            lines.append("    pass")
-        lines.append("")
+        lines.extend(_compile_scope_function(ctx, ctx.program.subroutines[sub_name], fn_name))
     return lines
+
+
+def _compile_scope_function(ctx: CodegenContext, rungs: list[Any], fn_name: str) -> list[str]:
+    """Return the lines of a function that runs *rungs*, as a call instruction calls it."""
+    ctx.function_globals[fn_name] = set()
+    ctx.set_current_function(fn_name)
+    body = compile_rungs(rungs, fn_name, ctx, indent=4)
+    ctx.set_current_function(None)
+    globals_needed = ctx.globals_for_function(fn_name)
+    if ctx.blockless:
+        globals_needed = [name for name in globals_needed if name not in {"_mem", "_prev"}]
+    globals_line = _global_line(globals_needed, indent=4)
+    if ctx.blockless:
+        lines = [f"def {fn_name}(tags, _mem, _prev, dt):"]
+    elif ctx.kernel_runtime:
+        lines = [f"def {fn_name}(tags):"]
+    else:
+        lines = [f"def {fn_name}():"]
+    if globals_line is not None:
+        lines.append(globals_line)
+    if body:
+        lines.extend(body)
+    else:
+        lines.append("    pass")
+    lines.append("")
+    return lines
+
+
+def _compile_main_body(
+    ctx: CodegenContext, rungs: list[Any], function_lines: list[str]
+) -> list[str]:
+    """Return the step's lines for the main rungs.
+
+    An ``end_early()`` compiles to a ``return``.  A ``return`` in the step would skip the
+    lines that write the tags back.  So when the rungs hold an ``end_early()``, they go in
+    a function of their own, added to *function_lines*, and the step calls it.
+    """
+    if not _rungs_end_early(rungs):
+        return _compile_rung_body(ctx, rungs, "_kernel_step")
+    function_lines.extend(_compile_scope_function(ctx, rungs, MAIN_RUNGS_FUNCTION))
+    ctx.function_globals["_kernel_step"] = set()
+    if ctx.blockless:
+        return [f"    {MAIN_RUNGS_FUNCTION}(tags, _mem, _prev, dt)"]
+    return [f"    {MAIN_RUNGS_FUNCTION}(tags)"]
+
+
+def _rungs_end_early(items: Any) -> bool:
+    """Return True if an ``end_early()`` sits in *items*, in a branch or in a loop body."""
+    for item in items:
+        if isinstance(item, EndInstruction):
+            return True
+        if isinstance(item, Rung) and _rungs_end_early(item._execution_items):
+            return True
+        if isinstance(item, ForLoopInstruction) and _rungs_end_early(item.body):
+            return True
+    return False
 
 
 def _compile_rung_body(ctx: CodegenContext, rungs: list[Any], fn_name: str) -> list[str]:
