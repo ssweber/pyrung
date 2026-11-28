@@ -638,6 +638,8 @@ class ProgramGraph:
         # Strip return_early guards: both the write and all subsequent reads
         # in the subroutine share the same monotonically-accumulated guard, so
         # if the write is skipped (guard fired), every such read is skipped.
+        # A main-program write passes for the same reason.  An end_early() that
+        # skips it also skips every read after it.
         if node.own_condition_reads:
             return False
         if node.scope == "main":
@@ -1755,11 +1757,13 @@ def _augment_return_early_guards(
     and an ``out()`` among them holds its value instead of following its
     contacts — make that visible in the graph (``guard_reads``) so
     upstream_slice discovers the dependency.  The node's own reads stay in
-    ``own_condition_reads``.
+    ``own_condition_reads``.  An end_early() in the main program skips the
+    rest of the main program in the same way.
     """
-    for sub_name in sorted(program.subroutines):
+    scopes = [program.rungs, *(program.subroutines[name] for name in sorted(program.subroutines))]
+    for scope_rungs in scopes:
         guard_reads: frozenset[str] = frozenset()
-        for rung in program.subroutines[sub_name]:
+        for rung in scope_rungs:
             return_reads = _rung_return_condition_reads(rung, tag_refs)
             same_rung = (
                 _nodes_after_first_return(rung, node_index_by_rung)

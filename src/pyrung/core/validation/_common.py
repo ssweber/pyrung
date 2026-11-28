@@ -1408,7 +1408,9 @@ def _chains_cover_domain(
 _MAX_REACH_CHAINS = 64
 
 
-def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ...], ...]]:
+def _scope_reach_chains(
+    program: Program, *, main_stop: int | None = None
+) -> dict[str, tuple[tuple[Condition, ...], ...]]:
     """Per subroutine, the condition chains under which the scan *enters* it.
 
     An OR of AND-chains: each is one path from the main program down to a ``call``,
@@ -1418,6 +1420,8 @@ def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ..
 
     This is scope entry only.  It says nothing about the rungs *inside* the
     subroutine — a rung that runs and evaluates false has still run.
+
+    With *main_stop*, only the calls in the first *main_stop* main rungs count.
     """
     # sub_name -> list of (enclosing subroutine or None for main, chain within that scope)
     calls: dict[str, list[tuple[str | None, tuple[Condition, ...]]]] = defaultdict(list)
@@ -1431,7 +1435,7 @@ def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ..
         for branch in rung._branches:
             _scan(branch, top, subroutine, chain)
 
-    for rung in program.rungs:
+    for rung in program.rungs[:main_stop]:
         _scan(rung, rung, None, ())
     for sub_name, sub_rungs in program.subroutines.items():
         for rung in sub_rungs:
