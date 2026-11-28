@@ -191,7 +191,6 @@
 "for_more/timers_at_limits" = { hash = "7a8f71b80834", on = "2026-11-13" }
 "for_signed/minus_counts" = { hash = "1f0e4d3f312a", on = "2026-11-12" }
 "for_wide/count_forms" = { hash = "13f61c73db35", on = "2026-11-07" }
-"hex_div_down/minus_constant" = { hash = "383f7d2b0e68", on = "2026-11-28" }
 "hex_divmod/division_truncates" = { hash = "0dc4bff67611", on = "2026-11-26" }
 "hex_divmod/mod_truncates" = { hash = "c8ea5ff613e8", on = "2026-11-26" }
 "hex_divmod/product_not_cut" = { hash = "bef8a53dc049", on = "2026-11-26" }

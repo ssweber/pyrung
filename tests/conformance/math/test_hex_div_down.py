@@ -15,9 +15,10 @@ BEEFh, so a Math that writes nothing reads -16657.
 
 - ``minus_constant``: a minus sign before a typed constant, with DH = 3h. ``- 5h MOD DH``
   (Result1) is FFFEh (-2) and sets SC43, because CLICK stores the minus sign as a token of its
-  own. ``FFFBh MOD DH`` (Result2) is 2h and sets no flag. Round b29 read both formulas. ErrorCode
-  adds 1 for SC43 after the first and 2 for SC43 after the second, and reads 1. The export types
-  the first formula as ``- 5h MOD DH``. It must not write ``FFFBh``, which gives 2h.
+  own. ``FFFBh MOD DH`` (Result2) is 2h and sets no flag. ErrorCode adds 1 for SC43 after the
+  first and 2 for SC43 after the second, and reads 1. The export types the first formula as
+  ``- 5h MOD DH``. It must not write ``FFFBh``, which gives 2h. Round b29 read both formulas on a
+  CLICK in a program of their own. This case has not run on a CLICK yet.
 
 No case divides by a value below 0.  Round b23 read four such formulas, and
 ``tests/click/test_click_formula.py`` runs them on every backend.
