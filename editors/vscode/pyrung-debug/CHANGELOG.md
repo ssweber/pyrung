@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-## 0.19.0 - 2026-11-26
+## 0.20.0 - 2026-11-28
+
+- Align the packaged debugger version with pyrung 0.20.0.
+
+## 0.19.0 - 2026-11-28
 
 - Align the packaged debugger version with pyrung 0.19.0.
 
