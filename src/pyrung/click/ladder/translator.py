@@ -698,7 +698,7 @@ class _TranslatorMixin:
         """Return a Math formula, with a leading minus sign in a hex Math written as a minus sign.
 
         CLICK accepts a minus sign only at the start of a formula. In hex mode ``- 5h MOD DH1``
-        and ``( 0h - 5h ) MOD DH1`` are different formulas, and only the first sets SC43. The
+        and ``( 0h - 5h ) MOD DH1`` are different formulas. The
         export writes the minus sign when a reading of a CLICK has settled the order of that
         formula. Otherwise it writes ``0h -``, which has one order.
         """
