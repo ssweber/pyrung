@@ -695,15 +695,16 @@ class _TranslatorMixin:
         return f"( {zero} - {inner} )"
 
     def _render_formula(self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any) -> str:
-        """Return a Math formula, with a leading minus sign written as a minus sign.
+        """Return a Math formula, with a leading minus sign in a hex Math written as a minus sign.
 
-        CLICK accepts a minus sign only at the start of a formula, so ``- 5h MOD DH1`` is one
-        formula and ``( 0h - 5h ) MOD DH1`` is another that sets no SC43. The export writes the
-        minus sign only when a reading of a CLICK has settled the order of that formula.
-        Otherwise it writes ``0 -``, which has one order.
+        CLICK accepts a minus sign only at the start of a formula. In hex mode ``- 5h MOD DH1``
+        and ``( 0h - 5h ) MOD DH1`` are different formulas, and only the first sets SC43. The
+        export writes the minus sign when a reading of a CLICK has settled the order of that
+        formula. Otherwise it writes ``0h -``, which has one order.
         """
         if (
-            isinstance(arg, ExprArg)
+            hex_mode
+            and isinstance(arg, ExprArg)
             and isinstance(arg.expr, BinaryExpr)
             and arg.expr.symbol not in ("<<", ">>")
             and _is_negation(arg.expr.left)
