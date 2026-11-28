@@ -11,6 +11,21 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### What's new
+
+- CLICK validation reports a TXT initial value that a CLICK loads as another character, such as `€`, as `CLK_TXT_INITIAL_VALUE`. The ladder export warns about it.
+
+### Behaviour changes
+
+- A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` now raises `ValueError`.
+  Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
+
+### Fixes
+
+- A TXT now holds the 27 characters such as `€` that a CLICK stores (0.19.0 refused them). `copy("€", ...)` stores 80h, as a CLICK does, and `to_ascii` reads 128. Modbus, `send()`, `receive()` and the generated CircuitPython code move the same byte.
+
 ## v0.19.0 (2026-11-28)
 
 Upgrade if you use TXT tags or `math()`, or if you import CLICK projects. A TXT tag now holds only text. When you build the program, pyrung refuses each write that would store a number or a bit in a TXT tag. `ladder_to_pyrung()` now groups a Math formula in CLICK's order. `math()` now matches a CLICK on hex division, powers, fault flags and the sign of a zero that it stores in a Real. Read Behaviour changes and Fixes first.
