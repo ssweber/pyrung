@@ -339,6 +339,7 @@ slots = 2
 
 [groups.hex_div_down.cases]
 negative_quotient = 1
+minus_constant = 2
 
 [groups.math_order]
 base = 1801 # Conf_MathOrder: DS1801..DS2200

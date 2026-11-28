@@ -14,6 +14,7 @@ from pyclickplc.banks import BANKS
 
 from pyrung.click.capabilities import HEX_CONSTANT_BANKS
 from pyrung.click.codegen._syntax import _text_pair_splits
+from pyrung.click.codegen.formula import parse_with_unconfirmed_pairs
 from pyrung.click.tag_map._map import unmapped_tag_text
 from pyrung.click.validation.findings import (
     CLK_COPY_WIDE_CONSTANT,
@@ -693,7 +694,33 @@ class _TranslatorMixin:
         zero = self._render_number(0, path=path, source=source)
         return f"( {zero} - {inner} )"
 
-    def _render_expression(self, expression: Expression, *, path: str, source: Any) -> str:
+    def _render_formula(self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any) -> str:
+        """Return a Math formula, with a leading minus sign in a hex Math written as a minus sign.
+
+        CLICK accepts a minus sign only at the start of a formula. In hex mode ``- 5h MOD DH1``
+        and ``( 0h - 5h ) MOD DH1`` are different formulas. The
+        export writes the minus sign when a reading of a CLICK has settled the order of that
+        formula. Otherwise it writes ``0h -``, which has one order.
+        """
+        if (
+            hex_mode
+            and isinstance(arg, ExprArg)
+            and isinstance(arg.expr, BinaryExpr)
+            and arg.expr.symbol not in ("<<", ">>")
+            and _is_negation(arg.expr.left)
+        ):
+            candidate = self._render_expression(arg.expr, path=path, source=source, leading=True)
+            try:
+                _, unconfirmed = parse_with_unconfirmed_pairs(candidate, hex_mode=hex_mode)
+            except ValueError:
+                unconfirmed = [None]
+            if not unconfirmed:
+                return candidate
+        return self._render_arg(arg, path=path, source=source)
+
+    def _render_expression(
+        self, expression: Expression, *, path: str, source: Any, leading: bool = False
+    ) -> str:
         if isinstance(expression, TagExpr):
             return self._resolve_tag(expression.tag, path=path, source=source)
         if isinstance(expression, LiteralExpr):
@@ -744,7 +771,7 @@ class _TranslatorMixin:
             symbol = _BINARY_OP_CLICK[expression.symbol]
             left = self._render_expression(expression.left, path=f"{path}.left", source=source)
             right = self._render_expression(expression.right, path=f"{path}.right", source=source)
-            if _is_negation(expression.left):
+            if _is_negation(expression.left) and not leading:
                 left = self._render_zero_minus(expression.left, path=f"{path}.left", source=source)
             elif isinstance(expression.left, BinaryExpr):
                 left = f"( {left} )"
