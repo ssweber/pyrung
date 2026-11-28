@@ -445,8 +445,11 @@ APART_PARTS: dict[str, ApartPart] = {
     # What a hex Math's division and MOD store, which fault flags a Math sets, and what a
     # decimal Math's power stores.  A CLICK was read making each in a program of its own.
     "follow6_reads": ApartPart(("hex_divmod", "hex_div_down", "math_flags", "pow_doubles")),
-    # The byte that a text Copy stores for the euro sign and a right single quotation mark.  A
-    # CLICK was read making each in a program of its own.
+    # The bytes that a text Copy stores for each of these constants.
+    # - the euro sign and a right single quotation mark
+    # - an ASCII code such as $0A, alone
+    # - the text "A$0AB", whose $0A is plain characters inside the quotes
+    # A CLICK was read making each in a program of its own.
     "follow7_reads": ApartPart(("txt_bytes",)),
     # Values staged for raw Modbus reads, and the echo of raw writes. test_raw_requests uses
     # them.

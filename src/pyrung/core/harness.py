@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.physical import Physical
+from pyrung.core.storage import text_refusal
 from pyrung.core.synthesis import (
     TIMER_ACC_MAX,
     coil_timer,
@@ -122,6 +123,8 @@ def _resolve_trigger_value(trigger_raw: str, en_tag: Any) -> int | str:
             if label == trigger_raw:
                 return int(key) if isinstance(key, (int, float)) else key
     if getattr(en_tag, "type", None) == TagType.CHAR:
+        if refused := text_refusal(trigger_raw):
+            raise ValueError(f"The trigger of {en_tag.name!r} is {trigger_raw!r}. {refused}")
         return trigger_raw
     if choices is None:
         raise ValueError(

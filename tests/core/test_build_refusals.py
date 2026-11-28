@@ -110,6 +110,7 @@ OPERANDS: dict[str, Callable[[], Any]] = {
     "whole real constant": lambda: 5.0,
     "True": lambda: True,
     "text constant": lambda: "A",
+    "text constant that no Char holds": lambda: "\x80",
     "integer text constant": lambda: "5",
     "real text constant": lambda: "1.5",
     "None": lambda: None,

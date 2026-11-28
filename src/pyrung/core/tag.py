@@ -19,6 +19,7 @@ from pyrung.core.storage import (
     char_default,
     check_real_value,
     store_char,
+    text_refusal,
 )
 
 if TYPE_CHECKING:
@@ -108,6 +109,8 @@ def _normalize_choices(
             raise TypeError(f"{owner} keys must be int, float, or str, got {key!r}.")
         if not isinstance(label, str):
             raise TypeError(f"{owner} labels must be strings, got {label!r}.")
+        if tag_type is TagType.CHAR and isinstance(key, str) and (refused := text_refusal(key)):
+            raise ValueError(f"{owner} got the key {key!r}. {refused}")
         normalized[key] = label
 
     return normalized or None

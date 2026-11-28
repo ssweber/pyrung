@@ -19,7 +19,7 @@
 
 ### Behaviour changes
 
-- A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` now raises `ValueError`.
+- A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default, a `copy()`, a comparison or a `search()` with `"\x80"` now raises `ValueError`.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
 - The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_REFUSED` for a TXT initial value of a line feed, a carriage return or 1Ah, which CLICK cannot take (they wrote it).
   Leave the default blank, and `copy()` the character on the first scan.
