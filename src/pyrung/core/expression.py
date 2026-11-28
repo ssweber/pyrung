@@ -170,15 +170,14 @@ def _op_pow(a: Numeric, b: Numeric) -> Numeric:
     Inf, as ``Big * Big`` is, and it is not a math error. The sign follows IEEE. The
     result is negative only for a negative base and an odd integer exponent.
 
-    A power of two ints is exact. It raises ``OverflowError`` without computing the
-    power when the exponent is above ``POW_EXACT_MAX`` or the base is past the double
-    range. Python's exact ``5 ** 2147483647`` would take hours. Outside a Math the power
-    is then 0, as for any math error. A Math never gets here with such a power, because
-    :func:`_op_pow_calc` returns +/-Inf for it first.
+    A power of two ints is exact, up to an exponent of ``POW_EXACT_MAX``. Above it, or
+    for a base past the double range, the power is past the double range too. This
+    function then returns +/-Inf without computing the power, as a Math does. Python's
+    exact ``5 ** 2147483647`` would take hours.
     """
     if type(a) is int and type(b) is int and b > 0 and abs(a) > 1:
         if b > POW_EXACT_MAX or abs(a) >= DOUBLE_INT_LIMIT:
-            raise OverflowError(f"({a!r}) ** {b!r} is too large to compute")
+            return -math.inf if a < 0 and b % 2 else math.inf
     try:
         result = a**b
     except OverflowError:

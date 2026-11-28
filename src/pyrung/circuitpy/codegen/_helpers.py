@@ -443,15 +443,14 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "        return _term_fail(flags, 43)",
         "",
     ],
-    # ** (core _op_pow).  A power of two ints raises OverflowError without being computed
-    # when the exponent is above POW_EXACT_MAX or the base is past the double range.
-    # Outside a Math only _permissive_op calls _pow with such a power, and the power is 0.
-    # The test is only comparisons, so the jit can trace it.
+    # ** (core _op_pow).  A power of two ints with an exponent above POW_EXACT_MAX, or a
+    # base past the double range, is +/-Inf, and _pow does not compute it.  The test
+    # uses only comparisons and %, so the jit can trace it.
     "_pow": [
         "def _pow(base, exp):",
         "    if type(base) is int and type(exp) is int and exp > 0 and (base > 1 or base < -1):",
         f"        if exp > {POW_EXACT_MAX} or not -{DOUBLE_INT_LIMIT} < base < {DOUBLE_INT_LIMIT}:",
-        "            raise OverflowError()",
+        '            return float("-inf") if base < 0 and exp % 2 else float("inf")',
         "    try:",
         "        result = base ** exp",
         "    except OverflowError:",

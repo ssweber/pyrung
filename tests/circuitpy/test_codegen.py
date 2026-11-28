@@ -2965,8 +2965,13 @@ class TestBoardPeripheralsAndRunStop:
         ("atan_of_pow", lambda e, bd: atan(bd**40)),
         ("lsh_tag_count_times_float", lambda e, bd: lsh(1, e) * 0.5),
     ]
+    #: Outside a Math, 2 ** E with E = 1100 is Inf and not an exact integer, because the
+    #: exponent is above 1038 (test_refused_or_run_alike.py).
+    _HUGE_EXACT = [row for row in _HUGE if row[0] != "pow_tag_exponent_times_float"]
 
-    @pytest.mark.parametrize(("label", "make"), _HUGE, ids=[label for label, _ in _HUGE])
+    @pytest.mark.parametrize(
+        ("label", "make"), _HUGE_EXACT, ids=[label for label, _ in _HUGE_EXACT]
+    )
     def test_an_integer_too_large_for_a_float_is_zero_outside_calc_on_every_backend(
         self, monkeypatch, label, make
     ):

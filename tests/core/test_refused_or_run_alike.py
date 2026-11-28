@@ -406,22 +406,30 @@ def test_a_math_into_a_word_with_a_whole_real_constant_runs_alike(engine, monkey
 
 
 # Form 5: outside a Math, a power of two ints with an exponent above 1038 or a base past
-# the double range is 0, as any math error is there.  pyrung does not compute it, because
-# Python's exact ``5 ** 2147483647`` would take hours.  Below those limits it is exact.
+# the double range is +/-Inf, as in a Math.  pyrung does not compute it, because Python's
+# exact ``5 ** 2147483647`` would take hours.  Below those limits it is exact.
+
+_SAME_POWER_CANCELS = ds[1] ** dd[1] - ds[1] ** dd[1] == 0
 
 
 @pytest.mark.parametrize("engine", _ENGINES)
 @pytest.mark.parametrize(
     ("base", "exp", "condition", "expected"),
     [
-        pytest.param(5, 2147483647, ds[1] ** dd[1] == 0, True, id="huge-exponent"),
-        pytest.param(-5, 2147483647, ds[1] ** dd[1] + 1 == 1, True, id="negative-base"),
-        pytest.param(2, 1039, ds[1] ** dd[1] == 0, True, id="exponent-past-1038"),
-        pytest.param(2, 1038, ds[1] ** dd[1] - ds[1] ** dd[1] + 1 == 1, True, id="exact"),
-        pytest.param(2, 1038, ds[1] ** dd[1] > 5, True, id="exact-past-doubles"),
-        pytest.param(2, 0, ds[1] ** 2000 == 0, True, id="literal-exponent"),
+        pytest.param(5, 2147483647, ds[1] ** dd[1] > 5, True, id="huge-exponent"),
+        pytest.param(-5, 2147483647, ds[1] ** dd[1] < 0, True, id="negative-base-odd"),
+        pytest.param(-5, 2147483646, ds[1] ** dd[1] > 0, True, id="negative-base-even"),
+        pytest.param(2, 1039, ds[1] ** dd[1] > 5, True, id="past-1038-is-large"),
+        # Inf - Inf is NaN, so only an exact power cancels.
+        pytest.param(2, 1039, _SAME_POWER_CANCELS, False, id="past-1038-is-inf"),
+        pytest.param(2, 1038, _SAME_POWER_CANCELS, True, id="exact"),
+        # An exact integer past the double range is 0 when it meets a float.  Inf is not.
+        pytest.param(2, 1038, ds[1] ** dd[1] * 0.5 == 0, True, id="exact-meets-a-float"),
+        pytest.param(2, 1100, ds[1] ** dd[1] * 0.5 > 5, True, id="inf-meets-a-float"),
+        pytest.param(2, 0, ds[1] ** 2000 > 5, True, id="literal-exponent"),
+        pytest.param(2, 0, ds[1] ** 2000 - ds[1] ** 2000 == 0, False, id="literal-exponent-inf"),
         pytest.param(2, 0, (ds[1] ** 1000) ** 2 > 5, True, id="exact-base"),
-        pytest.param(2, 1030, (ds[1] ** dd[1]) ** 2 == 0, True, id="base-past-doubles"),
+        pytest.param(2, 1031, ((0 - ds[1]) ** dd[1]) ** 3 < 0, True, id="base-past-doubles"),
     ],
 )
 def test_a_power_in_a_rung_condition_runs_alike(

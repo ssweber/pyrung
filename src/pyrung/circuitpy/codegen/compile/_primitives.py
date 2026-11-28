@@ -279,6 +279,12 @@ def _compile_expression_impl(
                 ctx.mark_helper(helper)
                 compiled = f"{helper}({left}, {right}, {flags})"
             return _calc_step(expr, compiled, ctx, strict)
+        if expr.symbol == "**" and not calc_op and not _int_bound(expr) < DOUBLE_INT_LIMIT:
+            # The core's _op_pow gives +/-Inf for an int power with a large exponent or
+            # base, and _pow does the same.  A literal exponent above 64 has no bound.
+            ctx.mark_helper("_math_func")
+            ctx.mark_helper("_pow")
+            return f"_pow({left}, {right})"
         if expr.symbol == "**" and left.startswith("-"):
             # Python applies ** before a minus sign on its left, so -2 ** 2 is -4. A
             # negative constant is the only operand that renders with a bare sign.
@@ -736,9 +742,7 @@ def _binary_may_raise(expr: BinaryExpr) -> bool:
         # error too); a fractional one of a negative base is complex.
         if expr.op is CALC_OPS[_op_pow]:
             return not _positive_int_literal(expr.right)
-        # The core's _op_pow raises OverflowError for an int power with a large exponent
-        # or base, so a power that may pass the double range can raise.
-        return not _non_negative_int_literal(expr.right) or not _int_bound(expr) < DOUBLE_INT_LIMIT
+        return not _non_negative_int_literal(expr.right)
     if symbol in ("&", "|", "^"):
         return _may_be_float(expr.left) or _may_be_float(expr.right)
     if symbol in ("<<", ">>"):
