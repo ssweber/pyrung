@@ -197,7 +197,9 @@ def test_the_click_load_of_each_initial_value_matches_a_click(row: dict[str, Any
     if row["import"] == "refused":
         assert _click_loaded_initial_value(char) is None
     elif row["import"] == "accepted":
-        assert _click_loaded_initial_value(char) == byte_to_char(int(row["initial value loads"], 16))
+        assert _click_loaded_initial_value(char) == byte_to_char(
+            int(row["initial value loads"], 16)
+        )
 
 
 def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:

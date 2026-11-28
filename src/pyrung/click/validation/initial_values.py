@@ -76,9 +76,7 @@ def _evaluate_txt_initial_values(
             ClickFinding(
                 code=CLK_TXT_INITIAL_VALUE,
                 severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
-                message=(
-                    f"{named} has the initial value {value!r} ({code_point(value)}). {loads}"
-                ),
+                message=(f"{named} has the initial value {value!r} ({code_point(value)}). {loads}"),
                 location=first_locations.get(record.nickname, "tag_map"),
                 suggestion=(
                     f"Leave the default blank, and store {value!r} with copy() in a rung on "
