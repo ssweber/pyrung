@@ -172,12 +172,12 @@ def _op_pow(a: Numeric, b: Numeric) -> Numeric:
 
     A power of two ints is exact while it is in the double range. Past the range it is
     +/-Inf, as a Math rounds it, so the result never depends on how large the exponent
-    is. A power that is surely past the range is not computed
-    (:func:`int_power_past_doubles`), because Python's exact ``5 ** 2147483647`` would
-    take hours.
+    is. A power that is surely past the range is not computed, because Python's exact
+    ``5 ** 2147483647`` would take hours. The limits come before the log, so an exponent
+    too large for a float gives Inf here too, as in the generated ``_pow``.
     """
     if type(a) is int and type(b) is int and b > 0 and abs(a) > 1:
-        if int_power_past_doubles(a, b):
+        if b > POW_EXACT_MAX or abs(a) >= DOUBLE_INT_LIMIT or int_power_past_doubles(a, b):
             return -math.inf if a < 0 and b % 2 else math.inf
         result = a**b
         if -DOUBLE_INT_LIMIT < result < DOUBLE_INT_LIMIT:
@@ -235,12 +235,17 @@ def _op_pow_calc(a: Numeric, b: Numeric) -> Numeric:
     ``0 ^ -1 + 5`` into a DS, because the whole formula is +Inf (hardware, 2026-11-10).
     Python raises ``ZeroDivisionError`` for both.
 
-    Past the double range, a power of two ints is +/-Inf (:func:`_op_pow`).
+    A power of two ints past the double range is +/-Inf.  This function tests the log
+    first (:func:`int_power_past_doubles`).  So an exponent too large for a float raises
+    ``OverflowError``, and the Math stores 0 with SC43, as the generated ``_pow_calc``
+    does.
     """
     if a == 0 and b <= 0:
         if b == 0:
             raise QuietMathError(f"({a!r}) ** {b!r}")
         return math.inf
+    if int_power_past_doubles(a, b):
+        return -math.inf if a < 0 and b % 2 else math.inf
     return _op_pow(a, b)
 
 
