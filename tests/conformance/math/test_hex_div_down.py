@@ -13,12 +13,12 @@ BEEFh, so a Math that writes nothing reads -16657.
   MOD that matches a division that rounds down gives 2 with no SC43.  ErrorCode adds 1 for
   SC43 after the division and 2 for SC43 after the MOD.  A CLICK reads -1, -1 and 3.
 
-- ``minus_constant``: a minus sign before a typed constant, with DH = 3h. ``- 5h MOD DH``
-  (Result1) is FFFEh (-2) and sets SC43, because CLICK stores the minus sign as a token of its
-  own. ``FFFBh MOD DH`` (Result2) is 2h and sets no flag. ErrorCode adds 1 for SC43 after the
-  first and 2 for SC43 after the second, and reads 1. The export types the first formula as
-  ``- 5h MOD DH``. It must not write ``FFFBh``, which gives 2h. Round b29 read both formulas on a
-  CLICK in a program of their own. This case has not run on a CLICK yet.
+- ``minus_constant``: a minus sign before a typed constant, with DH = 3h. CLICK applies the
+  minus sign to 5h first, so ``- 5h MOD DH`` (Result1) is FFFEh (-2). The result is below 0, so
+  it sets SC43. ``FFFBh MOD DH`` (Result2) is 2h and sets no flag. ErrorCode adds 1 for SC43
+  after the first and 2 for SC43 after the second, and reads 1. The export writes the first
+  formula as ``- 5h MOD DH``. It must not write ``FFFBh``, which gives 2h. Round b29 read both
+  formulas on a CLICK in a program of their own. This case has not run on a CLICK yet.
 
 No case divides by a value below 0.  Round b23 read four such formulas, and
 ``tests/click/test_click_formula.py`` runs them on every backend.
@@ -89,9 +89,9 @@ group = Group(
             expect={"Result1": -1, "Result2": -1, "ErrorCode": 3},
         ),
         case(
-            "A minus sign before a typed constant in a hex Math is a step of its own, and FFFBh "
+            "In a hex Math, CLICK applies a minus sign before a typed constant first, and FFFBh "
             "is the constant 65531. With DH = 3h, - 5h MOD DH is FFFEh (Result1 = -2) and sets "
-            "SC43. FFFBh MOD DH is 2h (Result2) and sets no flag (ErrorCode = 1).",
+            "SC43. FFFBh MOD DH is 2h (Result2) and sets no flag. So ErrorCode = 1.",
             ladder=prove_minus_constant,
             init=init_minus_constant,
             id="minus_constant",

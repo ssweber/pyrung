@@ -15,7 +15,7 @@
 
 ### Fixes
 
-- The CLICK export now writes a minus sign at the start of a hex Math as a minus sign, so `- 5h MOD DH1` stays as it is (it wrote `( 0h - 5h ) MOD DH1`).
+- The CLICK export now writes a hex Math such as `- 5h MOD DH1` or `- 5h + DH1 + 1h` with its leading minus sign, as CLICK shows it (it wrote `( 0h - 5h ) MOD DH1`). A CLICK computes the same value from both.
 
 ## v0.19.0 (2026-11-28)
 

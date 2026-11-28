@@ -1629,7 +1629,8 @@ def test_imported_formula_stores_what_round_b24_read(
 
 
 #: Round b29, on the same CLICK, in the shape of :data:`ROUND_B20_READINGS`. CLICK stores m1 as
-#: ``-#UH5#MOD#DH1`` and m2 as ``UH65531#MOD#DH1``, so a minus sign and FFFBh are two formulas.
+#: ``-#UH5#MOD#DH1`` and m2 as ``UH65531#MOD#DH1``. So CLICK stores the minus sign as a token
+#: of its own, and FFFBh as the constant 65531.
 ROUND_B29_READINGS: list[tuple[str, str, bool, dict[str, float], str, float, set[str]]] = [
     ("b29-m1", "- 5h MOD DH1", True, {"DH1": 3}, "DH21", 0xFFFE, {_SC43}),
     ("b29-m2", "FFFBh MOD DH1", True, {"DH1": 3}, "DH22", 0x0002, set()),
@@ -1663,6 +1664,12 @@ def test_imported_formula_stores_what_round_b29_read(
         ("- ( DH1 + 1h ) MOD DH2", {"DH1": 4, "DH2": 3}, "DH3", 0xFFFE, {_SC43}),
         ("- ( DH1 * DH2 ) MOD DH3", {"DH1": 2, "DH2": 3, "DH3": 4}, "DH4", 0xFFFE, {_SC43}),
         ("- 2h AND 3h", {}, "DH1", 0x0002, set()),
+        ("- DH1 MOD DH2 MOD DH3", {"DH1": 5, "DH2": 3, "DH3": 4}, "DH4", 0xFFFE, {_SC43}),
+        ("- 5h + DH1 + 1h", {"DH1": 1}, "DH2", 0xFFFD, {_SC43}),
+        ("- 5h MOD DH1 + 1h", {"DH1": 3}, "DH2", 0xFFFF, {_SC43}),
+        ("- DH1 AND DH2 OR DH3", {"DH1": 2, "DH2": 3, "DH3": 1}, "DH4", 0x0003, set()),
+        ("- DH1 * DH2 MOD 7h", {"DH1": 2, "DH2": 3}, "DH3", 0xFFFA, {_SC43}),
+        ("- DH1 MOD DH2 + 1h", {"DH1": 5, "DH2": 3}, "DH3", 0xFFFF, {_SC43}),
     ],
 )
 def test_hex_formula_with_a_leading_minus_sign_exports_as_typed(
@@ -1695,16 +1702,16 @@ def test_hex_formula_with_a_leading_minus_sign_exports_as_typed(
 @pytest.mark.parametrize(
     ("text", "written"),
     [
-        # A pair that no reading has settled keeps the 0h - form, which has one order.
+        # A pair that no reading has settled keeps the 0h - form and its brackets.
         ("- DH1 * DH2", "( 0h - DH1 ) * DH2"),
-        ("- DH1 MOD DH2 MOD DH3", "( ( 0h - DH1 ) MOD DH2 ) MOD DH3"),
+        # Without its brackets, CLICK would compute the * first.
+        ("( - DH1 + DH2 ) * DH3", "( ( 0h - DH1 ) + DH2 ) * DH3"),
         # CLICK accepts a minus sign only at the start of a formula.
         ("DH1 * ( - 5h )", "DH1 * ( 0h - 5h )"),
         ("DH1 MOD ( - DH2 )", "DH1 MOD ( 0h - DH2 )"),
-        ("( - DH1 ) MOD DH2 + 1h", "( ( 0h - DH1 ) MOD DH2 ) + 1h"),
     ],
 )
-def test_hex_formula_writes_zero_minus_where_a_minus_sign_is_not_settled(
+def test_hex_formula_writes_zero_minus_where_a_leading_minus_sign_does_not_fit(
     text: str, written: str
 ) -> None:
     with warnings.catch_warnings():
