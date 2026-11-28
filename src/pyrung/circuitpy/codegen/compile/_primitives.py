@@ -30,6 +30,7 @@ from pyrung.core.expression import (
     CALC_OPS,
     DOMAIN_LIMITED_MATH_FUNCS,
     DOUBLE_EXACT_LIMIT,
+    DOUBLE_INT_LIMIT,
     POW_EXACT_MAX,
     BinaryExpr,
     CalcBinaryExpr,
@@ -278,6 +279,12 @@ def _compile_expression_impl(
                 ctx.mark_helper(helper)
                 compiled = f"{helper}({left}, {right}, {flags})"
             return _calc_step(expr, compiled, ctx, strict)
+        if expr.symbol == "**" and not calc_op and not _int_bound(expr) < DOUBLE_INT_LIMIT:
+            # The core's _op_pow gives +/-Inf for an int power past the double range, and
+            # _pow does the same.  A literal exponent above 64 has no bound.
+            ctx.mark_helper("_math_func")
+            ctx.mark_helper("_pow")
+            return f"_pow({left}, {right})"
         if expr.symbol == "**" and left.startswith("-"):
             # Python applies ** before a minus sign on its left, so -2 ** 2 is -4. A
             # negative constant is the only operand that renders with a bare sign.
@@ -1303,8 +1310,6 @@ def _compile_range_setup(
     lines = [
         f"{start_var} = int({start_expr})",
         f"{end_var} = int({end_expr})",
-        f"if {start_var} > {end_var}:",
-        '    raise ValueError("Indirect range start must be <= end")',
         f"{indices_var} = []",
     ]
     if include_addresses:

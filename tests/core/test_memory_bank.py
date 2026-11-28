@@ -574,7 +574,7 @@ class TestIndirectSelect:
         assert [tag.name for tag in resolved.tags()] == ["DS102", "DS101", "DS100"]
 
     def test_indirect_memory_block_resolve_rejects_reversed_bounds(self):
-        """IndirectBlockRange uses block.select() validation for resolved bounds."""
+        """A start past the end raises IndexError, so an instruction sets SC44 for it."""
         from pyrung.core import ScanContext
 
         DS = Block("DS", TagType.INT, 1, 4500)
@@ -585,7 +585,7 @@ class TestIndirectSelect:
         state = SystemState().with_tags({"Start": 21, "End": 1})
         ctx = ScanContext(state)
 
-        with pytest.raises(ValueError, match="must be <="):
+        with pytest.raises(IndexError, match="starts past its end"):
             indirect_block.resolve_ctx(ctx)
 
 

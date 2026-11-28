@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from pyrung.core import Bool, Int
+from pyrung.core import Bool, Int, TagType
 
 from .strategies import BranchSpec, CondSpec, InstrSpec, RungSpec, SubroutineSpec
 
 if TYPE_CHECKING:
+    from pyrung.core import Tag
+
     from .pool import TagPool
 
 
@@ -17,6 +19,14 @@ if TYPE_CHECKING:
 class PatternResult:
     rungs: list[RungSpec] = field(default_factory=list)
     subroutines: list[SubroutineSpec] = field(default_factory=list)
+
+
+def _math_holds(source: Tag, dest: Tag) -> bool:
+    """Return whether a math() of *source* into *dest* builds.
+
+    pyrung refuses a Real in a Math into a Word.
+    """
+    return not (source.type is TagType.REAL and dest.type is TagType.WORD)
 
 
 def timer_acc_downstream_compare(pool: TagPool) -> list[RungSpec] | None:
@@ -449,7 +459,7 @@ def identity_calc(pool: TagPool) -> list[RungSpec] | None:
     if not writable_nums or not all_nums:
         return None
     y = writable_nums[0]
-    x_candidates = [t for t in all_nums if t is not y]
+    x_candidates = [t for t in all_nums if t is not y and _math_holds(t, y)]
     if not x_candidates:
         return None
     x = x_candidates[0]
@@ -602,6 +612,8 @@ def conditional_write_through_intermediate(pool: TagPool) -> list[RungSpec] | No
     B = pool.writable_bool()[0]
     R = writable_nums[0]
     W = writable_nums[1]
+    if not _math_holds(R, W):
+        return None
     return [
         RungSpec(
             conditions=[CondSpec(kind="rise", tag=inp)],
@@ -719,6 +731,8 @@ def copy_calc_chain_into_compare(pool: TagPool) -> list[RungSpec] | None:
     if len(writable_nums) < 3:
         return None
     a, b, c = writable_nums[0], writable_nums[1], writable_nums[2]
+    if not _math_holds(b, c):
+        return None
     cond = pool.all_conditions()[0]
     return [
         RungSpec(

@@ -28,7 +28,15 @@ from pyrung.core.tag import Tag, TagType
 
 from ..base import Instruction
 from ..conversions import _store_copy_value_to_tag_type
-from ..operands import ConstArg, PayloadOperand, RangeArg, TagArg, TextInto, check_rules
+from ..operands import (
+    TAG,
+    ConstArg,
+    PayloadOperand,
+    RangeArg,
+    TagArg,
+    TextInto,
+    check_rules,
+)
 from . import backends as _backends
 from .helpers import (
     _addresses_for_count,
@@ -181,6 +189,9 @@ def _submit_raw_receive_request(
 MODBUS_STATUS_TAG_PREFIX = "_modbus."
 
 _status_site_counter = itertools.count(1)
+# A status bit or code is one tag.  CLICK has no immediate status bit.  The builder checks
+# the tag's type after the parse.
+_STATUS = TAG.of(pointers=False, immediate=False)
 
 
 def is_modbus_status_tag(name: str) -> bool:
@@ -189,18 +200,23 @@ def is_modbus_status_tag(name: str) -> bool:
 
 
 def _status_tags(
+    call: str,
     busy_name: str,
     busy: Tag | None,
     success: Tag | None,
     error: Tag | None,
     exception_response: Tag | None,
 ) -> tuple[Tag, Tag, Tag, Tag]:
-    """Return the four status tags, with a hidden tag for each bit left off (CLICK allows any)."""
+    """Return the four status tags, with a hidden tag for each bit left off (CLICK allows any).
+
+    Raise the error that refuses a status that is not one tag, such as a tag in
+    ``immediate()``.
+    """
     site = next(_status_site_counter)
 
     def resolve(tag: Tag | None, field_name: str, tag_type: TagType) -> Tag:
         if tag is not None:
-            return tag
+            return _STATUS.parse_tag(call, field_name, tag).tag
         return Tag(
             f"{MODBUS_STATUS_TAG_PREFIX}{site}.{field_name}",
             tag_type,
@@ -757,7 +773,7 @@ def send(
     still writes that bit, to a hidden tag.  CLICK export leaves the hidden tag off.
     """
     sending, success, error, exception_response = _status_tags(
-        "sending", sending, success, error, exception_response
+        "send()", "sending", sending, success, error, exception_response
     )
     _validate_status_tags(
         busy=sending,
@@ -823,7 +839,7 @@ def receive(
     still writes that bit, to a hidden tag.  CLICK export leaves the hidden tag off.
     """
     receiving, success, error, exception_response = _status_tags(
-        "receiving", receiving, success, error, exception_response
+        "receive()", "receiving", receiving, success, error, exception_response
     )
     _validate_status_tags(
         busy=receiving,

@@ -129,6 +129,7 @@ The first argument is a comparison expression built from a `.select()` range. It
 - On success: `result = matched_address` (1-based), `found = True`
 - On miss: `result = -1`, `found = False`
 - `result` must be INT or DINT, and `found` must be BOOL
+- The range holds INT, DINT, REAL, WORD or CHAR tags. The value is one tag, a pointer, a constant or an expression
 - For CLICK, `result` must be a `DS` and `found` a `C` bit. The range must hold two or more addresses in `DS`, `DD`, `DH`, `DF`, `TD`, `CTD` or `TXT`
 - For CLICK, the value must suit the range. A `TXT` range takes text or a `TXT` tag. A `DH` range takes a number or a `DH`, `XD` or `YD` tag. The other ranges take a number or a tag in `DS`, `DD`, `DF`, `TD`, `CTD` or `SD`
 - The export rejects a search that CLICK refuses
@@ -156,4 +157,4 @@ search(
 )
 ```
 
-Only `==` and `!=` are valid for CHAR ranges. The search matches substrings as long as the value string.
+Only `==` and `!=` are valid for CHAR ranges. The search matches substrings as long as the value string. The value is text, a TXT tag, a pointer, or a number or number tag. A number or a Bool is searched for as text, so `== 5` finds "5". pyrung refuses any other operator, an expression and empty text when it builds the program. `"\x00"` finds a blank character.

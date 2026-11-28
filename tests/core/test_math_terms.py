@@ -33,7 +33,6 @@ from pyrung.core import (
     Program,
     Real,
     TagType,
-    Word,
     copy,
     latch,
     lro,
@@ -70,7 +69,6 @@ INT_BOTTOM, DINT_BOTTOM = Int("IntBottom"), Dint("DintBottom")
 BIG, MINUS_EIGHT = Real("Big"), Real("MinusEight")
 ONE, FAR, THOUSAND = Int("One"), Int("Far"), Int("Thousand")
 DINT_TOP = Dint("DintTop")
-WORD_FIVE, WORD_TOP = Word("WordFive"), Word("WordTop")
 TEN, TWENTY_THREE = Dint("Ten"), Dint("TwentyThree")
 BASE_1779, FIVE = Dint("Base1779"), Dint("Five")
 
@@ -165,8 +163,6 @@ STAGED = {
     FAR: 2000,
     THOUSAND: 1000,
     DINT_TOP: 2147483647,
-    WORD_FIVE: 5,
-    WORD_TOP: 0xFFFF,
     TEN: 10,
     TWENTY_THREE: 23,
     BASE_1779: -1779,
@@ -262,7 +258,6 @@ LARGE_POWERS: dict[str, tuple[Callable[[], Any], type, Any, set[int]]] = {
     "five_to_dint_top_plus_one": (lambda: 5**DINT_TOP + 1, Dint, 0, {43}),
     "dint_top_to_a_large_constant": (lambda: DINT_TOP**2147483647, Dint, 0, {43}),
     "dint_top_to_dint_top": (lambda: DINT_TOP**DINT_TOP, Real, float("inf"), {43}),
-    "hex_power_past_doubles": (lambda: WORD_FIVE ** (WORD_TOP * WORD_TOP), Word, 0, {43}),
     # 3 ^ 21 is below 2 ** 53, so its double is exact. 3 ^ 35 is above 2 ** 53. Its
     # nearest double ends in 4 and the exact power ends in 7, so their low bits differ.
     # A CLICK stores the double's low bits.

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pyrung.core.instruction.operands import (
     FitsRegister,
+    MathFormula,
     NumberInto,
     Operand,
     TextInto,
@@ -75,7 +76,7 @@ class Instruction(ABC):
     # What each operand field accepts, and the rules that tie two fields together
     # (``pyrung.core.instruction.operands``).
     _operands: ClassVar[dict[str, Operand]] = {}
-    _operand_rules: ClassVar[tuple[FitsRegister | NumberInto | TextInto, ...]] = ()
+    _operand_rules: ClassVar[tuple[FitsRegister | NumberInto | TextInto | MathFormula, ...]] = ()
     # The call that a finding shows for the instruction (``validation.render``). Without
     # _call_operands, the instruction shows as ``verb(target)``.
     # - _call_operands pairs the DSL's name for each positional argument with the

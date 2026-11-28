@@ -16,7 +16,7 @@ from pyrung.circuitpy.codegen._constants import (
     _INT_MAX,
     _INT_MIN,
 )
-from pyrung.core.expression import POW_EXACT_MAX, POW_LOG_LIMIT
+from pyrung.core.expression import DOUBLE_INT_LIMIT, POW_EXACT_MAX, POW_LOG_LIMIT
 from pyrung.core.storage import CHAR_CODE_MAX, NOT_A_CHAR, REAL_MAX, WORD_STORE_FLOOR
 
 
@@ -443,8 +443,18 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "        return _term_fail(flags, 43)",
         "",
     ],
+    # ** (core _op_pow).  A power of two ints past the double range is +/-Inf.  _pow does
+    # not compute one with an exponent above POW_EXACT_MAX or a base past the range.  The
+    # tests use only comparisons and %, so the jit can trace them.
     "_pow": [
         "def _pow(base, exp):",
+        "    if type(base) is int and type(exp) is int and exp > 0 and (base > 1 or base < -1):",
+        f"        if exp > {POW_EXACT_MAX} or not -{DOUBLE_INT_LIMIT} < base < {DOUBLE_INT_LIMIT}:",
+        '            return float("-inf") if base < 0 and exp % 2 else float("inf")',
+        "        result = base ** exp",
+        f"        if -{DOUBLE_INT_LIMIT} < result < {DOUBLE_INT_LIMIT}:",
+        "            return result",
+        '        return float("-inf") if result < 0 else float("inf")',
         "    try:",
         "        result = base ** exp",
         "    except OverflowError:",
@@ -611,8 +621,8 @@ def _render_index_helpers(
     which ``_cond_elem`` reads as the type's zero.
 
     ``_window_addrs_*`` (the bounds of a dynamic window): the flag and a raise when
-    a bound is outside the block, past it too; otherwise the window's addresses,
-    without the gaps of a sparse block.
+    a bound is outside the block, past it too, or when the start is past the end;
+    otherwise the window's addresses, without the gaps of a sparse block.
 
     ``_cond_index_*`` (a rung condition): -1 anywhere outside the block, no flag.
     """
@@ -646,7 +656,7 @@ def _render_index_helpers(
         lines.append(f"def {ctx.window_addrs_helper_name(binding.block_id)}(lo, hi):")
         if fault_global is not None:
             lines.append(f"    global {fault_global}")
-        lines.append(f"    if lo < {binding.start} or hi > {binding.end}:")
+        lines.append(f"    if lo < {binding.start} or hi > {binding.end} or lo > hi:")
         lines.extend(fault_line)
         lines.append(
             f'        raise IndexError(f"Window {{lo}}..{{hi}} out of range for '

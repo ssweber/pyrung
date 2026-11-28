@@ -85,8 +85,9 @@ def test_the_hint_gives_clicks_error():
 
 
 def test_a_text_search_takes_only_equal_and_not_equal():
-    (finding,) = _errors(lambda: search(txt.select(1, 10) > "A", result=ds[20], found=c[1]))
-    assert finding.code == Code.TEXT_ORDER_COMPARE
+    # laddercodec refuses the search with TEXT_ORDER_COMPARE, and pyrung refuses it at build.
+    with pytest.raises(ValueError, match="A text search takes only == or !="):
+        _program(lambda: search(txt.select(1, 10) > "A", result=ds[20], found=c[1]))
 
 
 @pytest.mark.parametrize(
