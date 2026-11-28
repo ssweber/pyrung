@@ -30,6 +30,7 @@ from pyrung.core.expression import (
     CALC_OPS,
     DOMAIN_LIMITED_MATH_FUNCS,
     DOUBLE_EXACT_LIMIT,
+    DOUBLE_INT_LIMIT,
     POW_EXACT_MAX,
     BinaryExpr,
     CalcBinaryExpr,
@@ -735,7 +736,9 @@ def _binary_may_raise(expr: BinaryExpr) -> bool:
         # error too); a fractional one of a negative base is complex.
         if expr.op is CALC_OPS[_op_pow]:
             return not _positive_int_literal(expr.right)
-        return not _non_negative_int_literal(expr.right)
+        # The core's _op_pow raises OverflowError for an int power with a large exponent
+        # or base, so a power that may pass the double range can raise.
+        return not _non_negative_int_literal(expr.right) or not _int_bound(expr) < DOUBLE_INT_LIMIT
     if symbol in ("&", "|", "^"):
         return _may_be_float(expr.left) or _may_be_float(expr.right)
     if symbol in ("<<", ">>"):

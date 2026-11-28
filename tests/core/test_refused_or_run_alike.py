@@ -403,3 +403,34 @@ def test_a_math_into_a_word_with_a_whole_real_constant_runs_alike(engine, monkey
             copy(3, dh[1])
             math(dh[1] * 5.0, dh[2])
     assert _first_scan(prog, engine, (dh[2],), monkeypatch) == (15,)
+
+
+# Form 5: outside a Math, a power of two ints with an exponent above 1038 or a base past
+# the double range is 0, as any math error is there.  pyrung does not compute it, because
+# Python's exact ``5 ** 2147483647`` would take hours.  Below those limits it is exact.
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+@pytest.mark.parametrize(
+    ("base", "exp", "condition", "expected"),
+    [
+        pytest.param(5, 2147483647, ds[1] ** dd[1] == 0, True, id="huge-exponent"),
+        pytest.param(-5, 2147483647, ds[1] ** dd[1] + 1 == 1, True, id="negative-base"),
+        pytest.param(2, 1039, ds[1] ** dd[1] == 0, True, id="exponent-past-1038"),
+        pytest.param(2, 1038, ds[1] ** dd[1] - ds[1] ** dd[1] + 1 == 1, True, id="exact"),
+        pytest.param(2, 1038, ds[1] ** dd[1] > 5, True, id="exact-past-doubles"),
+        pytest.param(2, 0, ds[1] ** 2000 == 0, True, id="literal-exponent"),
+        pytest.param(2, 0, (ds[1] ** 1000) ** 2 > 5, True, id="exact-base"),
+        pytest.param(2, 1030, (ds[1] ** dd[1]) ** 2 == 0, True, id="base-past-doubles"),
+    ],
+)
+def test_a_power_in_a_rung_condition_runs_alike(
+    base, exp, condition, expected, engine, monkeypatch
+) -> None:
+    with Program(strict=False) as prog:
+        with rung():
+            copy(base, ds[1])
+            copy(exp, dd[1])
+        with rung(condition):
+            out(c[2])
+    assert _first_scan(prog, engine, (c[2],), monkeypatch) == (expected,)
