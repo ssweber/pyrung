@@ -19,25 +19,28 @@
   Pass the count tag without `immediate()`.
 - `send()` and `receive()` now raise `TypeError` when you build them with a status that is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
   Pass one tag, without `immediate()`.
-- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"` (a formula of one digit or one text constant stored its number, and the other forms raised at the scan). CLICK's Math reads only numbers.
+- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"`. CLICK's Math reads only numbers. (0.19.0 stored the number that the text spells in a `Real`, such as 72 for `TXT1 + TXT2` holding "7" and "2". It raised at the scan for an `Int` or a `Dint`.)
   Copy the text into a number tag first, with `copy(..., convert=to_value)`.
-- `math()` into a `Word` now raises `TypeError` when you build it with a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as 1.5, a function such as `sqrt()`, or `**` (it built). A CLICK program cannot hold any of them.
-  Write the Math into an `Int` or a `Dint`, then `copy()` that tag into the `Word`.
-- `math()` of a range alone into a `Bool` now raises `TypeError` when you build it (`CompiledPLC` raised at the scan).
-  Write the Math into a number tag.
-- `search()` now raises when you build it with one of these forms. Each raised at the scan, except a `Bool` range in `CompiledPLC`.
+- `math()` into a `Word` now raises `TypeError` when you build it with a formula that reads or computes a `Real` (it built). That is a `Real` tag, a constant with a fraction such as 1.5, a function such as `sqrt()`, or `**`. A Math into a Word computes only whole numbers.
+  Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
+- `math()` of a range alone into a `Bool` now raises `TypeError` when you build it (`PLC` stored True, and `CompiledPLC` raised at the scan).
+  Pass one value, such as the range's `.sum()`.
+- `search()` now raises when you build it with one of these forms (each raised at the scan in at least one runner).
   - an operator other than `==` or `!=` over TXT tags
   - empty text as the value
   - `None`, a condition or a range as the value
   - a range of `Bool` tags
 
-  Search TXT tags with `==` or `!=` for at least one character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
+  Search TXT tags with `==` or `!=` for at least one character. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
+- `search()` over TXT tags now raises `TypeError` when you build it with an expression as the value, such as `TXT5 + TXT6` (it searched for the text that the expression built). CLICK's Search takes only text or a TXT tag there.
+  Pass text, a TXT tag or a pointer to one.
 
 ### Fixes
 
-- `shift()` and `search()` with a pointer range outside its block, or with its start past its end, now set `system.fault.address_error` and write nothing. They raised at the scan, and `shift()` raised with its rung off too.
-- `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts the range's start past its end (they raised `ValueError` at the scan).
-- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers with an exponent above 1038 is 0 there, as any math error outside a `math()` is.
+- `shift()` with a pointer range outside its block now sets `system.fault.address_error` and writes nothing (it raised at the scan, even with its rung off).
+- `shift()`, `search()`, `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts a range's start past its end (they raised `ValueError` at the scan).
+- `shift()` over a pointer range that falls in a gap of a sparse block, such as X, now shifts nothing (it raised `ValueError`).
+- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers with an exponent above 1038 is Inf there, as in a `math()`.
 
 ## v0.19.0 (2026-11-28)
 
