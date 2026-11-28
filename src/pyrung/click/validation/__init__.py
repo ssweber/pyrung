@@ -37,7 +37,7 @@ from .hardware import (
 )
 from .hardware import _load_default_profile as _hardware_load_default_profile
 from .identity import _evaluate_address_identity_conflicts
-from .initial_values import _evaluate_txt_initial_values, click_loaded_initial_value
+from .initial_values import _evaluate_txt_initial_values
 from .math_ranges import _evaluate_range_aggregates
 from .nicknames import _evaluate_nickname_lengths
 from .pointer_range import (
@@ -472,4 +472,3 @@ def validate_click_program(
 
 __all__: list[str] = []
 __all__ += _findings.__all__
-__all__ += ["click_loaded_initial_value"]

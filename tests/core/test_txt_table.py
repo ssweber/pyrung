@@ -20,7 +20,8 @@ from pyclickplc.server import MemoryDataProvider, _answer, _ClickDeviceContext
 from pyrung.circuitpy.codegen._helpers import holds_char_source, txt_byte_source, txt_char_source
 from pyrung.click import ClickBlocks, ClickDataProvider, TagMap
 from pyrung.click.ladder import pyrung_to_ladder
-from pyrung.click.validation import CLK_TXT_INITIAL_VALUE, click_loaded_initial_value
+from pyrung.click.validation import CLK_TXT_INITIAL_VALUE
+from pyrung.click.validation.initial_values import _click_loaded_initial_value
 from pyrung.core import (
     PLC,
     Block,
@@ -194,9 +195,9 @@ def test_a_txt_that_holds_80h_shows_the_euro_sign_over_modbus() -> None:
 def test_the_click_load_of_each_initial_value_matches_a_click(row: dict[str, Any]) -> None:
     char = _character(row)
     if row["import"] == "refused":
-        assert click_loaded_initial_value(char) is None
+        assert _click_loaded_initial_value(char) is None
     elif row["import"] == "accepted":
-        assert click_loaded_initial_value(char) == byte_to_char(int(row["initial value loads"], 16))
+        assert _click_loaded_initial_value(char) == byte_to_char(int(row["initial value loads"], 16))
 
 
 def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
@@ -209,21 +210,24 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
 
 
 @pytest.mark.parametrize(
-    ("default", "starts"),
+    ("default", "loads"),
     [
-        ("€", "A CLICK starts TXT1 with '¬' (ACh)."),
-        ("\x07", "A CLICK starts TXT1 blank."),
-        ("\n", "CLICK's nickname import refuses it, so the tag has no initial value in CLICK."),
+        ("€", "A CLICK loads it as another character. A CLICK starts TXT1 with the byte ACh."),
+        ("\x07", "A CLICK loads it as another character. A CLICK starts TXT1 blank."),
+        (
+            "\n",
+            "CLICK's nickname import refuses the row for TXT1, so CLICK gets no nickname, "
+            "comment or initial value for it.",
+        ),
     ],
     ids=["euro", "bell", "line-feed"],
 )
 def test_an_initial_value_that_a_click_loads_differently_gets_a_finding(
-    default: str, starts: str, monkeypatch: pytest.MonkeyPatch
+    default: str, loads: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tag, findings = _txt_initial_value_findings(default)
     assert [f.message for f in findings] == [
-        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). The "
-        f"exported project does not round-trip this initial value. {starts}"
+        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {loads}"
     ]
     assert findings[0].suggestion == (
         f"Leave the default blank, and store {default!r} with copy() in a rung on "

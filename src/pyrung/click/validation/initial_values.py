@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from pyrung.core.validation.walker import ProgramFacts
 
 
-def click_loaded_initial_value(char: str) -> str | None:
+def _click_loaded_initial_value(char: str) -> str | None:
     """Return the character that a CLICK starts a TXT with when its initial value is *char*.
 
     Return None when CLICK's nickname import refuses *char*.  A CLICK loads the low byte of
@@ -43,7 +43,7 @@ def click_loaded_initial_value(char: str) -> str | None:
 def _starts(address: str, loaded: str) -> str:
     if loaded == BLANK_CHAR:
         return f"A CLICK starts {address} blank."
-    return f"A CLICK starts {address} with {loaded!r} ({char_to_byte(loaded):02X}h)."
+    return f"A CLICK starts {address} with the byte {char_to_byte(loaded):02X}h."
 
 
 def _evaluate_txt_initial_values(
@@ -60,22 +60,24 @@ def _evaluate_txt_initial_values(
         value = record.initial_value
         if record.memory_type != "TXT" or len(value) != 1:
             continue
-        loaded = click_loaded_initial_value(value)
+        loaded = _click_loaded_initial_value(value)
         if loaded == value:
             continue
         address = format_address_display(record.memory_type, record.address)
         named = f"{address} ({record.nickname})" if record.nickname else address
         if loaded is None:
-            starts = "CLICK's nickname import refuses it, so the tag has no initial value in CLICK."
+            loads = (
+                f"CLICK's nickname import refuses the row for {address}, so CLICK gets no "
+                "nickname, comment or initial value for it."
+            )
         else:
-            starts = _starts(address, loaded)
+            loads = f"A CLICK loads it as another character. {_starts(address, loaded)}"
         findings.append(
             ClickFinding(
                 code=CLK_TXT_INITIAL_VALUE,
                 severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
                 message=(
-                    f"{named} has the initial value {value!r} ({code_point(value)}). The "
-                    f"exported project does not round-trip this initial value. {starts}"
+                    f"{named} has the initial value {value!r} ({code_point(value)}). {loads}"
                 ),
                 location=first_locations.get(record.nickname, "tag_map"),
                 suggestion=(
@@ -87,4 +89,4 @@ def _evaluate_txt_initial_values(
     return findings
 
 
-__all__ = ["_evaluate_txt_initial_values", "click_loaded_initial_value"]
+__all__ = ["_click_loaded_initial_value", "_evaluate_txt_initial_values"]
