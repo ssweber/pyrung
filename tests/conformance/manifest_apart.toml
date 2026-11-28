@@ -405,8 +405,10 @@ double_low_bits = 2
 infinite_power = 3
 
 [groups.txt_bytes]
-base = 2451 # Conf_TxtBytes: DS2451..DS2470
-slots = 1
+base = 2451 # Conf_TxtBytes: DS2451..DS2490
+slots = 3
 
 [groups.txt_bytes.cases]
 euro_and_quote = 1
+hex_codes = 2
+quoted_code = 3

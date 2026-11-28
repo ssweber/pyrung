@@ -423,6 +423,24 @@ def test_a_control_character_on_its_own_exports_as_its_ascii_code(byte: int):
     assert (tags["TXT1"], tags["TXT3"], tags["C1"]) == (char, char, True)
 
 
+def test_a_code_inside_quotes_is_plain_characters():
+    """Check that ``"A$0AB"`` imports as five characters and exports the same way.
+
+    CLICK reads ``$hh`` as a code only as a whole source.  A CLICK wrote 41h 24h 30h 41h 42h
+    into TXT11..TXT15 for this Copy (b31).
+    """
+    bundle = _bundle(("", 'copy("A$0AB",TXT11)'))
+    ns: dict = {}
+    exec_with_source(ladder_to_pyrung(bundle), ns)
+    plc = PLC(ns["logic"])
+    plc.step()
+    tags = plc.current_state.tags
+    assert [tags[f"TXT{i}"] for i in range(11, 16)] == ["A", "$", "0", "A", "B"]
+    assert "TXT16" not in tags
+    again = pyrung_to_ladder(ns["logic"], ns["mapping"])
+    assert again.main_rows[1][-1] == 'copy("A$0AB",TXT11)'
+
+
 # A Copy, a Search and a compare write a text between plain outer quotes, with no escape for
 # a quote inside. A text with a comma, a bracket or an operator is one that a reader could cut
 # short. CLICK's editor accepts a quote in the text of a Copy, a Search and a compare. Only
