@@ -78,6 +78,9 @@ class _InstructionMixin:
             allow_immediate: bool = False,
         ) -> str: ...
         def _render_arg(self, arg: Value | Span, *, path: str, source: Any) -> str: ...
+        def _render_formula(
+            self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any
+        ) -> str: ...
         def _render_block_range(
             self, block_range: BlockRange, *, path: str, source: Any
         ) -> str: ...
@@ -531,8 +534,9 @@ class _InstructionMixin:
             mode = instruction.mode
             # Hex-mode Math reads every constant as hex (shift counts too).
             with self._hex_constants("math" if str(mode) == "hex" else None):
-                formula = self._render_arg(
+                formula = self._render_formula(
                     instruction.source_expression,
+                    hex_mode=str(mode) == "hex",
                     path=f"{path}.expression",
                     source=instruction,
                 )
