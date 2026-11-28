@@ -663,8 +663,8 @@ def test_every_rule_has_a_refused_case_and_a_running_case() -> None:
         ),
         (
             lambda: math("1.5", ds[3]),
-            "math() got the text '1.5' as expression, and DS3 holds a number. Pass a number, "
-            "a tag, a pointer to one or an expression.",
+            "math() got the text '1.5' as expression. A Math reads only numbers. Pass a number "
+            "in its place.",
         ),
         (
             lambda: math(ds.select(ds[100], ds[101]), ds[3]),

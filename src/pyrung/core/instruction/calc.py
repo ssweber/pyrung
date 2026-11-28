@@ -460,7 +460,7 @@ class CalcInstruction(OneShotMixin, Instruction):
     _structural_fields = ("mode",)
     _operands = {"source_expression": _SOURCE, "dest": _DEST}
     _operand_rules = (
-        NumberInto(value="source_expression", dest="dest", text=True),
+        NumberInto(value="source_expression", dest="dest"),
         TextInto(dest="dest", writes="number"),
         MathFormula(value="source_expression", dest="dest"),
     )

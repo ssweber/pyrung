@@ -326,7 +326,7 @@ def test_a_form_that_click_cannot_hold_is_refused(build, message) -> None:
 # Form 6: a Real into a Word.  Form 7: text anywhere in a math() formula.
 
 _REAL_INTO_WORD = (
-    "A Math into a Word computes only whole numbers, with no **, functions or fractions. "
+    "A Math into a Word computes only whole numbers. "
     "Copy the Word tags into Int or Dint tags, write the Math into an Int, Dint or Real tag, "
     "then copy() the result"
 )

@@ -776,24 +776,22 @@ class NumberInto:
     """Refuse a value that cannot become a number when the destination is a number register.
 
     A list, a tuple, a dict or a structure such as ``Timer[1]`` cannot.  Nor can an
-    expression with a list or a tuple in it.  Text can if it parses as the destination's
-    number, as "5" does for an Int and "1.5" for a Real.  A Char tag can if it holds a
-    digit, so the rule never refuses one.  Into a Bool or a Char, the rule refuses nothing.
+    expression with a list or a tuple in it.  A Char tag can if it holds a digit, so the
+    rule never refuses one.  Into a Bool or a Char, the rule refuses nothing.
 
     A range cannot become a number either.  ``copy()`` and ``fill()`` refuse a range
     themselves, so only ``math()`` reaches the rule with one.
 
+    The rule leaves text alone.  ``copy()`` and ``fill()`` check text themselves, and
+    :class:`MathFormula` refuses text in a Math.
+
     Attributes:
         value: The field that holds the value.
         dest: The field that holds the destination.
-        text: Whether the rule refuses text that does not parse as the destination's
-            number.  ``math("A", ds[3])`` raises on every scan.  ``copy()`` and
-            ``fill()`` check text themselves, so they leave this False.
     """
 
     value: str
     dest: str
-    text: bool = False
 
     @property
     def fields(self) -> tuple[str, ...]:
@@ -815,9 +813,8 @@ class NumberInto:
             return None
         arg = args[self.value]
         if isinstance(value, str):
-            if not self.text or _parses(value, number):
-                return None
-        elif not _is_range(value) and not _holds_no_number(value):
+            return None
+        if not _is_range(value) and not _holds_no_number(value):
             part = _bad_part(value, lists=True)
             if part is _NO_PART:
                 return None
@@ -885,9 +882,9 @@ class MathFormula:
                 where = f"as {arg}" if real is value else f"inside the {arg}"
                 return TypeError(
                     f"{call} got {describe(real)} {where}, and {_name(dest)} is a Word tag. "
-                    "A Math into a Word computes only whole numbers, with no **, functions "
-                    "or fractions. Copy the Word tags into Int or Dint tags, write the Math "
-                    f"into an Int, Dint or Real tag, then copy() the result into {_name(dest)}."
+                    "A Math into a Word computes only whole numbers. Copy the Word tags into "
+                    "Int or Dint tags, write the Math into an Int, Dint or Real tag, then "
+                    f"copy() the result into {_name(dest)}."
                 )
         if _is_range(value) and operand_type(dest) is TagType.BOOL:
             return TypeError(
