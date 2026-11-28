@@ -11,6 +11,34 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### Behaviour changes
+
+- `forloop()` now raises `TypeError` when you build it with its count in `immediate()` (it read a `Dint` count as 16 bits). CLICK's For has no immediate count.
+  Pass the count tag without `immediate()`.
+- `send()` and `receive()` now raise `TypeError` when you build them with a status that is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
+  Pass one tag, without `immediate()`.
+- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"` (a formula of one digit or one text constant stored its number, and the other forms raised at the scan). CLICK's Math reads only numbers.
+  Copy the text into a number tag first, with `copy(..., convert=to_value)`.
+- `math()` into a `Word` now raises `TypeError` when you build it with a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as 1.5, a function such as `sqrt()`, or `**` (it built). A CLICK program cannot hold any of them.
+  Write the Math into an `Int` or a `Dint`, then `copy()` that tag into the `Word`.
+- `math()` of a range alone into a `Bool` now raises `TypeError` when you build it (`CompiledPLC` raised at the scan).
+  Write the Math into a number tag.
+- `search()` now raises when you build it with one of these forms. Each raised at the scan, except a `Bool` range in `CompiledPLC`.
+  - an operator other than `==` or `!=` over TXT tags
+  - empty text as the value
+  - `None`, a condition or a range as the value
+  - a range of `Bool` tags
+
+  Search TXT tags with `==` or `!=` for at least one character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
+
+### Fixes
+
+- `shift()` and `search()` with a pointer range outside its block, or with its start past its end, now set `system.fault.address_error` and write nothing. They raised at the scan, and `shift()` raised with its rung off too.
+- `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts the range's start past its end (they raised `ValueError` at the scan).
+- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers with an exponent above 1038 is 0 there, as any math error outside a `math()` is.
+
 ## v0.19.0 (2026-11-28)
 
 Upgrade if you use TXT tags or `math()`, or if you import CLICK projects. A TXT tag now holds only text. When you build the program, pyrung refuses each write that would store a number or a bit in a TXT tag. `ladder_to_pyrung()` now groups a Math formula in CLICK's order. `math()` now matches a CLICK on hex division, powers, fault flags and the sign of a zero that it stores in a Real. Read Behaviour changes and Fixes first.
