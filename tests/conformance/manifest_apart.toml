@@ -403,3 +403,10 @@ slots = 4
 low_bits_into_dd = 1
 double_low_bits = 2
 infinite_power = 3
+
+[groups.txt_bytes]
+base = 2451 # Conf_TxtBytes: DS2451..DS2470
+slots = 1
+
+[groups.txt_bytes.cases]
+euro_and_quote = 1

@@ -78,6 +78,7 @@ from tests.conformance.copy import (
     test_real_bits,
     test_real_text,
     test_text,
+    test_txt_bytes,
     test_txt_end,
     test_word_floor,
     test_word_store,
@@ -380,6 +381,8 @@ APART_GROUPS = [
     test_math_flags.group,
     # What a decimal Math's power stores into a DS, a DD and a DF, read on a CLICK.
     test_pow_doubles.group,
+    # The byte that a text Copy stores for a Windows-1252 character, read on a CLICK.
+    test_txt_bytes.group,
     # Raw Modbus requests (test_modbus_raw.py drives it).
     test_modbus_raw.group,
 ]
@@ -442,6 +445,9 @@ APART_PARTS: dict[str, ApartPart] = {
     # What a hex Math's division and MOD store, which fault flags a Math sets, and what a
     # decimal Math's power stores.  A CLICK was read making each in a program of its own.
     "follow6_reads": ApartPart(("hex_divmod", "hex_div_down", "math_flags", "pow_doubles")),
+    # The byte that a text Copy stores for the euro sign and a right single quotation mark.  A
+    # CLICK was read making each in a program of its own.
+    "follow7_reads": ApartPart(("txt_bytes",)),
     # Values staged for raw Modbus reads, and the echo of raw writes. test_raw_requests uses
     # them.
     "modbus_raw": ApartPart(("modbus_raw",)),
