@@ -295,9 +295,7 @@ _HELPER_PREFIXES = (
 
 
 def _traceable_helper(name: str) -> bool:
-    return (
-        name in _HELPER_DEFS or name == MAIN_RUNGS_FUNCTION or name.startswith(_HELPER_PREFIXES)
-    )
+    return name in _HELPER_DEFS or name == MAIN_RUNGS_FUNCTION or name.startswith(_HELPER_PREFIXES)
 
 
 class KernelSource:

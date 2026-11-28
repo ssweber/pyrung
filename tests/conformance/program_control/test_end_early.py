@@ -38,7 +38,18 @@ import pytest
 
 from pyrung.conformance import Group, assert_all_passed, case, run
 from pyrung.conformance import _runner as runner_module
-from pyrung.core import Or, copy, count_down, end_early, latch, math, off_delay, on_delay, reset, rung
+from pyrung.core import (
+    Or,
+    copy,
+    count_down,
+    end_early,
+    latch,
+    math,
+    off_delay,
+    on_delay,
+    reset,
+    rung,
+)
 from tests.conformance.memory import ClickCounter, ClickTimer, c
 from tests.conformance.scans import count_scans, deadline, done, scans_for
 

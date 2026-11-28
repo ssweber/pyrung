@@ -1193,9 +1193,7 @@ def _owner_call_gate_nodes(
             continue
         rung = resolve_rung(env.program, caller)
         sp = rung.sp_tree() if rung is not None else None
-        expression = _with_main_end_guards(
-            env, caller, _sp_to_expr(sp) if sp is not None else None
-        )
+        expression = _with_main_end_guards(env, caller, _sp_to_expr(sp) if sp is not None else None)
         if expression is None:
             return []
         if _expr_satisfied(expression, env.snapshot):
