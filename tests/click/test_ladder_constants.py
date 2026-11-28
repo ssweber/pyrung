@@ -383,7 +383,8 @@ def test_a_quote_on_its_own_exports_as_its_ascii_code():
     assert after == before, code
 
 
-_CONTROL_BYTES = [*range(0x01, 0x20), 0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
+#: A tab is left out.  It exports between quotes, as test_click_accepts records.
+_CONTROL_BYTES = [*range(0x01, 0x09), *range(0x0A, 0x20), 0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
 
 
 @pytest.mark.parametrize("byte", _CONTROL_BYTES, ids=lambda byte: f"{byte:02X}h")
