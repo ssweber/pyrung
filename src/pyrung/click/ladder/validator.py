@@ -19,9 +19,9 @@ from pyrung.click.validation.findings import (
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
+    CLK_TXT_INITIAL_LINE_BREAK,
     CLK_TXT_INITIAL_VALUE,
 )
-from pyrung.click.validation.initial_values import _is_refused_txt_initial_value
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
 from pyrung.core.instruction import ForLoopInstruction
 from pyrung.core.rung import Rung
@@ -66,8 +66,8 @@ class _ValidationMixin:
         report = self._tag_map.validate(self._program, mode="strict")
         # We intentionally fail on warnings and hints to keep export deterministic.
         findings = [*report.errors, *report.warnings, *report.hints]
-        refused = [f for f in findings if _is_refused_txt_initial_value(f)]
-        findings = [f for f in findings if not _is_refused_txt_initial_value(f)]
+        # No nickname file can hold a line break, so it is refused even when allowed.
+        refused = [f for f in findings if f.code == CLK_TXT_INITIAL_LINE_BREAK]
         # The step count is the whole project's, and an estimate.  Rows over the limit
         # still render faithfully, so it warns instead of refusing.  These warn too:
         # - A text past its block, which a CLICK writes on into the bank.
@@ -76,8 +76,7 @@ class _ValidationMixin:
         # - A pointer that can run past its bank, because CLICK takes the write.
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
         # - A TXT initial value that a CLICK loads as another character.  The nickname file
-        #   keeps the character that the program shows.  A line break is refused, because no
-        #   nickname file can hold it.
+        #   keeps the character that the program shows.
         warn_only = (
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,
@@ -95,7 +94,11 @@ class _ValidationMixin:
             and (finding.code == CLK_STEP_LIMIT or finding.code not in allow)
         ]
         # A nested call is refused below, with its source location.
-        findings = [f for f in findings if f.code not in (*warn_only, CLK_NESTED_CALL, *allow)]
+        findings = [
+            f
+            for f in findings
+            if f.code not in (*warn_only, CLK_NESTED_CALL, CLK_TXT_INITIAL_LINE_BREAK, *allow)
+        ]
         findings += refused
         if findings:
             issues: list[Issue] = []

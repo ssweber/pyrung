@@ -21,7 +21,7 @@ from pyrung.circuitpy.codegen._helpers import holds_char_source, txt_byte_source
 from pyrung.click import ClickBlocks, ClickDataProvider, TagMap, ladder_to_pyrung_project
 from pyrung.click.ladder import pyrung_to_ladder
 from pyrung.click.ladder.types import LadderBundle, LadderExportError
-from pyrung.click.validation import CLK_TXT_INITIAL_VALUE
+from pyrung.click.validation import CLK_TXT_INITIAL_LINE_BREAK, CLK_TXT_INITIAL_VALUE
 from pyrung.click.validation.initial_values import _click_loaded_initial_value
 from pyrung.core import (
     PLC,
@@ -210,7 +210,8 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
             out(Bool("Hello"))
     report = TagMap({tag: ClickBlocks().txt[1]}, include_system=False).validate(logic)
     found = [*report.errors, *report.warnings, *report.hints]
-    return tag, [f for f in found if f.code == CLK_TXT_INITIAL_VALUE]
+    codes = (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_LINE_BREAK)
+    return tag, [f for f in found if f.code in codes]
 
 
 def _line_break_message(default: str) -> str:
@@ -240,12 +241,13 @@ def test_an_initial_value_that_a_click_loads_differently_gets_a_finding(
     """
     tag, findings = _txt_initial_value_findings(default)
     if loads is None:
-        assert [(f.severity, f.message, f.suggestion) for f in findings] == [
-            ("error", _line_break_message(default), None)
+        assert [(f.code, f.severity, f.message, f.suggestion) for f in findings] == [
+            (CLK_TXT_INITIAL_LINE_BREAK, "error", _line_break_message(default), None)
         ]
     else:
-        assert [(f.severity, f.message) for f in findings] == [
+        assert [(f.code, f.severity, f.message) for f in findings] == [
             (
+                CLK_TXT_INITIAL_VALUE,
                 "hint",
                 f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {loads}",
             )
@@ -370,7 +372,11 @@ def test_the_ladder_export_warns_about_the_initial_value() -> None:
         pyrung_to_ladder(logic, TagMap({tag: blocks.txt[1]}, include_system=False))
 
 
-@pytest.mark.parametrize("allow", [(), (CLK_TXT_INITIAL_VALUE,)], ids=["plain", "allowed"])
+@pytest.mark.parametrize(
+    "allow",
+    [(), (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_LINE_BREAK)],
+    ids=["plain", "allowed"],
+)
 def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, ...]) -> None:
     blocks = ClickBlocks()
     tag = Char("Greeting", default="\n")
@@ -390,7 +396,7 @@ def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> N
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert (
         str(refused.value)
-        == f"[CLK_TXT_INITIAL_VALUE] error\n  {_line_break_message(chr(13))}\n --> tag_map"
+        == f"[CLK_TXT_INITIAL_LINE_BREAK] error\n  {_line_break_message(chr(13))}\n --> tag_map"
     )
     assert not path.exists()
 

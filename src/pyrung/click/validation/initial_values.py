@@ -11,6 +11,7 @@ from pyrung.click.tag_map._nickname_io import nickname_records
 from pyrung.core.storage import BLANK_CHAR, TXT_CHARS, char_to_byte, code_point
 
 from .findings import (
+    CLK_TXT_INITIAL_LINE_BREAK,
     CLK_TXT_INITIAL_VALUE,
     ClickFinding,
     ValidationMode,
@@ -71,7 +72,7 @@ def _txt_initial_value_finding(
     )
     if loaded is None:
         return ClickFinding(
-            code=CLK_TXT_INITIAL_VALUE,
+            code=CLK_TXT_INITIAL_LINE_BREAK,
             severity="error",
             message=(
                 f"{named} has the initial value {value!r} ({code_point(value)}). CLICK's "
@@ -93,22 +94,16 @@ def _txt_initial_value_finding(
     )
 
 
-def _is_refused_txt_initial_value(finding: ClickFinding) -> bool:
-    """Return True for a finding that no nickname file can carry, which the export refuses."""
-    return finding.code == CLK_TXT_INITIAL_VALUE and "refuses the whole row" in finding.message
-
-
 def _refuse_txt_line_breaks(records: Iterable[AddressRecord], location: str) -> None:
     """Raise ``ValueError`` with the finding for each TXT initial value of a line break.
 
     pyclickplc refuses to write such a nickname file.  This gives pyrung's words first.
     """
+    findings = (_txt_initial_value_finding(record, "strict", location) for record in records)
     refused = [
         str(finding)
-        for record in records
-        if record.memory_type == "TXT"
-        and record.initial_value in _LINE_BREAKS
-        and (finding := _txt_initial_value_finding(record, "strict", location)) is not None
+        for finding in findings
+        if finding is not None and finding.code == CLK_TXT_INITIAL_LINE_BREAK
     ]
     if refused:
         raise ValueError("\n".join(refused))
@@ -133,6 +128,5 @@ def _evaluate_txt_initial_values(
 __all__ = [
     "_click_loaded_initial_value",
     "_evaluate_txt_initial_values",
-    "_is_refused_txt_initial_value",
     "_refuse_txt_line_breaks",
 ]

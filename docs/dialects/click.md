@@ -102,7 +102,8 @@ A CLICK loads some TXT initial values as a different byte. Validation reports ea
 
 - `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`.
 - A character below 20h other than tab loads as a blank.
-- CLICK's import drops the whole row of a line feed or a carriage return. Validation reports it as an error, and the export and `to_nickname_file()` refuse it.
+
+CLICK's nickname import drops the whole row of a line feed or a carriage return. Validation reports that initial value as the error `CLK_TXT_INITIAL_LINE_BREAK`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse it.
 
 pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
 
