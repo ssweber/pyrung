@@ -59,9 +59,9 @@ CLK_COPY_WIDE_CONSTANT = "CLK_COPY_WIDE_CONSTANT"
 CLK_COPY_RANGE_NOT_CONSECUTIVE = "CLK_COPY_RANGE_NOT_CONSECUTIVE"
 CLK_NOP_NO_COIL = "CLK_NOP_NO_COIL"
 CLK_TXT_INITIAL_VALUE = "CLK_TXT_INITIAL_VALUE"
-# CLICK's nickname import drops the row, and pyclickplc refuses to write it, so the ladder
-# export refuses it even when allowed.
-CLK_TXT_INITIAL_LINE_BREAK = "CLK_TXT_INITIAL_LINE_BREAK"
+# CLICK cannot take this TXT initial value, and pyclickplc refuses to write it, so the
+# ladder export refuses it even when allowed.
+CLK_TXT_INITIAL_REFUSED = "CLK_TXT_INITIAL_REFUSED"
 __all__ += [
     "CLK_PTR_CONTEXT_ONLY_COPY",
     "CLK_PTR_POINTER_MUST_BE_DS",
@@ -95,7 +95,7 @@ __all__ += [
     "CLK_COPY_RANGE_NOT_CONSECUTIVE",
     "CLK_NOP_NO_COIL",
     "CLK_TXT_INITIAL_VALUE",
-    "CLK_TXT_INITIAL_LINE_BREAK",
+    "CLK_TXT_INITIAL_REFUSED",
 ]
 
 # Codes that several families raise.

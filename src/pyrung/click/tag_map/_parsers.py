@@ -13,6 +13,7 @@ from pyclickplc.blocks import parse_block_tag
 
 from pyrung.core import Block, InputBlock, OutputBlock, TagType
 from pyrung.core.physical import PHYSICAL_KEYS, PhysicalKind, kind_of_keys
+from pyrung.core.storage import BLANK_CHAR
 from pyrung.core.tag import ChoiceMap
 
 from ._errors import OldCommentFormError
@@ -282,7 +283,8 @@ def _format_default(value: object, tag_type: TagType) -> str:
                     return "0"
         return "0"
     if tag_type == TagType.CHAR:
-        if not isinstance(value, str):
+        # The blank is an empty cell, as CLICK's export writes it.  A cell must not hold a NUL.
+        if not isinstance(value, str) or value[:1] == BLANK_CHAR:
             return ""
         return value[:1]
     return str(value)

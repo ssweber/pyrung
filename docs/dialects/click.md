@@ -98,12 +98,10 @@ copy(txt[1], ds[1], convert=to_ascii)   # DS1 = 128
 
 A TXT holds one byte. pyrung shows each byte as its Windows-1252 character, so a TXT holds `€`, `’`, `é` and the rest of Windows-1252. pyrung refuses any other character, such as `Ā`.
 
-A CLICK loads some TXT initial values as a different byte. Validation reports each one as `CLK_TXT_INITIAL_VALUE`:
+A CLICK loads most TXT initial values as written. These are the exceptions:
 
-- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`.
-- A character below 20h other than tab loads as a blank.
-
-CLICK's nickname import drops the whole row of a TXT whose initial value is a line feed or a carriage return. Validation reports that initial value as the error `CLK_TXT_INITIAL_LINE_BREAK`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse it.
+- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`. Validation reports each one as `CLK_TXT_INITIAL_VALUE`, and the ladder export warns about it.
+- CLICK's nickname import drops the whole row of a line feed or a carriage return. It keeps 1Ah, but then CLICK cannot open the project. Validation reports these three as the error `CLK_TXT_INITIAL_REFUSED`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse them.
 
 pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
 

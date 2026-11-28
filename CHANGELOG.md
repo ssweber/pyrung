@@ -15,19 +15,20 @@
 
 ### What's new
 
-- CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
+- CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another byte, such as `€`. The ladder export warns about it.
 
 ### Behaviour changes
 
 - A TXT now shows 27 of the bytes 80h..9Fh as their Windows-1252 characters, so byte 80h reads `€` (0.19.0 read `"\x80"`). A patch, a default or a `copy()` of `"\x80"` now raises `ValueError`.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
-- The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_LINE_BREAK` for a TXT initial value of a line feed or a carriage return (they wrote it).
+- The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_REFUSED` for a TXT initial value of a line feed, a carriage return or 1Ah, which CLICK cannot take (they wrote it).
   Leave the default blank, and `copy()` the character on the first scan.
 
 ### Fixes
 
 - A TXT now holds the 27 characters such as `€` that a CLICK stores (0.19.0 refused them). `copy("€", ...)` stores 80h, as a CLICK does, and `to_ascii` reads 128. Modbus, `send()`, `receive()` and the generated CircuitPython code store and send the same byte.
 - `ladder_to_pyrung()` again imports a project whose TXT initial value is one of these 27 characters (0.19.0 raised).
+- `to_nickname_file()` writes a blank TXT initial value as an empty cell, as CLICK does (0.19.0 wrote a NUL byte).
 - The ladder export writes a text constant of one control character other than tab, such as a line feed, as its ASCII code `$0A` (0.19.0 wrote the raw character).
 
 ## v0.19.0 (2026-11-28)

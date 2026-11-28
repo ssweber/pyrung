@@ -2,7 +2,8 @@
 
 ``tests/fixtures/txt_table.json`` holds the character that a CLICK's project database
 holds for each of the 256 bytes.  Every runtime must store the byte of that table for a
-text constant and for a default, and show the table's character for a byte.
+text constant and for a default, and show the table's character for a byte.  The fixture
+also holds what a CLICK loads for each byte as a TXT initial value.
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from pyrung.circuitpy.codegen._helpers import holds_char_source, txt_byte_source
 from pyrung.click import ClickBlocks, ClickDataProvider, TagMap, ladder_to_pyrung_project
 from pyrung.click.ladder import pyrung_to_ladder
 from pyrung.click.ladder.types import LadderBundle, LadderExportError
-from pyrung.click.validation import CLK_TXT_INITIAL_LINE_BREAK, CLK_TXT_INITIAL_VALUE
-from pyrung.click.validation.initial_values import _click_loaded_initial_value
+from pyrung.click.validation import CLK_TXT_INITIAL_REFUSED, CLK_TXT_INITIAL_VALUE
+from pyrung.click.validation.initial_values import _DROPS_ROW, _TXT_INITIAL_LOADS, _WONT_OPEN
 from pyrung.core import (
     PLC,
     Block,
@@ -192,15 +193,35 @@ def test_a_txt_that_holds_80h_shows_the_euro_sign_over_modbus() -> None:
 # --- Initial values ---------------------------------------------------------------------
 
 
+_REASONS = {"the import drops the row": _DROPS_ROW, "the project does not open": _WONT_OPEN}
+
+
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: row["byte"])
-def test_the_click_load_of_each_initial_value_matches_a_click(row: dict[str, Any]) -> None:
-    char = _character(row)
-    if row["import"] == "refused":
-        assert _click_loaded_initial_value(char) is None
-    elif row["import"] == "accepted":
-        assert _click_loaded_initial_value(char) == byte_to_char(
-            int(row["initial value loads"], 16)
+def test_the_initial_value_table_matches_the_readings(row: dict[str, Any]) -> None:
+    byte = int(row["byte"], 16)
+    if row["refused"] is None:
+        assert _TXT_INITIAL_LOADS[byte] == int(row["loads"], 16)
+    else:
+        assert _TXT_INITIAL_LOADS[byte] == _REASONS[row["refused"]]
+
+
+def test_a_nickname_file_writes_each_initial_value_as_the_readings_imported_it(
+    tmp_path: Path,
+) -> None:
+    """The readings hold only for the cell that each one imported, so pyrung must write it."""
+    blocks = ClickBlocks()
+    takes = [int(row["byte"], 16) for row in ROWS if row["refused"] is None]
+    mapping = {Char(f"B{byte}", default=TXT_CHARS[byte]): blocks.txt[byte + 1] for byte in takes}
+    path = tmp_path / "nicknames.csv"
+    TagMap(mapping, include_system=False).to_nickname_file(path)
+    cells = {}
+    for line in path.read_bytes().split(b"\r\n")[1:-1]:
+        address, rest = line.split(b",", 1)
+        cell = rest.split(b'",', 1)[1].rsplit(b",", 2)[0]
+        cells[int(address[3:]) - 1] = (
+            "empty" if not cell else "quoted" if cell[:1] == b'"' else "bare"
         )
+    assert cells == {byte: ROWS[byte]["cell"] for byte in takes}
 
 
 def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
@@ -210,64 +231,79 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
             out(Bool("Hello"))
     report = TagMap({tag: ClickBlocks().txt[1]}, include_system=False).validate(logic)
     found = [*report.errors, *report.warnings, *report.hints]
-    codes = (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_LINE_BREAK)
+    codes = (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)
     return tag, [f for f in found if f.code in codes]
 
 
-def _line_break_message(default: str) -> str:
+def _refused_message(default: str, reason: str = _DROPS_ROW) -> str:
     return (
-        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). CLICK's "
-        "nickname import refuses the whole row for TXT1, with its nickname and comment. Leave "
-        f"the default blank, and copy {default!r} into TXT1 on the first scan."
+        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason} "
+        f"Leave the default blank, and copy {default!r} into TXT1 on the first scan."
     )
 
 
-@pytest.mark.parametrize(
-    ("default", "loads"),
-    [
-        ("€", "A CLICK starts TXT1 with the byte ACh instead."),
-        ("\x07", "A CLICK starts TXT1 blank instead."),
-        ("\n", None),
-        ("\r", None),
-    ],
-    ids=["euro", "bell", "line-feed", "carriage-return"],
-)
-def test_an_initial_value_that_a_click_loads_differently_gets_a_finding(
-    default: str, loads: str | None, monkeypatch: pytest.MonkeyPatch
+def test_an_initial_value_that_a_click_loads_as_another_byte_gets_a_hint(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A line break is an error, because CLICK's import drops its row.  The rest are hints.
-
-    The simulation starts the TXT with the default either way.
-    """
-    tag, findings = _txt_initial_value_findings(default)
-    if loads is None:
-        assert [(f.code, f.severity, f.message, f.suggestion) for f in findings] == [
-            (CLK_TXT_INITIAL_LINE_BREAK, "error", _line_break_message(default), None)
-        ]
-    else:
-        assert [(f.code, f.severity, f.message) for f in findings] == [
-            (
-                CLK_TXT_INITIAL_VALUE,
-                "hint",
-                f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {loads}",
-            )
-        ]
-        assert findings[0].suggestion == (
-            f"Leave the default blank, and store {default!r} with copy() in a rung on "
-            "system.sys.first_scan."
+    """The simulation still starts the TXT with the default."""
+    tag, findings = _txt_initial_value_findings("€")
+    assert [(f.code, f.severity, f.message, f.suggestion) for f in findings] == [
+        (
+            CLK_TXT_INITIAL_VALUE,
+            "hint",
+            "TXT1 (Greeting) has the initial value '€' (U+20AC). A CLICK starts TXT1 with the "
+            "byte ACh instead.",
+            "Leave the default blank, and store '€' with copy() in a rung on "
+            "system.sys.first_scan.",
         )
+    ]
     with Program(strict=False) as program:
         with rung():
             out(Bool("Run"))
         with rung(tag == "A"):
             out(Bool("Hello"))
     results = _on_every_backend(program, monkeypatch, [tag])
-    assert results == {name: (default,) for name in results}
+    assert results == {name: ("€",) for name in results}
 
 
-@pytest.mark.parametrize("default", ["A", "\t", "\xe9", "\x81", ""], ids=repr)
+@pytest.mark.parametrize(
+    ("default", "reason"),
+    [("\n", _DROPS_ROW), ("\r", _DROPS_ROW), ("\x1a", _WONT_OPEN)],
+    ids=["line-feed", "carriage-return", "1Ah"],
+)
+def test_an_initial_value_that_a_click_cannot_take_is_an_error(default: str, reason: str) -> None:
+    findings = _txt_initial_value_findings(default)[1]
+    assert [(f.code, f.severity, f.message, f.suggestion) for f in findings] == [
+        (CLK_TXT_INITIAL_REFUSED, "error", _refused_message(default, reason), None)
+    ]
+
+
+@pytest.mark.parametrize("default", ["A", "\t", "\x07", "\x1f", "\xe9", "\x81", ""], ids=repr)
 def test_an_initial_value_that_a_click_loads_as_written_gets_no_finding(default: str) -> None:
     assert _txt_initial_value_findings(default)[1] == []
+
+
+def test_a_nickname_file_carries_a_control_character(tmp_path: Path) -> None:
+    tag = Char("Greeting", default="\x07")
+    path = tmp_path / "nicknames.csv"
+    TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    imported = TagMap.from_nickname_file(path)
+    greeting = next(e.logical for e in imported.tags() if e.logical.name == "Greeting")
+    assert greeting.default == "\x07"
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    report = imported.validate(logic)
+    found = [*report.errors, *report.warnings, *report.hints]
+    assert [f for f in found if f.code in (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)] == []
+
+
+@pytest.mark.parametrize("default", ["", "\x00"], ids=repr)
+def test_a_nickname_file_writes_the_blank_as_an_empty_cell(default: str, tmp_path: Path) -> None:
+    path = tmp_path / "nicknames.csv"
+    tag = Char("Greeting", default=default)
+    TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    assert path.read_bytes().split(b"\r\n")[1] == b'TXT1,TEXT,"Greeting",,Yes,""'
 
 
 # --- send() and receive() ---------------------------------------------------------------
@@ -374,7 +410,7 @@ def test_the_ladder_export_warns_about_the_initial_value() -> None:
 
 @pytest.mark.parametrize(
     "allow",
-    [(), (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_LINE_BREAK)],
+    [(), (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)],
     ids=["plain", "allowed"],
 )
 def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, ...]) -> None:
@@ -386,7 +422,7 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     mapping = TagMap({tag: blocks.txt[1]}, include_system=False)
     with pytest.raises(LadderExportError) as refused:
         pyrung_to_ladder(logic, mapping, allow=allow)
-    assert _line_break_message("\n") in str(refused.value)
+    assert _refused_message("\n") in str(refused.value)
 
 
 def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> None:
@@ -396,7 +432,7 @@ def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> N
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert (
         str(refused.value)
-        == f"[CLK_TXT_INITIAL_LINE_BREAK] error\n  {_line_break_message(chr(13))}\n --> tag_map"
+        == f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(chr(13))}\n --> tag_map"
     )
     assert not path.exists()
 
@@ -421,5 +457,5 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
         ladder_to_pyrung_project(
             bundle, nickname_csv=nicknames, output_dir=out_dir if output else None
         )
-    assert _line_break_message("\n") in str(refused.value)
+    assert _refused_message("\n") in str(refused.value)
     assert not out_dir.exists()
