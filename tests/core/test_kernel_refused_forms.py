@@ -22,7 +22,6 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 ENABLE = Bool("Enable")
 
 FORMS: dict[str, Callable[[], Any]] = {
-    "text search with >": lambda: search(txt.select(1, 4) > "A", result=ds[10], found=c[10]),
     "text search for ''": lambda: search(txt.select(1, 4) == "", result=ds[10], found=c[10]),
 }
 

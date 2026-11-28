@@ -108,11 +108,11 @@ def _is_char(value: Any) -> bool:
 
 
 def refuse_char_text(left: Any, value: Any, *, orders: bool = False) -> None:
-    """Raise ``ValueError`` when a compare of *left* with *value* is one that no Char can take.
+    """Raise ``ValueError`` for a compare that a CLICK cannot make with text.
 
-    A Char takes no order compare (*orders*), because a CLICK compares text only with ==
-    or !=.  No Char holds text outside the table.  Each one refuses the program when it
-    is built.
+    An order compare (when *orders* is set) is refused when either side is a Char or text,
+    because a CLICK compares text only with == or !=.  Text that no Char holds is refused in
+    any compare of a Char.
     """
     if orders and (isinstance(value, str) or _is_char(left) or _is_char(value)):
         from pyrung.core.instruction.operands import describe

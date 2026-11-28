@@ -1586,7 +1586,7 @@ class RangeComparison:
     def __post_init__(self) -> None:
         from pyrung.core.condition import refuse_char_text
 
-        refuse_char_text(self.search_range, self.value)
+        refuse_char_text(self.search_range, self.value, orders=self.operator not in ("==", "!="))
 
 
 #: Tag types a pointer may have: a pointer holds an address, an integer.

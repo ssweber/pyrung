@@ -23,7 +23,7 @@
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
 - The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now raise `CLK_TXT_INITIAL_REFUSED` for a TXT initial value of a line feed, a carriage return or 1Ah, which CLICK cannot take (they wrote it).
   Leave the default blank, and `copy()` the character on the first scan.
-- An order compare (`<`, `<=`, `>` or `>=`) of a Char or of text now raises `ValueError` when the program is built, because a CLICK compares text only with `==` and `!=` (0.19.0 built it, and only the ladder export refused it).
+- An order compare (`<`, `<=`, `>` or `>=`) of a Char or of text now raises `ValueError` when the program is built (0.19.0 built it, and the ladder export refused it).
   Copy each character into an Int tag with `convert=to_ascii`, and compare the Int tags.
 
 ### Fixes

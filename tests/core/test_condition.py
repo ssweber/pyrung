@@ -689,8 +689,22 @@ _ORDER_REFUSED = (
         (lambda b: b.ds[1] > "A", "the text 'A'"),
         (lambda b: b.txt[b.ds[1]] > "A", "the Char pointer TXT[DS1]"),
         (lambda b: b.ds[1] < b.txt[b.ds[2]], "the Char pointer TXT[DS2]"),
+        (lambda b: b.txt.select(1, 3) > "A", "the range TXT1..TXT3 of Char tags"),
+        (lambda b: b.ds.select(1, 3) > b.txt[1], "the Char tag TXT1"),
+        (lambda b: b.ds.select(1, 3) > "A", "the text 'A'"),
     ],
-    ids=["tags", "literal", "reflected", "int-left", "text-right", "pointer", "int-pointer"],
+    ids=[
+        "tags",
+        "literal",
+        "reflected",
+        "int-left",
+        "text-right",
+        "pointer",
+        "int-pointer",
+        "search-text-range",
+        "search-char-value",
+        "search-text-value",
+    ],
 )
 def test_an_order_compare_of_text_is_refused(form, named):
     from pyrung.click import ClickBlocks

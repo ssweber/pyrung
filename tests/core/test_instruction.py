@@ -1712,15 +1712,10 @@ class TestSearchInstruction:
         assert new_state.tags["Found"] is True
 
     def test_search_text_invalid_operator(self):
-        from pyrung.core.instruction import SearchInstruction
-
         CH = Block("CH", TagType.CHAR, 1, 10)
-        Found = Bool("Found")
-        Result = Int("Result")
-        instr = SearchInstruction(CH.select(1, 4) > "ADC", result=Result, found=Found)
 
-        with pytest.raises(ValueError, match="Text search only supports"):
-            execute(instr, SystemState().with_tags({"CH1": "A", "CH2": "B", "CH3": "C"}))
+        with pytest.raises(ValueError, match="compares text only with == or !="):
+            _ = CH.select(1, 4) > "ADC"
 
     def test_search_text_empty_value_rejected(self):
         from pyrung.core.instruction import SearchInstruction
