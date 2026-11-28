@@ -278,25 +278,18 @@ def _return_rungs(program: Program) -> dict[str | None, tuple[int, ...]]:
 
     The main program's ``end_early()`` rungs are under ``None``.  An early return
     skips every rung below it, so an ``out`` under one cannot be proved to execute
-    — even when the subroutine itself is called every scan.
+    — even when the subroutine itself is called every scan.  A return counts in a
+    branch or in a forloop body too, at any depth.
     """
-    from pyrung.core.instruction.control import ReturnInstruction
+    from pyrung.core.analysis.pdg import _rung_has_return
 
-    returns: dict[str | None, list[int]] = defaultdict(list)
-
-    def _scan(rung: Any, sub_name: str | None, rung_index: int) -> None:
-        if any(isinstance(instr, ReturnInstruction) for instr in rung._instructions):
-            returns[sub_name].append(rung_index)
-        for branch in rung._branches:
-            _scan(branch, sub_name, rung_index)
-
-    for rung_index, rung in enumerate(program.rungs):
-        _scan(rung, None, rung_index)
-    for sub_name, sub_rungs in program.subroutines.items():
-        for rung_index, rung in enumerate(sub_rungs):
-            _scan(rung, sub_name, rung_index)
-
-    return {name: tuple(indices) for name, indices in returns.items()}
+    scopes: list[tuple[str | None, list[Any]]] = [(None, program.rungs)]
+    scopes.extend(program.subroutines.items())
+    returns = {
+        name: tuple(index for index, rung in enumerate(rungs) if _rung_has_return(rung))
+        for name, rungs in scopes
+    }
+    return {name: indices for name, indices in returns.items() if indices}
 
 
 def _loop_exit_skippable(program: Program) -> frozenset[int]:

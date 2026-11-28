@@ -9,6 +9,7 @@ from pyrung.core import (
     TagType,
     call,
     copy,
+    forloop,
     latch,
     out,
     reset,
@@ -556,6 +557,22 @@ class TestRetentiveOut:
         assert len(report.findings) == 1
         assert report.findings[0].code == COIL_STUCK_HIGH
         assert report.findings[0].target_name == "Light"
+
+    def test_early_return_in_a_loop_above_the_out_is_retentive(self):
+        """A return_early() in a forloop body can skip the out() below the loop."""
+        with Program() as prog:
+            with rung():
+                call("run")
+            with subroutine("run"):
+                with rung():
+                    with forloop(1):
+                        with rung(ButtonA):
+                            return_early()
+                with rung(ButtonB):
+                    out(Light)
+
+        report = validate_stuck_bits(prog)
+        assert [(f.code, f.target_name) for f in report.findings] == [(COIL_STUCK_HIGH, "Light")]
 
     def test_out_above_an_early_return_is_not_retentive(self):
         """A return below the out() never skips it."""

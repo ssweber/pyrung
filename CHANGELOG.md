@@ -15,7 +15,11 @@
 
 ### What's new
 
-- `end_early()` ends the main program's scan when its rung is true, as a CLICK's conditional END does. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the export writes it back as one.
+- `end_early()` ends the main program's scan when its rung is true. A CLICK's conditional END does the same. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes `end_early()` back as a conditional END.
+
+### Fixes
+
+- `program.check()` reports a stuck coil when a `return_early()` inside a `forloop()` can skip its `out()` (it reported nothing).
 
 ## v0.19.0 (2026-11-28)
 

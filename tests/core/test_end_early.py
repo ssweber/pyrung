@@ -319,3 +319,40 @@ def test_an_out_below_an_end_is_reported_stuck():
 
     findings = validate_stuck_bits(_gated(body)).findings
     assert [(f.code, f.target_name) for f in findings] == [("COIL_STUCK_HIGH", "Coil")]
+
+
+@pytest.mark.parametrize("form", ["body_rung", "bare"])
+def test_an_out_below_an_end_in_a_loop_is_reported_stuck(form):
+    from pyrung.core.validation.stuck_bits import validate_stuck_bits
+
+    with Program(strict=False) as logic:
+        if form == "body_rung":
+            with rung():
+                with forloop(1):
+                    with rung(Stop):
+                        end_early()
+        else:
+            with rung(Stop):
+                with forloop(1):
+                    end_early()
+        with rung(Lamp):
+            out(Coil)
+    findings = validate_stuck_bits(logic).findings
+    assert [(f.code, f.target_name) for f in findings] == [("COIL_STUCK_HIGH", "Coil")]
+
+
+def test_a_subroutine_called_below_an_end_in_a_loop_is_not_entered_every_scan():
+    from pyrung.core.validation.stuck_bits import validate_stuck_bits
+
+    with Program(strict=False) as logic:
+        with subroutine("work"):
+            with rung(Lamp):
+                out(Coil)
+        with rung():
+            with forloop(1):
+                with rung(Stop):
+                    end_early()
+        with rung():
+            call("work")
+    findings = validate_stuck_bits(logic).findings
+    assert [(f.code, f.target_name) for f in findings] == [("COIL_STUCK_HIGH", "Coil")]
