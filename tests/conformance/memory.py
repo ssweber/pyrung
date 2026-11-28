@@ -556,6 +556,8 @@ OWNED_APART: Mapping[str, Mapping[str, range | tuple[range, ...]]] = {
         "T": range(331, 344),
         "CT": range(21, 22),
     },
+    # The follow7_reads part.
+    "txt_bytes": {"TXT": range(461, 477)},
     # DS10 is a spare header register no group writes, for a pointer with choices of its own.
     # DS4500 is the last DS, for a Modbus write that runs past it.
     "modbus_raw": {

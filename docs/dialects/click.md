@@ -89,6 +89,24 @@ Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi
 
 Retentive registers ignore their CSV initial value, matching hardware. The CLICK PLC applies the initial value at project download only. A retentive register keeps its last value afterward. pyrung therefore models retentive slots with their type's zero value, and codegen omits `default=` for them.
 
+### Text memory (TXT)
+
+```python
+copy("€", txt[1])                       # TXT1 holds the byte 80h
+copy(txt[1], ds[1], convert=to_ascii)   # DS1 = 128
+```
+
+A TXT holds one byte. pyrung shows each byte as its Windows-1252 character, so a TXT holds `€`, `’`, `é` and the rest of Windows-1252. pyrung refuses any other character, such as `Ā`.
+
+A CLICK loads some TXT initial values as a different byte. Validation reports each one as `CLK_TXT_INITIAL_VALUE`:
+
+- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`.
+- A character below 20h other than tab loads as a blank.
+
+CLICK's nickname import drops the whole row of a TXT whose initial value is a line feed or a carriage return. Validation reports that initial value as the error `CLK_TXT_INITIAL_LINE_BREAK`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse it.
+
+pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
+
 ## Type aliases
 
 CLICK-style constructor aliases as alternatives to IEC names:

@@ -632,7 +632,17 @@ def _branch_then_call_script() -> str:
 
 @pytest.mark.parametrize(
     ("value", "shown"),
-    [("\x00", "$00"), ("\xc8", "$C8"), ("\x7f", "$7F"), ("\n", "$0A"), ("A", "A"), ("~", "~")],
+    [
+        ("\x00", "$00"),
+        ("\xc8", "$C8"),
+        ("\x7f", "$7F"),
+        ("\n", "$0A"),
+        ("€", "$80"),
+        ("’", "$92"),
+        ("\x81", "$81"),
+        ("A", "A"),
+        ("~", "~"),
+    ],
 )
 def test_a_txt_byte_outside_printable_ascii_shows_as_click_shows_it(value, shown):
     # CLICK 4.00's Data View shows a TXT holding C8h as $C8.

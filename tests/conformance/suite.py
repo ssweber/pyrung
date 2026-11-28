@@ -78,6 +78,7 @@ from tests.conformance.copy import (
     test_real_bits,
     test_real_text,
     test_text,
+    test_txt_bytes,
     test_txt_end,
     test_word_floor,
     test_word_store,
@@ -384,6 +385,8 @@ APART_GROUPS = [
     # A conditional END in main, over a TOF, a timer in seconds and a down counter. Its rungs
     # run in main, and an END there skips every rung below it.
     test_end_early.group,
+    # The byte that a text Copy stores for a Windows-1252 character, read on a CLICK.
+    test_txt_bytes.group,
     # Raw Modbus requests (test_modbus_raw.py drives it).
     test_modbus_raw.group,
 ]
@@ -449,6 +452,9 @@ APART_PARTS: dict[str, ApartPart] = {
     # A conditional END in main over forms that no CLICK has run under one. It is alone in its
     # part, because its END skips every rung below it in main.
     "end_early": ApartPart(("end_early",)),
+    # The byte that a text Copy stores for the euro sign and a right single quotation mark.  A
+    # CLICK was read making each in a program of its own.
+    "follow7_reads": ApartPart(("txt_bytes",)),
     # Values staged for raw Modbus reads, and the echo of raw writes. test_raw_requests uses
     # them.
     "modbus_raw": ApartPart(("modbus_raw",)),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import struct
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeGuard, assert_never
@@ -83,7 +84,7 @@ from pyrung.core.instruction.operands import (
     Value,
 )
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.storage import BLANK_CHAR
+from pyrung.core.storage import BLANK_CHAR, char_to_byte, holds_char
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 from pyrung.core.time_mode import TimeUnit
 from pyrung.core.validation.render import operand_name
@@ -1117,6 +1118,11 @@ def text_constant_token(value: str) -> str:
         return BLANK_TEXT_CONSTANT
     if value == '"':
         return QUOTE_TEXT_CONSTANT
+    if value != "\t" and holds_char(value) and unicodedata.category(value) == "Cc":
+        # A control character has nothing to show between quotes, so it exports as its
+        # ASCII-code constant, as CLICK writes $00.  The importer reads $hh back as the byte.
+        # A tab stays between quotes, because a CLICK was seen accepting that Copy.
+        return f"${char_to_byte(value):02X}"
     return f'"{value}"'
 
 

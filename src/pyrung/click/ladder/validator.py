@@ -19,6 +19,8 @@ from pyrung.click.validation.findings import (
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
+    CLK_TXT_INITIAL_LINE_BREAK,
+    CLK_TXT_INITIAL_VALUE,
 )
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
 from pyrung.core.instruction import ForLoopInstruction
@@ -64,6 +66,9 @@ class _ValidationMixin:
         report = self._tag_map.validate(self._program, mode="strict")
         # We intentionally fail on warnings and hints to keep export deterministic.
         findings = [*report.errors, *report.warnings, *report.hints]
+        # CLICK's nickname import drops the row of a TXT initial value of a line break, and
+        # pyclickplc refuses to write it, so the export refuses it even when allowed.
+        refused = [f for f in findings if f.code == CLK_TXT_INITIAL_LINE_BREAK]
         # The step count is the whole project's, and an estimate.  Rows over the limit
         # still render faithfully, so it warns instead of refusing.  These warn too:
         # - A text past its block, which a CLICK writes on into the bank.
@@ -71,12 +76,15 @@ class _ValidationMixin:
         #   CLICK's Copy accepts a register source, which saves no end address.
         # - A pointer that can run past its bank, because CLICK takes the write.
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
+        # - A TXT initial value that a CLICK loads as another character.  The nickname file
+        #   keeps the character that the program shows.
         warn_only = (
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,
             CLK_TEXT_PAST_BLOCK,
             CLK_PTR_PAST_BANK,
             CLK_NOP_NO_COIL,
+            CLK_TXT_INITIAL_VALUE,
         )
         # The step limit warns whatever *allow* holds.  The strict report ranks every
         # finding as an error.  The export only warns for these, so their text says warning.
@@ -87,7 +95,12 @@ class _ValidationMixin:
             and (finding.code == CLK_STEP_LIMIT or finding.code not in allow)
         ]
         # A nested call is refused below, with its source location.
-        findings = [f for f in findings if f.code not in (*warn_only, CLK_NESTED_CALL, *allow)]
+        findings = [
+            f
+            for f in findings
+            if f.code not in (*warn_only, CLK_NESTED_CALL, CLK_TXT_INITIAL_LINE_BREAK, *allow)
+        ]
+        findings += refused
         if findings:
             issues: list[Issue] = []
             for finding in findings:

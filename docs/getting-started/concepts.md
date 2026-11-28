@@ -21,7 +21,7 @@ from pyrung import Bool, Int, Real, Char
 Button  = Bool()             # 1 bit, resets on STOP→RUN
 Step    = Int()              # 16-bit signed, retentive
 Temp    = Real()             # float, retentive
-State   = Char()             # 8-bit ASCII, retentive
+State   = Char()             # one Windows-1252 character, retentive
 ```
 
 Tags don't hold values themselves. They're references. Values live in the system state and update each scan.
@@ -33,7 +33,7 @@ Tags don't hold values themselves. They're references. Values live in the system
 | `Dint` | 32-bit signed | Yes |
 | `Real` | float, ±3.4028235E+38 (64-bit precision in pyrung) | Yes |
 | `Word` | 16-bit unsigned | Yes |
-| `Char` | 8-bit ASCII | Yes |
+| `Char` | 1 byte, one Windows-1252 character | Yes |
 
 **Retentive** means the value survives a STOP→RUN transition. Non-retentive tags reset to their defaults.
 

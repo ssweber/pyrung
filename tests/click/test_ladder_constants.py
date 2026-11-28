@@ -27,6 +27,7 @@ from pyrung.click.ladder.types import LadderBundle, LadderExportError
 from pyrung.core import Program, rung, to_value
 from pyrung.core.expression import LiteralExpr, lsh
 from pyrung.core.program import copy, fill, math, out, search
+from pyrung.core.storage import TXT_CHARS
 from tests.click.helpers import exec_with_source, round_trip_logic, strip_pyrung_boilerplate
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
@@ -380,6 +381,64 @@ def test_a_quote_on_its_own_exports_as_its_ascii_code():
     ]
     code, before, after = round_trip_logic(logic, TagMap())
     assert after == before, code
+
+
+#: A tab is left out.  It exports between quotes, as test_click_accepts records.
+_CONTROL_BYTES = [*range(0x01, 0x09), *range(0x0A, 0x20), 0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D]
+
+
+@pytest.mark.parametrize("byte", _CONTROL_BYTES, ids=lambda byte: f"{byte:02X}h")
+def test_a_control_character_on_its_own_exports_as_its_ascii_code(byte: int):
+    """Check that a text constant of one control character exports as ``$hh`` and imports
+    as the same byte.
+
+    The character has nothing to show between quotes, and the importer reads ``$hh``.
+    """
+    char = TXT_CHARS[byte]
+    with Program() as logic:
+        with rung():
+            copy(char, txt[1])
+        with rung():
+            fill(char, txt.select(2, 3))
+        with rung(txt[1] == char):
+            out(c[1])
+        with rung():
+            search(txt.select(1, 4) == char, result=ds[1], found=c[3])
+    code_token = f"${byte:02X}"
+    assert _tokens(logic) == [
+        f"copy({code_token},TXT1)",
+        f"fill({code_token},TXT2..TXT3)",
+        f"TXT1=={code_token}",
+        "out(C1)",
+        f"search(TXT1..TXT4 == {code_token},result=DS1,found=C3)",
+    ]
+    code, before, after = round_trip_logic(logic, TagMap())
+    assert after == before, code
+    ns: dict[str, object] = {}
+    exec_with_source(code, ns)
+    plc = PLC(ns["logic"])
+    plc.step()
+    plc.step()
+    tags = plc.current_state.tags
+    assert (tags["TXT1"], tags["TXT3"], tags["C1"]) == (char, char, True)
+
+
+def test_a_code_inside_quotes_is_plain_characters():
+    """Check that ``"A$0AB"`` imports as five characters and exports the same way.
+
+    CLICK reads ``$hh`` as a code only as a whole source.  A CLICK wrote 41h 24h 30h 41h 42h
+    into TXT11..TXT15 for this Copy (b31).
+    """
+    bundle = _bundle(("", 'copy("A$0AB",TXT11)'))
+    ns: dict = {}
+    exec_with_source(ladder_to_pyrung(bundle), ns)
+    plc = PLC(ns["logic"])
+    plc.step()
+    tags = plc.current_state.tags
+    assert [tags[f"TXT{i}"] for i in range(11, 16)] == ["A", "$", "0", "A", "B"]
+    assert "TXT16" not in tags
+    again = pyrung_to_ladder(ns["logic"], ns["mapping"])
+    assert again.main_rows[1][-1] == 'copy("A$0AB",TXT11)'
 
 
 # A Copy, a Search and a compare write a text between plain outer quotes, with no escape for

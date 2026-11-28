@@ -37,6 +37,7 @@ from .hardware import (
 )
 from .hardware import _load_default_profile as _hardware_load_default_profile
 from .identity import _evaluate_address_identity_conflicts
+from .initial_values import _evaluate_txt_initial_values
 from .math_ranges import _evaluate_range_aggregates
 from .nicknames import _evaluate_nickname_lengths
 from .pointer_range import (
@@ -378,6 +379,7 @@ def validate_click_program(
     findings: list[ClickFinding] = []
     findings.extend(_evaluate_address_identity_conflicts(program, facts, tag_map, mode))
     findings.extend(_evaluate_nickname_lengths(program, facts, tag_map, mode))
+    findings.extend(_evaluate_txt_initial_values(program, facts, tag_map, mode))
     # laddercodec judges each instruction of a family in families/. Where it raised a pointer
     # code, pyrung's own pointer finding for that operand would report the same fault twice.
     # The refusal's finding takes the advice of each pyrung finding that it replaces. That
