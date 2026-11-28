@@ -17,7 +17,9 @@ from pyrung import (
     forloop,
     immediate,
     out,
+    receive,
     rung,
+    send,
 )
 from pyrung.circuitpy import P1AM, generate_circuitpy
 from pyrung.click import ClickBlocks
@@ -89,3 +91,46 @@ def test_an_immediate_forloop_count_is_refused() -> None:
         "TypeError: forloop() got the Word tag YD1 in immediate() as count. Pass a whole "
         "number, a tag, a pointer to one or an expression, without immediate()."
     )
+
+
+# Form 2: a status bit or code of send() or receive() is one tag, with no immediate().
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (
+            lambda: send(target="p", remote_start="DS1", source=ds[1], sending=immediate(y[1])),
+            "TypeError: send() got the Bool tag Y001 in immediate() as sending. Pass one tag, "
+            "without immediate().",
+        ),
+        (
+            lambda: send(target="p", remote_start="DS1", source=ds[1], success=immediate(y[1])),
+            "TypeError: send() got the Bool tag Y001 in immediate() as success. Pass one tag, "
+            "without immediate().",
+        ),
+        (
+            lambda: receive(target="p", remote_start="DS1", dest=ds[1], error=immediate(y[2])),
+            "TypeError: receive() got the Bool tag Y002 in immediate() as error. Pass one tag, "
+            "without immediate().",
+        ),
+        (
+            lambda: receive(
+                target="p", remote_start="DS1", dest=ds[1], exception_response=immediate(yd[1])
+            ),
+            "TypeError: receive() got the Word tag YD1 in immediate() as exception_response. "
+            "Pass one tag, without immediate().",
+        ),
+        (
+            lambda: receive(target="p", remote_start="DS1", dest=ds[1], receiving=c[ds[3]]),
+            "TypeError: receive() got the Bool pointer C[DS3] as receiving. Pass one tag.",
+        ),
+        (
+            lambda: send(target="p", remote_start="DS1", source=ds[1], sending=5),
+            "TypeError: send() got the constant 5 as sending. Pass one tag.",
+        ),
+    ],
+    ids=["send-sending", "send-success", "receive-error", "receive-code", "pointer", "constant"],
+)
+def test_a_send_or_receive_status_that_is_not_one_tag_is_refused(build, message) -> None:
+    assert _refusal(build) == message
