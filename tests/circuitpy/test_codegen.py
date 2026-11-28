@@ -4090,13 +4090,10 @@ class TestRangeAggregateCodegen:
 class TestCharAgainstChar:
     """A Char tag compares with another Char tag (or slot) the same on every backend."""
 
+    # A Char takes only == and != (an order compare is refused when it is built).
     _OPS = {
         "==": lambda a, b: a == b,
         "!=": lambda a, b: a != b,
-        "<": lambda a, b: a < b,
-        "<=": lambda a, b: a <= b,
-        ">": lambda a, b: a > b,
-        ">=": lambda a, b: a >= b,
     }
 
     @pytest.mark.parametrize("op", list(_OPS))
@@ -4131,12 +4128,11 @@ class TestCharAgainstChar:
         assert results == {name: expected for name in results}
 
     def test_tag_with_choices_against_tag_builds_conditions(self):
-        from pyrung.core.condition import CompareEq, CompareGt
+        from pyrung.core.condition import CompareEq
 
         a = Char("A", default="x", choices={"x": "Ex", "y": "Why"})
         b = Char("B", default="x")
         assert isinstance(a == b, CompareEq)
-        assert isinstance(a > b, CompareGt)
         assert isinstance(b == a, CompareEq)
 
 

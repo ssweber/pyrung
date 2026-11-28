@@ -452,8 +452,11 @@ APART_PARTS: dict[str, ApartPart] = {
     # A conditional END in main over forms that no CLICK has run under one. It is alone in its
     # part, because its END skips every rung below it in main.
     "end_early": ApartPart(("end_early",)),
-    # The byte that a text Copy stores for the euro sign and a right single quotation mark.  A
-    # CLICK was read making each in a program of its own.
+    # The bytes that a text Copy stores for each of these constants.
+    # - the euro sign and a right single quotation mark
+    # - an ASCII code such as $0A, alone
+    # - the text "A$0AB", whose $0A is plain characters inside the quotes
+    # A CLICK was read making each in a program of its own.
     "follow7_reads": ApartPart(("txt_bytes",)),
     # Values staged for raw Modbus reads, and the echo of raw writes. test_raw_requests uses
     # them.

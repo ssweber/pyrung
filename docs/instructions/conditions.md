@@ -89,6 +89,8 @@ with rung(Counter != 5):
 
 A TXT compared with a literal of more than one character compares the TXTs that follow it too, as a CLICK does. For example, `Txt[1] == "AB"` is true when TXT1 is "A" and TXT2 is "B".
 
+A TXT takes only `==` and `!=`, as on a CLICK. To order characters, copy each one into an Int tag with `convert=to_ascii` and compare the Int tags.
+
 A comparison may read a block element addressed at scan time, through a pointer or an index expression:
 
 ```python

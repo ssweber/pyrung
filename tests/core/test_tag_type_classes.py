@@ -154,10 +154,6 @@ def test_udt_rejects_invalid_annotation():
     [
         ("eq", "\x00"),
         ("ne", "\x00"),
-        ("lt", "\x00"),
-        ("le", "\x00"),
-        ("gt", "\x00"),
-        ("ge", "\x00"),
     ],
 )
 def test_char_comparison_normalizes_empty_string(op, expected_operand):
@@ -168,10 +164,6 @@ def test_char_comparison_normalizes_empty_string(op, expected_operand):
     ops = {
         "eq": tag.__eq__,
         "ne": tag.__ne__,
-        "lt": tag.__lt__,
-        "le": tag.__le__,
-        "gt": tag.__gt__,
-        "ge": tag.__ge__,
     }
     cond = ops[op]("")
     atom = _condition_to_expr(cond)

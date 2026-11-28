@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import struct
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from pyrung.core import (
     fill,
     out,
     rung,
+    search,
     to_ascii,
     to_binary,
 )
@@ -149,6 +151,63 @@ def test_a_copy_and_a_fill_store_the_windows_1252_byte(monkeypatch: pytest.Monke
     results = _on_every_backend(program, monkeypatch, [euro, quote, txt[1], txt[2]])
     expected = (0x80, 0x92, "€", "’")
     assert results == {name: expected for name in results}
+
+
+def test_a_compare_and_a_search_find_the_table_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Byte 80h reads "€", so a compare and a search for "€" find it."""
+    blocks = ClickBlocks()
+    txt, ds, c = blocks.txt, blocks.ds, blocks.c
+    with Program(strict=False) as program:
+        with rung():
+            copy(128, txt[1], convert=to_binary)
+        with rung(txt[1] == "€"):
+            out(c[1])
+        with rung():
+            search(txt.select(1, 2) == "€", result=ds[1], found=c[2])
+    results = _on_every_backend(program, monkeypatch, [c[1], ds[1], c[2]])
+    assert results == {name: (True, 1, True) for name in results}
+
+
+_NOT_IN_TABLE = (
+    "A Char tag holds one Windows-1252 character. {!r} ({}) is not a Windows-1252 "
+    "character. Pass only Windows-1252 characters."
+)
+
+
+@pytest.mark.parametrize("text", ["\x80", "Ā"], ids=["U+0080", "U+0100"])
+@pytest.mark.parametrize(
+    ("form", "names"),
+    [
+        (lambda b, text: b.txt[1] == text, "the Char tag TXT1"),
+        (lambda b, text: text != b.txt[1], "the Char tag TXT1"),
+        (lambda b, text: b.txt[1] == "A" + text, "the Char tag TXT1"),
+        (lambda b, text: b.txt[b.ds[1]] == text, "the Char pointer TXT[DS1]"),
+        (
+            lambda b, text: search(b.txt.select(1, 2) == text, result=b.ds[1], found=b.c[1]),
+            "the range TXT1..TXT2 of Char tags",
+        ),
+    ],
+    ids=["compare", "reflected", "window", "pointer", "search"],
+)
+def test_text_that_no_char_holds_is_refused_in_a_compare(
+    form: Callable[[Any, str], Any], names: str, text: str
+) -> None:
+    """Such a compare would never find the text, so the program is refused when it is built."""
+    blocks = ClickBlocks()
+    with pytest.raises(ValueError) as refused:
+        with Program(strict=False):
+            with rung():
+                form(blocks, text)
+    assert str(refused.value).startswith(f"A compare of {names} got the text ")
+    assert str(refused.value).endswith(_NOT_IN_TABLE.format(text, f"U+{ord(text):04X}"))
+
+
+def test_a_choice_of_a_char_tag_must_be_text_that_a_char_holds() -> None:
+    with pytest.raises(ValueError) as refused:
+        Char("Mode", choices={"\x80": "Auto"})
+    assert str(refused.value) == "Char() choices got the key '\\x80'. " + _NOT_IN_TABLE.format(
+        "\x80", "U+0080"
+    )
 
 
 # --- Modbus -----------------------------------------------------------------------------
@@ -425,14 +484,18 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     assert _refused_message("\n") in str(refused.value)
 
 
-def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> None:
-    tag = Char("Greeting", default="\r")
+@pytest.mark.parametrize(
+    ("default", "reason"), [("\r", _DROPS_ROW), ("\x1a", _WONT_OPEN)], ids=["0Dh", "1Ah"]
+)
+def test_a_nickname_file_refuses_an_initial_value_that_click_cannot_take(
+    default: str, reason: str, tmp_path: Path
+) -> None:
+    tag = Char("Greeting", default=default)
     path = tmp_path / "nicknames.csv"
     with pytest.raises(ValueError) as refused:
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
-    assert (
-        str(refused.value)
-        == f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(chr(13))}\n --> tag_map"
+    assert str(refused.value) == (
+        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason)}\n --> tag_map"
     )
     assert not path.exists()
 

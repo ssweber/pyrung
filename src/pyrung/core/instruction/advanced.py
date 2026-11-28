@@ -111,21 +111,20 @@ _SEARCH_VALUE = _SearchValue()
 _BIT_RANGE = RANGE.of(TagType.BOOL, immediate=False)
 
 
-def _check_text_search(operator: str, value: Value, written: Any) -> None:
+def _check_text_search(value: Value, written: Any) -> None:
     """Raise the error that refuses a text search that CLICK's Search cannot hold.
 
-    A text search finds a run of characters.  It takes only ``==`` and ``!=``.  Its
-    value is never an expression.  It is one of these:
+    A text search finds a run of characters.  Its value is never an expression.  It is
+    one of these:
 
     - text of at least one character
     - a Char tag, which is never empty, because a blank one reads as NUL
     - a pointer
     - a number or a number tag, which the search looks for as its text
+
+    ``RangeComparison`` refuses an order search of text when it is built, so only ``==``
+    and ``!=`` reach this check.
     """
-    if operator not in ("==", "!="):
-        raise ValueError(
-            f"search() got {operator} in a text search. A text search takes only == or !=."
-        )
     if isinstance(value, ExprArg):
         raise TypeError(
             f"search() got {describe(written)} as value in a text search. Pass text, a Char "
@@ -216,7 +215,7 @@ class SearchInstruction(OneShotMixin, Instruction):
         assert not isinstance(value, (RangeArg, PointerRangeArg))
         self.value: Value = value
         if comparison.search_range.block.type is TagType.CHAR:
-            _check_text_search(comparison.operator, value, comparison.value)
+            _check_text_search(value, comparison.value)
 
         OneShotMixin.__init__(self, oneshot)
         self.condition = comparison.operator

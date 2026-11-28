@@ -1469,6 +1469,12 @@ class CharTriggerPair:
 
 
 @udt()
+class CharTriggerOutsideTable:
+    Status: Char
+    Fb: Bool = Field(physical=LIMIT_SWITCH, link="Status:Ā")
+
+
+@udt()
 class IntTriggerAnalog:
     State: Int = Field(choices=STATE_CHOICES)
     Fb_Temp: Real = Field(physical=TEMP_SENSOR, link="State:SORTING", min=0, max=250, uom="degC")
@@ -1639,6 +1645,11 @@ class TestCharTriggerAutoharness:
         plc.patch({dev[1].Status: "Y"})
         plc.run_for(0.050)
         assert _fb(plc, dev[1].Fb) is True
+
+    def test_char_trigger_that_no_char_holds_is_refused(self):
+        plc, _ = _make_trigger_plc(CharTriggerOutsideTable, en_field="Status")
+        with pytest.raises(ValueError, match=r"U\+0100.*is not a Windows-1252 character"):
+            Harness(plc).install()
 
     def test_char_trigger_clears(self):
         plc, dev = _make_trigger_plc(CharTriggerPair, en_field="Status")

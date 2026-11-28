@@ -121,11 +121,11 @@ def test_an_ordered_compare_on_a_real_is_no_complement_of_its_opposite():
 
 
 def test_a_compare_that_may_read_nan_complements_to_its_opposite_or_a_nan_check():
-    from pyrung import Block, Char, TagType
+    from pyrung import Block, TagType
     from pyrung.core.condition import CompareGe, CompareLt
     from pyrung.core.synthesis import _condition_complement
 
-    S, M, Text = Real("S"), Int("M"), Char("Text")
+    S, M = Real("S"), Int("M")
     reals = Block("DF", TagType.REAL, 1, 3)
     ints = Block("DS", TagType.INT, 1, 3)
     conditions = [
@@ -145,7 +145,6 @@ def test_a_compare_that_may_read_nan_complements_to_its_opposite_or_a_nan_check(
         for r, s, at in itertools.product(numbers, numbers, numbers):
             values = {"A": False, "B": True, "N": 5, "M": 1, "R": r, "S": s, "DF1": at}
             assert _truth(complement, values) is not _truth(condition, values), (condition, values)
-    assert type(_condition_complement(CompareLt(Text, "b"))) is CompareGe
     assert type(_condition_complement(N < M + 1)) is CompareGe
     assert type(_condition_complement(N < ints[M])) is CompareGe
     assert _condition_complement(CompareLt(R, math.nan)) is None

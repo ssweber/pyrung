@@ -259,11 +259,15 @@ _SEARCH = {"result": ds[60], "found": c[101]}
     [
         (
             lambda: search(txt.select(1, 3) > "A", **_SEARCH),
-            "ValueError: search() got > in a text search. A text search takes only == or !=.",
+            "ValueError: An order compare (<, <=, > or >=) got the range TXT1..TXT3 of Char tags. "
+            "A CLICK compares text only with == or !=. To order characters, copy each one into an "
+            "Int tag with convert=to_ascii and compare the Int tags.",
         ),
         (
             lambda: search(txt.select(ds[5], ds[6]) <= txt[9], **_SEARCH),
-            "ValueError: search() got <= in a text search. A text search takes only == or !=.",
+            "ValueError: An order compare (<, <=, > or >=) got the range TXT[DS5..DS6] of Char "
+            "tags. A CLICK compares text only with == or !=. To order characters, copy each one "
+            "into an Int tag with convert=to_ascii and compare the Int tags.",
         ),
         (
             lambda: search(txt.select(1, 3) == "", **_SEARCH),

@@ -103,28 +103,6 @@ def test_a_real_past_its_range_is_met_by_the_inf_a_real_holds() -> None:
     assert _how(program).reachable is True
 
 
-@pytest.mark.parametrize(
-    ("condition", "true_values"),
-    [
-        pytest.param(lambda: C > "A", {"B"}, id="above a char"),
-        pytest.param(lambda: C >= "B", {"B", "C"}, id="at or above a char"),
-        pytest.param(lambda: C < "A", {"@", "\x00"}, id="below a char"),
-        pytest.param(lambda: C > "AB", {"B"}, id="above two chars"),
-        pytest.param(lambda: C < "AB", {"@", "A", "\x00"}, id="below two chars"),
-        pytest.param(lambda: Or(C == "AB", C > "A"), {"B"}, id="two chars or above a char"),
-    ],
-)
-def test_a_char_compared_by_order_has_neighbours(condition, true_values) -> None:
-    program = _program(condition())
-
-    assert true_values & set(_domain(program, "C"))
-    assert _held_at_the_goal(program, "C", "\x00") in true_values
-
-
-def test_a_char_past_every_char_is_unreachable() -> None:
-    assert _how(_program(C < "\x00")).reachable is False
-
-
 def test_how_takes_the_other_branch_of_an_or() -> None:
     assert _how(_program(Or(C == "AB", Go))).reachable is True
 

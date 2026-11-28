@@ -70,7 +70,7 @@ from pyrung.core.expression import (
     _op_pow,
 )
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.storage import CHAR_HOLDS, code_point, holds_char
+from pyrung.core.storage import text_refusal
 from pyrung.core.structure import InstanceView
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 
@@ -1105,13 +1105,8 @@ def _text_constant_refusal(call: str, got: str, text: str, *, fill: bool) -> Exc
             f"{got} {call} writes one character into every Char tag. Fill one character, "
             "or copy() the value to write its characters into the tags in turn."
         )
-    wide = next((ch for ch in text if not holds_char(ch)), None)
-    if wide is not None:
-        return ValueError(
-            f"{got} A Char tag holds {CHAR_HOLDS}. {wide!r} ({code_point(wide)}) is not a "
-            "Windows-1252 character. Pass only Windows-1252 characters."
-        )
-    return None
+    reason = text_refusal(text)
+    return None if reason is None else ValueError(f"{got} {reason}")
 
 
 def _holds_text(dest: Any) -> bool:

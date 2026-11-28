@@ -2725,12 +2725,10 @@ def _extract_value_domain(
 
 
 def _char_cuts(literal: str) -> set[str]:
-    """Return the characters that stand for every other around *literal*, for a CHAR.
+    """Return the first character of *literal* and the characters beside it, for a CHAR.
 
-    These do for a character what ``point - 1`` and ``point + 1`` do for a number.  A
-    character below the literal's first compares below the literal and one above compares
-    above, however long it is.  So the first character and its neighbours cover what
-    ``C > "AB"`` can see.
+    A Char takes only == and !=, so the first character and one beside it stand for every
+    value.  Two are kept because one may be no character that a Char holds.
     """
     code = ord(literal[:1] or BLANK_CHAR)
     return {chr(point) for point in (code - 1, code, code + 1) if 0 <= point <= sys.maxunicode}

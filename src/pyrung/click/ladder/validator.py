@@ -76,8 +76,8 @@ class _ValidationMixin:
         #   CLICK's Copy accepts a register source, which saves no end address.
         # - A pointer that can run past its bank, because CLICK takes the write.
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
-        # - A TXT initial value that a CLICK loads as another character.  The nickname file
-        #   keeps the character that the program shows.
+        # - A TXT initial value that a CLICK loads as a different character.  The nickname
+        #   file keeps the character that the program shows.
         warn_only = (
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,

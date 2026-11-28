@@ -114,6 +114,21 @@ def holds_char(value: Any) -> bool:
     return isinstance(value, str) and (value == "" or value in _TXT_BYTES)
 
 
+def text_refusal(text: str) -> str | None:
+    """Return the refusal for the first character of *text* that no Char holds, or None.
+
+    copy(), fill(), a compare, a search, a Char choice key and a link trigger check their
+    text here.  No Char holds such text, so the program is refused when it is built.
+    """
+    wide = next((ch for ch in text if not holds_char(ch)), None)
+    if wide is None:
+        return None
+    return (
+        f"A Char tag holds {CHAR_HOLDS}. {wide!r} ({code_point(wide)}) is not a "
+        "Windows-1252 character. Pass only Windows-1252 characters."
+    )
+
+
 def store_char(value: Any) -> Any:
     """Return the value a CHAR holds when *value* is stored.  ``""`` becomes NUL.
 
@@ -276,4 +291,5 @@ __all__ = [
     "store_char",
     "store_real",
     "store_value",
+    "text_refusal",
 ]

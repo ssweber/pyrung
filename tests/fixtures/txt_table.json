@@ -5,7 +5,7 @@
   "'cell' is the form of the Initial Value cell that the reading imported, which is empty, quoted or bare. pyrung's nickname CSV writes each byte that CLICK can take in the same form.",
   "'loads' is the byte that the PLC held after a write of a project with that initial value. It is null when CLICK cannot take the byte.",
   "'refused' says why CLICK cannot take the byte. Its nickname import drops the row, or CLICK cannot open the project after the import.",
-  "'reading' names the CLICK rounds that observed the row. No round imported 00h. 00h is the TXT's blank, which pyrung writes as an empty cell."
+  "'reading' names the CLICK rounds that observed the row. No round imported 00h. It is the TXT's blank, and pyrung writes it as an empty cell. Its row names the nearest readings."
  ],
  "rows": [
   {
@@ -14,7 +14,7 @@
    "cell": "empty",
    "loads": "00",
    "refused": null,
-   "reading": "blank, written as an empty cell"
+   "reading": "none (b29's NULL rows and b32's Sync of U+0000 loaded 00h)"
   },
   {
    "byte": "01",
