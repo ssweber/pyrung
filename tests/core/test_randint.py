@@ -659,7 +659,7 @@ class TestBoundsAsWritten:
     def test_a_char_bound_is_refused_in_a_math(self):
         lo = Char("Lo", default="3")
         die = Int("Die")
-        with pytest.raises(TypeError, match="A Math reads only numbers"):
+        with pytest.raises(TypeError, match="An expression reads only numbers"):
             with Program(strict=False):
                 with rung():
                     math(randint(lo, 5), die)

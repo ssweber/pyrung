@@ -147,9 +147,9 @@ def test_a_condition_that_cannot_compare_names_itself() -> None:
     prog, target, _danger, level = _two_ways()
 
     with pytest.raises(AvoidCheckError, match="TypeError") as raised:
-        # An order compare of a tag with text is refused when built, so the text meets an
-        # expression here.
-        PLC(prog, dt=0.1).how(target, avoid=(level + 0) > "x", max_scans=200)
+        # Text in an expression is refused when it is built.  None in one still raises in
+        # the scan.
+        PLC(prog, dt=0.1).how(target, avoid=(level + None) > 5, max_scans=200)
 
     assert "Level" in raised.value.check
     assert isinstance(raised.value.__cause__, TypeError)

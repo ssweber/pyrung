@@ -323,14 +323,12 @@ RULE_CASES: list[tuple[type[Instruction], dict[str, Callable[[], Any]]]] = [
 ]
 
 # Cases that the rules refuse because CLICK refuses them.  pyrung could store a number or
-# a bit in the TXT, read a digit from a TXT, or store a Real's whole part in a Word.
+# a bit in the TXT, or store a Real's whole part in a Word.
 RULE_CASES_AS_ON_CLICK: list[tuple[type[Instruction], dict[str, Callable[[], Any]]]] = [
     (CalcInstruction, {"expression": lambda: "A", "dest": lambda: txt[3]}),
     (CalcInstruction, {"expression": lambda: ds[1] * (1, 2), "dest": lambda: txt[3]}),
     (OutInstruction, {"target": lambda: txt[3]}),
     (LatchInstruction, {"target": lambda: txt[3]}),
-    (CalcInstruction, {"expression": lambda: txt[1] + txt[2], "dest": lambda: ds[3]}),
-    (CalcInstruction, {"expression": lambda: ds[1] * "2", "dest": lambda: ds[3]}),
     (CalcInstruction, {"expression": lambda: df[1], "dest": lambda: dh[3]}),
     (CalcInstruction, {"expression": lambda: dh[1] * 1.5, "dest": lambda: dh[3]}),
     (CalcInstruction, {"expression": lambda: sqrt(dh[1]), "dest": lambda: dh[3]}),
@@ -708,7 +706,8 @@ def test_every_rule_has_a_refused_case_and_a_running_case() -> None:
         ),
         (
             lambda: math(ds[1], ds[1] + "5"),
-            "math() got the expression (DS1 + '5') as dest. Pass one tag.",
+            "The expression (DS1 + '5') got the text '5'. An expression reads only numbers. "
+            "Pass a number in its place.",
         ),
         (
             lambda: run_function(_returns_r, outs={"r": 5}),

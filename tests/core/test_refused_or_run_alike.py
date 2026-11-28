@@ -280,8 +280,8 @@ _SEARCH = {"result": ds[60], "found": c[101]}
             "a Char tag or a pointer to one.",
         ),
         (
-            lambda: search(txt.select(1, 3) != txt[1] + txt[2], **_SEARCH),
-            "TypeError: search() got the expression (TXT1 + TXT2) as value in a text search. "
+            lambda: search(txt.select(1, 3) != ds[1] + 1, **_SEARCH),
+            "TypeError: search() got the expression (DS1 + 1) as value in a text search. "
             "Pass text, a Char tag or a pointer to one.",
         ),
         (
@@ -315,7 +315,7 @@ _SEARCH = {"result": ds[60], "found": c[101]}
         "text-order-with-pointers",
         "empty-text",
         "expression-text",
-        "expression-of-char-tags",
+        "expression-of-numbers",
         "None",
         "condition",
         "range-value",
@@ -335,6 +335,10 @@ _REAL_INTO_WORD = (
     "then copy() the result"
 )
 _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with copy(..., "
+_IN_EXPRESSION = (
+    "An expression reads only numbers. Copy the text into a number tag first, with "
+    "copy(..., convert=to_value)."
+)
 
 
 @pytest.mark.parametrize(
@@ -376,8 +380,7 @@ _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with 
         ),
         (
             lambda: math(ds[1] + txt[2], ds[3]),
-            f"TypeError: math() got the Char tag TXT2 inside the expression. "
-            f"{_TEXT}convert=to_value).",
+            f"TypeError: The expression (DS1 + TXT2) got the Char tag TXT2. {_IN_EXPRESSION}",
         ),
         (
             lambda: math(txt[ds[100]], ds[3]),
@@ -386,19 +389,17 @@ _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with 
         ),
         (
             lambda: math(txt.select(1, 2).sum(), df[3]),
-            f"TypeError: math() got the range TXT1..TXT2 of Char tags inside the expression. "
-            f"{_TEXT}convert=to_value).",
+            "TypeError: The expression TXT.select(1, 2).sum() got the range TXT1..TXT2 of Char "
+            f"tags. {_IN_EXPRESSION}",
         ),
         (
             lambda: math(txt[1] & 0xF, dh[3]),
-            f"TypeError: math() got the Char tag TXT1 inside the expression. "
-            f"{_TEXT}convert=to_value).",
+            f"TypeError: The expression (TXT1 & 15) got the Char tag TXT1. {_IN_EXPRESSION}",
         ),
         (
             # A Real bound gives a draw of 0, but CLICK still refuses the Char tag.
             lambda: math(randint(txt[1], 2.5), ds[3]),
-            f"TypeError: math() got the Char tag TXT1 inside the expression. "
-            f"{_TEXT}convert=to_value).",
+            f"TypeError: The expression randint(TXT1, 2.5) got the Char tag TXT1. {_IN_EXPRESSION}",
         ),
         (
             lambda: math("5", ds[3]),

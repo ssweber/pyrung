@@ -59,7 +59,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, assert_never, final
 
-from pyrung.core.condition import Condition
+from pyrung.core.condition import Condition, text_advice
 from pyrung.core.copy_converters import CopyConverter, to_text
 from pyrung.core.expression import (
     BinaryExpr,
@@ -68,6 +68,7 @@ from pyrung.core.expression import (
     MathFuncExpr,
     RandIntExpr,
     _op_pow,
+    _side,
 )
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
 from pyrung.core.storage import text_refusal
@@ -834,9 +835,11 @@ class MathFormula:
 
     The rule refuses these formulas:
 
-    - Text in any part of the formula: a Char tag, a pointer into Char tags, a Char
-      range or a text constant.  CLICK's decimal Math dialog refuses a TXT operand.
-      laddercodec refuses one in hex mode too.
+    - Text as the formula: a Char tag, a pointer into Char tags or a text constant.
+      CLICK's decimal Math dialog refuses a TXT operand.  laddercodec refuses one in hex
+      mode too.  Text inside the formula never reaches this rule, because
+      :func:`~pyrung.core.condition.refuse_text_operand` refuses it when the expression
+      is built.
     - A Real into a Word tag: a Real tag, pointer or range in the formula, a constant
       with a fraction, a function such as ``sqrt()``, or a ``**``.  CLICK's check
       refuses each of these into a Word.
@@ -865,16 +868,12 @@ class MathFormula:
         value, dest = values[self.value], values[self.dest]
         arg = args[self.value]
         parts = _formula_parts(value)
-        text = next((part for part in parts if _is_text_part(part)), None)
-        if text is not None:
-            where = f"as {arg}" if text is value else f"inside the {arg}"
-            advice = (
-                "Pass a number in its place."
-                if isinstance(text, str)
-                else "Copy the text into a number tag first, with copy(..., convert=to_value)."
-            )
+        # A TagExpr wraps a tag without the check that refuses text in an expression.
+        formula = _side(value)
+        if _is_text_part(formula):
             return TypeError(
-                f"{call} got {describe(text)} {where}. A Math reads only numbers. {advice}"
+                f"{call} got {describe(formula)} as {arg}. A Math reads only numbers. "
+                f"{text_advice(formula)}"
             )
         if operand_type(dest) is TagType.WORD:
             real = next((part for part in parts if _is_real_part(part)), None)

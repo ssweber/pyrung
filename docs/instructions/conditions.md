@@ -89,7 +89,7 @@ with rung(Counter != 5):
 
 A TXT compared with a literal of more than one character compares the TXTs that follow it too, as a CLICK does. For example, `Txt[1] == "AB"` is true when TXT1 is "A" and TXT2 is "B".
 
-A TXT takes only `==` and `!=`, as on a CLICK. To order characters, copy each one into an Int tag with `convert=to_ascii` and compare the Int tags.
+pyrung refuses `<`, `<=`, `>` and `>=` on a TXT when the program is built, because a CLICK compares text only with `==` and `!=`. To order characters, copy each one into an Int tag with `convert=to_ascii` and compare the Int tags.
 
 A comparison may read a block element addressed at scan time, through a pointer or an index expression:
 
@@ -123,5 +123,7 @@ with rung((PressureA + PressureB) > 100):
 ```
 
 Inline expressions work in simulation. The CLICK dialect validator will flag them if targeting CLICK hardware. Rewrite them as `math()` instructions instead.
+
+An inline expression computes only with numbers. pyrung refuses an expression that holds a TXT or text when the program is built, and also a compare of an expression with a TXT or text. Copy the text into a number tag first, with `copy(Txt[1], DS[1], convert=to_value)`.
 
 An inline expression is permissive. If an operation in it causes a math error (a division by zero, or a math function given an operand outside its domain), the operation gives 0 and sets no fault flag. See [Math outside `math()`](math.md#math-outside-math).

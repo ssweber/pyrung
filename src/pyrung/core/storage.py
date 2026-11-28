@@ -117,8 +117,9 @@ def holds_char(value: Any) -> bool:
 def text_refusal(text: str) -> str | None:
     """Return the refusal for the first character of *text* that no Char holds, or None.
 
-    copy(), fill(), a compare, a search, a Char choice key and a link trigger check their
-    text here.  No Char holds such text, so the program is refused when it is built.
+    copy(), fill(), a compare and a search call it when the program is built.  A Char tag
+    calls it for each choice key when the tag is made.  ``Harness.install()`` calls it for
+    each link trigger.
     """
     wide = next((ch for ch in text if not holds_char(ch)), None)
     if wide is None:

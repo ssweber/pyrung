@@ -529,6 +529,21 @@ def _wrap(value: Any) -> Expression:
     return LiteralExpr(value)
 
 
+def _side(expr: Any) -> Any:
+    """Return the tag or constant that *expr* wraps, or *expr* itself."""
+    if type(expr) is TagExpr:
+        return expr.tag
+    if type(expr) is LiteralExpr:
+        return expr.value
+    return expr
+
+
+def _refuse_text(node: Expression, *operands: Any) -> None:
+    """Refuse *node* when the program is built if one of its operands is text."""
+    for operand in operands:
+        refuse_text_operand(node, _side(operand))
+
+
 # =============================================================================
 # Tag Expression (wraps a Tag for expression operations)
 # =============================================================================
@@ -588,6 +603,7 @@ class BinaryExpr(Expression):
         self.right = right
         self.op = op
         self.symbol = symbol
+        _refuse_text(self, left, right)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         left = self.left.evaluate(ctx)
@@ -652,6 +668,7 @@ class UnaryExpr(Expression):
         self.operand = operand
         self.op = op
         self.symbol = symbol
+        _refuse_text(self, operand)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         operand = self.operand.evaluate(ctx)
@@ -735,13 +752,20 @@ class DoubleUnaryExpr(CalcUnaryExpr):
 # =============================================================================
 
 
-from pyrung.core.condition import Condition
+from pyrung.core.condition import Condition, refuse_char_text, refuse_text_operand
 
 
 class ExprCompare(Condition):
     """Comparison condition for expressions: left <op> right."""
 
     def __init__(self, left: Expression, right: Expression, op: Any, symbol: str):
+        # refuse_char_text looks for text on its right.  A compare that starts with a
+        # LiteralExpr of text, such as LiteralExpr("x") < DS1 + 0, puts the text on the left,
+        # so swap the sides.
+        left_side, right_side = _side(left), _side(right)
+        if isinstance(left_side, str):
+            left_side, right_side = right_side, left_side
+        refuse_char_text(left_side, right_side, orders=symbol in ("<", "<=", ">", ">="))
         self.left = left
         self.right = right
         self.op = op
@@ -794,6 +818,7 @@ class MathFuncExpr(Expression):
         self.operand = operand
         self.func = func
         self.name = name
+        _refuse_text(self, operand)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         operand = self.operand.evaluate(ctx)
@@ -878,6 +903,7 @@ class ShiftFuncExpr(Expression):
         self.count = count
         self.func = func
         self.name = name
+        _refuse_text(self, value, count)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         value = self.value.evaluate(ctx)
@@ -1045,6 +1071,7 @@ class RandIntExpr(Expression):
 
         self.lo = lo
         self.hi = hi
+        _refuse_text(self, lo, hi)
         self.site = next(_randint_site_counter) if site is None else site
         # The draw's range is the bounds themselves when they are literal. Otherwise it is
         # the hull of what each bound tag declares. A draw never leaves
@@ -1276,6 +1303,7 @@ class SumExpr(Expression):
 
     def __init__(self, block_range: BlockRange) -> None:
         self.block_range = block_range
+        _refuse_text(self, block_range)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         return sum_values(ctx.get_tag(tag.name, tag.default) for tag in self.block_range)
@@ -1345,6 +1373,7 @@ class RangeAggregateExpr(Expression):
             )
         self.kind = kind
         self.block_range = block_range
+        _refuse_text(self, block_range)
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:
         values = [ctx.get_tag(tag.name, tag.default) for tag in self.block_range]

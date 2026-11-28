@@ -1094,7 +1094,7 @@ class TestRangeAggregateRules:
         assert self._sum_findings(block, TagType.WORD, dh[100]) == []
 
     def test_sum_of_txt_is_refused_at_build(self):
-        with pytest.raises(TypeError, match="A Math reads only numbers"):
+        with pytest.raises(TypeError, match="An expression reads only numbers"):
             self._sum_findings(txt, TagType.INT, ds[1000])
 
     @pytest.mark.parametrize("block", [ct])
@@ -1984,7 +1984,7 @@ class TestForLoopCountAndRandBounds:
 
     def test_a_text_bound_is_refused_at_build(self):
         lo = Tag("Lo", TagType.CHAR)
-        with pytest.raises(TypeError, match="A Math reads only numbers"):
+        with pytest.raises(TypeError, match="An expression reads only numbers"):
             self._rand(lo, 9, [lo.map_to(txt[1])])
 
     def test_bool_constant_bound_is_written_as_one(self):

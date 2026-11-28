@@ -7,6 +7,7 @@ import math
 
 import pytest
 
+from pyrung import copy, fill, lsh, randint, search, sqrt
 from pyrung.core import Block, Bool, Int, ScanContext, SystemState, TagType
 from pyrung.core.condition import Condition
 from pyrung.core.expression import CALC_FAULTS
@@ -930,3 +931,140 @@ class TestRangeAggregateExpr:
         assert format_expr(self.DS.select(1, 3).reverse().max()) == (
             "DS.select(1, 3).reverse().max()"
         )
+
+
+# =============================================================================
+# Text in an expression
+# =============================================================================
+
+_TEXT_TAG = (
+    "An expression reads only numbers. Copy the text into a number tag first, with "
+    "copy(..., convert=to_value)."
+)
+
+
+@pytest.mark.parametrize(
+    ("form", "message"),
+    [
+        (
+            lambda b: b.txt[1] + 0 > 5,
+            f"The expression (TXT1 + 0) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: (b.txt[1] + 0) == "A",
+            f"The expression (TXT1 + 0) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: b.ds[1] > b.txt[1] + 0,
+            f"The expression (TXT1 + 0) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: b.ds[1] + b.txt[b.ds[2]] > 5,
+            f"The expression (DS1 + TXT[DS2]) got the Char pointer TXT[DS2]. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: b.ds[1] + "5" > 1,
+            "The expression (DS1 + '5') got the text '5'. An expression reads only numbers. "
+            "Pass a number in its place.",
+        ),
+        (
+            lambda b: -b.txt[1] > 5,
+            f"The expression -TXT1 got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: (b.txt[1] & 1) > 0,
+            f"The expression (TXT1 & 1) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: sqrt(b.txt[1]) > 5,
+            f"The expression sqrt(TXT1) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: lsh(b.txt[1], 1) > 5,
+            f"The expression lsh(TXT1, 1) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: randint(b.txt[1], 5) > 1,
+            f"The expression randint(TXT1, 5) got the Char tag TXT1. {_TEXT_TAG}",
+        ),
+        (
+            lambda b: b.txt.select(1, 2).sum() > 5,
+            "The expression TXT.select(1, 2).sum() got the range TXT1..TXT2 of Char tags. "
+            f"{_TEXT_TAG}",
+        ),
+        (
+            lambda b: b.txt.select(1, 2).max() > 5,
+            "The expression TXT.select(1, 2).max() got the range TXT1..TXT2 of Char tags. "
+            f"{_TEXT_TAG}",
+        ),
+    ],
+    ids=[
+        "char-tag",
+        "char-tag-equal-text",
+        "tag-against-char-expression",
+        "char-pointer",
+        "text",
+        "minus",
+        "bitwise",
+        "function",
+        "shift",
+        "randint-bound",
+        "sum",
+        "max",
+    ],
+)
+def test_text_in_an_expression_is_refused_when_built(form, message):
+    """The scan cannot compute with text, so the expression never reaches a scan."""
+    from pyrung.click import ClickBlocks
+
+    with pytest.raises(TypeError) as refused:
+        form(ClickBlocks())
+    assert str(refused.value) == message
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda b: copy(b.txt[1] + 0, b.ds[2]),
+        lambda b: fill(b.ds[1] + b.txt[1], b.ds.select(2, 3)),
+        lambda b: search(b.ds.select(1, 3) > b.txt[1] + 0, result=b.ds[5], found=b.c[5]),
+    ],
+    ids=["copy", "fill", "search"],
+)
+def test_an_instruction_with_text_in_an_expression_is_refused_when_built(build):
+    from pyrung import Program, rung
+    from pyrung.click import ClickBlocks
+
+    with pytest.raises(TypeError, match=r"^The expression .* An expression reads only numbers"):
+        with Program(strict=False):
+            with rung():
+                build(ClickBlocks())
+
+
+def test_math_of_a_wrapped_char_tag_is_refused_when_built():
+    """Building a TagExpr runs no text check, so math() checks its formula itself."""
+    from pyrung import Program, rung
+    from pyrung import math as pyrung_math
+    from pyrung.click import ClickBlocks
+    from pyrung.core.expression import TagExpr
+
+    b = ClickBlocks()
+    with pytest.raises(TypeError) as refused:
+        with Program(strict=False):
+            with rung():
+                pyrung_math(TagExpr(b.txt[1]), b.ds[3])
+    assert str(refused.value) == (
+        "math() got the Char tag TXT1 as expression. A Math reads only numbers. "
+        "Copy the text into a number tag first, with copy(..., convert=to_value)."
+    )
+
+
+def test_numbers_in_an_expression_run():
+    from pyrung import PLC, Program, out, rung
+    from pyrung.click import ClickBlocks
+
+    b = ClickBlocks()
+    with Program(strict=False) as logic:
+        with rung(b.ds[1] + 1 > 0, b.ds.select(1, 2).sum() == 0, lsh(b.ds[1], 1) == 0):
+            out(b.c[1])
+    assert PLC(logic).step().tags["C1"] is True

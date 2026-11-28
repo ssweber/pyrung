@@ -25,7 +25,7 @@
   Pass the count tag without `immediate()`.
 - `send()` and `receive()` now raise `TypeError` at build when a status is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
   Pass one tag, without `immediate()`.
-- `math()` now raises `TypeError` at build for text anywhere in its formula, such as a TXT tag or `"5"` (0.19.0 stored the number that the text spells). CLICK's Math reads only numbers.
+- `math()` now raises `TypeError` at build when its formula is a TXT tag or text, such as `math("5", DS1)` (0.19.0 read a digit as its number). CLICK's Math reads only numbers.
   Copy the text into a number tag first, with `copy(..., convert=to_value)`.
 - `math()` into a `Word` now raises `TypeError` at build when its formula reads or computes a `Real`, such as a `Real` tag, `1.5`, `sqrt()` or `**` (it built).
   Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
@@ -33,12 +33,16 @@
   Pass one value, such as the range's `.sum()`.
 - `search()` now raises at build for a value or a range that it cannot search, such as empty text, `None` or a range of `Bool` tags (it raised at the scan in some runners). Over TXT tags, it also raises for an operator other than `==` or `!=`, and for an expression as the value (it searched for the text that the expression built).
   Search TXT tags with `==` or `!=` for text or a TXT tag. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
-- A TXT now reads 27 of the bytes 80h..9Fh as their Windows-1252 characters, such as `€` for 80h (0.19.0 read `"\x80"`). A patch, a default, a `copy()`, a comparison or a `search()` with `"\x80"` raises `ValueError`.
+- A TXT now reads 27 of the bytes 80h..9Fh as their Windows-1252 characters, such as `€` for 80h (0.19.0 read `"\x80"`). pyrung raises `ValueError` for text that no TXT holds, such as `"\x80"` or `"Ā"`, in a patch, a default, a `copy()`, a comparison, a `search()`, a TXT tag's `choices` or a link trigger.
   Write the Windows-1252 character, or copy the byte into the TXT with `convert=to_binary`.
 - The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` now refuse a TXT initial value of a line feed, a carriage return or 1Ah with `CLK_TXT_INITIAL_REFUSED` (they wrote it). CLICK cannot take these.
   Leave the default blank, and `copy()` the character on the first scan.
-- An order compare (`<`, `<=`, `>` or `>=`) of a Char or of text now raises `ValueError` when the program is built (0.19.0 built it, and the ladder export refused it).
+- An order compare (`<`, `<=`, `>` or `>=`) of a TXT, or of text with a tag or an expression, now raises `ValueError` when the program is built (0.19.0 built it).
   Copy each character into an Int tag with `convert=to_ascii`, and compare the Int tags.
+- An expression with a TXT or text in it, such as `rung(TXT1 + 0 > 5)` or `copy(DS1 & TXT1, DS2)`, now raises `TypeError` when the program is built. 0.19.0 raised at the scan for some of these, and it stored a number made from the text for others.
+  Copy the text into a number tag first, with `copy(..., convert=to_value)`, or write the number without quotes.
+- `==` or `!=` of an expression with a TXT or text, such as `rung(DS1 + 0 == "x")`, now raises `ValueError` when the program is built (0.19.0 built it, and the text never equalled the expression).
+  Copy the text into a number tag first, with `copy(..., convert=to_value)`, or write the number without quotes.
 
 ### Fixes
 

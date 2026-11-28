@@ -2727,8 +2727,9 @@ def _extract_value_domain(
 def _char_cuts(literal: str) -> set[str]:
     """Return the first character of *literal* and the characters beside it, for a CHAR.
 
-    A Char takes only == and !=, so the first character and one beside it stand for every
-    value.  Two are kept because one may be no character that a Char holds.
+    pyrung compares a Char only with == and !=, so the literal's first character and one
+    other character stand for every value.  Both neighbours are kept, because a Char may
+    hold only one of them, or neither.
     """
     code = ord(literal[:1] or BLANK_CHAR)
     return {chr(point) for point in (code - 1, code, code + 1) if 0 <= point <= sys.maxunicode}
