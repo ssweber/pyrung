@@ -118,6 +118,7 @@ from tests.conformance.math import (
 from tests.conformance.program_control import (
     test_call_more,
     test_call_twice,
+    test_end_early,
     test_for_count,
     test_for_dd_minus,
     test_for_more,
@@ -380,6 +381,9 @@ APART_GROUPS = [
     test_math_flags.group,
     # What a decimal Math's power stores into a DS, a DD and a DF, read on a CLICK.
     test_pow_doubles.group,
+    # A conditional END in main, over a TOF, a timer in seconds and a down counter. Its rungs
+    # run in main, and an END there skips every rung below it.
+    test_end_early.group,
     # Raw Modbus requests (test_modbus_raw.py drives it).
     test_modbus_raw.group,
 ]
@@ -442,6 +446,9 @@ APART_PARTS: dict[str, ApartPart] = {
     # What a hex Math's division and MOD store, which fault flags a Math sets, and what a
     # decimal Math's power stores.  A CLICK was read making each in a program of its own.
     "follow6_reads": ApartPart(("hex_divmod", "hex_div_down", "math_flags", "pow_doubles")),
+    # A conditional END in main over forms that no CLICK has run under one. It is alone in its
+    # part, because its END skips every rung below it in main.
+    "end_early": ApartPart(("end_early",)),
     # Values staged for raw Modbus reads, and the echo of raw writes. test_raw_requests uses
     # them.
     "modbus_raw": ApartPart(("modbus_raw",)),
