@@ -13,9 +13,13 @@
 
 ## Unreleased
 
+## v0.20.0 (2026-11-28)
+
+Upgrade if you use ClickNick, import CLICK projects, store characters such as `€` in TXT tags, or need CLICK's conditional END, which is now `end_early()`. When you build the program, pyrung now raises an error for more programs that a CLICK cannot run, such as text in a `math()` or in a rung expression. Read Behaviour changes first. pyrung 0.20.0 needs pyclickplc 0.13.0 or later, and upgrading pyrung upgrades it.
+
 ### What's new
 
-- `end_early()` ends the main program's scan when its rung is true, as a CLICK's conditional END does. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes it back.
+- `end_early()` ends the main program's scan when its rung is true, as a CLICK's conditional END does. `ladder_to_pyrung()` imports a conditional END as `end_early()`, and the CLICK export writes it back. The generated CircuitPython code runs it too.
 - A TXT now holds the 27 Windows-1252 characters of the bytes 80h..9Fh, such as `€`, as a CLICK does (0.19.0 refused them). `copy("€", ...)` stores the byte 80h, and Modbus, `send()`, `receive()` and the generated CircuitPython code use that byte too.
 - CLICK validation reports `CLK_TXT_INITIAL_VALUE` when a CLICK would start a TXT with a different character from its initial value, such as `€`. The ladder export warns about it.
 
