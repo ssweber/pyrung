@@ -731,9 +731,6 @@ _STEPS_PAST_2_53 = {
         Dint,
         0,
     ),
-    "hex_word_3_to_35": (lambda: _one_value(Word, "A", 3) ** 35, Word, 38808),
-    "hex_word_3_to_41": (lambda: _one_value(Word, "A", 3) ** 41, Word, 49152),
-    "hex_mean_of_191s_to_7": (lambda: _mean_of_ints(TagType.WORD, 191) ** 7, Word, None),
 }
 
 

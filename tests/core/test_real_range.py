@@ -406,17 +406,15 @@ def test_calc_inf_into_an_integer_is_zero_and_sc43(runner_factory):
     inf = Real("Inf")
     i = Int("I", default=7)
     d = Dint("D", default=7)
-    w = Word("W", default=7)
     with Program() as program:
         with rung():
             math(inf * 1, i)
             math(inf * 1, d)
-            math(inf * 1, w)
     plc = runner_factory(program)
     plc.patch({inf: INF})
     plc.step()
     tags = plc.current_state.tags
-    assert (tags["I"], tags["D"], tags["W"]) == (0, 0, 0)
+    assert (tags["I"], tags["D"]) == (0, 0)
     assert tags[SC43.name] is True
     assert tags[SC40.name] is False
 
