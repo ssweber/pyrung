@@ -21,8 +21,8 @@ from pyrung import (
     immediate,
     math,
     out,
-    randint,
     pack_bits,
+    randint,
     receive,
     rung,
     search,
@@ -325,7 +325,11 @@ def test_a_form_that_click_cannot_hold_is_refused(build, message) -> None:
 
 # Form 6: a Real into a Word.  Form 7: text anywhere in a math() formula.
 
-_REAL_INTO_WORD = "A Word holds no Real. Write the Math into an Int or Dint tag, then copy()"
+_REAL_INTO_WORD = (
+    "A Math into a Word computes only whole numbers, with no **, functions or fractions. "
+    "Copy the Word tags into Int or Dint tags, write the Math into an Int, Dint or Real tag, "
+    "then copy() the result"
+)
 _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with copy(..., "
 
 
@@ -335,32 +339,32 @@ _TEXT = "A Math reads only numbers. Copy the text into a number tag first, with 
         (
             lambda: math(df[1], dh[2]),
             f"TypeError: math() got the Real tag DF1 as expression, and DH2 is a Word tag. "
-            f"{_REAL_INTO_WORD} that tag into DH2.",
+            f"{_REAL_INTO_WORD} into DH2.",
         ),
         (
             lambda: math(ds[1] + df[2], yd[2]),
             f"TypeError: math() got the Real tag DF2 inside the expression, and YD2 is a Word "
-            f"tag. {_REAL_INTO_WORD} that tag into YD2.",
+            f"tag. {_REAL_INTO_WORD} into YD2.",
         ),
         (
             lambda: math(df.select(1, 3).sum(), dh[2]),
             f"TypeError: math() got the range DF1..DF3 of Real tags inside the expression, and "
-            f"DH2 is a Word tag. {_REAL_INTO_WORD} that tag into DH2.",
+            f"DH2 is a Word tag. {_REAL_INTO_WORD} into DH2.",
         ),
         (
             lambda: math(dh[1] * 1.5, dh[2]),
             f"TypeError: math() got the constant 1.5 inside the expression, and DH2 is a Word "
-            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+            f"tag. {_REAL_INTO_WORD} into DH2.",
         ),
         (
             lambda: math(sqrt(dh[1]), dh[2]),
             f"TypeError: math() got the expression sqrt(DH1) as expression, and DH2 is a Word "
-            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+            f"tag. {_REAL_INTO_WORD} into DH2.",
         ),
         (
             lambda: math(dh[1] ** 2, dh[2]),
             f"TypeError: math() got the expression (DH1 ** 2) as expression, and DH2 is a Word "
-            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+            f"tag. {_REAL_INTO_WORD} into DH2.",
         ),
         (
             lambda: math(txt[1], df[1]),

@@ -16,7 +16,7 @@ The expression comes first and the destination second, as in every pyrung instru
 
 `math()` also refuses a TXT, or text, anywhere in the formula. CLICK's Math reads only numbers. Copy the text into a number tag first, with `copy(Txt[1], DS[1], convert=to_value)`.
 
-A `math()` into a `Word` refuses a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as `1.5`, a function such as `sqrt()`, or `**`. Write into an `Int` or a `Dint`, then `copy()` that tag into the `Word`.
+A `math()` into a `Word` refuses a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as `1.5`, a function such as `sqrt()`, or `**`. A Math into a `Word` computes only whole numbers. Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
 
 ## CLICK's order of operations
 
@@ -62,7 +62,7 @@ CLICK's editor rejects a whole-number constant outside −2147483648..2147483647
 
 A CLICK REAL is a 32-bit float. A `math()` or `copy()` result past ±3.4028235E+38 becomes +Inf or −Inf. A `math()` also sets `system.fault.out_of_range` (SC43). Later arithmetic on Inf and NaN follows IEEE 754. A default or literal must be finite and in range. A `patch()` or `force()` of a finite value past the range raises `ValueError`.
 
-If a `math()` result of ±Inf goes into an `Int`, `Dint` or `Word`, it stores 0 and sets `out_of_range`. A NaN result stores 0 and sets no flag. A `copy()` of ±Inf clamps instead (see [Copy](copy.md)).
+If a `math()` result of ±Inf goes into an `Int` or a `Dint`, it stores 0 and sets `out_of_range`. A NaN result stores 0 and sets no flag. A `copy()` of ±Inf clamps instead (see [Copy](copy.md)).
 
 A NaN result in a `Real` reads 0xFFFF:0xFFFF over Modbus, as on a CLICK. A NaN that a client writes keeps its own bits, and a `copy()` of that tag keeps them too. The P1AM sends every NaN as 0xFFFF:0xFFFF (see [CircuitPython Modbus](../dialects/circuitpy-modbus.md#which-registers-the-server-serves)).
 
@@ -197,7 +197,7 @@ In pyrung, the aggregates work anywhere an expression does (`copy()` sources, ru
 | `CLK_MATH_RANGE_NOT_CONTIGUOUS` | The range must map to consecutive addresses, low to high (drop `.reverse()`). A range that starts at XD0 or YD0 must end there, since CLICK's XD0:XD1 also holds XD0u. |
 | `CLK_MATH_RANGE_MIXED_BANKS` | Both ends must be in the same bank. |
 | `median-range-too-large` | `MDN` covers at most 1024 bytes: 512 DS/DH or 256 DD/DF. |
-| `math-operand-bank` | `MAX`, `MIN`, `MDN` and `AVG` reject a range of bits (X, Y, C, T, CT, SC) or of TXT. In a decimal Math they also reject a `Word` range. `SUM` accepts a bit range. |
+| `math-operand-bank` | `MAX`, `MIN`, `MDN` and `AVG` reject a range of bits (X, Y, C, T, CT, SC). In a decimal Math they also reject a `Word` range. `SUM` accepts a bit range. |
 | `sum-bank-unavailable` | In decimal mode, `SUM` reads X, Y, C, T, SC, DS, DD, DF, TD, CTD or SD. In hex mode, it reads DH, XD or YD. |
 
 The export writes a range as its first and last address, such as `SUM ( DS1 : DS9 )`. CLICK reads every address from the first to the last. So the export rejects a range that `CLK_MATH_RANGE_NOT_CONTIGUOUS` or `CLK_MATH_RANGE_MIXED_BANKS` reports, even with `allow=`.

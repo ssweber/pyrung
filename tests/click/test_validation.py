@@ -557,7 +557,7 @@ class TestCalcFuncModeMismatch:
             with rung():
                 math(sqrt(h), dest)
 
-        with pytest.raises(TypeError, match="A Word holds no Real"):
+        with pytest.raises(TypeError, match="A Math into a Word computes only whole numbers"):
             _build_program(logic)
 
     def test_and_in_hex_mode_no_finding(self):
@@ -2163,7 +2163,7 @@ class TestCalcWideConstant:
             with rung():
                 math(w + 1.5, dest)
 
-        with pytest.raises(TypeError, match="A Word holds no Real"):
+        with pytest.raises(TypeError, match="A Math into a Word computes only whole numbers"):
             _build_program(logic)
 
     @pytest.mark.parametrize(

@@ -425,8 +425,8 @@ class ShiftInstruction(Instruction):
         if self.reset_condition is None:
             raise ValueError("shift requires a reset condition")
         if isinstance(self.bit_range, PointerRangeArg):
-            # A range out of its block sets SC44.  The analyses (PDG, static facts) see
-            # the flag written where it can be.
+            # A range out of its block sets SC44.  Declare SC44 as a write, so the PDG and
+            # the static facts know that this shift can set it.
             self._fault_writes = ("fault.address_error",)
 
     def _resolve_tags(self, ctx: ScanContext) -> list[Tag] | None:

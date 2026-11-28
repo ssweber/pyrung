@@ -247,7 +247,7 @@ def test_a_hex_math_constant_past_16_bits_is_refused_even_when_allowed(constant)
 def test_a_hex_math_constant_with_a_fraction_is_refused_at_build():
     # math_hex.answers.json: CLICK refuses a fraction in a hex Math (OBJ-1001).
     with Program(strict=False), rung(x[1]):
-        with pytest.raises(TypeError, match="A Word holds no Real"):
+        with pytest.raises(TypeError, match="A Math into a Word computes only whole numbers"):
             math(dh[1] + 1.5, dh[100])
 
 

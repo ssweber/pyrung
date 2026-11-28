@@ -838,8 +838,8 @@ class MathFormula:
     The rule refuses these formulas:
 
     - Text in any part of the formula: a Char tag, a pointer into Char tags, a Char
-      range or a text constant.  CLICK's Math dialog refuses a TXT operand in decimal
-      and in hex mode.
+      range or a text constant.  CLICK's decimal Math dialog refuses a TXT operand.
+      laddercodec refuses one in hex mode too.
     - A Real into a Word tag: a Real tag, pointer or range in the formula, a constant
       with a fraction, a function such as ``sqrt()``, or a ``**``.  CLICK's check
       refuses each of these into a Word.
@@ -885,8 +885,9 @@ class MathFormula:
                 where = f"as {arg}" if real is value else f"inside the {arg}"
                 return TypeError(
                     f"{call} got {describe(real)} {where}, and {_name(dest)} is a Word tag. "
-                    f"A Word holds no Real. Write the Math into an Int or Dint tag, then "
-                    f"copy() that tag into {_name(dest)}."
+                    "A Math into a Word computes only whole numbers, with no **, functions "
+                    "or fractions. Copy the Word tags into Int or Dint tags, write the Math "
+                    f"into an Int, Dint or Real tag, then copy() the result into {_name(dest)}."
                 )
         if _is_range(value) and operand_type(dest) is TagType.BOOL:
             return TypeError(
