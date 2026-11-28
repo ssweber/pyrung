@@ -283,7 +283,8 @@ def _format_default(value: object, tag_type: TagType) -> str:
                     return "0"
         return "0"
     if tag_type == TagType.CHAR:
-        # The blank is an empty cell, as CLICK's export writes it.  A cell must not hold a NUL.
+        # The blank is an empty cell, as CLICK's export writes it.  pyclickplc writes the value
+        # that it is given, and it would quote a NUL into the cell, so the blank goes to it as "".
         if not isinstance(value, str) or value[:1] == BLANK_CHAR:
             return ""
         return value[:1]

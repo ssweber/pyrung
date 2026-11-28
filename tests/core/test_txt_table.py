@@ -484,14 +484,18 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     assert _refused_message("\n") in str(refused.value)
 
 
-def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> None:
-    tag = Char("Greeting", default="\r")
+@pytest.mark.parametrize(
+    ("default", "reason"), [("\r", _DROPS_ROW), ("\x1a", _WONT_OPEN)], ids=["0Dh", "1Ah"]
+)
+def test_a_nickname_file_refuses_an_initial_value_that_click_cannot_take(
+    default: str, reason: str, tmp_path: Path
+) -> None:
+    tag = Char("Greeting", default=default)
     path = tmp_path / "nicknames.csv"
     with pytest.raises(ValueError) as refused:
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
-    assert (
-        str(refused.value)
-        == f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(chr(13))}\n --> tag_map"
+    assert str(refused.value) == (
+        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason)}\n --> tag_map"
     )
     assert not path.exists()
 
