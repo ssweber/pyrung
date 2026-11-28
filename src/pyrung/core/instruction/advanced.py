@@ -115,8 +115,12 @@ def _check_text_search(operator: str, value: Value, written: Any) -> None:
     """Raise the error that refuses a text search that CLICK's Search cannot hold.
 
     A text search finds a run of characters.  It takes only ``==`` and ``!=``.  Its
-    value is text of at least one character, a Char tag or a pointer to one.  So the
-    value is never empty at the scan, because a blank Char tag reads as NUL.
+    value is never an expression.  It is one of these:
+
+    - text of at least one character
+    - a Char tag, which is never empty, because a blank one reads as NUL
+    - a pointer
+    - a number or a number tag, which the search looks for as its text
     """
     if operator not in ("==", "!="):
         raise ValueError(

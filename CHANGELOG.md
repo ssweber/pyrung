@@ -19,7 +19,7 @@
   Pass the count tag without `immediate()`.
 - `send()` and `receive()` now raise `TypeError` when you build them with a status that is not one tag, such as `sending=immediate(Y[1])` (they raised `AttributeError`).
   Pass one tag, without `immediate()`.
-- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"`. CLICK's Math reads only numbers. (0.19.0 stored the number that the text spells in a `Real`, such as 72 for `TXT1 + TXT2` holding "7" and "2". It raised at the scan for an `Int` or a `Dint`.)
+- `math()` now raises `TypeError` when you build it with text anywhere in its formula. That is a TXT tag, pointer or range, or a text constant such as `"5"`. CLICK's Math reads only numbers. (0.19.0 stored the number that the text spells, such as 72 for `TXT1 + TXT2` holding "7" and "2". It raised at the scan when the text was not a number or met a number.)
   Copy the text into a number tag first, with `copy(..., convert=to_value)`.
 - `math()` into a `Word` now raises `TypeError` when you build it with a formula that reads or computes a `Real` (it built). That is a `Real` tag, a constant with a fraction such as 1.5, a function such as `sqrt()`, or `**`. A Math into a Word computes only whole numbers.
   Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
@@ -33,7 +33,7 @@
 
   Search TXT tags with `==` or `!=` for at least one character. `"\x00"` finds a blank character. Search `Int`, `Dint`, `Real` or `Word` tags for one tag, constant or expression.
 - `search()` over TXT tags now raises `TypeError` when you build it with an expression as the value, such as `TXT5 + TXT6` (it searched for the text that the expression built). CLICK's Search takes only text or a TXT tag there.
-  Pass text, a TXT tag or a pointer to one.
+  Pass text or a TXT tag.
 
 ### Fixes
 
