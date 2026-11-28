@@ -111,29 +111,73 @@ def refuse_char_text(left: Any, value: Any, *, orders: bool = False) -> None:
     """Raise ``ValueError`` for a compare that a CLICK cannot make with text.
 
     An order compare (when *orders* is set) is refused when either side is a Char or text,
-    because a CLICK compares text only with == or !=.  Text that no Char holds is refused in
-    any compare of a Char.
+    because a CLICK compares text only with == or !=.  Any compare of an expression with a
+    Char or text is refused, because an expression reads only numbers.  Text that no Char
+    holds is refused in any compare of a Char.
     """
-    if orders and (isinstance(value, str) or _is_char(left) or _is_char(value)):
-        from pyrung.core.instruction.operands import describe
+    is_text = isinstance(value, str) or _is_char(left) or _is_char(value)
+    if not is_text:
+        return
+    # Imported here because operands imports this module.
+    from pyrung.core.instruction.operands import _holds_text, _is_range, describe
 
+    if orders:
         side = left if _is_char(left) else value
-        named = f"the text {side!r}" if isinstance(side, str) else describe(side)
+        advice = (
+            "To order characters, copy each one into an Int tag with convert=to_ascii and "
+            "compare the Int tags."
+            if _is_char(side)
+            else "Write the number without quotes."
+        )
         raise ValueError(
-            f"An order compare (<, <=, > or >=) got {named}. A CLICK compares text only "
-            "with == or !=. To order characters, copy each one into an Int tag with "
-            "convert=to_ascii and compare the Int tags."
+            f"An order compare (<, <=, > or >=) got {describe(side)}. A CLICK compares text "
+            f"only with == or !=. {advice}"
+        )
+    # A range is left to search(), whose refusal of an expression names the search.
+    text, other = (left, value) if _is_char(left) else (value, left)
+    if _is_operation(other) and not _is_range(text):
+        advice = text_advice(text) if _is_char(text) else "Write the number without quotes."
+        raise ValueError(
+            f"A compare of {describe(other)} got {describe(text)}. An expression reads only "
+            f"numbers. {advice}"
         )
     if not isinstance(value, str):
         return
-    # Imported here because operands imports this module.
-    from pyrung.core.instruction.operands import _holds_text, describe
-
     if not _holds_text(left):
         return
     reason = text_refusal(value)
     if reason is not None:
         raise ValueError(f"A compare of {describe(left)} got the text {value!r}. {reason}")
+
+
+def _is_operation(value: Any) -> bool:
+    """Return True if *value* is an expression other than a bare tag or constant."""
+    from pyrung.core.expression import Expression, LiteralExpr, TagExpr
+
+    return isinstance(value, Expression) and type(value) not in (TagExpr, LiteralExpr)
+
+
+def text_advice(text: Any) -> str:
+    """Return what to write in place of *text*, where only a number belongs."""
+    if isinstance(text, str):
+        return "Pass a number in its place."
+    return "Copy the text into a number tag first, with copy(..., convert=to_value)."
+
+
+def refuse_text_operand(expression: Any, operand: Any) -> None:
+    """Raise ``TypeError`` if *operand* is a Char tag, a Char pointer, a Char range or text.
+
+    The scan cannot compute with text, and an expression must not raise in a scan.  So
+    pyrung refuses the expression when it is built.
+    """
+    if isinstance(operand, str) or _is_char(operand):
+        from pyrung.core.instruction.operands import describe
+        from pyrung.core.validation.render import operand_name
+
+        raise TypeError(
+            f"The expression {operand_name(expression)} got {describe(operand)}. An "
+            f"expression reads only numbers. {text_advice(operand)}"
+        )
 
 
 class _Compare(Condition):

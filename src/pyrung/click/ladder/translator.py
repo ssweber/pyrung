@@ -712,8 +712,9 @@ class _TranslatorMixin:
         ``( 0h - x )``. In hex mode, when the first operand of the formula is negated, the
         export also writes the formula with that minus sign and with no brackets around the
         chain of left operands, such as ``- DH1 MOD DH2 MOD DH3``. It keeps that text when
-        every pair of operators in it has a settled order and CLICK's order reads it back as
-        the bracketed formula. Otherwise it writes ``( 0h - x )``.
+        every pair of operators in it has an order that a CLICK reading has confirmed, and
+        CLICK's order reads it back as the bracketed formula. Otherwise it writes
+        ``( 0h - x )``.
         """
         plain = self._render_arg(arg, path=path, source=source)
         if not (hex_mode and isinstance(arg, ExprArg) and _leading_negation(arg.expr)):

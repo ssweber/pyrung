@@ -673,25 +673,31 @@ class TestRepr:
         assert hash(first) != hash(second)
 
 
-_ORDER_REFUSED = (
-    "A CLICK compares text only with == or !=. To order characters, copy each one into an "
-    "Int tag with convert=to_ascii and compare the Int tags."
+_ORDER_REFUSED = "A CLICK compares text only with == or !=."
+_TO_ASCII = (
+    "To order characters, copy each one into an Int tag with convert=to_ascii and compare "
+    "the Int tags."
 )
+_NO_QUOTES = "Write the number without quotes."
 
 
 @pytest.mark.parametrize(
-    ("form", "named"),
+    ("form", "named", "advice"),
     [
-        (lambda b: b.txt[1] < b.txt[2], "the Char tag TXT1"),
-        (lambda b: b.txt[1] >= "A", "the Char tag TXT1"),
-        (lambda b: "A" < b.txt[1], "the Char tag TXT1"),
-        (lambda b: b.ds[1] <= b.txt[1], "the Char tag TXT1"),
-        (lambda b: b.ds[1] > "A", "the text 'A'"),
-        (lambda b: b.txt[b.ds[1]] > "A", "the Char pointer TXT[DS1]"),
-        (lambda b: b.ds[1] < b.txt[b.ds[2]], "the Char pointer TXT[DS2]"),
-        (lambda b: b.txt.select(1, 3) > "A", "the range TXT1..TXT3 of Char tags"),
-        (lambda b: b.ds.select(1, 3) > b.txt[1], "the Char tag TXT1"),
-        (lambda b: b.ds.select(1, 3) > "A", "the text 'A'"),
+        (lambda b: b.txt[1] < b.txt[2], "the Char tag TXT1", _TO_ASCII),
+        (lambda b: b.txt[1] >= "A", "the Char tag TXT1", _TO_ASCII),
+        (lambda b: "A" < b.txt[1], "the Char tag TXT1", _TO_ASCII),
+        (lambda b: b.ds[1] <= b.txt[1], "the Char tag TXT1", _TO_ASCII),
+        (lambda b: b.ds[1] > "A", "the text 'A'", _NO_QUOTES),
+        (lambda b: b.df[1] < "1.5", "the text '1.5'", _NO_QUOTES),
+        (lambda b: b.txt[b.ds[1]] > "A", "the Char pointer TXT[DS1]", _TO_ASCII),
+        (lambda b: b.ds[1] < b.txt[b.ds[2]], "the Char pointer TXT[DS2]", _TO_ASCII),
+        (lambda b: b.txt.select(1, 3) > "A", "the range TXT1..TXT3 of Char tags", _TO_ASCII),
+        (lambda b: b.ds.select(1, 3) > b.txt[1], "the Char tag TXT1", _TO_ASCII),
+        (lambda b: b.ds.select(1, 3) > "5", "the text '5'", _NO_QUOTES),
+        (lambda b: b.ds[1] + 1 > b.txt[1], "the Char tag TXT1", _TO_ASCII),
+        (lambda b: b.ds[1] + 0 > "x", "the text 'x'", _NO_QUOTES),
+        (lambda b: "x" < b.ds[1] + 0, "the text 'x'", _NO_QUOTES),
     ],
     ids=[
         "tags",
@@ -699,26 +705,88 @@ _ORDER_REFUSED = (
         "reflected",
         "int-left",
         "text-right",
+        "text-against-real",
         "pointer",
         "int-pointer",
         "search-text-range",
         "search-char-value",
         "search-text-value",
+        "expression-against-char",
+        "expression-against-text",
+        "text-against-expression",
     ],
 )
-def test_an_order_compare_of_text_is_refused(form, named):
+def test_an_order_compare_of_text_is_refused(form, named, advice):
     from pyrung.click import ClickBlocks
 
     with pytest.raises(ValueError) as refused:
         form(ClickBlocks())
     assert str(refused.value) == (
-        f"An order compare (<, <=, > or >=) got {named}. {_ORDER_REFUSED}"
+        f"An order compare (<, <=, > or >=) got {named}. {_ORDER_REFUSED} {advice}"
     )
+
+
+_IN_EXPRESSION = "An expression reads only numbers."
+_TO_VALUE = "Copy the text into a number tag first, with copy(..., convert=to_value)."
+
+
+@pytest.mark.parametrize(
+    ("form", "got", "advice"),
+    [
+        (lambda b, m: b.ds[1] + 0 == "x", "(DS1 + 0) got the text 'x'", _NO_QUOTES),
+        (lambda b, m: b.ds[1] + 0 != "x", "(DS1 + 0) got the text 'x'", _NO_QUOTES),
+        (lambda b, m: "x" == b.ds[1] + 0, "(DS1 + 0) got the text 'x'", _NO_QUOTES),
+        (lambda b, m: m + 0 == "Auto", "(Mode + 0) got the text 'Auto'", _NO_QUOTES),
+        (lambda b, m: b.ds[1] + 0 == b.txt[1], "(DS1 + 0) got the Char tag TXT1", _TO_VALUE),
+        (lambda b, m: b.txt[1] == b.ds[1] + 0, "(DS1 + 0) got the Char tag TXT1", _TO_VALUE),
+        (
+            lambda b, m: b.ds[1] + 0 == b.txt[b.ds[2]],
+            "(DS1 + 0) got the Char pointer TXT[DS2]",
+            _TO_VALUE,
+        ),
+        (
+            lambda b, m: b.txt[b.ds[2]] != b.ds[1] + 0,
+            "(DS1 + 0) got the Char pointer TXT[DS2]",
+            _TO_VALUE,
+        ),
+    ],
+    ids=[
+        "equal-text",
+        "unequal-text",
+        "reflected-text",
+        "choice-label",
+        "equal-char",
+        "char-against-expression",
+        "equal-char-pointer",
+        "char-pointer-against-expression",
+    ],
+)
+def test_an_equality_compare_of_text_with_an_expression_is_refused(form, got, advice):
+    from pyrung.click import ClickBlocks
+
+    mode = Int("Mode", choices={0: "Off", 1: "Auto"})
+    with pytest.raises(ValueError) as refused:
+        form(ClickBlocks(), mode)
+    assert str(refused.value) == f"A compare of the expression {got}. {_IN_EXPRESSION} {advice}"
 
 
 def test_an_equality_compare_of_text_and_an_order_compare_of_numbers_build():
     from pyrung.click import ClickBlocks
+    from pyrung.core.expression import LiteralExpr
 
     b = ClickBlocks()
-    for condition in (b.txt[1] == "A", b.txt[b.ds[1]] != b.txt[2], b.ds[1] < b.ds[2]):
+    mode = Int("Mode", choices={0: "Off", 1: "Auto"})
+    conditions = (
+        b.txt[1] == "A",
+        b.txt[1] != b.txt[2],
+        b.txt[b.ds[1]] != b.txt[2],
+        b.ds[1] < b.ds[2],
+        b.ds[1] + 1 > 5,
+        b.ds[1] + 0 == 5,
+        mode == "Auto",
+        mode > "Off",
+        # The click validator reports a compare of two text constants.
+        LiteralExpr("A") == LiteralExpr("B"),
+    )
+    for condition in conditions:
         assert condition is not None
