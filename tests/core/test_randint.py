@@ -656,15 +656,13 @@ class TestBoundsAsWritten:
         assert state.tags["Die"] == 0
         assert state.tags["fault.math_operation_error"] is True
 
-    @pytest.mark.parametrize("factory", [PLC, CompiledPLC])
-    def test_a_char_bound_draws(self, factory):
+    def test_a_char_bound_is_refused_in_a_math(self):
         lo = Char("Lo", default="3")
         die = Int("Die")
-        with Program(strict=False) as logic:
-            with rung():
-                math(randint(lo, 5), die)
-        plc = factory(logic, dt=0.01)
-        assert {plc.step().tags["Die"] for _ in range(40)} == {3, 4, 5}
+        with pytest.raises(TypeError, match="A Math reads only numbers"):
+            with Program(strict=False):
+                with rung():
+                    math(randint(lo, 5), die)
 
     @pytest.mark.parametrize("factory", [PLC, CompiledPLC])
     @pytest.mark.parametrize(
