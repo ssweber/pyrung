@@ -40,7 +40,7 @@
 - `shift()` with a pointer range outside its block now sets `system.fault.address_error` and writes nothing (it raised at the scan, even with its rung off).
 - `shift()`, `search()`, `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts a range's start past its end (they raised `ValueError` at the scan).
 - `shift()` over a pointer range that falls in a gap of a sparse block, such as X, now shifts nothing (it raised `ValueError`).
-- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers with an exponent above 1038 is Inf there, as in a `math()`.
+- A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers past the double range is Inf there, as in a `math()` (it became 0 when it met a float).
 
 ## v0.19.0 (2026-11-28)
 
