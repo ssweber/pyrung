@@ -1704,8 +1704,9 @@ def test_hex_formula_with_a_leading_minus_sign_exports_as_typed(
     [
         # A pair that no reading has settled keeps the 0h - form and its brackets.
         ("- DH1 * DH2", "( 0h - DH1 ) * DH2"),
-        # Without its brackets, CLICK would compute the * first.
+        # Without its brackets, CLICK would compute the * or the MOD first.
         ("( - DH1 + DH2 ) * DH3", "( ( 0h - DH1 ) + DH2 ) * DH3"),
+        ("( - DH1 + DH2 ) MOD DH3", "( ( 0h - DH1 ) + DH2 ) MOD DH3"),
         # CLICK accepts a minus sign only at the start of a formula.
         ("DH1 * ( - 5h )", "DH1 * ( 0h - 5h )"),
         ("DH1 MOD ( - DH2 )", "DH1 MOD ( 0h - DH2 )"),

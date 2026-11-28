@@ -711,7 +711,7 @@ class _TranslatorMixin:
         a minus sign after an operator or a bracket, so the export writes a negated operand as
         ``( 0h - x )``. In hex mode, when the first operand of the formula is negated, the
         export also writes the formula with that minus sign and with no brackets around the
-        operations to its left, such as ``- DH1 MOD DH2 MOD DH3``. It keeps that text when
+        chain of left operands, such as ``- DH1 MOD DH2 MOD DH3``. It keeps that text when
         every pair of operators in it has a settled order and CLICK's order reads it back as
         the bracketed formula. Otherwise it writes ``( 0h - x )``.
         """
@@ -1067,7 +1067,8 @@ def _leading_negation(expression: Expression) -> bool:
 def _as_zero_minus(node: Formula) -> Formula:
     """Return the tree *node* with each minus sign written as ``0 - x``.
 
-    The export writes a negated operand both ways, and both forms compute the same value.
+    In hex mode, the export writes a negated operand both ways, and both forms compute the
+    same value.
     """
     if isinstance(node, Negate):
         return BinaryOp("-", Number(0), _as_zero_minus(node.operand))
