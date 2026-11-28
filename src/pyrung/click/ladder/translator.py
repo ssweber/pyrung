@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 import re
 import struct
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeGuard, assert_never
 
 from laddercodec import Code
@@ -14,6 +16,15 @@ from pyclickplc.banks import BANKS
 
 from pyrung.click.capabilities import HEX_CONSTANT_BANKS
 from pyrung.click.codegen._syntax import _text_pair_splits
+from pyrung.click.codegen.formula import (
+    BinaryOp,
+    Call,
+    Formula,
+    Negate,
+    Number,
+    Plus,
+    parse_with_unconfirmed_pairs,
+)
 from pyrung.click.tag_map._map import unmapped_tag_text
 from pyrung.click.validation.findings import (
     CLK_COPY_WIDE_CONSTANT,
@@ -82,7 +93,7 @@ from pyrung.core.instruction.operands import (
     Value,
 )
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.storage import BLANK_CHAR
+from pyrung.core.storage import BLANK_CHAR, char_to_byte, holds_char
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 from pyrung.core.time_mode import TimeUnit
 from pyrung.core.validation.render import operand_name
@@ -693,7 +704,33 @@ class _TranslatorMixin:
         zero = self._render_number(0, path=path, source=source)
         return f"( {zero} - {inner} )"
 
-    def _render_expression(self, expression: Expression, *, path: str, source: Any) -> str:
+    def _render_formula(self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any) -> str:
+        """Return a Math formula, with a leading minus sign in hex mode kept as CLICK shows it.
+
+        The export brackets every operation, so a CLICK never chooses an order. CLICK refuses
+        a minus sign after an operator or a bracket, so the export writes a negated operand as
+        ``( 0h - x )``. In hex mode, when the first operand of the formula is negated, the
+        export also writes the formula with that minus sign and with no brackets around the
+        chain of left operands, such as ``- DH1 MOD DH2 MOD DH3``. It keeps that text when
+        every pair of operators in it has a settled order and CLICK's order reads it back as
+        the bracketed formula. Otherwise it writes ``( 0h - x )``.
+        """
+        plain = self._render_arg(arg, path=path, source=source)
+        if not (hex_mode and isinstance(arg, ExprArg) and _leading_negation(arg.expr)):
+            return plain
+        candidate = self._render_expression(arg.expr, path=path, source=source, leading=True)
+        try:
+            tree, unconfirmed = parse_with_unconfirmed_pairs(candidate, hex_mode=hex_mode)
+            want, _ = parse_with_unconfirmed_pairs(plain, hex_mode=hex_mode)
+        except ValueError:
+            return plain
+        if not unconfirmed and _as_zero_minus(tree) == _as_zero_minus(want):
+            return candidate
+        return plain
+
+    def _render_expression(
+        self, expression: Expression, *, path: str, source: Any, leading: bool = False
+    ) -> str:
         if isinstance(expression, TagExpr):
             return self._resolve_tag(expression.tag, path=path, source=source)
         if isinstance(expression, LiteralExpr):
@@ -742,11 +779,16 @@ class _TranslatorMixin:
                 cnt = self._render_expression(expression.right, path=f"{path}.right", source=source)
                 return _formula_call(click_name, val, cnt)
             symbol = _BINARY_OP_CLICK[expression.symbol]
-            left = self._render_expression(expression.left, path=f"{path}.left", source=source)
+            # With *leading*, the chain of left operands is written without brackets, so that
+            # its first operand keeps its minus sign.
+            chain = leading and _is_operation(expression.left)
+            left = self._render_expression(
+                expression.left, path=f"{path}.left", source=source, leading=chain
+            )
             right = self._render_expression(expression.right, path=f"{path}.right", source=source)
-            if _is_negation(expression.left):
+            if _is_negation(expression.left) and not leading:
                 left = self._render_zero_minus(expression.left, path=f"{path}.left", source=source)
-            elif isinstance(expression.left, BinaryExpr):
+            elif isinstance(expression.left, BinaryExpr) and not chain:
                 left = f"( {left} )"
             if _is_negation(expression.right):
                 right = self._render_zero_minus(
@@ -1005,6 +1047,40 @@ def _is_negation(expression: Expression) -> TypeGuard[UnaryExpr]:
     return isinstance(expression, UnaryExpr) and expression.symbol == "-"
 
 
+def _is_operation(expression: Expression) -> TypeGuard[BinaryExpr]:
+    """Return True for a binary operation that the export writes with an operator symbol.
+
+    ``<<`` and ``>>`` are not one, because the export writes them as ``LSH`` and ``RSH``.
+    """
+    return isinstance(expression, BinaryExpr) and expression.symbol not in ("<<", ">>")
+
+
+def _leading_negation(expression: Expression) -> bool:
+    """Return True when the first operand of an operation, at any depth, is negated."""
+    if not _is_operation(expression):
+        return False
+    while _is_operation(expression):
+        expression = expression.left
+    return _is_negation(expression)
+
+
+def _as_zero_minus(node: Formula) -> Formula:
+    """Return the tree *node* with each minus sign written as ``0 - x``.
+
+    In hex mode, the export writes a negated operand both ways, and both forms compute the
+    same value.
+    """
+    if isinstance(node, Negate):
+        return BinaryOp("-", Number(0), _as_zero_minus(node.operand))
+    if isinstance(node, BinaryOp):
+        return replace(node, left=_as_zero_minus(node.left), right=_as_zero_minus(node.right))
+    if isinstance(node, Plus):
+        return replace(node, operand=_as_zero_minus(node.operand))
+    if isinstance(node, Call):
+        return replace(node, args=tuple(_as_zero_minus(arg) for arg in node.args))
+    return node
+
+
 #: Significant digits CLICK keeps of a REAL constant.
 _CLICK_REAL_DIGITS = 7
 
@@ -1090,6 +1166,11 @@ def text_constant_token(value: str) -> str:
         return BLANK_TEXT_CONSTANT
     if value == '"':
         return QUOTE_TEXT_CONSTANT
+    if value != "\t" and holds_char(value) and unicodedata.category(value) == "Cc":
+        # A control character has nothing to show between quotes, so it exports as its
+        # ASCII-code constant, as CLICK writes $00.  The importer reads $hh back as the byte.
+        # A tab stays between quotes, because a CLICK was seen accepting that Copy.
+        return f"${char_to_byte(value):02X}"
     return f'"{value}"'
 
 

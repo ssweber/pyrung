@@ -186,6 +186,7 @@ PAGES: tuple[ReferencePage, ...] = (
             "pyrung.calc",
             "pyrung.call",
             "pyrung.return_early",
+            "pyrung.end_early",
             "pyrung.count_up",
             "pyrung.count_down",
             "pyrung.event_drum",

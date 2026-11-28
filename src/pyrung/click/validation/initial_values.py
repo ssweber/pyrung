@@ -1,0 +1,112 @@
+"""Click validation for TXT initial values that a CLICK does not load as written."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+from pyclickplc.addresses import AddressRecord, format_address_display
+
+from pyrung.click.tag_map._nickname_io import nickname_records
+from pyrung.core.storage import TXT_CHARS, char_to_byte, code_point, holds_char
+
+from .findings import (
+    CLK_TXT_INITIAL_REFUSED,
+    CLK_TXT_INITIAL_VALUE,
+    ClickFinding,
+    ValidationMode,
+    _route_severity,
+)
+from .identity import _first_tag_locations
+from .nicknames import _program_banks
+
+if TYPE_CHECKING:
+    from pyrung.click.tag_map import TagMap
+    from pyrung.core.program import Program
+    from pyrung.core.validation.walker import ProgramFacts
+
+_DROPS_ROW = "CLICK's nickname import drops the whole row, with its nickname and comment."
+_WONT_OPEN = "CLICK's nickname import keeps it, but then CLICK cannot open the project."
+
+#: What a CLICK does with each byte as a TXT initial value in pyrung's nickname file.  Each
+#: entry is the byte that the PLC loads, or why CLICK cannot take the byte.  The PLC loads
+#: the low byte of the character's code point, not the byte that a Copy stores.
+#: ``tests/fixtures/txt_table.json`` holds the CLICK readings, and a test holds this table
+#: to them.
+_TXT_INITIAL_LOADS: tuple[int | str, ...] = tuple(
+    {0x0A: _DROPS_ROW, 0x0D: _DROPS_ROW, 0x1A: _WONT_OPEN}.get(byte, ord(char) & 0xFF)
+    for byte, char in enumerate(TXT_CHARS)
+)
+
+
+def _txt_initial_value_finding(
+    record: AddressRecord, mode: ValidationMode, location: str
+) -> ClickFinding | None:
+    """Return the finding for *record*'s TXT initial value, or None if a CLICK loads it."""
+    value = record.initial_value
+    if record.memory_type != "TXT" or len(value) != 1 or not holds_char(value):
+        return None
+    loads = _TXT_INITIAL_LOADS[char_to_byte(value)]
+    if loads == char_to_byte(value):
+        return None
+    address = format_address_display(record.memory_type, record.address)
+    named = f"{address} ({record.nickname})" if record.nickname else address
+    has = f"{named} has the initial value {value!r} ({code_point(value)})."
+    if isinstance(loads, str):
+        return ClickFinding(
+            code=CLK_TXT_INITIAL_REFUSED,
+            severity="error",
+            message=(
+                f"{has} {loads} Leave the default blank, and copy {value!r} into {address} on "
+                "the first scan."
+            ),
+            location=location,
+        )
+    return ClickFinding(
+        code=CLK_TXT_INITIAL_VALUE,
+        severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
+        message=f"{has} A CLICK starts {address} with the byte {loads:02X}h instead.",
+        location=location,
+        suggestion=(
+            f"Leave the default blank, and store {value!r} with copy() in a rung on "
+            "system.sys.first_scan."
+        ),
+    )
+
+
+def _refuse_txt_initial_values(records: Iterable[AddressRecord], location: str) -> None:
+    """Raise ``ValueError`` with the finding for each TXT initial value that CLICK cannot take.
+
+    pyclickplc refuses to write such a nickname file.  This gives pyrung's words first.
+    """
+    findings = (_txt_initial_value_finding(record, "strict", location) for record in records)
+    refused = [
+        str(finding)
+        for finding in findings
+        if finding is not None and finding.code == CLK_TXT_INITIAL_REFUSED
+    ]
+    if refused:
+        raise ValueError("\n".join(refused))
+
+
+def _evaluate_txt_initial_values(
+    program: Program,
+    facts: ProgramFacts,
+    tag_map: TagMap,
+    mode: ValidationMode,
+) -> list[ClickFinding]:
+    """Return a finding for each TXT initial value that a CLICK does not load as written."""
+    records = nickname_records(tag_map, blocks=_program_banks(program))
+    first_locations = _first_tag_locations(facts)
+    findings = (
+        _txt_initial_value_finding(record, mode, first_locations.get(record.nickname, "tag_map"))
+        for _, record in sorted(records.items())
+    )
+    return [finding for finding in findings if finding is not None]
+
+
+__all__ = [
+    "_TXT_INITIAL_LOADS",
+    "_evaluate_txt_initial_values",
+    "_refuse_txt_initial_values",
+]

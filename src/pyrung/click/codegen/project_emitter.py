@@ -818,6 +818,7 @@ def _emit_logic_imports(
         "flasher": "flasher",
         "timed": "timed",
         "return": "return_early",
+        "end": "end_early",
         "break": "break_loop",
         "continue": "continue_loop",
     }
@@ -941,6 +942,7 @@ The program is ladder logic represented as Python. Read it in this order:
 The Python mirrors what the engineer sees in the Click GUI editor. A few names
 differ where Python claims CLICK's: Set → `latch`, For → `forloop`,
 Return → `return_early`, Break → `break_loop`, Continue → `continue_loop`.
+A conditional End in the main program is `end_early()`.
 
 ### Program shape
 """,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import assert_never
 
+from pyrung.circuitpy.codegen._helpers import holds_char_source
 from pyrung.circuitpy.codegen._util import (
     _indent_body,
     _store_coerce_expr,
@@ -184,9 +185,9 @@ def _compile_pack_text_instruction(
     enabled_body = [
         *src_setup,
         f"_text = ''.join(str({src_symbol}[_idx]) for _idx in {src_indices})",
-        # A TXT holds one byte.  A character above FFh is refused before Python's int()
-        # or float() can read it as a digit, such as U+0661.
-        "if any(ord(_ch) > 255 for _ch in _text):",
+        # A TXT holds one byte.  A character that no byte shows is refused before Python's
+        # int() or float() can read it as a digit, such as U+0661.  The scan refuses it too.
+        f"if any(not {holds_char_source('_ch')} for _ch in _text):",
         *_indent_body(fault_body, 4),
         "else:",
         *_indent_body(parse_body, 4),

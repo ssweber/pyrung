@@ -355,6 +355,7 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
         "timed": "timed",
         "call": "call",
         "return": "return_early",
+        "end": "end_early",
         "break": "break_loop",
         "continue": "continue_loop",
     }
@@ -1386,6 +1387,7 @@ def _render_af_token(
     # Map CSV token names → Python DSL names
     _CSV_TO_DSL = {
         "return": "return_early",
+        "end": "end_early",
         "break": "break_loop",
         "continue": "continue_loop",
     }

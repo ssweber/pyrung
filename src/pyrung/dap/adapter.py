@@ -18,7 +18,7 @@ from pyrung.core.debug_trace import RungTraceEvent, TraceEvent, TraceRegion
 from pyrung.core.rung import Rung
 from pyrung.core.runner import ScanStep
 from pyrung.core.state import SystemState
-from pyrung.core.storage import REAL_MAX
+from pyrung.core.storage import REAL_MAX, char_to_byte, holds_char
 from pyrung.dap import execution_flow
 from pyrung.dap.args import parse_args
 from pyrung.dap.breakpoints import BreakpointManager, SourceBreakpoint
@@ -819,9 +819,12 @@ class DAPAdapter:
     def _format_value(self, value: Any) -> str:
         if isinstance(value, str):
             # CLICK's Data View shows a TXT byte outside printable ASCII as $ and two hex
-            # digits: $00 for a blank, $C8 for C8h.
-            if len(value) == 1 and not " " <= value <= "~" and ord(value) <= 0xFF:
-                return f"${ord(value):02X}"
+            # digits: $00 for a blank, $C8 for C8h. The table gives the byte, so the euro sign
+            # shows as $80.
+            if len(value) == 1 and holds_char(value):
+                byte = char_to_byte(value)
+                if not 0x20 <= byte <= 0x7E:
+                    return f"${byte:02X}"
             return value
         return repr(value)
 

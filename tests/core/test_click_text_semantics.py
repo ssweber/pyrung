@@ -21,6 +21,7 @@ from pyrung.core import (
     system,
 )
 from pyrung.core.copy_converters import to_ascii, to_binary, to_value
+from pyrung.core.storage import TXT_CHARS
 
 FAULT = "fault.out_of_range"
 
@@ -94,7 +95,7 @@ def test_pack_text_never_reads_a_character_above_ffh(runner_factory, dest_type, 
 
     Python's int() and float() read U+0661 as the digit 1.
     """
-    with pytest.raises(ValueError, match="a CHAR holds one character with a code of 0..255"):
+    with pytest.raises(ValueError, match="a CHAR holds one Windows-1252 character"):
         _pack(runner_factory, dest_type, text)
 
 
@@ -106,7 +107,7 @@ def test_pack_text_never_reads_a_character_above_ffh_that_strip_removes(runner_f
         with rung():
             pack_text(CH.select(1, 2), dest, allow_whitespace=True)
     runner = runner_factory(logic)
-    with pytest.raises(ValueError, match="a CHAR holds one character with a code of 0..255"):
+    with pytest.raises(ValueError, match="a CHAR holds one Windows-1252 character"):
         runner.patch({"CH1": "　", "CH2": "7", "Dest": 99})
 
 
@@ -166,10 +167,10 @@ def test_txt_is_a_whole_byte(runner_factory, code):
             copy(CH[1], Out, convert=to_ascii)
             copy(Back, CH[2], convert=to_binary)
     runner = runner_factory(logic)
-    runner.patch({"Enable": True, "CH1": chr(code), "Back": code})
+    runner.patch({"Enable": True, "CH1": TXT_CHARS[code], "Back": code})
     runner.step()
     assert runner.current_state.tags["Out"] == code
-    assert runner.current_state.tags["CH2"] == chr(code)
+    assert runner.current_state.tags["CH2"] == TXT_CHARS[code]
 
 
 def _search_from(runner_factory, start):

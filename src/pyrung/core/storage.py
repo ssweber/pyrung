@@ -46,11 +46,52 @@ def computed_real(value: Any) -> Any:
 BLANK_CHAR = "\x00"
 
 
-#: The highest character code that a Char holds.  A CLICK TXT is one byte.
+#: The highest byte that a Char holds.  A CLICK TXT is one byte.
 CHAR_CODE_MAX = 255
 
+#: The character that a Char shows for each byte, indexed by the byte.  The table is
+#: Windows-1252, the code page of a CLICK project's files.  Windows-1252 has no character
+#: for the bytes 81h, 8Dh, 8Fh, 90h and 9Dh.  Each of these shows the control character
+#: with the same code, U+0081 to U+009D, as CLICK's own project database does.  A CLICK
+#: was observed storing 80h for a text Copy of "€" and 92h for "’".
+TXT_CHARS: str = "".join(
+    bytes([byte]).decode("cp1252", errors="ignore") or chr(byte) for byte in range(256)
+)
+
+_TXT_BYTES: dict[str, int] = {char: byte for byte, char in enumerate(TXT_CHARS)}
+
 #: What a Char tag holds, for the errors that refuse anything else.
-CHAR_HOLDS = f"one character with a code of 0..{CHAR_CODE_MAX}"
+CHAR_HOLDS = "one Windows-1252 character"
+
+
+def code_point(char: Any) -> str:
+    """Return the ASCII name of *char*'s code point, such as "U+20AC", for an error."""
+    if isinstance(char, str) and len(char) == 1:
+        return f"U+{ord(char):04X}"
+    return "not one character"
+
+
+def char_to_byte(char: str) -> int:
+    """Return the byte that a Char holds when it shows *char*.
+
+    Raise ``ValueError`` for a character that no byte shows, such as U+0100.  Every path
+    where a character becomes a byte calls this, or reads :data:`TXT_CHARS`.
+    """
+    byte = _TXT_BYTES.get(char)
+    if byte is None:
+        raise ValueError(f"no TXT byte shows the character {char!r} ({code_point(char)})")
+    return byte
+
+
+def byte_to_char(byte: int) -> str:
+    """Return the character that a Char shows when it holds *byte*.
+
+    Raise ``ValueError`` for a number outside 0..255.
+    """
+    if not 0 <= byte <= CHAR_CODE_MAX:
+        raise ValueError(f"a TXT byte is 0..{CHAR_CODE_MAX}, not {byte}")
+    return TXT_CHARS[byte]
+
 
 #: The error that a plain Char store raises for a value that :func:`holds_char` refuses.
 #: Every runtime raises the same text.  Build-time rules refuse every write that could
@@ -66,12 +107,25 @@ NOT_A_CHAR = (
 def holds_char(value: Any) -> bool:
     """Return True if a Char tag can hold *value*.
 
-    A Char holds one character up to code :data:`CHAR_CODE_MAX`.  ``""`` is the blank, and
+    A Char holds one of the 256 characters of :data:`TXT_CHARS`.  ``""`` is the blank, and
     a store turns it into NUL.  The generated code renders the same test from
     ``pyrung.circuitpy.codegen._helpers``.
     """
-    return isinstance(value, str) and (
-        value == "" or (len(value) == 1 and ord(value) <= CHAR_CODE_MAX)
+    return isinstance(value, str) and (value == "" or value in _TXT_BYTES)
+
+
+def text_refusal(text: str) -> str | None:
+    """Return the refusal for the first character of *text* that no Char holds, or None.
+
+    copy(), fill(), a compare, a search, a Char choice key and a link trigger check their
+    text here.  No Char holds such text, so the program is refused when it is built.
+    """
+    wide = next((ch for ch in text if not holds_char(ch)), None)
+    if wide is None:
+        return None
+    return (
+        f"A Char tag holds {CHAR_HOLDS}. {wide!r} ({code_point(wide)}) is not a "
+        "Windows-1252 character. Pass only Windows-1252 characters."
     )
 
 
@@ -92,8 +146,9 @@ def char_default(value: Any, owner: str) -> str:
     """
     if not holds_char(value):
         error = ValueError if isinstance(value, str) else TypeError
+        named = f" ({code_point(value)})" if isinstance(value, str) and len(value) == 1 else ""
         raise error(
-            f"{owner} got the default {value!r}. A Char tag holds {CHAR_HOLDS}. "
+            f"{owner} got the default {value!r}{named}. A Char tag holds {CHAR_HOLDS}. "
             "Pass one, or '' for a blank."
         )
     return store_char(value)
@@ -216,16 +271,25 @@ def check_real_literal(value: Any, dest: Any, what: str) -> None:
 
 __all__ = [
     "BLANK_CHAR",
+    "CHAR_CODE_MAX",
+    "CHAR_HOLDS",
     "CLICK_NAN",
     "IDENTITY_STORE",
     "REAL_MAX",
     "StoreTransform",
+    "TXT_CHARS",
     "WORD_STORE_FLOOR",
+    "byte_to_char",
+    "char_default",
+    "char_to_byte",
     "check_real_literal",
     "check_real_value",
+    "code_point",
     "computed_real",
+    "holds_char",
     "real_in_range",
     "store_char",
     "store_real",
     "store_value",
+    "text_refusal",
 ]

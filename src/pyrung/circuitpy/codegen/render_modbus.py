@@ -10,6 +10,7 @@ from pyclickplc.banks import BANKS, DataType
 from pyclickplc.modbus import MODBUS_MAPPINGS, plc_to_modbus
 
 from pyrung.circuitpy.codegen._constants import _STORE_TYPE_HELPERS
+from pyrung.circuitpy.codegen._helpers import txt_byte_source, txt_char_source
 from pyrung.circuitpy.codegen.context import CodegenContext
 from pyrung.core.instruction.send_receive.helpers import TXT_BYTE_SHIFTS
 from pyrung.core.system_points import system
@@ -108,7 +109,10 @@ def _raw_register_lines() -> list[str]:
         "def _mb_client_raw_pack_register_values(values, tag_types, word_order):",
         "    if tag_types and all(_tt == 'CHAR' for _tt in tag_types):",
         "        return [",
-        f"            sum(ord(_c) << _s for _c, _s in zip(values[_i:_i + 2], {TXT_BYTE_SHIFTS!r}))",
+        "            sum(",
+        f"                {txt_byte_source('_c')} << _s",
+        f"                for _c, _s in zip(values[_i:_i + 2], {TXT_BYTE_SHIFTS!r})",
+        "            )",
         "            for _i in range(0, len(values), 2)",
         "        ]",
         "    _regs = []",
@@ -132,8 +136,9 @@ def _raw_register_lines() -> list[str]:
         "def _mb_client_raw_unpack_register_values(regs, tag_types, word_order):",
         "    if tag_types and all(_tt == 'CHAR' for _tt in tag_types):",
         "        return [",
-        f"            chr((int(regs[_i // 2]) >> {TXT_BYTE_SHIFTS!r}[_i % 2]) & 0xFF)",
+        f"            {txt_char_source('_b')}",
         "            for _i in range(len(tag_types))",
+        f"            for _b in ((int(regs[_i // 2]) >> {TXT_BYTE_SHIFTS!r}[_i % 2]) & 0xFF,)",
         "        ]",
         "    _values = []",
         "    _ri = 0",
@@ -366,8 +371,8 @@ def _store_expr(data_type: DataType, symbol: str, pos: str) -> str | None:
 
 
 def _txt_word(low: str | None, high: str | None) -> str:
-    low_expr = f"ord({low}) if {low} else 0" if low else "0"
-    high_expr = f"ord({high}) if {high} else 0" if high else "0"
+    low_expr = f"{txt_byte_source(low)} if {low} else 0" if low else "0"
+    high_expr = f"{txt_byte_source(high)} if {high} else 0" if high else "0"
     return f"(({low_expr}) & 0xFF) | ((({high_expr}) & 0xFF) << 8)"
 
 
@@ -445,9 +450,11 @@ def _reg_write_chain(ctx: CodegenContext, reg_slots: list[_ModbusBackedSlot]) ->
             pair_index, low, high = pair
             lines.append(f'    if bank == "{slot.bank}" and index == {pair_index}:')
             if low is not None:
-                lines.append(f"        {low.symbol} = chr(_word & 0xFF)")
+                lines.append("        _b = _word & 0xFF")
+                lines.append(f"        {low.symbol} = {txt_char_source('_b')}")
             if high is not None:
-                lines.append(f"        {high.symbol} = chr((_word >> 8) & 0xFF)")
+                lines.append("        _b = (_word >> 8) & 0xFF")
+                lines.append(f"        {high.symbol} = {txt_char_source('_b')}")
             lines.append("        return")
             continue
         store = _store_expr(slot.data_type, slot.symbol, "int(reg_pos)")
@@ -495,8 +502,10 @@ def _cell_lines(ctx: CodegenContext) -> list[str]:
         store = _store_expr(data_type, "cells[i]", "pos")
         lines.append(f"    if bank in {banks!r}:")
         if store is None:
-            lines.append("        cells[i] = chr(_word & 0xFF)")
-            lines.append("        cells[i + 1] = chr((_word >> 8) & 0xFF)")
+            lines.append("        _b = _word & 0xFF")
+            lines.append(f"        cells[i] = {txt_char_source('_b')}")
+            lines.append("        _b = (_word >> 8) & 0xFF")
+            lines.append(f"        cells[i + 1] = {txt_char_source('_b')}")
         else:
             lines.append(f"        cells[i] = {store}")
     lines.extend(["    return None", ""])
@@ -1183,8 +1192,8 @@ def _render_modbus_client(ctx: CodegenContext) -> list[str]:
         "        while _index < len(values):",
         "            _lo_raw = values[_index]",
         "            _hi_raw = values[_index + 1] if (_index + 1) < len(values) else ''",
-        "            _lo = ord(_lo_raw[0]) if isinstance(_lo_raw, str) and _lo_raw else 0",
-        "            _hi = ord(_hi_raw[0]) if isinstance(_hi_raw, str) and _hi_raw else 0",
+        f"            _lo = {txt_byte_source('_lo_raw[0]')} if isinstance(_lo_raw, str) and _lo_raw else 0",
+        f"            _hi = {txt_byte_source('_hi_raw[0]')} if isinstance(_hi_raw, str) and _hi_raw else 0",
         "            _regs.append((_lo & 0xFF) | ((_hi & 0xFF) << 8))",
         "            _index += 2",
         "        return _regs",
@@ -1214,8 +1223,8 @@ def _render_modbus_client(ctx: CodegenContext) -> list[str]:
         "        for _reg in regs:",
         "            _lo = int(_reg) & 0xFF",
         "            _hi = (int(_reg) >> 8) & 0xFF",
-        "            _values.append(chr(_lo))",
-        "            _values.append(chr(_hi))",
+        f"            _values.append({txt_char_source('_lo')})",
+        f"            _values.append({txt_char_source('_hi')})",
         "        _offset = 0 if (int(plc_start) % 2) == 1 else 1",
         "        return _values[_offset:_offset + int(logical_count)]",
         "    return [(int(_reg) & 0xFFFF) for _reg in regs[:logical_count]]",

@@ -1512,9 +1512,18 @@ class IndirectBlockRange:
         _check_range_bound(self.block, self.end_expr, "end")
 
     def resolve_ctx(self, ctx: ScanContext | ConditionView) -> BlockRange:
-        """Resolve expressions to concrete BlockRange using ScanContext."""
+        """Resolve expressions to concrete BlockRange using ScanContext.
+
+        Raises:
+            IndexError: If a bound is outside the block, or the start is past the end.
+                An instruction sets the address-error flag for either and writes nothing.
+        """
         start = self._resolve_one(self.start_expr, ctx)
         end = self._resolve_one(self.end_expr, ctx)
+        if start > end:
+            raise IndexError(
+                f"Window {start}..{end} of the {self.block.name} block starts past its end"
+            )
         resolved = self.block.select(start, end)
         if not isinstance(resolved, BlockRange):
             raise TypeError("Resolved indirect block range did not produce BlockRange")
@@ -1582,6 +1591,11 @@ class RangeComparison:
     search_range: BlockRange | IndirectBlockRange
     operator: str
     value: Any
+
+    def __post_init__(self) -> None:
+        from pyrung.core.condition import refuse_char_text
+
+        refuse_char_text(self.search_range, self.value, orders=self.operator not in ("==", "!="))
 
 
 #: Tag types a pointer may have: a pointer holds an address, an integer.

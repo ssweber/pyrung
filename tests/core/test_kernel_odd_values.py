@@ -46,33 +46,19 @@ class Name(enum.StrEnum):
     SEVEN = "7"
 
 
-# DS100 points at TXT1, and TXT1 and TXT2 hold digits.  DS102 points below every bank,
-# and DS103 points past the end of DS and TXT.  DF4 holds 2.5, whose bits are 0x40200000.
+# DS101 points at the second tag of a bank.  DS102 points below every bank, and DS103
+# points past the end of DS and TXT.  DF4 holds 2.5, whose bits are 0x40200000.
 DATA = {
     x[3]: True,
     ds[1]: 4,
-    ds[100]: 1,
     ds[101]: 2,
     ds[102]: 0,
     ds[103]: 5000,
-    txt[1]: "7",
-    txt[2]: "2",
     df[4]: 2.5,
 }
 
 # Each form, and what some tags hold after a scan.  A flag the form does not name is off.
 KERNEL_FORMS: dict[str, tuple[Callable[[], Any], dict[str, Any]]] = {
-    "text '1.5'": (lambda: math("1.5", df[3]), {"DF3": 1.5}),
-    "text '1e3'": (lambda: math("1e3", df[3]), {"DF3": 1000.0}),
-    "text '1e40'": (lambda: math("1e40", df[3]), {"DF3": pymath.inf}),
-    "text '-1e40'": (lambda: math("-1e40", df[3]), {"DF3": -pymath.inf}),
-    "text 'nan'": (lambda: math("nan", df[3]), {"DF3": pymath.nan}),
-    "text 'inf'": (lambda: math("inf", df[3]), {"DF3": pymath.inf}),
-    "Char tag": (lambda: math(txt[1], df[3]), {"DF3": 7.0}),
-    "Char pointer": (lambda: math(txt[ds[100]], df[3]), {"DF3": 7.0}),
-    "Char plus Char": (lambda: math(txt[1] + txt[2], df[3]), {"DF3": 72.0}),
-    "Char times 2": (lambda: math(txt[1] * 2, df[3]), {"DF3": 77.0}),
-    "Char sum of a sum": (lambda: math((txt[1] + txt[2]) + txt[1], df[3]), {"DF3": 727.0}),
     "to_text() from below DS into a TXT": (
         lambda: copy(ds[ds[102]], txt[3], convert=to_text()),
         {"TXT3": "\x00", "fault.address_error": True},
@@ -108,7 +94,6 @@ DECLINED_FORMS: dict[str, Callable[[], Any]] = {
     "udt instance into a Bool": lambda: copy(Motor[1], c[3]),
     "named_array into a Bool": lambda: copy(Pair, c[3]),
     "Block into a Bool": lambda: copy(ds, c[3]),
-    "range into a Bool": lambda: math(ds.select(1, 2), c[3]),
     "slot into a Bool": lambda: copy(ds.slot(1), c[3]),
     "inf into an Int": lambda: copy(float("inf"), ds[3]),
     "nan into a Bool": lambda: copy(float("nan"), c[3]),

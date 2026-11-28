@@ -16,8 +16,18 @@ from pyrung.circuitpy.codegen._constants import (
     _INT_MAX,
     _INT_MIN,
 )
-from pyrung.core.expression import POW_EXACT_MAX, POW_LOG_LIMIT
-from pyrung.core.storage import CHAR_CODE_MAX, NOT_A_CHAR, REAL_MAX, WORD_STORE_FLOOR
+from pyrung.core.expression import DOUBLE_INT_LIMIT, POW_EXACT_MAX, POW_LOG_LIMIT
+from pyrung.core.storage import NOT_A_CHAR, REAL_MAX, TXT_CHARS, WORD_STORE_FLOOR
+
+#: The characters of the bytes 80h..9Fh, as an ASCII literal.  Every other byte shows the
+#: character with its own code, so the generated code keeps only these 32 of
+#: ``storage.TXT_CHARS``.
+_ROW_80 = ascii(TXT_CHARS[0x80:0xA0])
+
+
+def _own_code(code: str) -> str:
+    """Return source that is True when the code *code* is a byte that shows its own code."""
+    return f"({code} < 128 or 159 < {code} < 256)"
 
 
 def holds_char_source(name: str) -> str:
@@ -28,8 +38,25 @@ def holds_char_source(name: str) -> str:
     """
     return (
         f'(isinstance({name}, str) and ({name} == "" or '
-        f"(len({name}) == 1 and ord({name}) <= {CHAR_CODE_MAX})))"
+        f"(len({name}) == 1 and ({_own_code(f'ord({name})')} or {name} in {_ROW_80}))))"
     )
+
+
+def txt_byte_source(name: str) -> str:
+    """Return Python source for the byte of the Char character in *name*.
+
+    It is ``storage.char_to_byte`` for a character that a Char holds.
+    """
+    code = f"ord({name})"
+    return f"({code} if {_own_code(code)} else 128 + {_ROW_80}.index({name}))"
+
+
+def txt_char_source(code: str) -> str:
+    """Return Python source for the character that a Char shows for the byte in *code*.
+
+    It is ``storage.byte_to_char`` for a byte 0..255.  *code* is read more than once.
+    """
+    return f"(chr({code}) if {code} < 128 or {code} > 159 else {_ROW_80}[{code} - 128])"
 
 
 _HELPER_DEFS: dict[str, list[str]] = {
@@ -65,7 +92,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "def _ascii_char_from_code(code):",
         "    if code < 0 or code > 255:",
         '        raise ValueError("character code out of range")',
-        "    return chr(code)",
+        f"    return {txt_char_source('code')}",
         "",
     ],
     "_as_single_ascii_char": [
@@ -73,7 +100,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "    if not isinstance(value, str):",
         '        raise ValueError("CHAR value must be a string")',
         f"    if not {holds_char_source('value')}:",
-        '        raise ValueError("CHAR value must be blank or one 8-bit character")',
+        '        raise ValueError("CHAR value must be blank or one TXT character")',
         '    return value if value != "" else "\\x00"',
         "",
     ],
@@ -94,7 +121,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         '            raise ValueError("Copy Character Value accepts only digits 0-9")',
         '        return ord(_char) - ord("0")',
         '    if mode == "ascii":',
-        "        return ord(_char)",
+        f"        return {txt_byte_source('_char')}",
         '    raise ValueError(f"Unsupported text->numeric mode: {mode}")',
         "",
     ],
@@ -443,8 +470,18 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "        return _term_fail(flags, 43)",
         "",
     ],
+    # ** (core _op_pow).  A power of two ints past the double range is +/-Inf.  _pow does
+    # not compute one with an exponent above POW_EXACT_MAX or a base past the range.  The
+    # tests use only comparisons and %, so the jit can trace them.
     "_pow": [
         "def _pow(base, exp):",
+        "    if type(base) is int and type(exp) is int and exp > 0 and (base > 1 or base < -1):",
+        f"        if exp > {POW_EXACT_MAX} or not -{DOUBLE_INT_LIMIT} < base < {DOUBLE_INT_LIMIT}:",
+        '            return float("-inf") if base < 0 and exp % 2 else float("inf")',
+        "        result = base ** exp",
+        f"        if -{DOUBLE_INT_LIMIT} < result < {DOUBLE_INT_LIMIT}:",
+        "            return result",
+        '        return float("-inf") if result < 0 else float("inf")',
         "    try:",
         "        result = base ** exp",
         "    except OverflowError:",
@@ -611,8 +648,8 @@ def _render_index_helpers(
     which ``_cond_elem`` reads as the type's zero.
 
     ``_window_addrs_*`` (the bounds of a dynamic window): the flag and a raise when
-    a bound is outside the block, past it too; otherwise the window's addresses,
-    without the gaps of a sparse block.
+    a bound is outside the block, past it too, or when the start is past the end;
+    otherwise the window's addresses, without the gaps of a sparse block.
 
     ``_cond_index_*`` (a rung condition): -1 anywhere outside the block, no flag.
     """
@@ -646,7 +683,7 @@ def _render_index_helpers(
         lines.append(f"def {ctx.window_addrs_helper_name(binding.block_id)}(lo, hi):")
         if fault_global is not None:
             lines.append(f"    global {fault_global}")
-        lines.append(f"    if lo < {binding.start} or hi > {binding.end}:")
+        lines.append(f"    if lo < {binding.start} or hi > {binding.end} or lo > hi:")
         lines.extend(fault_line)
         lines.append(
             f'        raise IndexError(f"Window {{lo}}..{{hi}} out of range for '

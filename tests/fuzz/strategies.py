@@ -16,6 +16,7 @@ from pyrung.core import (
     Int,
     Or,
     Program,
+    TagType,
     blockcopy,
     branch,
     call,
@@ -274,6 +275,14 @@ def _pick_source(draw: st.DrawFn, choices: list[Any], recent_dests: list[Any] | 
     return draw(st.sampled_from(choices))
 
 
+def _math_sources(pool: TagPool, into_word: bool) -> list[Any]:
+    """Return the tags that a math() may read.  pyrung refuses a Real in a Math into a Word."""
+    sources = pool.all_numeric()
+    if into_word:
+        return [tag for tag in sources if tag.type is not TagType.REAL]
+    return sources
+
+
 @st.composite
 def instruction_specs(
     draw: st.DrawFn,
@@ -419,8 +428,10 @@ def instruction_specs(
         )
     elif kind == "calc":
         dest = draw(st.sampled_from(writable_numeric))
-        source = _pick_source(draw, pool.all_numeric(), recent_dests)
-        op = draw(st.sampled_from(["add", "sub", "mul", "mul", "floordiv", "mod", "pow"]))
+        into_word = dest.type is TagType.WORD
+        source = _pick_source(draw, _math_sources(pool, into_word), recent_dests)
+        ops = ["add", "sub", "mul", "mul", "floordiv", "mod"] + ([] if into_word else ["pow"])
+        op = draw(st.sampled_from(ops))
         if op == "mul":
             literal = draw(st.one_of(st.sampled_from([0, 1, -1, 2]), int_values()))
         elif op == "mod":
@@ -439,7 +450,7 @@ def instruction_specs(
         )
     elif kind == "calc_tag_tag":
         dest = draw(st.sampled_from(writable_numeric))
-        all_nums = pool.all_numeric()
+        all_nums = _math_sources(pool, dest.type is TagType.WORD)
         source1 = _pick_source(draw, all_nums, recent_dests)
         source2 = draw(st.sampled_from(all_nums))
         op = draw(st.sampled_from(["add", "sub", "mul", "mod", "bitand", "bitor", "bitxor"]))

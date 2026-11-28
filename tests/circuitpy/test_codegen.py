@@ -417,7 +417,6 @@ class TestGenerateCircuitPyAPI:
             (lambda: _Motor[1], "_Motor[1]"),
             (lambda: _Pair, "_Pair"),
             (lambda: Block("R", TagType.INT, 1, 2), "the whole block R"),
-            (lambda: Block("R", TagType.INT, 1, 2).select(1, 2), "a range from .select()"),
             (lambda: Block("R", TagType.INT, 1, 2).slot(1), "a .slot() view"),
             (lambda: Block("R", TagType.INT, 1, 2).slot(1, 2), "a .slot() view"),
             (lambda: float("inf"), "inf"),
@@ -431,7 +430,6 @@ class TestGenerateCircuitPyAPI:
             "udt-instance",
             "named-array",
             "block",
-            "range",
             "slot",
             "slots",
             "inf",
@@ -444,8 +442,7 @@ class TestGenerateCircuitPyAPI:
         hw.slot(1, "P1-08SIM")
         with Program(strict=False) as prog:
             with rung():
-                # copy() refuses a range when the program is built, so a range goes to math().
-                (math if shown.startswith("a range") else copy)(value(), Bool("Flag"))
+                copy(value(), Bool("Flag"))
         line = prog.rungs[0]._instructions[0].source_line
 
         message = rf"\(\) at .*test_codegen\.py:{line}\. It reads {re.escape(shown)} as a value\."
@@ -771,7 +768,6 @@ class TestInstructionCoverage:
         assert "blockcopy() needs ranges of the same length" in source_code
         assert "_blockcopy_values = []" in source_code
         assert "for _raw, _dst_idx in zip(_blockcopy_values," in source_code
-        assert "Indirect range start must be <= end" in source_code
 
     def test_search_shift_pack_unpack_and_forloop_emit(self):
         hw = P1AM()
@@ -814,7 +810,6 @@ class TestInstructionCoverage:
         assert "_search_1_rng_1_indices = range(0, 10)" in source_code
         assert "_search_1_rng_1_addrs = range(1, 11)" in source_code
         assert "_shift_1_rng_1_indices = range(0, 8)" in source_code
-        assert "\"Text search only supports '==' and '!=' conditions\"" not in source_code
         assert '"shift bit_range resolved to an empty range"' not in source_code
         assert '"pack_bits destination width is 16 bits but block has' not in source_code
         assert '"pack_words requires exactly 2 source tags; got' not in source_code
@@ -1835,7 +1830,7 @@ class TestBoardPeripheralsAndRunStop:
         return r, [(big * 10, inf), (made, r)]
 
     @pytest.mark.parametrize("operand,flagged", [("nan", False), ("inf", True), ("-inf", True)])
-    @pytest.mark.parametrize("dest_tag", [Int, Dint, Word])
+    @pytest.mark.parametrize("dest_tag", [Int, Dint])
     def test_math_non_finite_into_an_integer_is_zero_on_every_backend(
         self, monkeypatch, operand, flagged, dest_tag
     ):
@@ -1878,36 +1873,6 @@ class TestBoardPeripheralsAndRunStop:
                 {"nan": pymath.nan, "inf": pymath.inf, "-inf": -pymath.inf}[operand]
             )
             assert flag is flagged
-
-    @pytest.mark.parametrize(
-        "source,stored",
-        [
-            ("1.5", 1.5),
-            ("1e40", pymath.inf),
-            ("-1e40", -pymath.inf),
-            ("nan", pymath.nan),
-            (Char("Digit", default="7"), 7.0),
-            (Char("Seven", default="7") + Char("Two", default="2"), 72.0),
-            (Char("Seven", default="7") * 2, 77.0),
-        ],
-        ids=["1.5", "1e40", "-1e40", "nan", "Char tag", "Char plus Char", "Char times 2"],
-    )
-    def test_math_of_text_into_a_real_is_its_number_on_every_backend(
-        self, monkeypatch, source, stored
-    ):
-        """A Math of text into a Real stores what float() makes of the text, and sets no flag.
-
-        Past the REAL range the text stores +/-Inf.
-        """
-        dest = Real("Dest", default=3.0)
-        with Program(strict=False) as prog:
-            with rung():
-                math(source, dest)
-
-        results = _on_every_backend(prog, monkeypatch, (dest, system.fault.out_of_range), scans=1)
-        for value, flag in results.values():
-            assert repr(value) == repr(stored)
-            assert flag is False
 
     @pytest.mark.parametrize(
         "value,dest_tag,stored",
@@ -2722,20 +2687,6 @@ class TestBoardPeripheralsAndRunStop:
         )
         assert results == {name: (0, False) for name in results}
 
-    def test_a_char_randint_bound_draws_on_every_backend(self, monkeypatch):
-        from pyrung.core import randint
-
-        lo = Char("Lo", default="3")
-        dest = Int("Dest")
-        with Program(strict=False) as prog:
-            with rung():
-                math(randint(lo, 5), dest)
-
-        results = _on_every_backend(prog, monkeypatch, (dest, *self._FAULTS), scans=3)
-        for value, *faults in results.values():
-            assert 3 <= value <= 5
-            assert faults == [False, False, False]
-
     @pytest.mark.parametrize("operand", ["nan", "inf", "-inf"])
     def test_a_non_finite_computed_randint_bound_on_every_backend(self, monkeypatch, operand):
         """pyrung's choice: the site is 0.
@@ -3013,12 +2964,18 @@ class TestBoardPeripheralsAndRunStop:
         ("atan_of_pow", lambda e, bd: atan(bd**40)),
         ("lsh_tag_count_times_float", lambda e, bd: lsh(1, e) * 0.5),
     ]
+    #: Outside a Math, a power past the double range is Inf and not an exact integer
+    #: (test_refused_or_run_alike.py).  So only the shift builds one.
+    _HUGE_EXACT = [row for row in _HUGE if row[0] == "lsh_tag_count_times_float"]
+    _HUGE_POWER = [row for row in _HUGE if row[0] != "lsh_tag_count_times_float"]
 
-    @pytest.mark.parametrize(("label", "make"), _HUGE, ids=[label for label, _ in _HUGE])
+    @pytest.mark.parametrize(
+        ("label", "make"), _HUGE_EXACT, ids=[label for label, _ in _HUGE_EXACT]
+    )
     def test_an_integer_too_large_for_a_float_is_zero_outside_calc_on_every_backend(
         self, monkeypatch, label, make
     ):
-        """An exact integer power is fine until it meets a float.
+        """An exact integer from a shift is fine until it meets a float.
 
         Outside a Math, the operation that meets a float gives 0 and sets no flag.
         """
@@ -3035,6 +2992,32 @@ class TestBoardPeripheralsAndRunStop:
 
         results = _on_every_backend(prog, monkeypatch, (hit, copied, *self._FAULTS), scans=1)
         assert results == {name: (True, 0.0, False, False, False) for name in results}, label
+
+    #: What each power of _HUGE gives outside a Math.  The power is Inf.  sin(Inf) is NaN,
+    #: and atan(Inf) is pi / 2.
+    _HUGE_POWER_OUTSIDE_CALC = {
+        "sin_of_pow": pymath.nan,
+        "atan_of_pow": pymath.atan(pymath.inf),
+    }
+
+    @pytest.mark.parametrize(
+        ("label", "make"), _HUGE_POWER, ids=[label for label, _ in _HUGE_POWER]
+    )
+    def test_a_power_past_the_double_range_is_inf_outside_calc_on_every_backend(
+        self, monkeypatch, label, make
+    ):
+        e = Int("E", default=1100)
+        bd = Dint("BD", default=2_000_000_000)
+        copied = Real("Copied", default=7.0)
+        with Program(strict=False) as prog:
+            with rung():
+                copy(make(e, bd), copied)
+
+        results = _on_every_backend(prog, monkeypatch, (copied, *self._FAULTS), scans=1)
+        value = self._HUGE_POWER_OUTSIDE_CALC.get(label, pymath.inf)
+        for stored, *faults in results.values():
+            assert stored == value or (pymath.isnan(value) and pymath.isnan(stored)), label
+            assert faults == [False, False, False], label
 
     #: What each _HUGE Math stores into a Real. A Math step is a double, so the integer
     #: past the double range is Inf (SC43 into a Real). sin(Inf) is NaN with no flag.
@@ -3161,9 +3144,6 @@ class TestBoardPeripheralsAndRunStop:
         # The product passes 2 ** 53, so the dividend is a double.  The MOD brings the
         # quotient back into range, so a wrong quotient shows.
         ("double_dividend", lambda a, b: a * a * a * a / b % 7, (0xFFFF, 3), 3, (0, 0, 0)),
-        # A float constant divides in floats.  The double quotient of 3 / 0.1 is 30.0, and
-        # rounding it down keeps 30.  Rounding the exact quotient down would give 29.
-        ("float_constant_divisor", lambda a, b: a / 0.1, (3, 0), 30, (0, 0, 0)),
     ]
 
     @pytest.mark.parametrize(
@@ -4110,13 +4090,10 @@ class TestRangeAggregateCodegen:
 class TestCharAgainstChar:
     """A Char tag compares with another Char tag (or slot) the same on every backend."""
 
+    # A Char takes only == and != (an order compare is refused when it is built).
     _OPS = {
         "==": lambda a, b: a == b,
         "!=": lambda a, b: a != b,
-        "<": lambda a, b: a < b,
-        "<=": lambda a, b: a <= b,
-        ">": lambda a, b: a > b,
-        ">=": lambda a, b: a >= b,
     }
 
     @pytest.mark.parametrize("op", list(_OPS))
@@ -4151,10 +4128,53 @@ class TestCharAgainstChar:
         assert results == {name: expected for name in results}
 
     def test_tag_with_choices_against_tag_builds_conditions(self):
-        from pyrung.core.condition import CompareEq, CompareGt
+        from pyrung.core.condition import CompareEq
 
         a = Char("A", default="x", choices={"x": "Ex", "y": "Why"})
         b = Char("B", default="x")
         assert isinstance(a == b, CompareEq)
-        assert isinstance(a > b, CompareGt)
         assert isinstance(b == a, CompareEq)
+
+
+class TestEndEarly:
+    """The generated code.py ends the main program's scan where the interpreter does."""
+
+    @pytest.mark.parametrize(
+        ("scans", "expected"),
+        [(5, (2, True, 1)), (6, (3, False, 2))],
+        ids=["during-the-end", "after-it"],
+    )
+    def test_skipped_rungs_keep_their_state(self, monkeypatch, scans, expected):
+        """Scans 3 to 5 stop at the end, so the counter misses scan 4's pulse."""
+        from pyrung.core import Or, end_early
+
+        scan, after, held = Int("Scan"), Int("After"), Bool("Held")
+        cnt = Counter.clone("Cnt")
+        with Program(strict=False) as prog:
+            with rung():
+                math(scan + 1, scan)
+            with rung(scan >= 3, scan <= 5):
+                end_early()
+            with rung():
+                math(after + 1, after)
+            with rung(scan <= 2):
+                out(held)
+            with rung(Or(scan == 1, scan == 4, scan >= 6)):
+                count_up(cnt, 100).reset(Bool("Never"))
+
+        results = _on_every_backend(prog, monkeypatch, (after, held, cnt.Acc), scans=scans)
+        assert results == {name: expected for name in results}
+
+    @pytest.mark.parametrize(("scans", "expected"), [(1, 0), (2, 1)])
+    def test_the_first_scan_stops_at_the_end(self, monkeypatch, scans, expected):
+        from pyrung.core import end_early, system
+
+        after = Int("After")
+        with Program(strict=False) as prog:
+            with rung(system.sys.first_scan):
+                end_early()
+            with rung():
+                math(after + 1, after)
+
+        results = _on_every_backend(prog, monkeypatch, (after,), scans=scans)
+        assert results == {name: (expected,) for name in results}

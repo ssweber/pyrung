@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, assert_never
 
 from pyclickplc.banks import BANKS
 
+from pyrung.core.storage import byte_to_char, char_to_byte, store_char
 from pyrung.core.tag import Tag, TagType
 
 from ..operands import RangeArg, TagArg
@@ -202,7 +203,7 @@ def _pack_values_to_registers(
     if _all_char([tag.type for tag in tags]):
         return [
             sum(
-                ord(ch) << shift
+                char_to_byte(store_char(ch)) << shift
                 for ch, shift in zip(values[i : i + 2], TXT_BYTE_SHIFTS, strict=True)
             )
             for i in range(0, len(values), 2)
@@ -237,7 +238,8 @@ def _unpack_registers_to_values(
         return tuple(bool(v) for v in registers[: len(tags)])
     if _all_char([tag.type for tag in tags]):
         return tuple(
-            chr((int(registers[i // 2]) >> TXT_BYTE_SHIFTS[i % 2]) & 0xFF) for i in range(len(tags))
+            byte_to_char((int(registers[i // 2]) >> TXT_BYTE_SHIFTS[i % 2]) & 0xFF)
+            for i in range(len(tags))
         )
     values: list[Any] = []
     idx = 0

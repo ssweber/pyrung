@@ -87,7 +87,10 @@ def _typed_token(token: str, typed: str, marker: str) -> str:
 
 
 def _as_subtraction(node: Formula) -> Formula:
-    """Return *node* with each minus sign written as ``0 - x``, as the exporter writes it.
+    """Return *node* with each minus sign written as ``0 - x``.
+
+    The exporter keeps some minus signs and writes the others as ``0 - x``. Both forms
+    compute the same value.
 
     The exporter writes PI as a Real constant of 7 digits, so a typed PI stands for that
     constant. The two differ only past the seventh digit.

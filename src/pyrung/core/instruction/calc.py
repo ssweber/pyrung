@@ -39,6 +39,7 @@ from .operands import (
     TAG,
     ConstArg,
     ExprArg,
+    MathFormula,
     NumberInto,
     PointerArg,
     PointerRangeArg,
@@ -277,43 +278,6 @@ def _rebuild(value: Any, form: _CalcForm) -> Any:
     return value
 
 
-def may_be_text(value: Any) -> bool:
-    """Return True if *value* reads text, a Char tag or a pointer into Char tags anywhere.
-
-    Text that an expression builds, such as ``TXT1 + TXT2``, is text too.
-    """
-    if isinstance(value, (IndirectRef, IndirectExprRef)):
-        return value.block.type.name == "CHAR"
-    if isinstance(value, Tag):
-        return value.type.name == "CHAR"
-    if isinstance(value, LiteralExpr):
-        return may_be_text(value.value)
-    if isinstance(value, Expression):
-        # An operator's symbol, such as "+", is a str but not an operand.
-        parts = [part for part in vars(value).values() if not isinstance(part, str)]
-        return any(may_be_text(part) for part in parts)
-    if isinstance(value, (list, tuple)):
-        return any(may_be_text(part) for part in value)
-    return isinstance(value, str)
-
-
-def _reads_text(source: Value | Span) -> bool:
-    """Return True if the formula *source* may read text."""
-    match source:
-        case TagArg(tag=tag):
-            return tag.type is TagType.CHAR
-        case PointerArg(ref=ref):
-            return ref.block.type is TagType.CHAR
-        case RangeArg() | PointerRangeArg():
-            return False
-        case ExprArg(expr=expr):
-            return may_be_text(expr)
-        case ConstArg(value=value):
-            return isinstance(value, str)
-        case _:
-            assert_never(source)
-
-
 def cut_int_constants(value: Any) -> Any:
     """Return *value* (a Math expression) with each integer constant cut to 32 bits, signed.
 
@@ -496,8 +460,9 @@ class CalcInstruction(OneShotMixin, Instruction):
     _structural_fields = ("mode",)
     _operands = {"source_expression": _SOURCE, "dest": _DEST}
     _operand_rules = (
-        NumberInto(value="source_expression", dest="dest", text=True),
+        NumberInto(value="source_expression", dest="dest"),
         TextInto(dest="dest", writes="number"),
+        MathFormula(value="source_expression", dest="dest"),
     )
     _call_operands = (("expression", "source_expression"), ("dest", "dest"))
 
@@ -523,12 +488,8 @@ class CalcInstruction(OneShotMixin, Instruction):
         self.mode_inference = infer_calc_mode(self.source_expression, self.dest.tag)
         self.mode = self.mode_inference.mode
         # Only a Real shows the sign of a 0, so only a Math into a Real computes every
-        # step in doubles.  Text keeps Python's ops, so "5" * 2 is "55".
-        doubles: CalcDoubles = "power"
-        if _reads_text(self.source_expression):
-            doubles = "none"
-        elif self.dest.tag.type is TagType.REAL:
-            doubles = "all"
+        # step in doubles.
+        doubles: CalcDoubles = "all" if self.dest.tag.type is TagType.REAL else "power"
         # The analyses and the code generator read this formula.  calc_form() rewrites
         # it for the mode.  It is not a parse result.
         self.expression = calc_form(expression, self.mode, doubles=doubles)

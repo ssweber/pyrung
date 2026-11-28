@@ -59,6 +59,7 @@ from .instructions import (
     call,
     continue_loop,
     copy,
+    end_early,
     fill,
     latch,
     math,
@@ -105,6 +106,7 @@ __all__ = [
     "latch",
     "out",
     "reset",
+    "end_early",
     "return_early",
     "toggle",
     # Advanced Instructions

@@ -41,6 +41,7 @@ from pyrung.click.codegen.formula import (
 )
 from pyrung.click.codegen.models import _OperandCollection
 from pyrung.click.system_mappings import SYSTEM_OPERAND_PATHS
+from pyrung.core.storage import byte_to_char
 
 if TYPE_CHECKING:
     from pyrung.click.codegen.models import _SubroutineInfo
@@ -86,7 +87,7 @@ def _text_code_value(text: str) -> str | None:
     match = _TEXT_CODE_RE.fullmatch(text.strip())
     if match is None:
         return None
-    return chr(int(match.group(1), 16))
+    return byte_to_char(int(match.group(1), 16))
 
 
 _REGISTER_TYPE_MEMBERS = {
@@ -781,6 +782,7 @@ _RESERVED_IMPORT_NAMES: frozenset[str] = frozenset(
         "flasher",
         "timed",
         "return_early",
+        "end_early",
         "send",
         "receive",
         # Tag types

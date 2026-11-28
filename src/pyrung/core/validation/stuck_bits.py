@@ -30,7 +30,7 @@ one, nothing rules out an unhandled state and the coil is reported.
 Only *scope entry* matters here, never the rung's own condition: a rung that
 runs and evaluates false has still run, and its ``out`` still drove the coil low.
 What breaks the guarantee is the scan never reaching the instruction at all — a
-conditional ``call``, or a ``return_early()`` above it.
+conditional ``call``, or a ``return_early()`` or ``end_early()`` above it.
 
 Explicitly out of scope for this module:
   - Counter/timer accumulator stuck values
@@ -273,27 +273,23 @@ def _written_unclassified(program: Program, names: set[str]) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def _return_rungs(program: Program) -> dict[str, tuple[int, ...]]:
-    """Rung indices holding a ``return_early()``, per subroutine.
+def _return_rungs(program: Program) -> dict[str | None, tuple[int, ...]]:
+    """Rung indices holding a ``return_early()``, per subroutine, and an ``end_early()``.
 
-    An early return skips every rung below it, so an ``out`` under one cannot be
-    proved to execute — even when the subroutine itself is called every scan.
+    The main program's ``end_early()`` rungs are under ``None``.  An early return
+    skips every rung below it, so an ``out`` under one cannot be proved to execute
+    — even when the subroutine itself is called every scan.  A return counts in a
+    branch or in a forloop body too, at any depth.
     """
-    from pyrung.core.instruction.control import ReturnInstruction
+    from pyrung.core.analysis.pdg import _rung_has_return
 
-    returns: dict[str, list[int]] = defaultdict(list)
-
-    def _scan(rung: Any, sub_name: str, rung_index: int) -> None:
-        if any(isinstance(instr, ReturnInstruction) for instr in rung._instructions):
-            returns[sub_name].append(rung_index)
-        for branch in rung._branches:
-            _scan(branch, sub_name, rung_index)
-
-    for sub_name, sub_rungs in program.subroutines.items():
-        for rung_index, rung in enumerate(sub_rungs):
-            _scan(rung, sub_name, rung_index)
-
-    return {name: tuple(indices) for name, indices in returns.items()}
+    scopes: list[tuple[str | None, list[Any]]] = [(None, program.rungs)]
+    scopes.extend(program.subroutines.items())
+    returns = {
+        name: tuple(index for index, rung in enumerate(rungs) if _rung_has_return(rung))
+        for name, rungs in scopes
+    }
+    return {name: indices for name, indices in returns.items() if indices}
 
 
 def _loop_exit_skippable(program: Program) -> frozenset[int]:
@@ -371,22 +367,22 @@ def _loop_run_conditions(program: Program) -> dict[int, tuple[Condition, ...] | 
 def _site_run_chains(
     site: WriteSite,
     reach_chains: dict[str, tuple[tuple[Condition, ...], ...]],
-    return_rungs: dict[str, tuple[int, ...]],
+    return_rungs: dict[str | None, tuple[int, ...]],
     loop_conditions: dict[int, tuple[Condition, ...] | None] | None = None,
 ) -> tuple[tuple[Condition, ...], ...]:
     """The condition chains under which the scan executes this site's instruction.
 
     An OR of AND-chains — empty tuple when nothing can be proved (an uncalled
-    subroutine, or a ``return_early()`` above the site that may skip it), and
-    ``((),)`` — the always-true chain — for a site in the main program.  A site
-    in a forloop body also needs its loop enabled (*loop_conditions*).
+    subroutine, or a ``return_early()`` or ``end_early()`` above the site that may
+    skip it), and ``((),)`` — the always-true chain — for any other site in the main
+    program.  A site in a forloop body also needs its loop enabled (*loop_conditions*).
     """
+    if any(index < site.rung_index for index in return_rungs.get(site.subroutine, ())):
+        return ()
     if site.scope == "main":
         chains: tuple[tuple[Condition, ...], ...] = ((),)
     else:
         assert site.subroutine is not None
-        if any(index < site.rung_index for index in return_rungs.get(site.subroutine, ())):
-            return ()
         chains = reach_chains.get(site.subroutine, ())
     if loop_conditions is None or id(site.instruction) not in loop_conditions:
         return chains
@@ -399,7 +395,7 @@ def _site_run_chains(
 def _self_clearing_coils(
     out_sites: dict[str, list[WriteSite]],
     reach_chains: dict[str, tuple[tuple[Condition, ...], ...]],
-    return_rungs: dict[str, tuple[int, ...]],
+    return_rungs: dict[str | None, tuple[int, ...]],
     domains: DomainMap,
     loop_conditions: dict[int, tuple[Condition, ...] | None] | None = None,
 ) -> set[str]:
@@ -424,7 +420,7 @@ def _self_clearing_coils(
 def _undeclared_domain_tags(
     sites: Iterable[WriteSite],
     reach_chains: dict[str, tuple[tuple[Condition, ...], ...]],
-    return_rungs: dict[str, tuple[int, ...]],
+    return_rungs: dict[str | None, tuple[int, ...]],
     tags: dict[str, Tag],
     domains: DomainMap,
     loop_conditions: dict[int, tuple[Condition, ...] | None] | None = None,
@@ -705,14 +701,18 @@ def validate_stuck_bits(program: Program) -> StuckBitReport:
     }
     caller_map = _build_caller_map(program)
     domains = _domain_map(graph.tags)
-    reach_chains = _scope_reach_chains(program)
+    return_rungs = _return_rungs(program)
+    # An end_early() may skip the calls below it and the calls after it in its own
+    # rung.  So only the calls in the rungs above the first end_early() prove that a
+    # subroutine runs.
+    ends = return_rungs.get(None, ())
+    reach_chains = _scope_reach_chains(program, main_stop=min(ends) if ends else None)
     # A call can enter a subroutine in a way that its conditions do not decide (a
     # forloop body-rung contact that an iteration can change, a oneshot loop, a
     # break_loop()).  Such a subroutine may or may not run on every scan, so nothing
     # can be claimed about it and its coils are not reported.
     for sub_name in _inexact_entry_subroutines(program):
         reach_chains[sub_name] = ((),)
-    return_rungs = _return_rungs(program)
 
     # Partition sites by target and instruction type
     latch_types = {LatchInstruction.__name__, _COPY_LATCH, _OUT_LATCH, _VARIANT_LATCH}

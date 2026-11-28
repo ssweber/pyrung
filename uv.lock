@@ -500,14 +500,14 @@ wheels = [
 
 [[package]]
 name = "pyclickplc"
-version = "0.11.3"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pymodbus" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/3e/c1819ea93b6d5194a678dbfa1d2ebf231b80b0d73fd121d99c6ad37029c4/pyclickplc-0.11.3.tar.gz", hash = "sha256:de654cd887bb1d38716d8a8527a4e7068c2007ac97d2aa3a287c08bd14565b89", size = 274021, upload-time = "2026-11-25T18:15:00.68Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/52/4b8e2243389e30d7cb9f60e1a8404a9636c8a94c2d555d30da7fb3de9053/pyclickplc-0.13.0.tar.gz", hash = "sha256:3907e0282325f9c5e7dc4b8578b20b22eedc962db70435cd1d3f4237c5667e25", size = 286638, upload-time = "2026-11-28T17:34:52.983Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1f/b8/2c06708fd9f9657b38c8edb531f609f1c062428d7c885963c5eb307c87c7/pyclickplc-0.11.3-py3-none-any.whl", hash = "sha256:dc7aa26335622a3d06f4154ac312dd7026213d32b3e9831b4bc361d20f6c5df7", size = 93778, upload-time = "2026-11-25T18:14:59.387Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/a6/6942cd5ffd00e8ed53977e563fd11c9295b517c56728d1b24725a2e4aa20/pyclickplc-0.13.0-py3-none-any.whl", hash = "sha256:aeb04f14cb5c9ce1f6e11e4c2f440541b5885040e4d8036050c2bdf3ca0f32be", size = 98236, upload-time = "2026-11-28T17:34:51.61Z" },
 ]
 
 [[package]]
@@ -593,7 +593,7 @@ docs = [
 requires-dist = [
     { name = "executing", specifier = ">=2.2.0" },
     { name = "laddercodec", specifier = ">=0.5.1" },
-    { name = "pyclickplc", specifier = ">=0.11.3" },
+    { name = "pyclickplc", specifier = ">=0.13.0" },
     { name = "pymodbus", specifier = ">=3.12,<4" },
     { name = "pyrsistent", specifier = ">=0.20.0" },
     { name = "tomlkit", specifier = ">=0.13.3" },

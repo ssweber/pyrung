@@ -222,17 +222,14 @@ def for_count_mask(count: Value) -> int:
     A For reads a Dint register or a constant whole.  A Dint tag, a Dint block element
     (a DD, a CTD) and an integer constant are read as signed 32-bit.  Anything else
     (an Int, a Word, an expression, a REAL) is read as unsigned 16-bit.
-
-    A count in ``immediate()`` is read as unsigned 16-bit for every tag type.
-    CLICK has no immediate For count.  The CLICK export refuses one.
     """
     match count:
         case ConstArg(value=value):
             if isinstance(value, int) and not isinstance(value, bool):
                 return FOR_COUNT_MASK_32
             return FOR_COUNT_MASK_16
-        case TagArg(tag=tag, immediate=immediate):
-            if tag.type == TagType.DINT and not immediate:
+        case TagArg(tag=tag):
+            if tag.type == TagType.DINT:
                 return FOR_COUNT_MASK_32
             return FOR_COUNT_MASK_16
         case ExprArg():
@@ -294,7 +291,8 @@ def _count_reads_indexed_element(count: Value) -> bool:
 
 
 # CLICK reads a constant count as signed 32-bit, so a count outside the span runs none.
-_COUNT = NumberOperand(whole=True, span=(1, FOR_COUNT_MAX_32))
+# CLICK's For has no immediate count.
+_COUNT = NumberOperand(whole=True, span=(1, FOR_COUNT_MAX_32), immediate=False)
 
 
 class ForLoopInstruction(OneShotMixin, Instruction):
@@ -483,6 +481,14 @@ class ReturnInstruction(Instruction):
         if not enabled:
             return
         raise SubroutineReturnSignal
+
+
+class EndInstruction(ReturnInstruction):
+    """End the main program's scan here (CLICK's conditional END).
+
+    It is a ``ReturnInstruction`` because both skip the rest of their scope the same way.
+    So every check that looks for a return also sees an end.
+    """
 
 
 class BreakInstruction(Instruction):

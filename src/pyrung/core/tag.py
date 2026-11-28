@@ -19,6 +19,7 @@ from pyrung.core.storage import (
     char_default,
     check_real_value,
     store_char,
+    text_refusal,
 )
 
 if TYPE_CHECKING:
@@ -108,6 +109,8 @@ def _normalize_choices(
             raise TypeError(f"{owner} keys must be int, float, or str, got {key!r}.")
         if not isinstance(label, str):
             raise TypeError(f"{owner} labels must be strings, got {label!r}.")
+        if tag_type is TagType.CHAR and isinstance(key, str) and (refused := text_refusal(key)):
+            raise ValueError(f"{owner} got the key {key!r}. {refused}")
         normalized[key] = label
 
     return normalized or None
@@ -971,7 +974,7 @@ class Word(_TagTypeBase):
 
 
 class Char(_TagTypeBase):
-    """Create a CHAR (8-bit ASCII character) tag.
+    """Create a CHAR tag.  It holds one byte, shown as its Windows-1252 character.
 
     Retentive by default. Use for single-character text values.
     For multi-character strings, use a `Block` of `CHAR` tags.

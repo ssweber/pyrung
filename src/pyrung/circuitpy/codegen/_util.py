@@ -223,6 +223,12 @@ def _mangle_symbol(logical_name: str, prefix: str, used: set[str]) -> str:
         n += 1
 
 
+#: The function that runs the main rungs.  A code.py always has it.  A kernel has it only
+#: when the main rungs hold an ``end_early()``, whose ``return`` must not skip the step's
+#: write-back of the tags.
+MAIN_RUNGS_FUNCTION = "_run_main_rungs"
+
+
 def _subroutine_symbol(name: str) -> str:
     base = _IDENT_RE.sub("_", name)
     if not base:

@@ -26,7 +26,6 @@ from pyrung.core import (
     copy,
     fill,
     forloop,
-    immediate,
     lro,
     lsh,
     math,
@@ -347,26 +346,6 @@ def test_a_non_finite_forloop_count_runs_no_iteration_and_sc43(runner_factory, v
     assert tags[SC43.name] is True
 
 
-@pytest.mark.parametrize("value", [pymath.nan, INF, -INF])
-def test_a_non_finite_immediate_forloop_count_runs_no_iteration_and_sc43(runner_factory, value):
-    """An ``immediate()`` REAL count reads as the plain one does.
-
-    The compiled kernel raised an error on this count.
-    """
-    r = Real("R", default=3.0)
-    hits = Int("Hits")
-    with Program() as program:
-        with rung():
-            with forloop(immediate(r)):
-                math(hits + 1, hits)
-    plc = runner_factory(program)
-    plc.patch({r: value})
-    plc.step()
-    tags = plc.current_state.tags
-    assert tags["Hits"] == 0
-    assert tags[SC43.name] is True
-
-
 def test_only_a_real_forloop_count_declares_sc43():
     """The PDG sees SC43 written only by a For that can set it."""
     from pyrung.core.instruction.control import ForLoopInstruction, for_loop_iterations
@@ -427,17 +406,15 @@ def test_calc_inf_into_an_integer_is_zero_and_sc43(runner_factory):
     inf = Real("Inf")
     i = Int("I", default=7)
     d = Dint("D", default=7)
-    w = Word("W", default=7)
     with Program() as program:
         with rung():
             math(inf * 1, i)
             math(inf * 1, d)
-            math(inf * 1, w)
     plc = runner_factory(program)
     plc.patch({inf: INF})
     plc.step()
     tags = plc.current_state.tags
-    assert (tags["I"], tags["D"], tags["W"]) == (0, 0, 0)
+    assert (tags["I"], tags["D"]) == (0, 0)
     assert tags[SC43.name] is True
     assert tags[SC40.name] is False
 

@@ -25,6 +25,7 @@ from pyrung.core import (
     call,
     comment,
     copy,
+    end_early,
     fill,
     forloop,
     math,
@@ -178,6 +179,20 @@ def test_subroutine_costs_its_base_and_rungs():
     # Main: END 3 + call rung 2.  Sub: base 4 (with its closing RET) + 2 + 2.
     assert estimate.main == 5
     assert estimate.subroutines == {"Sub": 8}
+    assert estimate.unmeasured == ()
+
+
+def test_a_conditional_end_costs_one_step():
+    # A CLICK read 46 steps for a project with two conditional ENDs. The estimate
+    # gives 46 when each END costs 1.
+    def body():
+        with rung(x[1]):
+            end_early()
+
+    with Program(strict=False) as program:
+        body()
+    estimate = estimate_steps(pyrung_to_ladder(program, TagMap([]), validate=False))
+    assert estimate.main == MAIN_BASE + 2
     assert estimate.unmeasured == ()
 
 

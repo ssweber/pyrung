@@ -83,7 +83,7 @@ from pyrung.core.instruction import (
     UnpackToWordsInstruction,
     control,
 )
-from pyrung.core.instruction.calc import calc_form, may_be_text
+from pyrung.core.instruction.calc import calc_form
 from pyrung.core.instruction.control import not_a_char_error
 from pyrung.core.instruction.operands import (
     ConstArg,
@@ -609,25 +609,6 @@ def _calc_range_condition(value_var: str, dest_type: str, mode: str) -> str | No
     return None
 
 
-def _formula_may_be_text(instr: CalcInstruction) -> bool:
-    """Return True if the formula of *instr* may read text.
-
-    For a formula or a constant, the walk reads ``expression``, the form that the mode runs.
-    """
-    source = instr.source_expression
-    match source:
-        case TagArg(tag=tag):
-            return tag.type.name == "CHAR"
-        case PointerArg(ref=ref):
-            return ref.block.type.name == "CHAR"
-        case ExprArg() | ConstArg():
-            return may_be_text(instr.expression)
-        case RangeArg() | PointerRangeArg():
-            return False
-        case _:
-            assert_never(source)
-
-
 def _compile_calc_instruction(
     instr: CalcInstruction,
     enabled_expr: str,
@@ -679,23 +660,7 @@ def _compile_calc_instruction(
     if dest_type == "REAL" and instr.mode != "hex":
         # Past CLICK's REAL range, the result is +/-Inf with the out-of-range flag, as a
         # float32 Math stores it. A NaN sets no flag.
-        branch = "if"
-        if _formula_may_be_text(instr):
-            # Stepping converts text with float() and sets no out-of-range flag for it.
-            # Past the REAL range the text stores +/-Inf (core store_real).
-            enabled_body += [
-                "if isinstance(_calc_value, str):",
-                "    _calc_value = float(_calc_value)",
-                f"    if _calc_value > {REAL_MAX!r}:",
-                '        _calc_value = float("inf")',
-                f"    elif _calc_value < {-REAL_MAX!r}:",
-                '        _calc_value = float("-inf")',
-            ]
-            if ctx.kernel_runtime:
-                enabled_body.append("    _calc_value = _computed_real(_calc_value)")
-                ctx.mark_helper("_computed_real")
-            branch = "elif"
-        enabled_body.append(f"{branch} {range_cond}:")
+        enabled_body.append(f"if {range_cond}:")
         enabled_body.extend(f"    {line}" for line in out_of_range_body if line != "pass")
         enabled_body += [
             f"    if _calc_value > {REAL_MAX!r}:",

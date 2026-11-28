@@ -24,7 +24,7 @@ from pyrung import (
     shift, event_drum, time_drum,            # drum/shift/search
     time_event_drum, search,
     call, subroutine, forloop, return_early, # program control
-    break_loop, continue_loop,
+    end_early, break_loop, continue_loop,
     send, receive, ModbusTcpTarget,          # communication
 )
 from pyrung.click import ClickBlocks, TagMap

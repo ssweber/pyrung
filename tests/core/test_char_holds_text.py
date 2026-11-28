@@ -1,4 +1,4 @@
-"""A Char tag holds one character with a code of 0..255, whatever instruction writes it.
+"""A Char tag holds one Windows-1252 character, whatever instruction writes it.
 
 ``check()`` and the how() prior compare a Char tag's values as text, so a number or a bit
 in a Char tag makes them raise.  Each case here is refused when the program is built, or
@@ -64,7 +64,7 @@ from pyrung.core.instruction.send_receive import (
 )
 from pyrung.core.instruction.send_receive import _core as modbus_core
 from pyrung.core.instruction.send_receive._core import _RequestResult
-from pyrung.core.storage import CHAR_CODE_MAX, StoreTransform, store_value
+from pyrung.core.storage import TXT_CHARS, StoreTransform, store_value
 from tests.circuitpy.test_codegen import (
     _context_for_program,
     _IdleBase,
@@ -132,13 +132,13 @@ def _build(write: Callable[[], Any], compared: Any) -> Program:
 
 
 def _holds_text(program: Program, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Assert that every Char tag holds one 8-bit character on every backend after two scans."""
+    """Assert that every Char tag holds one table character on every backend after two scans."""
     watch = _char_tags(program)
     results = _on_every_backend(program, monkeypatch, watch)
     for backend, values in results.items():
         for tag, value in zip(watch, values, strict=True):
             assert isinstance(value, str) and len(value) == 1, (backend, tag.name, value)
-            assert ord(value) <= CHAR_CODE_MAX, (backend, tag.name, value)
+            assert value in TXT_CHARS, (backend, tag.name, value)
     assert len(set(results.values())) == 1, results
     program.check()
     _build_prior_facts(program)
@@ -147,7 +147,7 @@ def _holds_text(program: Program, monkeypatch: pytest.MonkeyPatch) -> None:
 # --- The guard in each runtime's plain Char store ----------------------------------------
 
 
-@pytest.mark.parametrize("value", [5, True, float("inf"), None, "AB", "\u20ac"], ids=repr)
+@pytest.mark.parametrize("value", [5, True, float("inf"), None, "AB", "\u0100"], ids=repr)
 def test_a_plain_char_store_raises_on_a_value_that_no_char_holds(value: Any) -> None:
     """Only a write that skipped the build rules reaches the guard, so the sweeps below never
     trip it.  A float Inf would otherwise store 0."""
@@ -159,18 +159,25 @@ def test_a_plain_char_store_raises_on_a_value_that_no_char_holds(value: Any) -> 
         namespace["_store_copy_value_to_type"](value, "CHAR")
     assert namespace["_store_copy_value_to_type"]("", "CHAR") == "\x00"
     assert namespace["_store_copy_value_to_type"]("\xff", "CHAR") == "\xff"
+    assert namespace["_store_copy_value_to_type"]("\u20ac", "CHAR") == "\u20ac"
 
 
 @pytest.mark.parametrize(
     ("default", "error"),
-    [(5, TypeError), (True, TypeError), ("AB", ValueError), ("\u20ac", ValueError)],
+    [(5, TypeError), (True, TypeError), ("AB", ValueError), ("\u0100", ValueError)],
     ids=repr,
 )
 def test_a_char_default_is_one_character(default: Any, error: type[Exception]) -> None:
-    with pytest.raises(error, match="holds one character with a code of 0..255"):
+    with pytest.raises(error, match="holds one Windows-1252 character"):
         Char("Default", default=default)
     assert Char("Blank", default="").default == "\x00"
     assert Char("Top", default="\xff").default == "\xff"
+    assert Char("Euro", default="\u20ac").default == "\u20ac"
+
+
+def test_a_char_default_refusal_names_the_code_point() -> None:
+    with pytest.raises(ValueError, match=r"got the default '\u0100' \(U\+0100\)\. A Char"):
+        Char("Default", default="\u0100")
 
 
 @pytest.mark.parametrize(
@@ -210,7 +217,7 @@ def test_a_slot_default_of_none_gives_the_blank(made_first: bool) -> None:
 @pytest.mark.parametrize("seed, error", [(5, TypeError), ("AB", ValueError)])
 def test_a_block_factory_default_is_one_character(seed: Any, error: type[Exception]) -> None:
     txt = Block("TxtFactory", TagType.CHAR, 1, 4, default_factory=lambda addr: seed)
-    with pytest.raises(error, match="holds one character with a code of 0..255"):
+    with pytest.raises(error, match="holds one Windows-1252 character"):
         txt[1]
 
 
@@ -338,7 +345,7 @@ SOURCES = [
     *(source for tag_type in _SOURCE_TYPES for source in _shapes(tag_type)),
     *(
         Source(repr(value), lambda value=value: value)
-        for value in (True, 5, 12, 1.5, "A", "ABC", "", "\xe9", "\u20ac", "A\u20ac")
+        for value in (True, 5, 12, 1.5, "A", "ABC", "", "\xe9", "\u20ac", "A\u0100")
     ),
     Source("Int expression", lambda: _block(TagType.INT)[2] + 1),
     Source("Real expression", lambda: _block(TagType.REAL)[2] * 2),
@@ -401,11 +408,21 @@ BUILDS = {
         "'ABC'",
         "''",
         repr("\xe9"),
+        repr("€"),
     },
     "copy-to_text()": set(_TO_TEXT),
     "copy-to_text(exponential=True)": set(_TO_TEXT),
     "copy-to_binary": {*_NUMBER_REGISTERS, "5", "12"},
-    "fill-plain": {"Char tag", "Char pointer", "True", "5", "'A'", "''", repr("\xe9")},
+    "fill-plain": {
+        "Char tag",
+        "Char pointer",
+        "True",
+        "5",
+        "'A'",
+        "''",
+        repr("\xe9"),
+        repr("€"),
+    },
     "blockcopy-plain": {"Char range", "Char pointer range"},
 }
 
@@ -451,9 +468,9 @@ def test_a_fill_of_more_than_one_character_is_refused() -> None:
 
 
 @pytest.mark.parametrize("write", [_copy, _fill], ids=["copy", "fill"])
-def test_text_past_code_255_is_refused(write: Callable[[Any, Any, Block], None]) -> None:
-    with pytest.raises(ValueError, match="'\u20ac' is past 255"):
-        _build(lambda: write("\u20ac", None, _txt()), _txt()[1])
+def test_text_outside_windows_1252_is_refused(write: Callable[[Any, Any, Block], None]) -> None:
+    with pytest.raises(ValueError, match=r"'\u0100' \(U\+0100\) is not a Windows-1252 character"):
+        _build(lambda: write("\u0100", None, _txt()), _txt()[1])
 
 
 def test_a_copy_of_text_writes_one_character_into_each_tag(
@@ -743,11 +760,23 @@ def _euro(*_args: Any) -> dict[str, Any]:
     return {"result": "\u20ac"}
 
 
+def _wide(*_args: Any) -> dict[str, Any]:
+    return {"result": "\u0100"}
+
+
 @pytest.mark.parametrize("enabled", [False, True], ids=["run_function", "run_enabled_function"])
 @pytest.mark.parametrize(
     "fn, value",
-    [(_five, 5), (_true, True), (_letter, "A"), (_blank, ""), (_two, "AB"), (_euro, "\u20ac")],
-    ids=["5", "True", "'A'", "''", "'AB'", "euro"],
+    [
+        (_five, 5),
+        (_true, True),
+        (_letter, "A"),
+        (_blank, ""),
+        (_two, "AB"),
+        (_euro, "\u20ac"),
+        (_wide, "\u0100"),
+    ],
+    ids=["5", "True", "'A'", "''", "'AB'", "euro", "U+0100"],
 )
 def test_a_function_result_into_a_char_tag_must_be_one_character(
     fn: Callable[..., dict[str, Any]], value: Any, enabled: bool, monkeypatch: pytest.MonkeyPatch
@@ -762,9 +791,9 @@ def test_a_function_result_into_a_char_tag_must_be_one_character(
                 run_function(fn, outs={"result": txt[1]})
 
     program = _build(write, txt[1])
-    if value in ("A", ""):
+    if value in ("A", "", "\u20ac"):
         _holds_text(program, monkeypatch)
         return
     error = ValueError if isinstance(value, str) else TypeError
-    message = f"returned {value!r} for 'result'. The Char tag T1 holds one character"
+    message = f"returned {value!r} for 'result'. The Char tag T1 holds one Windows-1252"
     _raises_on_every_backend(program, monkeypatch, error, message)

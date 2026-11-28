@@ -42,6 +42,7 @@ from pyrung.core.debugger import PLCDebugger
 from pyrung.core.executor import (
     ConditionViewCapture,
     RungRun,
+    evaluate_main_rung,
     execute_observed_rung,
     execute_program,
 )
@@ -5449,8 +5450,10 @@ class PLC:
 
         for i, rung in enumerate(self._logic):
             with ctx.capturing_rung(i):
-                rung.evaluate(ctx)
+                ended = evaluate_main_rung(rung, ctx)
             yield i, rung, ctx
+            if ended:
+                break
 
         # This generator can be resumed from anywhere, a callable included.
         self._refuse_inside_a_call()
@@ -5588,9 +5591,11 @@ class PLC:
             for i, rung in enumerate(self._logic):
                 journal = ctx._begin_capture()
                 try:
-                    rung.evaluate(ctx)
+                    ended = evaluate_main_rung(rung, ctx)
                 finally:
                     ctx._finish_rung_capture(i, journal)
+                if ended:
+                    break
 
         if capture is not None and ctx._state_tags_read is self._state_tags_read_cache:
             # The capture's views read the scan's start from this dict, after the scan too.

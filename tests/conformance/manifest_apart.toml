@@ -339,6 +339,7 @@ slots = 2
 
 [groups.hex_div_down.cases]
 negative_quotient = 1
+minus_constant = 2
 
 [groups.math_order]
 base = 1801 # Conf_MathOrder: DS1801..DS2200
@@ -403,3 +404,21 @@ slots = 4
 low_bits_into_dd = 1
 double_low_bits = 2
 infinite_power = 3
+
+[groups.end_early]
+base = 2451 # Conf_EndEarly: DS2451..DS2490
+slots = 3
+
+[groups.end_early.cases]
+tof_held = 1
+seconds_held = 2
+down_counter = 3
+
+[groups.txt_bytes]
+base = 2491 # Conf_TxtBytes: DS2491..DS2530
+slots = 3
+
+[groups.txt_bytes.cases]
+euro_and_quote = 1
+hex_codes = 2
+quoted_code = 3

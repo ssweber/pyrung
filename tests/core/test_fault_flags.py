@@ -988,36 +988,43 @@ def test_a_shift_over_a_window_skips_a_gap(engine, monkeypatch) -> None:
 
 @pytest.mark.parametrize("engine", _ENGINES)
 @pytest.mark.parametrize("clock_default", [False, True], ids=["no_clock_edge", "a_clock_edge"])
-def test_a_shift_with_its_window_in_a_gap_refuses_every_scan(
+def test_a_shift_with_its_window_in_a_gap_shifts_nothing(
     engine, clock_default, monkeypatch
 ) -> None:
+    """A window in a gap holds no tags, so a shift has nothing to move.
+
+    A search over such a window misses in the same way, with no flag.
+    """
     clock = Bool(f"SpGapClock{clock_default}", default=clock_default)
     with Program(strict=False) as prog:
         with rung():
             _sparse_stage()
+            latch(_SpBits[4])
         with rung():
             shift(_SpBits.select(_SpFive, _SpEight)).clock(clock).reset(Bool("SpShiftReset"))
-    with pytest.raises(ValueError, match="shift bit_range resolved to an empty range"):
-        _run(prog, engine, (SC44,), monkeypatch)
+    watched = (SC44, _SpBits[4], _SpBits[9])
+    assert _run(prog, engine, watched, monkeypatch) == (False, True, True)
 
 
 @pytest.mark.parametrize("engine", _ENGINES)
-def test_a_shift_refuses_on_the_scan_its_window_moves_into_a_gap(engine, monkeypatch) -> None:
-    start = Int("SpShiftStart", default=1)
-    end = Int("SpShiftEnd", default=4)
+def test_a_shift_shifts_nothing_on_the_scan_its_window_moves_into_a_gap(
+    engine, monkeypatch
+) -> None:
+    start = Int("SpShiftStart", default=4)
+    end = Int("SpShiftEnd", default=9)
+    clock = Bool("SpShiftClock")
     with Program(strict=False) as prog:
         with rung():
             _sparse_stage()
         with rung():
-            shift(_SpBits.select(start, end)).clock(Bool("SpShiftClock")).reset(
-                Bool("SpShiftReset")
-            )
+            shift(_SpBits.select(start, end)).clock(clock).reset(Bool("SpShiftReset"))
         with rung():
             copy(5, start)
             copy(8, end)
-    assert _run(prog, engine, (SC44,), monkeypatch, scans=1) == (False,)
-    with pytest.raises(ValueError, match="shift bit_range resolved to an empty range"):
-        _run(prog, engine, (SC44,), monkeypatch, scans=2)
+            latch(clock)
+    # The clock rises on the second scan, when the window is in the gap.
+    watched = (SC44, _SpBits[4], _SpBits[9])
+    assert _run(prog, engine, watched, monkeypatch, scans=2) == (False, False, True)
 
 
 def test_a_window_across_a_gap_replays_as_it_ran() -> None:

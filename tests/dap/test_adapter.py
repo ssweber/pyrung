@@ -547,6 +547,43 @@ def _nested_debug_autorun_script() -> str:
     )
 
 
+def _end_early_script() -> str:
+    return (
+        "from pyrung.core import Bool, Int, PLC, Program, end_early, math, out, rung\n"
+        "\n"
+        "Stop = Bool('Stop')\n"
+        "Lamp = Bool('Lamp')\n"
+        "Count = Int('Count')\n"
+        "\n"
+        "with Program(strict=False) as prog:\n"
+        "    with rung():\n"
+        "        math(Count + 1, Count)\n"
+        "    with rung(Stop):\n"
+        "        end_early()\n"
+        "    with rung(Count > 0):\n"
+        "        out(Lamp)\n"
+        "\n"
+        "runner = PLC(prog)\n"
+        "runner.patch({'Stop': True})\n"
+    )
+
+
+def _end_early_adapter(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO, Path]:
+    out_stream = io.BytesIO()
+    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
+    script = _write_script(tmp_path, "end_early.py", _end_early_script())
+    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
+    _send_request(adapter, out_stream, seq=2, command="configurationDone")
+    _drain_messages(out_stream)
+    return adapter, out_stream, script
+
+
+def _release_the_end(adapter: DAPAdapter) -> None:
+    with adapter._state_lock:
+        assert adapter._runner is not None
+        adapter._runner.patch({"Stop": False})
+
+
 def _branch_unpowered_after_first_scan_script() -> str:
     return (
         "from pyrung.core import Bool, Int, PLC, Program, rung, branch, copy, out\n"
@@ -595,7 +632,17 @@ def _branch_then_call_script() -> str:
 
 @pytest.mark.parametrize(
     ("value", "shown"),
-    [("\x00", "$00"), ("\xc8", "$C8"), ("\x7f", "$7F"), ("\n", "$0A"), ("A", "A"), ("~", "~")],
+    [
+        ("\x00", "$00"),
+        ("\xc8", "$C8"),
+        ("\x7f", "$7F"),
+        ("\n", "$0A"),
+        ("€", "$80"),
+        ("’", "$92"),
+        ("\x81", "$81"),
+        ("A", "A"),
+        ("~", "~"),
+    ],
 )
 def test_a_txt_byte_outside_printable_ascii_shows_as_click_shows_it(value, shown):
     # CLICK 4.00's Data View shows a TXT holding C8h as $C8.
@@ -1898,6 +1945,69 @@ def test_launch_sets_dap_env_flag_to_skip_script_autorun(tmp_path: Path):
 
     assert adapter._current_step is not None
     assert adapter._current_step.kind == "instruction"
+
+
+def test_live_trace_has_no_region_for_a_rung_that_an_end_skipped(tmp_path: Path):
+    adapter, out_stream, script = _end_early_adapter(tmp_path)
+    skipped_line = _line_number(script, "with rung(Count > 0)")
+
+    def region_lines() -> set[int]:
+        with adapter._state_lock:
+            body = adapter._live_trace_body_locked()
+        assert body is not None
+        return {region["line"] for region in body["regions"]}
+
+    _send_request(adapter, out_stream, seq=3, command="pyrungStepScan")
+    _drain_messages(out_stream)
+    assert skipped_line not in region_lines()
+
+    # The adapter has already begun the next scan, so the patch lands a scan later.
+    _release_the_end(adapter)
+    _send_request(adapter, out_stream, seq=4, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=5, command="pyrungStepScan")
+    _drain_messages(out_stream)
+    assert adapter._runner is not None
+    assert adapter._runner.current_state.tags["Stop"] is False
+    assert skipped_line in region_lines()
+
+
+def test_a_breakpoint_on_a_rung_that_an_end_skips_fires_once_the_end_is_off(tmp_path: Path):
+    adapter, out_stream, script = _end_early_adapter(tmp_path)
+    _send_request(
+        adapter,
+        out_stream,
+        seq=3,
+        command="setBreakpoints",
+        arguments={"source": {"path": str(script)}, "lines": [_line_number(script, "out(Lamp)")]},
+    )
+    _drain_messages(out_stream)
+
+    _send_request(adapter, out_stream, seq=4, command="continue")
+    assert _wait_for_stop_reason(adapter, out_stream, reason="breakpoint", attempts=20) is False
+    _send_request(adapter, out_stream, seq=5, command="pause")
+    assert _wait_for_stop_reason(adapter, out_stream, reason="pause") is True
+
+    _release_the_end(adapter)
+    _send_request(adapter, out_stream, seq=6, command="continue")
+    assert _wait_for_stop_reason(adapter, out_stream, reason="breakpoint") is True
+    assert adapter._current_rung_index == 2
+
+
+def test_stepin_from_an_end_goes_to_the_first_rung_of_the_next_scan(tmp_path: Path):
+    adapter, out_stream, script = _end_early_adapter(tmp_path)
+    _send_request(adapter, out_stream, seq=3, command="stepIn")
+    _send_request(adapter, out_stream, seq=4, command="stepIn")
+    _drain_messages(out_stream)
+    assert adapter._current_step is not None
+    assert adapter._current_step.source_line == _line_number(script, "end_early()")
+    scan_id = adapter._current_scan_id
+    assert scan_id is not None
+
+    _send_request(adapter, out_stream, seq=5, command="stepIn")
+    _drain_messages(out_stream)
+    assert adapter._current_scan_id == scan_id + 1
+    assert adapter._current_rung_index == 0
+    assert adapter._current_step.source_line == _line_number(script, "math(Count + 1, Count)")
 
 
 def test_stepin_with_unpowered_branch_stays_on_top_rung(tmp_path: Path):

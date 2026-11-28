@@ -30,7 +30,10 @@ from .operands import (
     Span,
     TagArg,
     Value,
-    parse_value,
+    ValueOperand,
+    _is_range,
+    describe,
+    unwrap,
 )
 from .resolvers import _set_fault_address_error, reads_indexed_element
 from .utils import (
@@ -70,17 +73,68 @@ class _SearchRange(RangeOperand):
         """
         if self._accepts(value):
             return None
+        if _is_range(value):
+            # CLICK's Search refuses a range of bits.
+            return TypeError(self._message(call, f"{describe(value)} in the comparison", value))
         return TypeError(
             f"{call} comparison must use a .select() range, got {type(value).__name__}."
         )
+
+
+@dataclass(frozen=True)
+class _SearchValue(ValueOperand):
+    """The value that a search() compares each tag with.  CLICK takes no range there."""
+
+    def _fits(self, value: Any) -> bool:
+        return not _is_range(value) and super()._fits(value)
+
+    def wanted(self) -> str:
+        return "one tag, a pointer to one, a constant or an expression"
+
+    def refusal(self, call: str, arg: str, value: Any) -> Exception | None:
+        """Return the error that refuses *value*, or None if it fits."""
+        if self._accepts(value):
+            return None
+        if _is_range(unwrap(value)[0]):
+            return TypeError(self._message(call, f"{describe(value)} as {arg}", value))
+        return super().refusal(call, arg, value)
 
 
 _FOUND = TAG.of(TagType.BOOL, pointers=False, immediate=False, pointer_hint=_POINTER_HINT)
 _RESULT = TAG.of(
     TagType.INT, TagType.DINT, pointers=False, immediate=False, pointer_hint=_POINTER_HINT
 )
-_SEARCH_RANGE = _SearchRange(immediate=False)
+_SEARCH_RANGE = _SearchRange(
+    types=(TagType.INT, TagType.DINT, TagType.REAL, TagType.WORD, TagType.CHAR), immediate=False
+)
+_SEARCH_VALUE = _SearchValue()
 _BIT_RANGE = RANGE.of(TagType.BOOL, immediate=False)
+
+
+def _check_text_search(value: Value, written: Any) -> None:
+    """Raise the error that refuses a text search that CLICK's Search cannot hold.
+
+    A text search finds a run of characters.  Its value is never an expression.  It is
+    one of these:
+
+    - text of at least one character
+    - a Char tag, which is never empty, because a blank one reads as NUL
+    - a pointer
+    - a number or a number tag, which the search looks for as its text
+
+    ``RangeComparison`` refuses an order search of text when it is built, so only ``==``
+    and ``!=`` reach this check.
+    """
+    if isinstance(value, ExprArg):
+        raise TypeError(
+            f"search() got {describe(written)} as value in a text search. Pass text, a Char "
+            "tag or a pointer to one."
+        )
+    if isinstance(value, ConstArg) and value.value == "":
+        raise ValueError(
+            "search() got empty text as the value. A text search takes at least one character. "
+            'Pass "\\x00" to find a blank character.'
+        )
 
 
 class SearchInstruction(OneShotMixin, Instruction):
@@ -157,9 +211,11 @@ class SearchInstruction(OneShotMixin, Instruction):
         self.search_range: Span = _SEARCH_RANGE.parse(
             "search()", "search_range", comparison.search_range
         )
-        # The builder does not check the value.  The scan raises for a value that it
-        # cannot compare.
-        self.value: Value | Span = parse_value(comparison.value)
+        value = _SEARCH_VALUE.parse("search()", "value", comparison.value)
+        assert not isinstance(value, (RangeArg, PointerRangeArg))
+        self.value: Value = value
+        if comparison.search_range.block.type is TagType.CHAR:
+            _check_text_search(value, comparison.value)
 
         OneShotMixin.__init__(self, oneshot)
         self.condition = comparison.operator
@@ -238,9 +294,6 @@ class SearchInstruction(OneShotMixin, Instruction):
         match value:
             case TagArg() | PointerArg() | ExprArg() | ConstArg():
                 return _read(value, ctx)
-            case RangeArg(span=span) | PointerRangeArg(span=span):
-                # The search compares each cell with the range object itself.
-                return span
             case _:
                 assert_never(value)
 
@@ -301,13 +354,7 @@ class SearchInstruction(OneShotMixin, Instruction):
     def _search_text(
         self, tags: list[Tag], addresses: list[int], cursor_index: int, rhs: Any, ctx: ScanContext
     ) -> int | None:
-        if self.condition not in {"==", "!="}:
-            raise ValueError("Text search only supports '==' and '!=' conditions")
-
         rhs_text = str(rhs)
-        if rhs_text == "":
-            raise ValueError("Text search value cannot be empty")
-
         window_len = len(rhs_text)
         if window_len > len(tags):
             return None
@@ -380,19 +427,28 @@ class ShiftInstruction(Instruction):
             raise ValueError("shift requires a clock condition")
         if self.reset_condition is None:
             raise ValueError("shift requires a reset condition")
+        if isinstance(self.bit_range, PointerRangeArg):
+            # A range out of its block sets SC44.  Declare SC44 as a write, so the PDG and
+            # the static facts know that this shift can set it.
+            self._fault_writes = ("fault.address_error",)
 
-    def _resolve_tags(self, ctx: ScanContext) -> list[Tag]:
+    def _resolve_tags(self, ctx: ScanContext) -> list[Tag] | None:
+        """Return the tags that the range holds on this scan.
+
+        Return None for a range with pointers that is outside its block, or whose start
+        is past its end.
+        """
         bit_range = self.bit_range
         match bit_range:
             case RangeArg(span=span):
-                tags = span.tags()
+                return span.tags()
             case PointerRangeArg(span=span):
-                tags = span.resolve_ctx(ctx).tags()
+                try:
+                    return span.resolve_ctx(ctx).tags()
+                except IndexError:
+                    return None
             case _:
                 assert_never(bit_range)
-        if not tags:
-            raise ValueError("shift bit_range resolved to an empty range")
-        return tags
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         tags = self._resolve_tags(ctx)
@@ -402,8 +458,16 @@ class ShiftInstruction(Instruction):
         clock_prev = bool(ctx.get_memory(self.memory_key("_shift_prev_clock"), False))
         reset_active = bool(self.reset_condition.evaluate(condition_view))
         rising_edge = clock_curr and not clock_prev
+        ctx.set_memory(self.memory_key("_shift_prev_clock"), clock_curr)
 
-        if rising_edge:
+        if not (rising_edge or reset_active):
+            return
+        if tags is None:
+            # A shift or a reset into a bad range writes nothing, as fill() does.
+            _set_fault_address_error(ctx)
+            return
+        # A range in a sparse block's gap holds no tags, so there is nothing to shift.
+        if rising_edge and tags:
             prev_values = [bool(ctx.get_tag(tag.name, tag.default)) for tag in tags]
             updates = {tags[0].name: bool(enabled)}
             for idx, tag in enumerate(tags[1:], start=1):
@@ -412,8 +476,6 @@ class ShiftInstruction(Instruction):
 
         if reset_active:
             ctx.set_tags({tag.name: False for tag in tags})
-
-        ctx.set_memory(self.memory_key("_shift_prev_clock"), clock_curr)
 
     def has_pins(self) -> bool:
         return True

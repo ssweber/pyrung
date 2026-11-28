@@ -89,6 +89,22 @@ Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi
 
 Retentive registers ignore their CSV initial value, matching hardware. The CLICK PLC applies the initial value at project download only. A retentive register keeps its last value afterward. pyrung therefore models retentive slots with their type's zero value, and codegen omits `default=` for them.
 
+### Text memory (TXT)
+
+```python
+copy("€", txt[1])                       # TXT1 holds the byte 80h
+copy(txt[1], ds[1], convert=to_ascii)   # DS1 = 128
+```
+
+A TXT holds one byte. pyrung shows each byte as its Windows-1252 character, so a TXT holds `€`, `’`, `é` and the rest of Windows-1252. pyrung refuses any other character, such as `Ā`.
+
+A CLICK loads most TXT initial values as written. These are the exceptions:
+
+- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`. Validation reports each one as `CLK_TXT_INITIAL_VALUE`, and the ladder export warns about it.
+- CLICK's nickname import drops the whole row of a TXT whose initial value is a line feed or a carriage return. It keeps 1Ah, but then CLICK cannot open the project. Validation reports these three as the error `CLK_TXT_INITIAL_REFUSED`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse them.
+
+pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
+
 ## Type aliases
 
 CLICK-style constructor aliases as alternatives to IEC names:
@@ -107,18 +123,19 @@ This DSL follows CLICK PLC instruction naming as closely as possible, departing 
 
 1. **Keep the CLICK name** when it's a clear action verb with no conflict: `out`, `reset`, `fill`, `copy`, `blockcopy`.
 2. **Use a domain synonym** when CLICK's name shadows a Python builtin. `set` becomes `latch`, which is well-understood PLC terminology. `math` keeps CLICK's name, although pyrung's `math` hides Python's `math` module in a file that imports it. Import Python's under another name (`import math as pymath`).
-3. **Use clarified intent** when Python's execution model changes the semantics. `return` becomes `return_early`. In CLICK, every subroutine needs an explicit `RET`. In this DSL, normal subroutine completion is implicit, so the only use is early exit. The name says so.
+3. **Use clarified intent** when Python's execution model changes the semantics. `return` becomes `return_early`. In CLICK, every subroutine needs an explicit `RET`. In this DSL, normal subroutine completion is implicit, so the only use is early exit. The name says so. A conditional `END` becomes `end_early` for the same reason. The export adds the `END` that closes the main program.
 
 | CLICK instruction | pyrung DSL | Reason |
 |-------------------|------------|--------|
 | `SET` | `latch` | Shadows Python builtin `set` |
 | `RET` | `return_early` | Normal return is implicit; only early exit needs a call |
+| `END` | `end_early` | The export adds the closing `END`. Only an early end needs a call |
 | `BREAK` | `break_loop` | `break` is a Python keyword |
 | `CONTINUE` | `continue_loop` | `continue` is a Python keyword |
 
 Math formula functions use the Python name where one exists: `LOG` → `log10`, `LN` → `log`, `ABS` → `abs`, `AVG` → `rng.mean()`, `MDN` → `rng.median()`. See [Range aggregates on CLICK](../instructions/math.md#range-aggregates-on-click).
 
-The CSV ladder export uses CLICK-facing token names: `return_early` as `return()`, `forloop` as `for(...)` with its body rungs and `next()`, and `break_loop` / `continue_loop` as `break()` / `continue()`. See the [laddercodec CSV format guide](https://pyrung.com/laddercodec/guides/csv-format/) for the full token grammar.
+The CSV ladder export uses CLICK-facing token names: `return_early` as `return()`, `end_early` as `end()`, `forloop` as `for(...)` with its body rungs and `next()`, and `break_loop` / `continue_loop` as `break()` / `continue()`. See the [laddercodec CSV format guide](https://pyrung.com/laddercodec/guides/csv-format/) for the full token grammar.
 
 ## Writing a CLICK program
 
@@ -446,7 +463,7 @@ CLICK allows:
 
 - three levels of loops, counting the loops of a subroutine called inside a loop (`CLK_FORLOOP_NESTING_DEPTH`)
 - a one-shot only on the outermost For (`CLK_FORLOOP_INNER_ONESHOT`)
-- no `return_early()` between For and Next (`CLK_FORLOOP_RETURN_INSIDE`)
+- no `return_early()` between For and Next (`CLK_FORLOOP_RETURN_INSIDE`). Validation reports `end_early()` there with the same code. No one has tested whether a CLICK accepts an END between For and Next.
 - no nested subroutine calls, so validation flags a `call()` inside a subroutine (`CLK_NESTED_CALL`)
 
 `loop.idx` has no CLICK address. Count iterations with a `DS` pointer instead. A false For rung skips its body.

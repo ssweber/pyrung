@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pyrung.core.instruction.operands import (
     FitsRegister,
+    MathFormula,
     NumberInto,
     Operand,
     TextInto,
@@ -75,7 +76,7 @@ class Instruction(ABC):
     # What each operand field accepts, and the rules that tie two fields together
     # (``pyrung.core.instruction.operands``).
     _operands: ClassVar[dict[str, Operand]] = {}
-    _operand_rules: ClassVar[tuple[FitsRegister | NumberInto | TextInto, ...]] = ()
+    _operand_rules: ClassVar[tuple[FitsRegister | NumberInto | TextInto | MathFormula, ...]] = ()
     # The call that a finding shows for the instruction (``validation.render``). Without
     # _call_operands, the instruction shows as ``verb(target)``.
     # - _call_operands pairs the DSL's name for each positional argument with the
@@ -177,7 +178,11 @@ class Instruction(ABC):
 
 
 class SubroutineReturnSignal(Exception):
-    """Internal control-flow signal used by return_early() inside subroutines."""
+    """Internal control-flow signal that ends the rungs of one scope.
+
+    ``return_early()`` raises it in a subroutine, and the call catches it.  ``end_early()``
+    raises it in the main program, and the scan catches it.
+    """
 
 
 class LoopBreakSignal(Exception):

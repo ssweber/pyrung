@@ -393,7 +393,7 @@ def _loop_count_conditions(loop: Any) -> tuple[tuple[Condition, ...], bool]:
     match count:
         case ConstArg(value=int()):
             return ((), True)
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             type_name = tag.type.name
             exact = type_name in _EXACT_COUNT_TYPES or (
                 type_name == "DINT" and _dint_count_is_small(tag)
@@ -403,8 +403,8 @@ def _loop_count_conditions(loop: Any) -> tuple[tuple[Condition, ...], bool]:
             block_type = getattr(ref.block, "type", None)
             exact = block_type is not None and block_type.name in _EXACT_COUNT_TYPES
             return (IndirectCompareNe(cast(Any, ref), 0),), exact
-        case TagArg() | ConstArg() | ExprArg():
-            # An expression count and an immediate() count get no condition.
+        case ConstArg() | ExprArg():
+            # An expression count gets no condition.
             return (), False
         case _:
             assert_never(count)
@@ -1408,7 +1408,9 @@ def _chains_cover_domain(
 _MAX_REACH_CHAINS = 64
 
 
-def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ...], ...]]:
+def _scope_reach_chains(
+    program: Program, *, main_stop: int | None = None
+) -> dict[str, tuple[tuple[Condition, ...], ...]]:
     """Per subroutine, the condition chains under which the scan *enters* it.
 
     An OR of AND-chains: each is one path from the main program down to a ``call``,
@@ -1418,6 +1420,8 @@ def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ..
 
     This is scope entry only.  It says nothing about the rungs *inside* the
     subroutine — a rung that runs and evaluates false has still run.
+
+    With *main_stop*, only the calls in the first *main_stop* main rungs count.
     """
     # sub_name -> list of (enclosing subroutine or None for main, chain within that scope)
     calls: dict[str, list[tuple[str | None, tuple[Condition, ...]]]] = defaultdict(list)
@@ -1431,7 +1435,7 @@ def _scope_reach_chains(program: Program) -> dict[str, tuple[tuple[Condition, ..
         for branch in rung._branches:
             _scan(branch, top, subroutine, chain)
 
-    for rung in program.rungs:
+    for rung in program.rungs[:main_stop]:
         _scan(rung, rung, None, ())
     for sub_name, sub_rungs in program.subroutines.items():
         for rung in sub_rungs:

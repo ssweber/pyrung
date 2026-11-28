@@ -10,8 +10,8 @@ DH result starts at BEEFh, so a Math that writes nothing reads -16657.
   ``/`` truncates, and 7 if the formula keeps the fraction.  The same with ``+ 0`` at the
   end (Result2) gives 6 or 7.  With 1, 2 and 4 (Result3) it gives 0, or 2 for a kept
   fraction.  A CLICK reads 6, 6 and 0.
-- ``mod_truncates``: ``- DH MOD DH``.  With F0h and 3h (Result1) every rule gives 0, except
-  a 16-bit cut of the negated DH, which gives 1.  With F1h and 7h (Result2) a MOD that
+- ``mod_truncates``: ``( 0h - DH ) MOD DH``.  With F0h and 3h (Result1) every rule gives 0,
+  except a 16-bit cut of the negated DH, which gives 1.  With F1h and 7h (Result2) a MOD that
   truncates gives -3 (FFFDh).  A MOD that floors gives 4, and a 16-bit cut gives 6.
   ErrorCode bit 1 is SC43 after the first Math, and bit 2 after the second.  A CLICK reads
   0, -3 and 2.
@@ -64,10 +64,10 @@ def prove_mod_truncates(slot):
         copy(0xF1, dh[153])
         copy(7, dh[154])
         fill(UNWRITTEN, dh.select(155, 156))
-        math(-dh[151] % dh[152], dh[155])
+        math((0 - dh[151]) % dh[152], dh[155])
     flag_bit(slot, SC43, slot.ErrorCode, 1)
     with rung(*once(slot)):
-        math(-dh[153] % dh[154], dh[156])
+        math((0 - dh[153]) % dh[154], dh[156])
     flag_bit(slot, SC43, slot.ErrorCode, 2)
     with rung(*once(slot)):
         copy(dh[155], slot.Result1)

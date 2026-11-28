@@ -15,7 +15,11 @@ from __future__ import annotations
 from pyrung.circuitpy.codegen._constants import (
     _HELPER_ORDER,
 )
-from pyrung.circuitpy.codegen._helpers import _render_helper_defs
+from pyrung.circuitpy.codegen._helpers import (
+    _render_helper_defs,
+    txt_byte_source,
+    txt_char_source,
+)
 from pyrung.circuitpy.codegen.context import CodegenContext
 from pyrung.circuitpy.codegen.render_modbus import (
     _df_words,
@@ -169,8 +173,8 @@ def _render_modbus_client_runtime_static() -> list[str]:
         "        while _index < len(values):",
         "            _lo_raw = values[_index]",
         "            _hi_raw = values[_index + 1] if (_index + 1) < len(values) else ''",
-        "            _lo = ord(_lo_raw[0]) if isinstance(_lo_raw, str) and _lo_raw else 0",
-        "            _hi = ord(_hi_raw[0]) if isinstance(_hi_raw, str) and _hi_raw else 0",
+        f"            _lo = {txt_byte_source('_lo_raw[0]')} if isinstance(_lo_raw, str) and _lo_raw else 0",
+        f"            _hi = {txt_byte_source('_hi_raw[0]')} if isinstance(_hi_raw, str) and _hi_raw else 0",
         "            _regs.append((_lo & 0xFF) | ((_hi & 0xFF) << 8))",
         "            _index += 2",
         "        return _regs",
@@ -200,8 +204,8 @@ def _render_modbus_client_runtime_static() -> list[str]:
         "        for _reg in regs:",
         "            _lo = int(_reg) & 0xFF",
         "            _hi = (int(_reg) >> 8) & 0xFF",
-        "            _values.append(chr(_lo))",
-        "            _values.append(chr(_hi))",
+        f"            _values.append({txt_char_source('_lo')})",
+        f"            _values.append({txt_char_source('_hi')})",
         "        _offset = 0 if (int(plc_start) % 2) == 1 else 1",
         "        return _values[_offset:_offset + int(logical_count)]",
         "    return [(int(_reg) & 0xFFFF) for _reg in regs[:logical_count]]",

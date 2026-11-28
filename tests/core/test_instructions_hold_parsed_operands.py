@@ -55,6 +55,7 @@ STRUCTURAL: dict[str, tuple[str, ...]] = {
     "CountUpInstruction": ("up_condition", "down_condition", "reset_condition"),
     "DebounceInstruction": ("enable_condition",),
     "EnabledFunctionCallInstruction": ("_enable_condition",),
+    "EndInstruction": (),
     "EventDrumInstruction": ("events", *_DRUM_CONDITIONS),
     "FillInstruction": (),
     "FlasherInstruction": ("enable_condition",),

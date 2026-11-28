@@ -100,40 +100,46 @@ class PLCDebugger:
 
     def scan_steps_debug(self, runner: DebugRunner) -> Generator[Any, None, None]:
         """Execute one scan cycle and yield debug steps."""
+        from pyrung.core.instruction import SubroutineReturnSignal
+
         ctx, dt = runner.prepare_scan()
 
-        for i, rung in enumerate(runner.iter_top_level_rungs()):
-            with ctx.capturing_rung(i):
-                # The trunk's own view, frozen so substep traces can re-read
-                # it; each branch takes its own when the solve reaches it.
-                condition_view = rung._new_row_view(ctx)
-                enabled, rung_condition_traces = self._evaluate_conditions_with_trace(
-                    runner, rung._conditions, condition_view
-                )
-                execution = DebugExecutionState(
-                    runner=runner,
-                    rung_index=i,
-                    ctx=ctx,
-                    kind="rung",
-                    depth=0,
-                    subroutine_name=None,
-                    call_stack=(),
-                    enabled=enabled,
-                    parent_enabled=True,
-                    enabled_state=self._enabled_state_for(
+        # An end_early() that fires ends the scan here. The rungs after it yield no step.
+        try:
+            for i, rung in enumerate(runner.iter_top_level_rungs()):
+                with ctx.capturing_rung(i):
+                    # The trunk's own view, frozen so substep traces can re-read
+                    # it; each branch takes its own when the solve reaches it.
+                    condition_view = rung._new_row_view(ctx)
+                    enabled, rung_condition_traces = self._evaluate_conditions_with_trace(
+                        runner, rung._conditions, condition_view
+                    )
+                    execution = DebugExecutionState(
+                        runner=runner,
+                        rung_index=i,
+                        ctx=ctx,
                         kind="rung",
+                        depth=0,
+                        subroutine_name=None,
+                        call_stack=(),
                         enabled=enabled,
                         parent_enabled=True,
-                    ),
-                    condition_view=condition_view,
-                )
-                yield from self._iter_rung_steps(
-                    self._make_rung_state(
-                        execution=execution,
-                        rung=rung,
-                        rung_condition_traces=rung_condition_traces,
+                        enabled_state=self._enabled_state_for(
+                            kind="rung",
+                            enabled=enabled,
+                            parent_enabled=True,
+                        ),
+                        condition_view=condition_view,
                     )
-                )
+                    yield from self._iter_rung_steps(
+                        self._make_rung_state(
+                            execution=execution,
+                            rung=rung,
+                            rung_condition_traces=rung_condition_traces,
+                        )
+                    )
+        except SubroutineReturnSignal:
+            pass
 
         runner.commit_scan(ctx, dt)
 

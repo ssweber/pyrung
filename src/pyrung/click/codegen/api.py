@@ -16,6 +16,7 @@ from pyrung.click.codegen.parser import (
     _parse_subroutines,
 )
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
+from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 from pyrung.core.structure import resolve_default
 
 WorkspaceKind = Literal["temporary", "persistent"]
@@ -372,6 +373,9 @@ def ladder_to_pyrung_project(
         if nick_path.exists():
             # The returned text has LF lines. The file on disk is what write_csv writes.
             nickname_records = pyclickplc.read_csv(nick_path)
+            # pyclickplc refuses to write a TXT initial value that CLICK cannot take.  pyrung's
+            # finding says what to do instead, before any file is written.
+            _refuse_txt_initial_values(nickname_records.values(), str(nick_path))
             files["nicknames.csv"] = pyclickplc.format_csv(nickname_records).replace("\r\n", "\n")
 
     if output_dir is not None:

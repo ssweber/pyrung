@@ -1108,6 +1108,21 @@ class _CallGateTrace:
     nodes: tuple[TraceNode, ...]
 
 
+def _with_main_end_guards(env: _TraceEnv, caller: Any, gate: Any) -> Any:
+    """Return *gate* with the guards of the ``end_early()`` rungs above a main-program call.
+
+    A call below an ``end_early()`` runs only on the scans that the end does not stop.
+    """
+    if caller.subroutine is not None:
+        return gate
+    guards = list(return_early_guard_exprs(env.program, caller))
+    if not guards:
+        return gate
+    if gate is not None:
+        guards.append(gate)
+    return guards[0] if len(guards) == 1 else And(tuple(guards))
+
+
 def _select_call_gate(
     env: _TraceEnv,
     subroutine: str,
@@ -1178,9 +1193,9 @@ def _owner_call_gate_nodes(
             continue
         rung = resolve_rung(env.program, caller)
         sp = rung.sp_tree() if rung is not None else None
-        if sp is None:
+        expression = _with_main_end_guards(env, caller, _sp_to_expr(sp) if sp is not None else None)
+        if expression is None:
             return []
-        expression = _sp_to_expr(sp)
         if _expr_satisfied(expression, env.snapshot):
             return []
         call_gates.append(
@@ -2360,12 +2375,13 @@ def _trace_back(
                     loop_gate = _loop_call_gates(env.program).get(
                         (cn.subroutine, cn.rung_index, cn.branch_path, rung_node.subroutine)
                     )
-                    if call_sp is None and loop_gate is None:
-                        call_gates.append(_CallGateTrace(caller_index=ci, nodes=()))
-                        continue
                     gate = _sp_to_expr(call_sp) if call_sp is not None else None
                     if loop_gate is not None:
                         gate = loop_gate if gate is None else And((gate, loop_gate))
+                    gate = _with_main_end_guards(env, cn, gate)
+                    if gate is None:
+                        call_gates.append(_CallGateTrace(caller_index=ci, nodes=()))
+                        continue
                     children = _trace_expression(
                         env,
                         gate,

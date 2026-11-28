@@ -546,8 +546,8 @@ class TestCalcFuncModeMismatch:
         report = validate_click_program(prog, tag_map, mode="warn")
         assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.hints)
 
-    def test_sqrt_in_hex_mode_gives_finding(self):
-        """SQRT is decimal-only; using it with WORD tags (hex) is a mismatch."""
+    def test_sqrt_in_hex_mode_is_refused_at_build(self):
+        """SQRT is decimal-only, so pyrung refuses it into a WORD tag when it builds."""
         from pyrung.core.expression import sqrt
 
         h = Tag("H", TagType.WORD)
@@ -557,14 +557,8 @@ class TestCalcFuncModeMismatch:
             with rung():
                 math(sqrt(h), dest)
 
-        prog = _build_program(logic)
-        tag_map = TagMap(
-            [h.map_to(dh[1]), dest.map_to(dh[2])],
-            include_system=False,
-        )
-
-        report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.hints)
+        with pytest.raises(TypeError, match="A Math into a Word computes only whole numbers"):
+            _build_program(logic)
 
     def test_and_in_hex_mode_no_finding(self):
         """AND in hex mode is valid."""
@@ -1099,7 +1093,11 @@ class TestRangeAggregateRules:
     def test_sum_hex_banks_no_finding(self, block):
         assert self._sum_findings(block, TagType.WORD, dh[100]) == []
 
-    @pytest.mark.parametrize("block", [ct, txt])
+    def test_sum_of_txt_is_refused_at_build(self):
+        with pytest.raises(TypeError, match="A Math reads only numbers"):
+            self._sum_findings(txt, TagType.INT, ds[1000])
+
+    @pytest.mark.parametrize("block", [ct])
     def test_sum_unavailable_banks_give_finding(self, block):
         findings = self._sum_findings(block, TagType.INT, ds[1000])
         assert len(findings) == 1
@@ -1976,13 +1974,18 @@ class TestForLoopCountAndRandBounds:
 
     @pytest.mark.parametrize(
         "kind, block",
-        [(TagType.BOOL, c), (TagType.WORD, dh), (TagType.CHAR, txt)],
-        ids=["bit", "word", "text"],
+        [(TagType.BOOL, c), (TagType.WORD, dh)],
+        ids=["bit", "word"],
     )
     def test_other_tag_types_are_refused(self, kind, block):
         lo = Tag("Lo", kind)
         report = self._rand(lo, 9, [lo.map_to(block[1])])
         assert Code.RANDOM_BOUND_TYPE in _finding_codes(report)
+
+    def test_a_text_bound_is_refused_at_build(self):
+        lo = Tag("Lo", TagType.CHAR)
+        with pytest.raises(TypeError, match="A Math reads only numbers"):
+            self._rand(lo, 9, [lo.map_to(txt[1])])
 
     def test_bool_constant_bound_is_written_as_one(self):
         # math_decimal.answers.json: CLICK accepts RAND(1,10). The export writes True as 1,
@@ -2153,21 +2156,15 @@ class TestCalcWideConstant:
         assert "is outside 0h..FFFFh" in found[0].message
         assert "0..65535" in found[0].suggestion
 
-    def test_a_hex_constant_with_a_fraction_is_reported(self):
+    def test_a_hex_constant_with_a_fraction_is_refused_at_build(self):
         w, dest = Tag("W", TagType.WORD), Tag("Dest", TagType.WORD)
 
         def logic():
             with rung():
                 math(w + 1.5, dest)
 
-        report = validate_click_program(
-            _build_program(logic),
-            TagMap([w.map_to(dh[1]), dest.map_to(dh[100])], include_system=False),
-            mode="strict",
-        )
-        (found,) = report.errors
-        assert found.code == Code.MATH_CONSTANT_KIND
-        assert "1.5 is a decimal constant" in found.message
+        with pytest.raises(TypeError, match="A Math into a Word computes only whole numbers"):
+            _build_program(logic)
 
     @pytest.mark.parametrize(
         "build, dest_type",
