@@ -170,14 +170,19 @@ def _op_pow(a: Numeric, b: Numeric) -> Numeric:
     Inf, as ``Big * Big`` is, and it is not a math error. The sign follows IEEE. The
     result is negative only for a negative base and an odd integer exponent.
 
-    A power of two ints is exact, up to an exponent of ``POW_EXACT_MAX``. Above it, or
-    for a base past the double range, the power is past the double range too. This
-    function then returns +/-Inf without computing the power, as a Math does. Python's
-    exact ``5 ** 2147483647`` would take hours.
+    A power of two ints is exact while it is in the double range. Past the range it is
+    +/-Inf, as a Math rounds it, so the result never depends on how large the exponent
+    is. A power that is surely past the range is not computed
+    (:func:`int_power_past_doubles`), because Python's exact ``5 ** 2147483647`` would
+    take hours.
     """
     if type(a) is int and type(b) is int and b > 0 and abs(a) > 1:
-        if b > POW_EXACT_MAX or abs(a) >= DOUBLE_INT_LIMIT:
+        if int_power_past_doubles(a, b):
             return -math.inf if a < 0 and b % 2 else math.inf
+        result = a**b
+        if -DOUBLE_INT_LIMIT < result < DOUBLE_INT_LIMIT:
+            return result
+        return -math.inf if result < 0 else math.inf
     try:
         result = a**b
     except OverflowError:
@@ -210,7 +215,7 @@ DOUBLE_INT_LIMIT = 2**1024 - 2**970
 def int_power_past_doubles(a: Numeric, b: Numeric) -> bool:
     """Return whether ``a ** b`` of two ints is surely past the double range.
 
-    A Math rounds such a power to +/-Inf, so it need not compute it.  Python's exact
+    Such a power is +/-Inf, so :func:`_op_pow` need not compute it.  Python's exact
     ``5 ** 2147483647`` would take hours.  The test reads only a log, so it is cheap.
     """
     return (
@@ -230,16 +235,12 @@ def _op_pow_calc(a: Numeric, b: Numeric) -> Numeric:
     ``0 ^ -1 + 5`` into a DS, because the whole formula is +Inf (hardware, 2026-11-10).
     Python raises ``ZeroDivisionError`` for both.
 
-    A power of two ints is exact.  When it is past the double range, this function
-    returns +/-Inf without computing it (:func:`int_power_past_doubles`).  Rounding the
-    exact power to a double (:func:`to_double`) gives the same Inf.
+    Past the double range, a power of two ints is +/-Inf (:func:`_op_pow`).
     """
     if a == 0 and b <= 0:
         if b == 0:
             raise QuietMathError(f"({a!r}) ** {b!r}")
         return math.inf
-    if int_power_past_doubles(a, b):
-        return -math.inf if a < 0 and b % 2 else math.inf
     return _op_pow(a, b)
 
 

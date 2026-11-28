@@ -2964,9 +2964,10 @@ class TestBoardPeripheralsAndRunStop:
         ("atan_of_pow", lambda e, bd: atan(bd**40)),
         ("lsh_tag_count_times_float", lambda e, bd: lsh(1, e) * 0.5),
     ]
-    #: Outside a Math, 2 ** E with E = 1100 is Inf and not an exact integer, because the
-    #: exponent is above 1038 (test_refused_or_run_alike.py).
-    _HUGE_EXACT = [row for row in _HUGE if row[0] != "pow_tag_exponent_times_float"]
+    #: Outside a Math, a power past the double range is Inf and not an exact integer
+    #: (test_refused_or_run_alike.py).  So only the shift builds one.
+    _HUGE_EXACT = [row for row in _HUGE if row[0] == "lsh_tag_count_times_float"]
+    _HUGE_POWER = [row for row in _HUGE if row[0] != "lsh_tag_count_times_float"]
 
     @pytest.mark.parametrize(
         ("label", "make"), _HUGE_EXACT, ids=[label for label, _ in _HUGE_EXACT]
@@ -2974,7 +2975,7 @@ class TestBoardPeripheralsAndRunStop:
     def test_an_integer_too_large_for_a_float_is_zero_outside_calc_on_every_backend(
         self, monkeypatch, label, make
     ):
-        """An exact integer power is fine until it meets a float.
+        """An exact integer from a shift is fine until it meets a float.
 
         Outside a Math, the operation that meets a float gives 0 and sets no flag.
         """
@@ -2991,6 +2992,32 @@ class TestBoardPeripheralsAndRunStop:
 
         results = _on_every_backend(prog, monkeypatch, (hit, copied, *self._FAULTS), scans=1)
         assert results == {name: (True, 0.0, False, False, False) for name in results}, label
+
+    #: What each power of _HUGE gives outside a Math.  The power is Inf.  sin(Inf) is NaN,
+    #: and atan(Inf) is pi / 2.
+    _HUGE_POWER_OUTSIDE_CALC = {
+        "sin_of_pow": pymath.nan,
+        "atan_of_pow": pymath.atan(pymath.inf),
+    }
+
+    @pytest.mark.parametrize(
+        ("label", "make"), _HUGE_POWER, ids=[label for label, _ in _HUGE_POWER]
+    )
+    def test_a_power_past_the_double_range_is_inf_outside_calc_on_every_backend(
+        self, monkeypatch, label, make
+    ):
+        e = Int("E", default=1100)
+        bd = Dint("BD", default=2_000_000_000)
+        copied = Real("Copied", default=7.0)
+        with Program(strict=False) as prog:
+            with rung():
+                copy(make(e, bd), copied)
+
+        results = _on_every_backend(prog, monkeypatch, (copied, *self._FAULTS), scans=1)
+        value = self._HUGE_POWER_OUTSIDE_CALC.get(label, pymath.inf)
+        for stored, *faults in results.values():
+            assert stored == value or (pymath.isnan(value) and pymath.isnan(stored)), label
+            assert faults == [False, False, False], label
 
     #: What each _HUGE Math stores into a Real. A Math step is a double, so the integer
     #: past the double range is Inf (SC43 into a Real). sin(Inf) is NaN with no flag.

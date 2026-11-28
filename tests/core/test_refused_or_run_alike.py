@@ -431,9 +431,9 @@ def test_a_math_into_a_word_with_a_whole_real_constant_runs_alike(engine, monkey
     assert _first_scan(prog, engine, (dh[2],), monkeypatch) == (15,)
 
 
-# Form 5: outside a Math, a power of two ints with an exponent above 1038 or a base past
-# the double range is +/-Inf, as in a Math.  pyrung does not compute it, because Python's
-# exact ``5 ** 2147483647`` would take hours.  Below those limits it is exact.
+# Form 5: outside a Math, a power of two ints past the double range is +/-Inf, as in a
+# Math.  In the range it is exact.  pyrung does not compute a power that is surely past
+# the range, because Python's exact ``5 ** 2147483647`` would take hours.
 
 _SAME_POWER_CANCELS = ds[1] ** dd[1] - ds[1] ** dd[1] == 0
 
@@ -448,9 +448,12 @@ _SAME_POWER_CANCELS = ds[1] ** dd[1] - ds[1] ** dd[1] == 0
         pytest.param(2, 1039, ds[1] ** dd[1] > 5, True, id="past-1038-is-large"),
         # Inf - Inf is NaN, so only an exact power cancels.
         pytest.param(2, 1039, _SAME_POWER_CANCELS, False, id="past-1038-is-inf"),
-        pytest.param(2, 1038, _SAME_POWER_CANCELS, True, id="exact"),
-        # An exact integer past the double range is 0 when it meets a float.  Inf is not.
-        pytest.param(2, 1038, ds[1] ** dd[1] * 0.5 == 0, True, id="exact-meets-a-float"),
+        pytest.param(2, 1023, _SAME_POWER_CANCELS, True, id="exact"),
+        pytest.param(2, 1024, _SAME_POWER_CANCELS, False, id="past-the-range-is-inf"),
+        pytest.param(32767, 70, _SAME_POWER_CANCELS, False, id="small-exponent-past-the-range"),
+        # The answer does not change with the exponent when the power meets a float.
+        pytest.param(2, 1023, ds[1] ** dd[1] * 0.5 > 5, True, id="exact-meets-a-float"),
+        pytest.param(2, 1024, ds[1] ** dd[1] * 0.5 > 5, True, id="past-the-range-meets-a-float"),
         pytest.param(2, 1100, ds[1] ** dd[1] * 0.5 > 5, True, id="inf-meets-a-float"),
         pytest.param(2, 0, ds[1] ** 2000 > 5, True, id="literal-exponent"),
         pytest.param(2, 0, ds[1] ** 2000 - ds[1] ** 2000 == 0, False, id="literal-exponent-inf"),

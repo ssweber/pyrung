@@ -280,8 +280,8 @@ def _compile_expression_impl(
                 compiled = f"{helper}({left}, {right}, {flags})"
             return _calc_step(expr, compiled, ctx, strict)
         if expr.symbol == "**" and not calc_op and not _int_bound(expr) < DOUBLE_INT_LIMIT:
-            # The core's _op_pow gives +/-Inf for an int power with a large exponent or
-            # base, and _pow does the same.  A literal exponent above 64 has no bound.
+            # The core's _op_pow gives +/-Inf for an int power past the double range, and
+            # _pow does the same.  A literal exponent above 64 has no bound.
             ctx.mark_helper("_math_func")
             ctx.mark_helper("_pow")
             return f"_pow({left}, {right})"
