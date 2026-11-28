@@ -257,6 +257,16 @@ REFUSED_AS_ON_CLICK = {
     (ForLoopInstruction, "count", "whole real constant"),
     (ForLoopInstruction, "count", "Word tag in immediate()"),
     *(
+        (CalcInstruction, "expression", kind)
+        for kind in (
+            "integer text constant",
+            "Char tag",
+            "Char tag holding a digit",
+            "Char pointer",
+            "Char pointer to a digit",
+        )
+    ),
+    *(
         (cls, arg, kind)
         for cls, arg in (
             (CalcInstruction, "dest"),
@@ -305,17 +315,25 @@ RULE_CASES: list[tuple[type[Instruction], dict[str, Callable[[], Any]]]] = [
     (CalcInstruction, {"expression": lambda: "1e3", "dest": lambda: df[3]}),
     (CalcInstruction, {"expression": lambda: txt[1], "dest": lambda: df[3]}),
     (CalcInstruction, {"expression": lambda: ds[1] * (1, 2), "dest": lambda: ds[3]}),
+    (CalcInstruction, {"expression": lambda: ds[1] + 1, "dest": lambda: c[3]}),
+    (CalcInstruction, {"expression": lambda: dh[1] * 5.0, "dest": lambda: dh[3]}),
     (OutInstruction, {"target": lambda: c[3]}),
     (LatchInstruction, {"target": lambda: c[3]}),
 ]
 
 # Cases that the rules refuse because CLICK refuses them.  pyrung could store a number or
-# a bit in the TXT.
+# a bit in the TXT, read a digit from a TXT, or store a Real's whole part in a Word.
 RULE_CASES_AS_ON_CLICK: list[tuple[type[Instruction], dict[str, Callable[[], Any]]]] = [
     (CalcInstruction, {"expression": lambda: "A", "dest": lambda: txt[3]}),
     (CalcInstruction, {"expression": lambda: ds[1] * (1, 2), "dest": lambda: txt[3]}),
     (OutInstruction, {"target": lambda: txt[3]}),
     (LatchInstruction, {"target": lambda: txt[3]}),
+    (CalcInstruction, {"expression": lambda: txt[1] + txt[2], "dest": lambda: ds[3]}),
+    (CalcInstruction, {"expression": lambda: ds[1] * "2", "dest": lambda: ds[3]}),
+    (CalcInstruction, {"expression": lambda: df[1], "dest": lambda: dh[3]}),
+    (CalcInstruction, {"expression": lambda: dh[1] * 1.5, "dest": lambda: dh[3]}),
+    (CalcInstruction, {"expression": lambda: sqrt(dh[1]), "dest": lambda: dh[3]}),
+    (CalcInstruction, {"expression": lambda: dh[1] ** 2, "dest": lambda: dh[3]}),
 ]
 
 
@@ -744,17 +762,11 @@ def test_calc_names_calc_in_its_refusal() -> None:
 @pytest.mark.parametrize(
     "build",
     [
-        lambda: math("5", ds[3]),
-        lambda: math(txt[1], ds[3]),
-        lambda: math(txt[ds[100]], df[3]),
         lambda: _forloop("3"),
         lambda: _forloop(txt[1]),
         lambda: _forloop(txt[ds[100]]),
     ],
     ids=[
-        "integer text",
-        "Char tag",
-        "Char pointer",
         "text count",
         "Char count",
         "Char pointer count",

@@ -417,7 +417,6 @@ class TestGenerateCircuitPyAPI:
             (lambda: _Motor[1], "_Motor[1]"),
             (lambda: _Pair, "_Pair"),
             (lambda: Block("R", TagType.INT, 1, 2), "the whole block R"),
-            (lambda: Block("R", TagType.INT, 1, 2).select(1, 2), "a range from .select()"),
             (lambda: Block("R", TagType.INT, 1, 2).slot(1), "a .slot() view"),
             (lambda: Block("R", TagType.INT, 1, 2).slot(1, 2), "a .slot() view"),
             (lambda: float("inf"), "inf"),
@@ -431,7 +430,6 @@ class TestGenerateCircuitPyAPI:
             "udt-instance",
             "named-array",
             "block",
-            "range",
             "slot",
             "slots",
             "inf",
@@ -444,8 +442,7 @@ class TestGenerateCircuitPyAPI:
         hw.slot(1, "P1-08SIM")
         with Program(strict=False) as prog:
             with rung():
-                # copy() refuses a range when the program is built, so a range goes to math().
-                (math if shown.startswith("a range") else copy)(value(), Bool("Flag"))
+                copy(value(), Bool("Flag"))
         line = prog.rungs[0]._instructions[0].source_line
 
         message = rf"\(\) at .*test_codegen\.py:{line}\. It reads {re.escape(shown)} as a value\."
@@ -1834,7 +1831,7 @@ class TestBoardPeripheralsAndRunStop:
         return r, [(big * 10, inf), (made, r)]
 
     @pytest.mark.parametrize("operand,flagged", [("nan", False), ("inf", True), ("-inf", True)])
-    @pytest.mark.parametrize("dest_tag", [Int, Dint, Word])
+    @pytest.mark.parametrize("dest_tag", [Int, Dint])
     def test_math_non_finite_into_an_integer_is_zero_on_every_backend(
         self, monkeypatch, operand, flagged, dest_tag
     ):
@@ -1877,36 +1874,6 @@ class TestBoardPeripheralsAndRunStop:
                 {"nan": pymath.nan, "inf": pymath.inf, "-inf": -pymath.inf}[operand]
             )
             assert flag is flagged
-
-    @pytest.mark.parametrize(
-        "source,stored",
-        [
-            ("1.5", 1.5),
-            ("1e40", pymath.inf),
-            ("-1e40", -pymath.inf),
-            ("nan", pymath.nan),
-            (Char("Digit", default="7"), 7.0),
-            (Char("Seven", default="7") + Char("Two", default="2"), 72.0),
-            (Char("Seven", default="7") * 2, 77.0),
-        ],
-        ids=["1.5", "1e40", "-1e40", "nan", "Char tag", "Char plus Char", "Char times 2"],
-    )
-    def test_math_of_text_into_a_real_is_its_number_on_every_backend(
-        self, monkeypatch, source, stored
-    ):
-        """A Math of text into a Real stores what float() makes of the text, and sets no flag.
-
-        Past the REAL range the text stores +/-Inf.
-        """
-        dest = Real("Dest", default=3.0)
-        with Program(strict=False) as prog:
-            with rung():
-                math(source, dest)
-
-        results = _on_every_backend(prog, monkeypatch, (dest, system.fault.out_of_range), scans=1)
-        for value, flag in results.values():
-            assert repr(value) == repr(stored)
-            assert flag is False
 
     @pytest.mark.parametrize(
         "value,dest_tag,stored",
@@ -2721,20 +2688,6 @@ class TestBoardPeripheralsAndRunStop:
         )
         assert results == {name: (0, False) for name in results}
 
-    def test_a_char_randint_bound_draws_on_every_backend(self, monkeypatch):
-        from pyrung.core import randint
-
-        lo = Char("Lo", default="3")
-        dest = Int("Dest")
-        with Program(strict=False) as prog:
-            with rung():
-                math(randint(lo, 5), dest)
-
-        results = _on_every_backend(prog, monkeypatch, (dest, *self._FAULTS), scans=3)
-        for value, *faults in results.values():
-            assert 3 <= value <= 5
-            assert faults == [False, False, False]
-
     @pytest.mark.parametrize("operand", ["nan", "inf", "-inf"])
     def test_a_non_finite_computed_randint_bound_on_every_backend(self, monkeypatch, operand):
         """pyrung's choice: the site is 0.
@@ -3160,9 +3113,6 @@ class TestBoardPeripheralsAndRunStop:
         # The product passes 2 ** 53, so the dividend is a double.  The MOD brings the
         # quotient back into range, so a wrong quotient shows.
         ("double_dividend", lambda a, b: a * a * a * a / b % 7, (0xFFFF, 3), 3, (0, 0, 0)),
-        # A float constant divides in floats.  The double quotient of 3 / 0.1 is 30.0, and
-        # rounding it down keeps 30.  Rounding the exact quotient down would give 29.
-        ("float_constant_divisor", lambda a, b: a / 0.1, (3, 0), 30, (0, 0, 0)),
     ]
 
     @pytest.mark.parametrize(

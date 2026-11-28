@@ -441,7 +441,9 @@ def _compile_shift_instruction(
     # writes nothing.  A range in a sparse block's gap holds no tags and shifts nothing.
     writes: list[str] = []
     if static_len != 0:
-        shift_test = "_rising_edge" if static_len is not None else f"_rising_edge and {range_indices}"
+        shift_test = (
+            "_rising_edge" if static_len is not None else f"_rising_edge and {range_indices}"
+        )
         writes = [
             *range_setup,
             f"if {shift_test}:",

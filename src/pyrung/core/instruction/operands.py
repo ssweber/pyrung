@@ -61,7 +61,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, asse
 
 from pyrung.core.condition import Condition
 from pyrung.core.copy_converters import CopyConverter, to_text
-from pyrung.core.expression import Expression, LiteralExpr, RandIntExpr
+from pyrung.core.expression import (
+    BinaryExpr,
+    Expression,
+    LiteralExpr,
+    MathFuncExpr,
+    RandIntExpr,
+    _op_pow,
+)
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
 from pyrung.core.storage import CHAR_CODE_MAX, CHAR_HOLDS
 from pyrung.core.structure import InstanceView
@@ -493,8 +500,8 @@ class ValueOperand(Operand):
     a part that the scan cannot read, such as ``DS1 + None``.  What else the field
     accepts can depend on the destination, and ``NumberInto`` checks that.
 
-    The field accepts a range.  ``math(ds.select(1, 2), c[3])`` writes True into C3.
-    ``copy()`` and ``fill()`` refuse a range themselves.
+    The field accepts a range.  ``copy()`` and ``fill()`` refuse a range themselves, and
+    the rules of ``math()`` refuse one.
     """
 
     # Whether a list or a tuple inside an expression is a bad part.
@@ -824,6 +831,122 @@ class NumberInto:
         )
 
 
+@dataclass(frozen=True)
+class MathFormula:
+    """Refuse a Math formula that a CLICK Math cannot hold.
+
+    The rule refuses these formulas:
+
+    - Text in any part of the formula: a Char tag, a pointer into Char tags, a Char
+      range or a text constant.  CLICK's Math dialog refuses a TXT operand in decimal
+      and in hex mode.
+    - A Real into a Word tag: a Real tag, pointer or range in the formula, a constant
+      with a fraction, a function such as ``sqrt()``, or a ``**``.  CLICK's check
+      refuses each of these into a Word.
+    - A range as the whole formula into a Bool tag.  :class:`NumberInto` refuses a range
+      into a number tag.
+
+    Run it after :class:`NumberInto` and :class:`TextInto`, so their words come first.
+
+    Attributes:
+        value: The field that holds the formula.
+        dest: The field that holds the destination.
+    """
+
+    value: str
+    dest: str
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """The fields that the rule reads."""
+        return (self.value, self.dest)
+
+    def refusal(
+        self, call: str, args: Mapping[str, str], values: Mapping[str, Any]
+    ) -> Exception | None:
+        """Return the error for *values*, by field, or None if a CLICK Math holds them."""
+        value, dest = values[self.value], values[self.dest]
+        arg = args[self.value]
+        parts = _formula_parts(value)
+        text = next((part for part in parts if _is_text_part(part)), None)
+        if text is not None:
+            where = f"as {arg}" if text is value else f"inside the {arg}"
+            advice = (
+                "Pass a number in its place."
+                if isinstance(text, str)
+                else "Copy the text into a number tag first, with copy(..., convert=to_value)."
+            )
+            return TypeError(
+                f"{call} got {describe(text)} {where}. A Math reads only numbers. {advice}"
+            )
+        if operand_type(dest) is TagType.WORD:
+            real = next((part for part in parts if _is_real_part(part)), None)
+            if real is not None:
+                where = f"as {arg}" if real is value else f"inside the {arg}"
+                return TypeError(
+                    f"{call} got {describe(real)} {where}, and {_name(dest)} is a Word tag. "
+                    f"A Word holds no Real. Write the Math into an Int or Dint tag, then "
+                    f"copy() that tag into {_name(dest)}."
+                )
+        if _is_range(value) and operand_type(dest) is TagType.BOOL:
+            return TypeError(
+                f"{call} got {describe(value)} as {arg}, and {_name(dest)} holds a bit. "
+                "Pass a number, a tag, a pointer to one or an expression."
+            )
+        return None
+
+
+def _formula_parts(value: Any) -> list[Any]:
+    """Return *value* and each part of it, the formula first.
+
+    The parts are the tags, pointers, ranges, constants and steps of the expression.
+    The walk skips the bounds of a ``randint()`` with a Real bound, as the scan does.
+    """
+    parts: list[Any] = []
+    pending = [value]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, LiteralExpr):
+            parts.append(node.value)
+            continue
+        parts.append(node)
+        if type(node) is RandIntExpr and node.real_bounds:
+            continue
+        if _is_expression(node):
+            # A step also holds its symbol and its function.  Only its operands are parts.
+            children = [
+                child
+                for child in vars(node).values()
+                if _is_expression(child) or _is_operand(child)
+            ]
+            pending.extend(reversed(children))
+    return parts
+
+
+def _is_operand(value: Any) -> bool:
+    """Return True if *value* is a tag, a pointer or a range."""
+    return isinstance(value, (Tag, IndirectRef, IndirectExprRef)) or _is_range(value)
+
+
+def _is_text_part(part: Any) -> bool:
+    if isinstance(part, str):
+        return True
+    kind = part.block.type if _is_range(part) else operand_type(part)
+    return kind is TagType.CHAR
+
+
+def _is_real_part(part: Any) -> bool:
+    """Return True if *part* reads a Real or computes one, so a Word cannot hold it."""
+    if isinstance(part, float):
+        return not part.is_integer()
+    if isinstance(part, MathFuncExpr):
+        return True
+    if isinstance(part, BinaryExpr) and part.op is _op_pow:
+        return True
+    kind = part.block.type if _is_range(part) else operand_type(part)
+    return kind is TagType.REAL
+
+
 TextWrite = Literal["copy", "fill", "blockcopy", "receive", "send", "number", "bit"]
 """What an instruction stores, for :class:`TextInto`.
 
@@ -1070,7 +1193,7 @@ def _bit_address_refusal(
 
 def check_rules(
     operands: Mapping[str, Operand],
-    rules: tuple[FitsRegister | NumberInto | TextInto, ...],
+    rules: tuple[FitsRegister | NumberInto | TextInto | MathFormula, ...],
     call: str,
     values: Mapping[str, Any],
 ) -> None:

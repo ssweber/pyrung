@@ -22,7 +22,7 @@ CLICK's editor accepts no constant into a bit, so the CLICK export rejects `copy
 
 A pointer (`DS[Ptr]`) or an index expression (`DS[Ptr + 1]`) may use only `Int` and `Dint` tags, integer constants and integer operators (`//` rather than `/`). The same rule applies to the bounds of a `select()` that you give tags or expressions. Anything else raises `TypeError` when you build the program. Copy a `Word` or `Real` into an `Int` first.
 
-A pointer that falls below the block sets `system.fault.address_error`, and the destination keeps its value. This applies whether the bad address is the source or the destination. Past the block's last address, a read gives zero and a write is dropped. No flag is set. A `select()` with tag or expression bounds outside the block sets `address_error` and writes nothing.
+A pointer that falls below the block sets `system.fault.address_error`, and the destination keeps its value. This applies whether the bad address is the source or the destination. Past the block's last address, a read gives zero and a write is dropped. No flag is set. A `select()` with tag or expression bounds outside the block, or with its start past its end, sets `address_error` and writes nothing. `shift()` and `search()` do the same.
 
 Each `math()` or copy instruction clears `out_of_range` and `address_error` when it runs, then sets the one it trips. A `math()` that does not run (rung false, or a one-shot that does not fire) clears them too. A copy instruction that does not run leaves them alone. Coils, timers and counters also leave them alone. Read a flag on the rung right after the instruction.
 

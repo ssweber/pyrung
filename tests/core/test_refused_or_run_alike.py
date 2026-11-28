@@ -19,6 +19,7 @@ from pyrung import (
     fill,
     forloop,
     immediate,
+    math,
     out,
     pack_bits,
     receive,
@@ -26,6 +27,7 @@ from pyrung import (
     search,
     send,
     shift,
+    sqrt,
     system,
     unpack_to_bits,
 )
@@ -188,6 +190,7 @@ _BAD_RANGES = {
     "end-past-block": (lambda b: b.select(1, _PTR), 9999),
 }
 
+
 def _bad_range_program(form: str, bad_range: str, rung_on: bool) -> Program:
     """Return a program whose second rung runs *form* over *bad_range*."""
     select, pointer = _BAD_RANGES[bad_range]
@@ -242,3 +245,161 @@ def test_a_bad_pointer_range_on_a_rung_that_is_off_raises_nothing(
     after = _after_first_scan(form, bad_range, False, engine, monkeypatch)
     # A shift acts on its clock's rising edge with its rung off too.
     assert after == (form == "shift", True, *_UNWRITTEN[form])
+
+
+# Form 4: search() forms that CLICK's Search cannot hold.
+
+_SEARCH = {"result": ds[60], "found": c[101]}
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (
+            lambda: search(txt.select(1, 3) > "A", **_SEARCH),
+            "ValueError: search() got > in a text search. A text search takes only == or !=.",
+        ),
+        (
+            lambda: search(txt.select(ds[5], ds[6]) <= txt[9], **_SEARCH),
+            "ValueError: search() got <= in a text search. A text search takes only == or !=.",
+        ),
+        (
+            lambda: search(txt.select(1, 3) == "", **_SEARCH),
+            "ValueError: search() got empty text as the value. Pass at least one character.",
+        ),
+        (
+            lambda: search(ds.select(1, 3) == None, **_SEARCH),  # noqa: E711
+            "TypeError: search() got None as value. Pass one tag, a pointer to one, a constant "
+            "or an expression.",
+        ),
+        (
+            lambda: search(ds.select(1, 3) == (ds[1] > 2), **_SEARCH),
+            "TypeError: search() got the condition DS1 > 2 as value. Pass one tag, a pointer to "
+            "one, a constant or an expression.",
+        ),
+        (
+            lambda: search(ds.select(1, 3) == ds.select(4, 6), **_SEARCH),
+            "TypeError: search() got the range DS4..DS6 of Int tags as value. Pass one tag, a "
+            "pointer to one, a constant or an expression.",
+        ),
+        (
+            lambda: search(c.select(1, 3) == 1, **_SEARCH),
+            "TypeError: search() got the range C1..C3 of Bool tags in the comparison. Pass a "
+            "range of Int, Dint, Real, Word or Char tags from .select().",
+        ),
+        (
+            lambda: math(ds.select(1, 2), c[3]),
+            "TypeError: math() got the range DS1..DS2 of Int tags as expression, and C3 holds a "
+            "bit. Pass a number, a tag, a pointer to one or an expression.",
+        ),
+    ],
+    ids=[
+        "text-order",
+        "text-order-with-pointers",
+        "empty-text",
+        "None",
+        "condition",
+        "range-value",
+        "bool-range",
+        "math-range-into-bool",
+    ],
+)
+def test_a_form_that_click_cannot_hold_is_refused(build, message) -> None:
+    assert _refusal(build) == message
+
+
+# Form 6: a Real into a Word.  Form 7: text anywhere in a math() formula.
+
+_REAL_INTO_WORD = "A Word holds no Real. Write the Math into an Int or Dint tag, then copy()"
+_TEXT = "A Math reads only numbers. Copy the text into a number tag first, with copy(..., "
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (
+            lambda: math(df[1], dh[2]),
+            f"TypeError: math() got the Real tag DF1 as expression, and DH2 is a Word tag. "
+            f"{_REAL_INTO_WORD} that tag into DH2.",
+        ),
+        (
+            lambda: math(ds[1] + df[2], yd[2]),
+            f"TypeError: math() got the Real tag DF2 inside the expression, and YD2 is a Word "
+            f"tag. {_REAL_INTO_WORD} that tag into YD2.",
+        ),
+        (
+            lambda: math(df.select(1, 3).sum(), dh[2]),
+            f"TypeError: math() got the range DF1..DF3 of Real tags inside the expression, and "
+            f"DH2 is a Word tag. {_REAL_INTO_WORD} that tag into DH2.",
+        ),
+        (
+            lambda: math(dh[1] * 1.5, dh[2]),
+            f"TypeError: math() got the constant 1.5 inside the expression, and DH2 is a Word "
+            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+        ),
+        (
+            lambda: math(sqrt(dh[1]), dh[2]),
+            f"TypeError: math() got the expression sqrt(DH1) as expression, and DH2 is a Word "
+            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+        ),
+        (
+            lambda: math(dh[1] ** 2, dh[2]),
+            f"TypeError: math() got the expression (DH1 ** 2) as expression, and DH2 is a Word "
+            f"tag. {_REAL_INTO_WORD} that tag into DH2.",
+        ),
+        (
+            lambda: math(txt[1], df[1]),
+            f"TypeError: math() got the Char tag TXT1 as expression. {_TEXT}convert=to_value).",
+        ),
+        (
+            lambda: math(ds[1] + txt[2], ds[3]),
+            f"TypeError: math() got the Char tag TXT2 inside the expression. "
+            f"{_TEXT}convert=to_value).",
+        ),
+        (
+            lambda: math(txt[ds[100]], ds[3]),
+            f"TypeError: math() got the Char pointer TXT[DS100] as expression. "
+            f"{_TEXT}convert=to_value).",
+        ),
+        (
+            lambda: math(txt.select(1, 2).sum(), df[3]),
+            f"TypeError: math() got the range TXT1..TXT2 of Char tags inside the expression. "
+            f"{_TEXT}convert=to_value).",
+        ),
+        (
+            lambda: math(txt[1] & 0xF, dh[3]),
+            f"TypeError: math() got the Char tag TXT1 inside the expression. "
+            f"{_TEXT}convert=to_value).",
+        ),
+        (
+            lambda: math("5", ds[3]),
+            "TypeError: math() got the text '5' as expression. A Math reads only numbers. Pass "
+            "a number in its place.",
+        ),
+    ],
+    ids=[
+        "real-tag",
+        "real-tag-in-formula",
+        "real-range-sum",
+        "fraction",
+        "function",
+        "power",
+        "char-tag",
+        "char-in-formula",
+        "char-pointer",
+        "char-range-sum",
+        "char-in-hex",
+        "text-constant",
+    ],
+)
+def test_a_math_that_click_cannot_hold_is_refused(build, message) -> None:
+    assert _refusal(build) == message
+
+
+@pytest.mark.parametrize("engine", _ENGINES)
+def test_a_math_into_a_word_with_a_whole_real_constant_runs_alike(engine, monkeypatch) -> None:
+    with Program(strict=False) as prog:
+        with rung():
+            copy(3, dh[1])
+            math(dh[1] * 5.0, dh[2])
+    assert _first_scan(prog, engine, (dh[2],), monkeypatch) == (15,)

@@ -244,9 +244,11 @@ def test_a_hex_math_constant_past_16_bits_is_refused_even_when_allowed(constant)
         pyrung_to_ladder(_program(write), TagMap(), allow=(Code.MATH_CONSTANT_OUT_OF_RANGE,))
 
 
-def test_a_hex_math_constant_with_a_fraction_is_reported():
+def test_a_hex_math_constant_with_a_fraction_is_refused_at_build():
     # math_hex.answers.json: CLICK refuses a fraction in a hex Math (OBJ-1001).
-    _refused(lambda: math(dh[1] + 1.5, dh[100]), Code.MATH_CONSTANT_KIND)
+    with Program(strict=False), rung(x[1]):
+        with pytest.raises(TypeError, match="A Word holds no Real"):
+            math(dh[1] + 1.5, dh[100])
 
 
 # --- A Fill of one register -------------------------------------------------------------

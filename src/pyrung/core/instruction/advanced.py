@@ -30,7 +30,10 @@ from .operands import (
     Span,
     TagArg,
     Value,
-    parse_value,
+    ValueOperand,
+    _is_range,
+    describe,
+    unwrap,
 )
 from .resolvers import _set_fault_address_error, reads_indexed_element
 from .utils import (
@@ -70,17 +73,56 @@ class _SearchRange(RangeOperand):
         """
         if self._accepts(value):
             return None
+        if _is_range(value):
+            # CLICK's Search refuses a range of bits.
+            return TypeError(self._message(call, f"{describe(value)} in the comparison", value))
         return TypeError(
             f"{call} comparison must use a .select() range, got {type(value).__name__}."
         )
+
+
+@dataclass(frozen=True)
+class _SearchValue(ValueOperand):
+    """The value that a search() compares each tag with.  CLICK takes no range there."""
+
+    def _fits(self, value: Any) -> bool:
+        return not _is_range(value) and super()._fits(value)
+
+    def wanted(self) -> str:
+        return "one tag, a pointer to one, a constant or an expression"
+
+    def refusal(self, call: str, arg: str, value: Any) -> Exception | None:
+        """Return the error that refuses *value*, or None if it fits."""
+        if self._accepts(value):
+            return None
+        if _is_range(unwrap(value)[0]):
+            return TypeError(self._message(call, f"{describe(value)} as {arg}", value))
+        return super().refusal(call, arg, value)
 
 
 _FOUND = TAG.of(TagType.BOOL, pointers=False, immediate=False, pointer_hint=_POINTER_HINT)
 _RESULT = TAG.of(
     TagType.INT, TagType.DINT, pointers=False, immediate=False, pointer_hint=_POINTER_HINT
 )
-_SEARCH_RANGE = _SearchRange(immediate=False)
+_SEARCH_RANGE = _SearchRange(
+    types=(TagType.INT, TagType.DINT, TagType.REAL, TagType.WORD, TagType.CHAR), immediate=False
+)
+_SEARCH_VALUE = _SearchValue()
 _BIT_RANGE = RANGE.of(TagType.BOOL, immediate=False)
+
+
+def _check_text_search(operator: str, value: Any) -> None:
+    """Raise the error that refuses a text search that CLICK's Search cannot hold.
+
+    A text search finds a run of characters.  It takes only ``==`` and ``!=``, and at
+    least one character.
+    """
+    if operator not in ("==", "!="):
+        raise ValueError(
+            f"search() got {operator} in a text search. A text search takes only == or !=."
+        )
+    if isinstance(value, str) and not value:
+        raise ValueError("search() got empty text as the value. Pass at least one character.")
 
 
 class SearchInstruction(OneShotMixin, Instruction):
@@ -157,9 +199,11 @@ class SearchInstruction(OneShotMixin, Instruction):
         self.search_range: Span = _SEARCH_RANGE.parse(
             "search()", "search_range", comparison.search_range
         )
-        # The builder does not check the value.  The scan raises for a value that it
-        # cannot compare.
-        self.value: Value | Span = parse_value(comparison.value)
+        value = _SEARCH_VALUE.parse("search()", "value", comparison.value)
+        assert not isinstance(value, (RangeArg, PointerRangeArg))
+        self.value: Value = value
+        if comparison.search_range.block.type is TagType.CHAR:
+            _check_text_search(comparison.operator, comparison.value)
 
         OneShotMixin.__init__(self, oneshot)
         self.condition = comparison.operator
@@ -238,9 +282,6 @@ class SearchInstruction(OneShotMixin, Instruction):
         match value:
             case TagArg() | PointerArg() | ExprArg() | ConstArg():
                 return _read(value, ctx)
-            case RangeArg(span=span) | PointerRangeArg(span=span):
-                # The search compares each cell with the range object itself.
-                return span
             case _:
                 assert_never(value)
 

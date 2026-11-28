@@ -1366,18 +1366,20 @@ class TestCalcInstruction:
 
     def test_math_of_one_range_gets_its_block_type_only_from_a_fixed_range(self):
         """A pointer range adds no type to the mode.  v0.18.1 does the same."""
-        from pyrung.core.instruction import CalcInstruction
+        from pyrung.core.instruction.calc import infer_calc_mode
+        from pyrung.core.instruction.operands import parse_value
 
         words = Block("W", TagType.WORD, 1, 10)
         ints = Block("I", TagType.INT, 1, 10)
         flag = Bool("Flag")
-        fixed = CalcInstruction(words.select(1, 2), flag)
-        pointed = CalcInstruction(words.select(ints[1], ints[2]), flag)
+        # math() refuses a range at build, so the test asks the inference directly.
+        fixed = infer_calc_mode(parse_value(words.select(1, 2)), flag)
+        pointed = infer_calc_mode(parse_value(words.select(ints[1], ints[2])), flag)
 
-        assert fixed.mode_inference.has_hex_family is True
-        assert fixed.mode_inference.mixed_families is True
-        assert pointed.mode_inference.has_hex_family is False
-        assert pointed.mode_inference.mixed_families is False
+        assert fixed.has_hex_family is True
+        assert fixed.mixed_families is True
+        assert pointed.has_hex_family is False
+        assert pointed.mixed_families is False
 
     def test_math_constructor_rejects_mode_keyword(self):
         from pyrung.core.instruction import CalcInstruction
@@ -1717,10 +1719,8 @@ class TestSearchInstruction:
         CH = Block("CH", TagType.CHAR, 1, 10)
         Found = Bool("Found")
         Result = Int("Result")
-        instr = SearchInstruction(CH.select(1, 4) > "ADC", result=Result, found=Found)
-
-        with pytest.raises(ValueError, match="Text search only supports"):
-            execute(instr, SystemState().with_tags({"CH1": "A", "CH2": "B", "CH3": "C"}))
+        with pytest.raises(ValueError, match="A text search takes only == or !="):
+            SearchInstruction(CH.select(1, 4) > "ADC", result=Result, found=Found)
 
     def test_search_text_empty_value_rejected(self):
         from pyrung.core.instruction import SearchInstruction
@@ -1728,10 +1728,8 @@ class TestSearchInstruction:
         CH = Block("CH", TagType.CHAR, 1, 10)
         Found = Bool("Found")
         Result = Int("Result")
-        instr = SearchInstruction(CH.select(1, 4) == "", result=Result, found=Found)
-
-        with pytest.raises(ValueError, match="cannot be empty"):
-            execute(instr, SystemState().with_tags({"CH1": "A", "CH2": "B"}))
+        with pytest.raises(ValueError, match="Pass at least one character"):
+            SearchInstruction(CH.select(1, 4) == "", result=Result, found=Found)
 
     def test_search_empty_resolved_range_is_miss(self):
         from pyrung.core.instruction import SearchInstruction

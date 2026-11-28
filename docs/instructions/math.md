@@ -14,6 +14,10 @@ The expression comes first and the destination second, as in every pyrung instru
 
 `math()` refuses a TXT as the destination. A TXT holds only text. Write into a number tag, then `copy()` that tag into the TXT. The copy writes the number's text.
 
+`math()` also refuses a TXT, or text, anywhere in the formula. CLICK's Math reads only numbers. Copy the text into a number tag first, with `copy(Txt[1], DS[1], convert=to_value)`.
+
+A `math()` into a `Word` refuses a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as `1.5`, a function such as `sqrt()`, or `**`. Write into an `Int` or a `Dint`, then `copy()` that tag into the `Word`.
+
 ## CLICK's order of operations
 
 ```python

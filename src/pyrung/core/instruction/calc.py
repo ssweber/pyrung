@@ -39,6 +39,7 @@ from .operands import (
     TAG,
     ConstArg,
     ExprArg,
+    MathFormula,
     NumberInto,
     PointerArg,
     PointerRangeArg,
@@ -498,6 +499,7 @@ class CalcInstruction(OneShotMixin, Instruction):
     _operand_rules = (
         NumberInto(value="source_expression", dest="dest", text=True),
         TextInto(dest="dest", writes="number"),
+        MathFormula(value="source_expression", dest="dest"),
     )
     _call_operands = (("expression", "source_expression"), ("dest", "dest"))
 
