@@ -18,8 +18,9 @@ from pyclickplc.modbus import plc_to_modbus
 from pyclickplc.server import MemoryDataProvider, _answer, _ClickDeviceContext
 
 from pyrung.circuitpy.codegen._helpers import holds_char_source, txt_byte_source, txt_char_source
-from pyrung.click import ClickBlocks, ClickDataProvider, TagMap
+from pyrung.click import ClickBlocks, ClickDataProvider, TagMap, ladder_to_pyrung_project
 from pyrung.click.ladder import pyrung_to_ladder
+from pyrung.click.ladder.types import LadderBundle, LadderExportError
 from pyrung.click.validation import CLK_TXT_INITIAL_VALUE
 from pyrung.click.validation.initial_values import _click_loaded_initial_value
 from pyrung.core import (
@@ -208,7 +209,16 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
         with rung(tag == "A"):
             out(Bool("Hello"))
     report = TagMap({tag: ClickBlocks().txt[1]}, include_system=False).validate(logic)
-    return tag, [f for f in report.hints if f.code == CLK_TXT_INITIAL_VALUE]
+    found = [*report.errors, *report.warnings, *report.hints]
+    return tag, [f for f in found if f.code == CLK_TXT_INITIAL_VALUE]
+
+
+def _line_break_message(default: str) -> str:
+    return (
+        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). CLICK's "
+        "nickname import refuses the whole row for TXT1, with its nickname and comment. Leave "
+        f"the default blank, and copy {default!r} into TXT1 on the first scan."
+    )
 
 
 @pytest.mark.parametrize(
@@ -216,25 +226,34 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
     [
         ("€", "A CLICK loads it as another character. A CLICK starts TXT1 with the byte ACh."),
         ("\x07", "A CLICK loads it as another character. A CLICK starts TXT1 blank."),
-        (
-            "\n",
-            "CLICK's nickname import refuses the row for TXT1, so CLICK gets no nickname, "
-            "comment or initial value for it.",
-        ),
+        ("\n", None),
+        ("\r", None),
     ],
-    ids=["euro", "bell", "line-feed"],
+    ids=["euro", "bell", "line-feed", "carriage-return"],
 )
 def test_an_initial_value_that_a_click_loads_differently_gets_a_finding(
-    default: str, loads: str, monkeypatch: pytest.MonkeyPatch
+    default: str, loads: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A line break is an error, because CLICK's import drops its row.  The rest are hints.
+
+    The simulation starts the TXT with the default either way.
+    """
     tag, findings = _txt_initial_value_findings(default)
-    assert [f.message for f in findings] == [
-        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {loads}"
-    ]
-    assert findings[0].suggestion == (
-        f"Leave the default blank, and store {default!r} with copy() in a rung on "
-        "system.sys.first_scan."
-    )
+    if loads is None:
+        assert [(f.severity, f.message, f.suggestion) for f in findings] == [
+            ("error", _line_break_message(default), None)
+        ]
+    else:
+        assert [(f.severity, f.message) for f in findings] == [
+            (
+                "hint",
+                f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {loads}",
+            )
+        ]
+        assert findings[0].suggestion == (
+            f"Leave the default blank, and store {default!r} with copy() in a rung on "
+            "system.sys.first_scan."
+        )
     with Program(strict=False) as program:
         with rung():
             out(Bool("Run"))
@@ -349,3 +368,52 @@ def test_the_ladder_export_warns_about_the_initial_value() -> None:
             out(blocks.y[1])
     with pytest.warns(UserWarning, match=r"\[CLK_TXT_INITIAL_VALUE\] warning"):
         pyrung_to_ladder(logic, TagMap({tag: blocks.txt[1]}, include_system=False))
+
+
+@pytest.mark.parametrize("allow", [(), (CLK_TXT_INITIAL_VALUE,)], ids=["plain", "allowed"])
+def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, ...]) -> None:
+    blocks = ClickBlocks()
+    tag = Char("Greeting", default="\n")
+    with Program() as logic:
+        with rung(tag == "A"):
+            out(blocks.y[1])
+    mapping = TagMap({tag: blocks.txt[1]}, include_system=False)
+    with pytest.raises(LadderExportError) as refused:
+        pyrung_to_ladder(logic, mapping, allow=allow)
+    assert _line_break_message("\n") in str(refused.value)
+
+
+def test_a_nickname_file_refuses_a_line_break_initial_value(tmp_path: Path) -> None:
+    tag = Char("Greeting", default="\r")
+    path = tmp_path / "nicknames.csv"
+    with pytest.raises(ValueError) as refused:
+        TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    assert (
+        str(refused.value)
+        == f"[CLK_TXT_INITIAL_VALUE] error\n  {_line_break_message(chr(13))}\n --> tag_map"
+    )
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("output", [False, True], ids=["text", "files"])
+def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, output: bool) -> None:
+    """A CLICK never exports such a file.  A hand-edited one is refused before any file is written."""
+    nicknames = tmp_path / "nicknames.csv"
+    nicknames.write_bytes(
+        b"Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\r\n"
+        b'TXT1,TEXT,"Greeting","\n",Yes,""\r\n'
+    )
+    bundle = LadderBundle(
+        main_rows=(
+            ("marker", *[f"c{i}" for i in range(31)], "AF"),
+            ("R", 'TXT1=="A"', *["-"] * 30, "out(Y001)"),
+        ),
+        subroutine_rows=(),
+    )
+    out_dir = tmp_path / "out"
+    with pytest.raises(ValueError) as refused:
+        ladder_to_pyrung_project(
+            bundle, nickname_csv=nicknames, output_dir=out_dir if output else None
+        )
+    assert _line_break_message("\n") in str(refused.value)
+    assert not out_dir.exists()

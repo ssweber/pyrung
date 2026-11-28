@@ -16,6 +16,7 @@
 ### What's new
 
 - CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
+- A TXT initial value of a line feed or a carriage return is now an error, because CLICK's nickname import drops its whole row. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse it.
 
 ### Behaviour changes
 

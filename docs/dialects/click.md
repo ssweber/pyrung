@@ -101,8 +101,8 @@ A TXT holds one byte. pyrung shows each byte as its Windows-1252 character, so a
 A CLICK loads some TXT initial values as a different byte. Validation reports each one as `CLK_TXT_INITIAL_VALUE`:
 
 - `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`.
-- A control character other than tab loads as a blank.
-- CLICK's import refuses a line feed or a carriage return.
+- A character below 20h other than tab loads as a blank.
+- CLICK's import drops the whole row of a line feed or a carriage return. Validation reports it as an error, and the export and `to_nickname_file()` refuse it.
 
 pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
 
