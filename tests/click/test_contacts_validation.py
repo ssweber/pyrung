@@ -82,15 +82,17 @@ def _marked(finding) -> tuple[str, str]:
 
 
 def test_a_refused_compare_prints_the_rung_with_a_caret_under_the_compare():
-    (finding,) = _findings(_in_rung(lambda: txt[1] > txt[2]))
-    assert finding.code == Code.TEXT_ORDER_COMPARE
-    assert _marked(finding) == ("with rung(X001, TXT1 > TXT2):", "TXT1 > TXT2")
-    assert finding.display.frames[0].caret_label == "'>' is not offered when Data A is text (TXT1)"
+    (finding,) = _findings(_in_rung(lambda: ds[1] > dh[1]))
+    assert finding.code == Code.COMPARE_MIXED_TYPES
+    assert _marked(finding) == ("with rung(X001, DS1 > DH1):", "DS1 > DH1")
+    assert finding.display.frames[0].caret_label == (
+        "DS1 (numeric) and DH1 (hex) are not in one compare group"
+    )
     assert finding.location == "main.rung[1].condition[1]"
-    assert finding.message.startswith("CLICK refuses TXT1 > TXT2 at main.rung[1].condition[1].")
+    assert finding.message.startswith("CLICK refuses DS1 > DH1 at main.rung[1].condition[1].")
     assert finding.display.hint == (
-        "A text compare takes == or !=. Compare text with == or !=, or copy the characters "
-        "into Int tags (convert=to_ascii) and compare those."
+        "hex, numeric and text operands do not mix. Copy the Word into a DS tag first and "
+        "compare that, or compare it with a DH tag or a constant. CLICK's error is OBJ-007."
     )
     assert finding.message.isascii() and finding.display.hint.isascii()
 
@@ -119,11 +121,11 @@ def test_the_hint_names_clicks_error():
 
 def test_a_compare_in_an_or_marks_that_compare():
     def body():
-        with rung(x[1], Or(x[2], txt[1] <= txt[2])):
+        with rung(x[1], Or(x[2], ds[1] <= dh[1])):
             out(y[1])
 
     (finding,) = _findings(body)
-    assert _marked(finding) == ("with rung(X001, Or(X002, TXT1 <= TXT2)):", "TXT1 <= TXT2")
+    assert _marked(finding) == ("with rung(X001, Or(X002, DS1 <= DH1)):", "DS1 <= DH1")
     assert finding.location == "main.rung[1].condition[1].conditions[1]"
 
 
@@ -131,23 +133,23 @@ def test_a_compare_in_a_branch_prints_the_branch():
     def body():
         with rung(x[1]):
             out(y[1])
-            with branch(ds[1] < txt[1]):
+            with branch(ds[1] == txt[1]):
                 out(y[2])
 
     (finding,) = _findings(body)
     assert finding.code == Code.COMPARE_MIXED_TYPES
-    assert _marked(finding) == ("with branch(DS1 < TXT1):", "DS1 < TXT1")
+    assert _marked(finding) == ("with branch(DS1 == TXT1):", "DS1 == TXT1")
     assert finding.display.frames[0].location == "Main:R1.0"
 
 
 def test_a_compare_in_a_pin_prints_the_instruction():
     def body():
         with rung(x[1]):
-            count_up(_COUNTER, preset=5).reset(txt[1] > txt[2])
+            count_up(_COUNTER, preset=5).reset(ds[1] > dh[1])
 
     (finding,) = _findings(body)
-    assert finding.code == Code.TEXT_ORDER_COMPARE
-    assert _marked(finding) == ("count_up(Cn, preset=5).reset(TXT1 > TXT2)", "TXT1 > TXT2")
+    assert finding.code == Code.COMPARE_MIXED_TYPES
+    assert _marked(finding) == ("count_up(Cn, preset=5).reset(DS1 > DH1)", "DS1 > DH1")
     assert finding.location == (
         "main.rung[1].instruction[0](CountUpInstruction).instruction.reset_condition"
     )
@@ -169,11 +171,11 @@ def test_a_compare_in_a_loop_body_prints_the_body_rung():
     def body():
         with rung(x[1]):
             with forloop(2):
-                with rung(txt[1] >= txt[2]):
+                with rung(ds[1] >= dh[1]):
                     out(y[1])
 
     (finding,) = _findings(body)
-    assert _marked(finding) == ("with rung(TXT1 >= TXT2):", "TXT1 >= TXT2")
+    assert _marked(finding) == ("with rung(DS1 >= DH1):", "DS1 >= DH1")
     assert finding.location == "main.rung[1].body_rung[0].condition[0]"
 
 
@@ -257,11 +259,11 @@ def test_an_immediate_edge_keeps_pyrungs_finding_alone():
 
 
 def test_the_export_refuses_a_refused_contact_until_it_is_allowed():
-    prog = _program(_in_rung(lambda: txt[1] > txt[2]))
+    prog = _program(_in_rung(lambda: ds[1] > dh[1]))
     tag_map = TagMap(_MAPS, include_system=False)
-    with pytest.raises(LadderExportError, match=Code.TEXT_ORDER_COMPARE):
+    with pytest.raises(LadderExportError, match=Code.COMPARE_MIXED_TYPES):
         pyrung_to_ladder(prog, tag_map)
-    assert pyrung_to_ladder(prog, tag_map, allow=(Code.TEXT_ORDER_COMPARE,)).main_rows
+    assert pyrung_to_ladder(prog, tag_map, allow=(Code.COMPARE_MIXED_TYPES,)).main_rows
 
 
 @pytest.mark.parametrize(
@@ -273,7 +275,7 @@ def test_the_export_refuses_a_refused_contact_until_it_is_allowed():
     ],
 )
 def test_allow_names_the_code_that_replaces_an_old_one(code, replacement):
-    prog = _program(_in_rung(lambda: txt[1] > txt[2]))
+    prog = _program(_in_rung(lambda: ds[1] > dh[1]))
     with pytest.raises(ValueError, match=f"no longer reports {code}. Pass {replacement}"):
         pyrung_to_ladder(prog, TagMap(_MAPS, include_system=False), allow=(code,))
 

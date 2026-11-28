@@ -46,22 +46,10 @@ def test_char_equality_exports_as_a_contact(op, literal):
 
 @pytest.mark.parametrize("op", ["<", "<=", ">", ">="])
 @pytest.mark.parametrize("literal", [False, True])
-def test_char_order_compare_is_a_finding_and_refused_on_export(op, literal):
-    a, b, hit = Char("A"), Char("B"), Bool("Hit")
-    with Program(strict=False) as prog:
-        with rung(_OPS[op](a, "T" if literal else b)):
-            out(hit)
-    mapping = TagMap({a: txt[1], b: txt[2], hit: c[1]}, include_system=False)
-
-    report = validate_click_program(prog, mapping, mode="strict")
-    found = [f for f in report.errors if f.code == "text-order-compare"]
-    assert len(found) == 1
-    assert found[0].message.isascii() and found[0].suggestion.isascii()
-    assert f"'{op}'" in found[0].message
-
-    with pytest.raises(LadderExportError, match="text-order-compare"):
-        pyrung_to_ladder(prog, mapping)
-    assert pyrung_to_ladder(prog, mapping, allow=("text-order-compare",)).main_rows
+def test_char_order_compare_is_refused_when_built(op, literal):
+    # A CLICK compares text only with == or !=, so the program never reaches the export.
+    with pytest.raises(ValueError, match=r"A CLICK compares text only with == or !=\."):
+        _program(op, "T" if literal else Char("B"))
 
 
 def test_numeric_order_compare_is_not_flagged():

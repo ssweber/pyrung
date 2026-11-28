@@ -32,10 +32,6 @@ _FIELD_ARGUMENTS: dict[str, int | str] = {
 
 _ADVICE: dict[str, str] = {
     "immediate-contact-not-x": "Map it to an X input, or use a plain contact.",
-    "text-order-compare": (
-        "Compare text with == or !=, or copy the characters into Int tags "
-        "(convert=to_ascii) and compare those."
-    ),
 }
 _HEX_MIX_ADVICE = (
     "Copy the Word into a DS tag first and compare that, or compare it with a DH tag or a constant."

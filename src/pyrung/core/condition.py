@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pyrung.core.storage import text_refusal
+from pyrung.core.tag import TagType
 
 if TYPE_CHECKING:
     from pyrung.core.context import ConditionView, ScanContext
@@ -101,11 +102,28 @@ class Condition(ABC):
             return f"<{type(self).__name__}>"
 
 
-def refuse_char_text(left: Any, value: Any) -> None:
-    """Raise ``ValueError`` when *left* holds text and *value* is text that no Char holds.
+def _is_char(value: Any) -> bool:
+    """Return True if *value* is a Char tag or a pointer into a Char block."""
+    return getattr(getattr(value, "block", value), "type", None) is TagType.CHAR
 
-    No Char holds such text, so the program is refused when it is built.
+
+def refuse_char_text(left: Any, value: Any, *, orders: bool = False) -> None:
+    """Raise ``ValueError`` when a compare of *left* with *value* is one that no Char can take.
+
+    A Char takes no order compare (*orders*), because a CLICK compares text only with ==
+    or !=.  No Char holds text outside the table.  Each one refuses the program when it
+    is built.
     """
+    if orders and (isinstance(value, str) or _is_char(left) or _is_char(value)):
+        from pyrung.core.instruction.operands import describe
+
+        side = left if _is_char(left) else value
+        named = f"the text {side!r}" if isinstance(side, str) else describe(side)
+        raise ValueError(
+            f"An order compare (<, <=, > or >=) got {named}. A CLICK compares text only "
+            "with == or !=. To order characters, copy each one into an Int tag with "
+            "convert=to_ascii and compare the Int tags."
+        )
     if not isinstance(value, str):
         return
     # Imported here because operands imports this module.
@@ -121,8 +139,11 @@ def refuse_char_text(left: Any, value: Any) -> None:
 class _Compare(Condition):
     """A compare of a tag with a value, which may be a tag, a pointer or an expression."""
 
+    #: True for <, <=, > and >=.
+    _orders = False
+
     def __init__(self, tag: Tag, value: Any):
-        refuse_char_text(tag, value)
+        refuse_char_text(tag, value, orders=self._orders)
         self.tag = tag
         self.value = value
         self._value_kind = _classify_value(value)
@@ -131,10 +152,13 @@ class _Compare(Condition):
 class _IndirectCompare(Condition):
     """A compare of a pointer, ``block[index]``, with a value."""
 
+    #: True for <, <=, > and >=.
+    _orders = False
+
     def __init__(self, indirect_ref: IndirectRef | IndirectExprRef, value: Any):
         from pyrung.core.tag import Tag
 
-        refuse_char_text(indirect_ref, value)
+        refuse_char_text(indirect_ref, value, orders=self._orders)
         self.indirect_ref = indirect_ref
         self.value = value
         self._value_is_tag = isinstance(value, Tag)
@@ -208,6 +232,8 @@ def _resolve_classified(value: Any, kind: int, ctx: ScanContext | ConditionView)
 class CompareLt(_Compare):
     """Less-than comparison: tag < value."""
 
+    _orders = True
+
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = ctx.get_tag(self.tag.name, self.tag.default)
         other_value = _resolve_classified(self.value, self._value_kind, ctx)
@@ -216,6 +242,8 @@ class CompareLt(_Compare):
 
 class CompareLe(_Compare):
     """Less-than-or-equal comparison: tag <= value."""
+
+    _orders = True
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = ctx.get_tag(self.tag.name, self.tag.default)
@@ -226,6 +254,8 @@ class CompareLe(_Compare):
 class CompareGt(_Compare):
     """Greater-than comparison: tag > value."""
 
+    _orders = True
+
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = ctx.get_tag(self.tag.name, self.tag.default)
         other_value = _resolve_classified(self.value, self._value_kind, ctx)
@@ -234,6 +264,8 @@ class CompareGt(_Compare):
 
 class CompareGe(_Compare):
     """Greater-than-or-equal comparison: tag >= value."""
+
+    _orders = True
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = ctx.get_tag(self.tag.name, self.tag.default)
@@ -370,6 +402,8 @@ class IndirectCompareNe(_IndirectCompare):
 class IndirectCompareLt(_IndirectCompare):
     """Less-than comparison: ``block[index] < value``."""
 
+    _orders = True
+
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = self.indirect_ref.read_ctx(ctx)
         return tag_value < _resolve_value(self.value, ctx)
@@ -377,6 +411,8 @@ class IndirectCompareLt(_IndirectCompare):
 
 class IndirectCompareLe(_IndirectCompare):
     """Less-than-or-equal comparison: ``block[index] <= value``."""
+
+    _orders = True
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = self.indirect_ref.read_ctx(ctx)
@@ -386,6 +422,8 @@ class IndirectCompareLe(_IndirectCompare):
 class IndirectCompareGt(_IndirectCompare):
     """Greater-than comparison: ``block[index] > value``."""
 
+    _orders = True
+
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = self.indirect_ref.read_ctx(ctx)
         return tag_value > _resolve_value(self.value, ctx)
@@ -393,6 +431,8 @@ class IndirectCompareGt(_IndirectCompare):
 
 class IndirectCompareGe(_IndirectCompare):
     """Greater-than-or-equal comparison: ``block[index] >= value``."""
+
+    _orders = True
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> bool:
         tag_value = self.indirect_ref.read_ctx(ctx)

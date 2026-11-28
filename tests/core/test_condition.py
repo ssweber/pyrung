@@ -3,6 +3,8 @@
 Conditions are pure functions that evaluate against SystemState.
 """
 
+import pytest
+
 from pyrung.core import Bool, Int, SystemState
 from tests.conftest import evaluate_condition
 
@@ -669,3 +671,40 @@ class TestRepr:
         assert repr(first) == repr(second)
         assert first is not second
         assert hash(first) != hash(second)
+
+
+_ORDER_REFUSED = (
+    "A CLICK compares text only with == or !=. To order characters, copy each one into an "
+    "Int tag with convert=to_ascii and compare the Int tags."
+)
+
+
+@pytest.mark.parametrize(
+    ("form", "named"),
+    [
+        (lambda b: b.txt[1] < b.txt[2], "the Char tag TXT1"),
+        (lambda b: b.txt[1] >= "A", "the Char tag TXT1"),
+        (lambda b: "A" < b.txt[1], "the Char tag TXT1"),
+        (lambda b: b.ds[1] <= b.txt[1], "the Char tag TXT1"),
+        (lambda b: b.ds[1] > "A", "the text 'A'"),
+        (lambda b: b.txt[b.ds[1]] > "A", "the Char pointer TXT[DS1]"),
+        (lambda b: b.ds[1] < b.txt[b.ds[2]], "the Char pointer TXT[DS2]"),
+    ],
+    ids=["tags", "literal", "reflected", "int-left", "text-right", "pointer", "int-pointer"],
+)
+def test_an_order_compare_of_text_is_refused(form, named):
+    from pyrung.click import ClickBlocks
+
+    with pytest.raises(ValueError) as refused:
+        form(ClickBlocks())
+    assert str(refused.value) == (
+        f"An order compare (<, <=, > or >=) got {named}. {_ORDER_REFUSED}"
+    )
+
+
+def test_an_equality_compare_of_text_and_an_order_compare_of_numbers_build():
+    from pyrung.click import ClickBlocks
+
+    b = ClickBlocks()
+    for condition in (b.txt[1] == "A", b.txt[b.ds[1]] != b.txt[2], b.ds[1] < b.ds[2]):
+        assert condition is not None
