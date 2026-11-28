@@ -15,6 +15,8 @@ Measured:
   ``1 + (legs without a contact of their own)`` on top of its instructions.
 - Pin rows (``.reset()``, ``.down()``, ``.clock()``) cost their contacts.
 - Main with its END is 3; each subroutine with its closing RET is 4.
+- A conditional END in main is 1. A project with two of them read 46 steps on a
+  CLICK, which is what the estimate gives.
 - For and Next rungs together are 5 with no contacts (``for`` 2, ``next`` 1,
   a rail each); ``break`` and ``continue`` are 1.
 
@@ -74,6 +76,7 @@ INSTRUCTION_COSTS: dict[str, int] = {
     "shift": 2,
     "call": 1,
     "return": 1,
+    "end": 1,
     "for": 2,
     "next": 1,
     "break": 1,
