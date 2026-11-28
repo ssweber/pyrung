@@ -1728,7 +1728,7 @@ class TestSearchInstruction:
         CH = Block("CH", TagType.CHAR, 1, 10)
         Found = Bool("Found")
         Result = Int("Result")
-        with pytest.raises(ValueError, match="Pass at least one character"):
+        with pytest.raises(ValueError, match="A text search takes at least one character"):
             SearchInstruction(CH.select(1, 4) == "", result=Result, found=Found)
 
     def test_search_empty_resolved_range_is_miss(self):

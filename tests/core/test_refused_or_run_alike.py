@@ -36,6 +36,7 @@ from pyrung.circuitpy import P1AM, generate_circuitpy
 from pyrung.circuitpy.codegen import compile_kernel
 from pyrung.click import ClickBlocks
 from pyrung.core import CompiledPLC, Tag
+from pyrung.core.expression import LiteralExpr
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.core.kernel_step import step_compiled_kernel
 
@@ -266,7 +267,18 @@ _SEARCH = {"result": ds[60], "found": c[101]}
         ),
         (
             lambda: search(txt.select(1, 3) == "", **_SEARCH),
-            "ValueError: search() got empty text as the value. Pass at least one character.",
+            "ValueError: search() got empty text as the value. A text search takes at least "
+            'one character. Pass "\\x00" to find a blank character.',
+        ),
+        (
+            lambda: search(txt.select(1, 3) == LiteralExpr(""), **_SEARCH),
+            "TypeError: search() got the expression '' as value in a text search. Pass text, "
+            "a Char tag or a pointer to one.",
+        ),
+        (
+            lambda: search(txt.select(1, 3) != txt[1] + txt[2], **_SEARCH),
+            "TypeError: search() got the expression (TXT1 + TXT2) as value in a text search. "
+            "Pass text, a Char tag or a pointer to one.",
         ),
         (
             lambda: search(ds.select(1, 3) == None, **_SEARCH),  # noqa: E711
@@ -298,6 +310,8 @@ _SEARCH = {"result": ds[60], "found": c[101]}
         "text-order",
         "text-order-with-pointers",
         "empty-text",
+        "expression-text",
+        "expression-of-char-tags",
         "None",
         "condition",
         "range-value",

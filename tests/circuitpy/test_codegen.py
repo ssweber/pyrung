@@ -810,7 +810,6 @@ class TestInstructionCoverage:
         assert "_search_1_rng_1_indices = range(0, 10)" in source_code
         assert "_search_1_rng_1_addrs = range(1, 11)" in source_code
         assert "_shift_1_rng_1_indices = range(0, 8)" in source_code
-        assert "\"Text search only supports '==' and '!=' conditions\"" not in source_code
         assert '"shift bit_range resolved to an empty range"' not in source_code
         assert '"pack_bits destination width is 16 bits but block has' not in source_code
         assert '"pack_words requires exactly 2 source tags; got' not in source_code

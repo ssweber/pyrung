@@ -111,18 +111,27 @@ _SEARCH_VALUE = _SearchValue()
 _BIT_RANGE = RANGE.of(TagType.BOOL, immediate=False)
 
 
-def _check_text_search(operator: str, value: Any) -> None:
+def _check_text_search(operator: str, value: Value, written: Any) -> None:
     """Raise the error that refuses a text search that CLICK's Search cannot hold.
 
-    A text search finds a run of characters.  It takes only ``==`` and ``!=``, and at
-    least one character.
+    A text search finds a run of characters.  It takes only ``==`` and ``!=``.  Its
+    value is text of at least one character, a Char tag or a pointer to one.  So the
+    value is never empty at the scan, because a blank Char tag reads as NUL.
     """
     if operator not in ("==", "!="):
         raise ValueError(
             f"search() got {operator} in a text search. A text search takes only == or !=."
         )
-    if isinstance(value, str) and not value:
-        raise ValueError("search() got empty text as the value. Pass at least one character.")
+    if isinstance(value, ExprArg):
+        raise TypeError(
+            f"search() got {describe(written)} as value in a text search. Pass text, a Char "
+            "tag or a pointer to one."
+        )
+    if isinstance(value, ConstArg) and value.value == "":
+        raise ValueError(
+            "search() got empty text as the value. A text search takes at least one character. "
+            'Pass "\\x00" to find a blank character.'
+        )
 
 
 class SearchInstruction(OneShotMixin, Instruction):
@@ -203,7 +212,7 @@ class SearchInstruction(OneShotMixin, Instruction):
         assert not isinstance(value, (RangeArg, PointerRangeArg))
         self.value: Value = value
         if comparison.search_range.block.type is TagType.CHAR:
-            _check_text_search(comparison.operator, comparison.value)
+            _check_text_search(comparison.operator, value, comparison.value)
 
         OneShotMixin.__init__(self, oneshot)
         self.condition = comparison.operator
@@ -342,13 +351,7 @@ class SearchInstruction(OneShotMixin, Instruction):
     def _search_text(
         self, tags: list[Tag], addresses: list[int], cursor_index: int, rhs: Any, ctx: ScanContext
     ) -> int | None:
-        if self.condition not in {"==", "!="}:
-            raise ValueError("Text search only supports '==' and '!=' conditions")
-
         rhs_text = str(rhs)
-        if rhs_text == "":
-            raise ValueError("Text search value cannot be empty")
-
         window_len = len(rhs_text)
         if window_len > len(tags):
             return None

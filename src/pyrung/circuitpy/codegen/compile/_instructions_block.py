@@ -68,7 +68,6 @@ from ._primitives import (
     _number_text_lines,
     _range_item_read_expr,
     _range_item_write_expr,
-    _refuse,
 )
 
 
@@ -279,9 +278,6 @@ def _compile_search_instruction(
             value_expr = _compile_value(expr, ctx)
         case ConstArg(value=constant):
             value_expr = _compile_value(constant, ctx)
-        case RangeArg(span=span) | PointerRangeArg(span=span):
-            # _compile_value() refuses a range.
-            value_expr = _compile_value(span, ctx)
         case _:
             assert_never(value)
     # The text that the search looks for, when the author wrote it as a constant.
@@ -292,8 +288,6 @@ def _compile_search_instruction(
     miss_body = [f"{result_write} = -1", f"{found_write} = False"]
 
     text_path = range_type == "CHAR"
-    if text_path and instr.condition not in {"==", "!="}:
-        _refuse(ctx, ValueError, "Text search only supports '==' and '!=' conditions")
 
     cursor_body: list[str] = []
     if instr.continuous:
@@ -344,8 +338,6 @@ def _compile_search_instruction(
     )
 
     if text_path:
-        if text == "":
-            _refuse(ctx, ValueError, "Text search value cannot be empty")
         fixed_window_len = len(text) if text is not None else None
         len_expr = str(static_len) if static_len is not None else f"len({range_indices})"
         match_lines = [
@@ -373,8 +365,6 @@ def _compile_search_instruction(
         if fixed_window_len is None:
             enabled_body.extend(
                 [
-                    '    if _rhs == "":',
-                    '        raise ValueError("Text search value cannot be empty")',
                     "    _window_len = len(_rhs)",
                     f"    if _window_len > {len_expr}:",
                     *[f"        {line}" for line in miss_body],
