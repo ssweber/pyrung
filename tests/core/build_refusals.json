@@ -684,6 +684,7 @@
  "forloop()-count-expression with a condition in it": "TypeError: forloop() got the condition DS2 > 1 inside the count. Pass a number, a tag or an expression in its place.",
  "forloop()-count-condition": "TypeError: forloop() got the condition DS1 > 5 as count. Pass a whole number, a tag, a pointer to one or an expression.",
  "forloop()-count-structure": "TypeError: forloop() got the structure Timer[1] as count. Pass a whole number, a tag, a pointer to one or an expression.",
+ "forloop()-count-Word tag in immediate()": "TypeError: forloop() got the Word tag YD1 in immediate() as count. Pass a whole number, a tag, a pointer to one or an expression, without immediate().",
  "forloop()-count-Bool range": "TypeError: forloop() got the range C1..C2 of Bool tags as count. Pass a whole number, a tag, a pointer to one or an expression.",
  "forloop()-count-Int range": "TypeError: forloop() got the range DS1..DS2 of Int tags as count. Pass a whole number, a tag, a pointer to one or an expression.",
  "forloop()-count-Dint range": "TypeError: forloop() got the range DD1..DD2 of Dint tags as count. Pass a whole number, a tag, a pointer to one or an expression.",

@@ -250,11 +250,12 @@ VARIANTS: list[tuple[type[Instruction], Builder]] = [
 ]
 
 # Operands that the parse refuses because CLICK refuses them, though pyrung could write
-# a result with them.  CLICK's For refuses a count with a decimal point.  CLICK's Math,
-# Out and Set refuse a TXT.
+# a result with them.  CLICK's For refuses a count with a decimal point, and it has no
+# immediate count.  CLICK's Math, Out and Set refuse a TXT.
 REFUSED_AS_ON_CLICK = {
     (ForLoopInstruction, "count", "real constant"),
     (ForLoopInstruction, "count", "whole real constant"),
+    (ForLoopInstruction, "count", "Word tag in immediate()"),
     *(
         (cls, arg, kind)
         for cls, arg in (

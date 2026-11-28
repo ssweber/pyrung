@@ -393,7 +393,7 @@ def _loop_count_conditions(loop: Any) -> tuple[tuple[Condition, ...], bool]:
     match count:
         case ConstArg(value=int()):
             return ((), True)
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             type_name = tag.type.name
             exact = type_name in _EXACT_COUNT_TYPES or (
                 type_name == "DINT" and _dint_count_is_small(tag)
@@ -403,8 +403,8 @@ def _loop_count_conditions(loop: Any) -> tuple[tuple[Condition, ...], bool]:
             block_type = getattr(ref.block, "type", None)
             exact = block_type is not None and block_type.name in _EXACT_COUNT_TYPES
             return (IndirectCompareNe(cast(Any, ref), 0),), exact
-        case TagArg() | ConstArg() | ExprArg():
-            # An expression count and an immediate() count get no condition.
+        case ConstArg() | ExprArg():
+            # An expression count gets no condition.
             return (), False
         case _:
             assert_never(count)
