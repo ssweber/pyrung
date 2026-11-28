@@ -104,7 +104,7 @@ A CLICK loads some TXT initial values as a different byte. Validation reports ea
 - A control character other than tab loads as a blank.
 - CLICK's import refuses a line feed or a carriage return.
 
-To start a TXT with one of these characters, `copy()` it on the first scan.
+pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
 
 ## Type aliases
 

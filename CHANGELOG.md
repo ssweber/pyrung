@@ -15,7 +15,7 @@
 
 ### What's new
 
-- CLICK validation reports a TXT initial value that a CLICK loads as another character, such as `€`, as `CLK_TXT_INITIAL_VALUE`. The ladder export warns about it.
+- CLICK validation now reports `CLK_TXT_INITIAL_VALUE` for each TXT initial value that a CLICK loads as another character, such as `€`. The ladder export warns about it.
 
 ### Behaviour changes
 
@@ -24,7 +24,9 @@
 
 ### Fixes
 
-- A TXT now holds the 27 characters such as `€` that a CLICK stores (0.19.0 refused them). `copy("€", ...)` stores 80h, as a CLICK does, and `to_ascii` reads 128. Modbus, `send()`, `receive()` and the generated CircuitPython code move the same byte.
+- A TXT now holds the 27 characters such as `€` that a CLICK stores (0.19.0 refused them). `copy("€", ...)` stores 80h, as a CLICK does, and `to_ascii` reads 128. Modbus, `send()`, `receive()` and the generated CircuitPython code store and send the same byte.
+- `ladder_to_pyrung()` again imports a project whose TXT initial value is one of these 27 characters (0.19.0 raised).
+- The ladder export writes a text constant of one control character, such as a line feed, as its ASCII code `$0A` (0.19.0 wrote the raw character).
 
 ## v0.19.0 (2026-11-28)
 
