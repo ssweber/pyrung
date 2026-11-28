@@ -12,6 +12,7 @@ from pyclickplc import ClickClient
 from pyclickplc.addresses import format_address_display
 from pyclickplc.banks import BANKS
 
+from pyrung.core.storage import byte_to_char, char_to_byte, store_char
 from pyrung.core.tag import Tag
 
 from .helpers import _contiguous_runs
@@ -90,6 +91,9 @@ def _run_click_send_request(
         return _RequestResult(ok=False, exception_code=0)
     if len(addresses) != len(values):
         return _RequestResult(ok=False, exception_code=0)
+    if bank == "TXT":
+        # ClickClient packs a TXT character by its code, so it gets the byte's code.
+        values = tuple(chr(char_to_byte(store_char(value))) for value in values)
 
     async def _run() -> _RequestResult:
         try:
@@ -142,7 +146,13 @@ def _run_click_receive_request(
                 else:
                     end_addr = format_address_display(bank, end)
                     response = await plc.addr.read(f"{start_addr}-{end_addr}")
-                return _RequestResult(ok=True, exception_code=0, values=tuple(response.values()))
+                values = tuple(response.values())
+                if bank == "TXT":
+                    # ClickClient reads a TXT byte as the character with that code.
+                    values = tuple(
+                        byte_to_char(ord(str(value)) if value else 0) for value in values
+                    )
+                return _RequestResult(ok=True, exception_code=0, values=values)
         except Exception as exc:
             return _RequestResult(ok=False, exception_code=_extract_exception_code(exc))
 

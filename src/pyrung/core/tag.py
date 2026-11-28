@@ -971,7 +971,7 @@ class Word(_TagTypeBase):
 
 
 class Char(_TagTypeBase):
-    """Create a CHAR (8-bit ASCII character) tag.
+    """Create a CHAR tag.  It holds one byte, shown as its Windows-1252 character.
 
     Retentive by default. Use for single-character text values.
     For multi-character strings, use a `Block` of `CHAR` tags.

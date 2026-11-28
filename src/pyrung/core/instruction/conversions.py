@@ -9,6 +9,8 @@ from typing import Any
 
 from pyrung.core.storage import (
     StoreTransform,
+    byte_to_char,
+    char_to_byte,
     holds_char,
     real_in_range,
     store_char,
@@ -195,20 +197,19 @@ def _binary_bits_into(value: Any, target_type: TagType) -> int | float:
 
 
 def _ascii_char_from_code(code: int) -> str:
-    if code < 0 or code > 255:
-        raise ValueError("character code out of range")
-    return chr(code)
+    """Return the character that a Char shows for the byte *code*, 0..255."""
+    return byte_to_char(code)
 
 
 def _as_single_ascii_char(value: Any) -> str:
-    """Return the CHAR that *value* stores as.  It is one 8-bit character, and a blank is NUL.
+    """Return the CHAR that *value* stores as.  It is one table character, and a blank is NUL.
 
-    A CLICK TXT is one byte.  Codes 128..255 are stored as they are.
+    A CLICK TXT is one byte, and ``storage.TXT_CHARS`` names the character of each byte.
     """
     if not isinstance(value, str):
         raise ValueError("CHAR value must be a string")
     if not holds_char(value):
-        raise ValueError("CHAR value must be blank or one 8-bit character")
+        raise ValueError("CHAR value must be blank or one TXT character")
     return store_char(value)
 
 
@@ -238,9 +239,7 @@ def _store_numeric_text_digits(text: str, targets: list[Tag], *, mode: str) -> d
             else:
                 numeric = ord(char) - ord("0")
         elif mode == "ascii":
-            if ord(char) > 255:
-                raise ValueError("Copy ASCII Code Value accepts 8-bit characters only")
-            numeric = ord(char)
+            numeric = char_to_byte(char)
         else:
             raise ValueError(f"Unsupported text->numeric mode: {mode}")
         if index < len(targets):

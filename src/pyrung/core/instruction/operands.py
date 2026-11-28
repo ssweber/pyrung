@@ -63,7 +63,7 @@ from pyrung.core.condition import Condition
 from pyrung.core.copy_converters import CopyConverter, to_text
 from pyrung.core.expression import Expression, LiteralExpr, RandIntExpr
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.storage import CHAR_CODE_MAX, CHAR_HOLDS
+from pyrung.core.storage import CHAR_HOLDS, code_point, holds_char
 from pyrung.core.structure import InstanceView
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 
@@ -986,11 +986,11 @@ def _text_constant_refusal(call: str, got: str, text: str, *, fill: bool) -> Exc
             f"{got} {call} writes one character into every Char tag. Fill one character, "
             "or copy() the value to write its characters into the tags in turn."
         )
-    wide = next((ch for ch in text if ord(ch) > CHAR_CODE_MAX), None)
+    wide = next((ch for ch in text if not holds_char(ch)), None)
     if wide is not None:
         return ValueError(
-            f"{got} A Char tag holds {CHAR_HOLDS}, and {wide!r} is past {CHAR_CODE_MAX}. "
-            f"Pass characters up to code {CHAR_CODE_MAX}."
+            f"{got} A Char tag holds {CHAR_HOLDS}. {wide!r} ({code_point(wide)}) is not a "
+            "Windows-1252 character. Pass only Windows-1252 characters."
         )
     return None
 

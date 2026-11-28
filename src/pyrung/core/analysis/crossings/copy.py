@@ -12,8 +12,8 @@ the over-range preimages) — unsound.
 
 It also inverts the two **bijective** conversions:
 
-- ``to_ascii`` (Char->Int, ``ord``) — exact for codes 0..255 (a TXT is a whole byte).
-- ``to_binary`` (Int->Char, ``chr(src & 0xFF)``) — exact only when the source
+- ``to_ascii`` (Char->Int, ``char_to_byte``) — exact for bytes 0..255 (a TXT is a whole byte).
+- ``to_binary`` (Int->Char, ``byte_to_char(src & 0xFF)``) — exact only when the source
   range fits one byte (else ``& 0xFF`` aliasing -> fallthrough).
 
 Affine expression sources are inverted according to the destination store:
@@ -80,6 +80,7 @@ from pyrung.core.instruction.operands import (
     TagArg,
     Value,
 )
+from pyrung.core.storage import byte_to_char, char_to_byte, holds_char
 from pyrung.core.tag import Tag, TagType
 
 _ASCII_MAX = 255  # a TXT is one whole byte (CLICK), so to_ascii/to_binary span 0..255
@@ -425,18 +426,18 @@ class CopyCrossing(BaseCrossing):
         named = _named_source(instr.source) if isinstance(instr, CopyInstruction) else None
         if named is None:  # literal / indirect convert source
             return REVERSE_FALLTHROUGH
-        if conv.mode == "ascii":  # Char -> Int: dest == ord(src_char)
+        if conv.mode == "ascii":  # Char -> Int: dest == char_to_byte(src_char)
             if isinstance(value, int) and not isinstance(value, bool):
                 if 0 <= value <= _ASCII_MAX:
-                    return single(Eq(named.name, frozenset({chr(value)})), exact=True)
+                    return single(Eq(named.name, frozenset({byte_to_char(value)})), exact=True)
                 return unsatisfiable(dest_name)  # int outside producible 0..255
             return REVERSE_FALLTHROUGH  # non-int target -> unsure, defer
-        if conv.mode == "binary":  # Int -> Char: dest == chr(src & 0xFF)
+        if conv.mode == "binary":  # Int -> Char: dest == byte_to_char(src & 0xFF)
             if not (isinstance(value, str) and len(value) == 1):
                 return REVERSE_FALLTHROUGH  # not a single CHAR target -> unsure, defer
-            code = ord(value)
-            if code > _ASCII_MAX:  # beyond one byte -> never produced
+            if not holds_char(value):  # no byte shows it -> never produced
                 return unsatisfiable(dest_name)
+            code = char_to_byte(value)
             if _source_fits_one_byte(named, ctx):
                 return single(Eq(named.name, frozenset({code})), exact=True)
             return REVERSE_FALLTHROUGH  # & 0xFF aliasing -> superset

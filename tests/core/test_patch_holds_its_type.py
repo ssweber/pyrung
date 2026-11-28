@@ -129,9 +129,9 @@ def test_a_force_stores_what_the_tag_holds(name: str, value: Any, want: Any) -> 
         ("Enable", "x", "BOOL holds a number"),
         ("R", "1.5", "REAL holds a number"),
         ("W", "", "WORD holds a number"),
-        ("C", "AB", "one character"),
-        ("C", 65, "one character"),
-        ("C", 0, "one character"),
+        ("C", "AB", "one Windows-1252 character"),
+        ("C", 65, "one Windows-1252 character"),
+        ("C", 0, "one Windows-1252 character"),
         ("R", 1e39, "outside the REAL range"),
     ],
 )

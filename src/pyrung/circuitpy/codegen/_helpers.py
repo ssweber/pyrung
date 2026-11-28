@@ -17,7 +17,17 @@ from pyrung.circuitpy.codegen._constants import (
     _INT_MIN,
 )
 from pyrung.core.expression import POW_EXACT_MAX, POW_LOG_LIMIT
-from pyrung.core.storage import CHAR_CODE_MAX, NOT_A_CHAR, REAL_MAX, WORD_STORE_FLOOR
+from pyrung.core.storage import NOT_A_CHAR, REAL_MAX, TXT_CHARS, WORD_STORE_FLOOR
+
+#: The characters of the bytes 80h..9Fh, as an ASCII literal.  Every other byte shows the
+#: character with its own code, so the generated code keeps only these 32 of
+#: ``storage.TXT_CHARS``.
+_ROW_80 = ascii(TXT_CHARS[0x80:0xA0])
+
+
+def _own_code(code: str) -> str:
+    """Return source that is True when the code *code* is a byte that shows its own code."""
+    return f"({code} < 128 or 159 < {code} < 256)"
 
 
 def holds_char_source(name: str) -> str:
@@ -28,8 +38,25 @@ def holds_char_source(name: str) -> str:
     """
     return (
         f'(isinstance({name}, str) and ({name} == "" or '
-        f"(len({name}) == 1 and ord({name}) <= {CHAR_CODE_MAX})))"
+        f"(len({name}) == 1 and ({_own_code(f'ord({name})')} or {name} in {_ROW_80}))))"
     )
+
+
+def txt_byte_source(name: str) -> str:
+    """Return Python source for the byte of the Char character in *name*.
+
+    It is ``storage.char_to_byte`` for a character that a Char holds.
+    """
+    code = f"ord({name})"
+    return f"({code} if {_own_code(code)} else 128 + {_ROW_80}.index({name}))"
+
+
+def txt_char_source(code: str) -> str:
+    """Return Python source for the character that a Char shows for the byte in *code*.
+
+    It is ``storage.byte_to_char`` for a byte 0..255.  *code* is read more than once.
+    """
+    return f"(chr({code}) if {code} < 128 or {code} > 159 else {_ROW_80}[{code} - 128])"
 
 
 _HELPER_DEFS: dict[str, list[str]] = {
@@ -65,7 +92,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "def _ascii_char_from_code(code):",
         "    if code < 0 or code > 255:",
         '        raise ValueError("character code out of range")',
-        "    return chr(code)",
+        f"    return {txt_char_source('code')}",
         "",
     ],
     "_as_single_ascii_char": [
@@ -73,7 +100,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         "    if not isinstance(value, str):",
         '        raise ValueError("CHAR value must be a string")',
         f"    if not {holds_char_source('value')}:",
-        '        raise ValueError("CHAR value must be blank or one 8-bit character")',
+        '        raise ValueError("CHAR value must be blank or one TXT character")',
         '    return value if value != "" else "\\x00"',
         "",
     ],
@@ -94,7 +121,7 @@ _HELPER_DEFS: dict[str, list[str]] = {
         '            raise ValueError("Copy Character Value accepts only digits 0-9")',
         '        return ord(_char) - ord("0")',
         '    if mode == "ascii":',
-        "        return ord(_char)",
+        f"        return {txt_byte_source('_char')}",
         '    raise ValueError(f"Unsupported text->numeric mode: {mode}")',
         "",
     ],
