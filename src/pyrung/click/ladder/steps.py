@@ -16,7 +16,7 @@ Measured:
 - Pin rows (``.reset()``, ``.down()``, ``.clock()``) cost their contacts.
 - Main with its END is 3; each subroutine with its closing RET is 4.
 - A conditional END in main is 1. A project with two of them read 46 steps on a
-  CLICK, which is what the estimate gives.
+  CLICK. The estimate gives the same 46.
 - For and Next rungs together are 5 with no contacts (``for`` 2, ``next`` 1,
   a rail each); ``break`` and ``continue`` are 1.
 

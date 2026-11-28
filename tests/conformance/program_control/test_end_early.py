@@ -16,7 +16,7 @@ in reverse order, so each new step starts on the next scan.
   TD then. Result2 is how far the TD moved by the first scan after the END. Result3 is 1 if
   Done is still on then. A TOF that kept its TD reads Result2 = one scan's time and Result3 = 1.
   A TOF that timed on through the END reads Result2 = 900 or more and Result3 = 0. The bounds
-  on Result1 and Result2 are wide, so a slow scan does not fail a TOF that kept its TD.
+  on Result1 and Result2 are wide. A slow scan then still passes a TOF that kept its TD.
 - ``seconds_held`` (T341 the hold, T342 a TON of 3 s, C761 the END): once the TON reads 1 s, the
   END is on for 1500 ms. Result1 is the TD then, and Result2 the TD on the first scan after the
   END. A TON that kept its TD reads 1 and 1. A TON that timed on, or one that reads a clock
