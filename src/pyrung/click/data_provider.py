@@ -16,7 +16,6 @@ from pyrung.click.tag_map._nickname_io import _PLAIN_DATA_BANKS
 from pyrung.core._messages import read_only_system_point
 from pyrung.core.memory_block import Block
 from pyrung.core.runner import PLC
-from pyrung.core.storage import byte_to_char, char_to_byte, store_char
 from pyrung.core.system_points import system
 
 
@@ -208,12 +207,7 @@ class ClickDataProvider:
             )
             if found:
                 return value
-        value = self._runner.current_state.tags.get(mapped.logical_name, mapped.default)
-        if normalized.startswith("TXT") and isinstance(value, str):
-            # pyclickplc packs a TXT character by its code point, so the provider hands it chr()
-            # of the byte.
-            return chr(char_to_byte(store_char(value)))
-        return value
+        return self._runner.current_state.tags.get(mapped.logical_name, mapped.default)
 
     def _write_mapped_or_fallback(self, normalized: str, value: PlcValue) -> None:
         bank, index = parse_address(normalized)
@@ -232,10 +226,6 @@ class ClickDataProvider:
                 else:
                     self._runner.stop()
             return
-        if bank == "TXT" and isinstance(value, str) and value:
-            # pyclickplc unpacks a TXT byte as chr() of the byte, so the provider looks up the
-            # character in the table.
-            value = byte_to_char(ord(value))
         self._runner.patch({mapped.logical_name: value})
 
     def _read_mirrored_word(self, word_bank: str, word_index: int) -> int:

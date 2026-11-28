@@ -258,7 +258,7 @@ def test_text_sent_to_a_soft_plc_holds_the_table_bytes(
 ) -> None:
     """A send of "€’" stores 80h and 92h, and a receive reads "€’" back.
 
-    pyclickplc's memory provider shows a TXT byte as the character with that code.
+    pyclickplc's memory provider holds each TXT as its table character, as pyrung does.
     """
     port, provider = soft_plc
     peer = ModbusTcpTarget(name="soft", ip="127.0.0.1", port=port)
@@ -277,7 +277,7 @@ def test_text_sent_to_a_soft_plc_holds_the_table_bytes(
     while not plc.current_state.tags.get("BackOk") and time.monotonic() < deadline:
         plc.step()
         time.sleep(0.005)
-    assert [provider.read(f"TXT{i}") for i in (1, 2)] == ["\x80", "\x92"]
+    assert [provider.read(f"TXT{i}") for i in (1, 2)] == ["€", "’"]
     assert [plc.current_state.tags[f"R{i}"] for i in (1, 2)] == ["\u20ac", "\u2019"]
 
 
