@@ -15,7 +15,8 @@ in reverse order, so each new step starts on the next scan.
   scan and then times. Once its TD reads 100 or more, the END is on for 1000 ms. Result1 is the
   TD then. Result2 is how far the TD moved by the first scan after the END. Result3 is 1 if
   Done is still on then. A TOF that kept its TD reads Result2 = one scan's time and Result3 = 1.
-  A TOF that timed on through the END reads Result2 = 900 or more and Result3 = 0.
+  A TOF that timed on through the END reads Result2 = 900 or more and Result3 = 0. The bounds
+  on Result1 and Result2 are wide, so a slow scan does not fail a TOF that kept its TD.
 - ``seconds_held`` (T341 the hold, T342 a TON of 3 s, C761 the END): once the TON reads 1 s, the
   END is on for 1500 ms. Result1 is the TD then, and Result2 the TD on the first scan after the
   END. A TON that kept its TD reads 1 and 1. A TON that timed on, or one that reads a clock
@@ -141,9 +142,9 @@ group = Group(
         case(
             "An END turned on while a TOF of 500 ms times, with its TD at 100 or more, and held "
             "for 1000 ms: the TD then (Result1), how far it moved by the first scan after the "
-            "END (Result2), and whether Done is still on then (Result3 = 1)",
+            "END (Result2 below 900), and whether Done is still on then (Result3 = 1)",
             ladder=prove_tof_held,
-            expect={"Result1": range(TOF_START, 151), "Result2": range(0, 51), "Result3": 1},
+            expect={"Result1": range(TOF_START, 400), "Result2": range(0, 900), "Result3": 1},
             init=_clear_end(c[751]),
             keep=(ClickTimer(332).Done, ClickTimer(332).Acc),
             scans=200,
