@@ -157,4 +157,4 @@ search(
 )
 ```
 
-Only `==` and `!=` are valid for CHAR ranges. The search matches substrings as long as the value string. The value is text, a TXT tag, a pointer, or a number or number tag. The search looks for a number as its text. pyrung refuses any other operator, an expression and empty text when it builds the program. `"\x00"` finds a blank character.
+Only `==` and `!=` are valid for CHAR ranges. The search matches substrings as long as the value string. The value is text, a TXT tag, a pointer, or a number or number tag. A number or a Bool is searched for as text, so `== 5` finds "5". pyrung refuses any other operator, an expression and empty text when it builds the program. `"\x00"` finds a blank character.
