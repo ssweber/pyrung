@@ -233,7 +233,7 @@ report = logic.check(dt=0.05)
 
 ## Outputs in skippable subroutines
 
-An `out` coil de-energizes only on scans where its instruction runs. If a conditional `call` skips the subroutine, or `return_early()` skips the rung, the coil retains its last value. The `out` therefore needs another path that can reset it:
+An `out` coil de-energizes only on scans where its instruction runs. If a conditional `call` skips the subroutine, or `return_early()` or `end_early()` skips the rung, the coil retains its last value. The `out` therefore needs another path that can reset it:
 
 ```python
 with rung(Running):

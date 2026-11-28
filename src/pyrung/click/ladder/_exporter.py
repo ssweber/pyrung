@@ -77,6 +77,7 @@ class _LadderExporter(
     _RENAME_TABLE: tuple[tuple[str, str, str], ...] = (
         # (instruction_class_name, dsl_name, csv_name)
         ("ReturnInstruction", "return_early", "return"),
+        ("EndInstruction", "end_early", "end"),
         ("ForLoopInstruction", "forloop", "for"),
         ("BreakInstruction", "break_loop", "break"),
         ("ContinueInstruction", "continue_loop", "continue"),

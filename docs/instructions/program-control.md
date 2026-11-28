@@ -48,6 +48,27 @@ with Program() as logic:
         call(init_sequence)     # auto-registers and calls
 ```
 
+## Ending a scan early
+
+```python
+with Program() as logic:
+    with rung(Paused):
+        end_early()
+
+    with rung(Start):
+        out(Motor)
+```
+
+When `Paused` is on, the scan stops at `end_early()`. The rungs below it do not run on that scan. This is CLICK's conditional END. It works on the first scan too.
+
+Call `end_early()` only in the main program. Call `return_early()` to leave a subroutine early. It is CLICK's RET. The CLICK export adds the unconditional END that every CLICK main program ends with, and the closing RET of each subroutine.
+
+A rung that `end_early()` skips keeps its state:
+
+- `Motor` keeps its last value, on or off.
+- A timer keeps its accumulator and its done bit. When its rung runs again, the timer goes on from that accumulator.
+- A counter misses the pulses that come while its rung is skipped. If its input was off when the skip began and is on when it ends, the counter counts once.
+
 ## For loops
 
 `forloop` repeats a block of instructions N times within a single scan:
