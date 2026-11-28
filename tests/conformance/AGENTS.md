@@ -529,6 +529,7 @@ Each line becomes a sentence, a ladder, and a row in the report. `[x]` lines nam
 - [x] a hex division or MOD by 0 inside a formula gives 0 and the formula goes on (`math_flags/hex_by_zero_goes_on`)
 - [x] a Math on a false rung clears SC46 and writes nothing, and a coil rung leaves it (`math_flags/false_rung_clears_sc46`)
 - [x] a hex Math rounds each division down (`hex_divmod/division_truncates`), also when the dividend is below 0 (`hex_div_down/negative_quotient`). A hex MOD truncates, and a negative result sets SC43 (`hex_divmod/mod_truncates`). It reads each DH unsigned and does not cut a product to 16 bits before a MOD (`hex_divmod/product_not_cut`)
+- [x] in a hex Math, a minus sign before a typed constant applies first, so `- 5h MOD DH` with DH = 3h is FFFEh, and FFFBh is the constant 65531 (`hex_div_down/minus_constant`, read on a CLICK in b29, not yet run on a CLICK)
 - [x] a decimal Math computes a power as a double. A DS or a DD keeps the double's low bits (`pow_doubles/low_bits_into_dd`, `pow_doubles/double_low_bits`), and a power past the double range stores 0, or +Inf in a DF (`pow_doubles/infinite_power`). Each such store sets SC43
 
 ### Per instruction

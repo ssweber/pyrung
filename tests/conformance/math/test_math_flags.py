@@ -38,8 +38,8 @@ with ``flag_bit``, or reads several flags with coils.
   reads ErrorCode = 3.  A model where a false-rung Math leaves the flag reads 7.  The
   false-rung Math writes nothing, so its DS keeps its 99 (Result1).
 
-The export writes ``- DH`` inside a longer formula as ``( 0h - DH )``.  The CLICK was read
-with ``- DH`` there, and ``( 0h - DH ) OR 0h`` gave the same result as ``- DH OR 0h``.
+The ladders write ``0 - DH``, and the export writes it as ``( 0h - DH )``.  The CLICK was also
+read with ``- DH`` there, and ``( 0h - DH ) OR 0h`` gave the same result as ``- DH OR 0h``.
 
 The cases own what ``memory.OWNED_APART`` lists under this group.
 """
@@ -99,7 +99,12 @@ def prove_last_op_sets_sc43(slot: Any) -> None:
     _hex_steps(
         slot,
         {two: 2},
-        [(-two + 0, dh[177]), (-two * 1, dh[178]), (-two / 1, dh[179]), (-two % 7, dh[180])],
+        [
+            ((0 - two) + 0, dh[177]),
+            ((0 - two) * 1, dh[178]),
+            ((0 - two) / 1, dh[179]),
+            ((0 - two) % 7, dh[180]),
+        ],
     )
 
 
@@ -113,10 +118,10 @@ def prove_bitwise_unsigned(slot: Any) -> None:
         slot,
         {two: 2},
         [
-            (-two & 0xFFFF, dh[182]),
-            (-two | 0, dh[183]),
-            (-two ^ 0, dh[184]),
-            (-two | 1, dh[185]),
+            ((0 - two) & 0xFFFF, dh[182]),
+            ((0 - two) | 0, dh[183]),
+            ((0 - two) ^ 0, dh[184]),
+            ((0 - two) | 1, dh[185]),
         ],
     )
 

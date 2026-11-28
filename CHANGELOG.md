@@ -44,7 +44,7 @@
 - `shift()`, `search()`, `blockcopy()`, `fill()` and the pack and unpack instructions now set `system.fault.address_error` and write nothing when a pointer puts a range's start past its end (they raised `ValueError` at the scan). `shift()` does the same for a pointer range outside its block.
 - `shift()` over a pointer range in a gap of a sparse block, such as X, now shifts nothing (it raised `ValueError`).
 - A `**` of two tags outside a `math()`, such as `rung(DS[1] ** DD[1] > 5)`, no longer hangs the scan on a large exponent. A power of two integers past the double range gives Inf there, as in a `math()`.
-- The CLICK export now keeps a minus sign at the start of a hex Math as typed, such as `- 5h MOD DH1` (it wrote `( 0h - 5h ) MOD DH1`). A CLICK computes the same value from both.
+- The CLICK export now writes a hex Math such as `- 5h MOD DH1` or `- 5h + DH1 + 1h` with its leading minus sign, as CLICK shows it (it wrote `( 0h - 5h ) MOD DH1`). A CLICK computes the same value from both.
 - `ladder_to_pyrung()` again imports a project whose TXT initial value is one of the 27 Windows-1252 characters (0.19.0 raised).
 - `to_nickname_file()` now writes a blank TXT initial value as an empty cell, as CLICK does (0.19.0 wrote a NUL byte).
 - The ladder export writes a text constant of one control character other than tab, such as a line feed, as its ASCII code `$0A` (0.19.0 wrote the raw character).
