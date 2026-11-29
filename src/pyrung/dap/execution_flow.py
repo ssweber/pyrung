@@ -249,6 +249,9 @@ def continue_worker(adapter: Any) -> None:
         buffer.outputs = []
         buffer.previous_tags = current_tags
 
+    # Every way the worker ends sends one last frame (running False), then a ``stopped``
+    # event with this reason. A disconnect (``_stop_event``) sends the frame only.
+    stop: dict[str, Any] | None = None
     try:
         adapter._pending_predicate_pause = False
         with adapter._state_lock:
@@ -259,60 +262,76 @@ def continue_worker(adapter: Any) -> None:
                 previous_tags=dict(runner.current_state.tags),
             )
 
-        while not adapter._stop_event.is_set():
-            if adapter._pause_event.is_set():
+        try:
+            while not adapter._stop_event.is_set():
+                if adapter._pause_event.is_set():
+                    with adapter._state_lock:
+                        if adapter._pending_stop and adapter._runner is not None:
+                            enter_stop_locked(adapter)
+                    stop = adapter._stopped_body("pause")
+                    break
+
                 with adapter._state_lock:
-                    if adapter._pending_stop and adapter._runner is not None:
-                        enter_stop_locked(adapter)
-                _emit_scan_frame(force=True, running=False)
-                adapter._enqueue_internal_event("stopped", adapter._stopped_body("pause"))
-                return
+                    if adapter._runner is None:
+                        return
+                    old_scan_id = adapter._current_scan_id
+                    old_state = adapter._runner.current_state
+                    try:
+                        advanced = adapter._advance_one_step_locked()
+                    except Exception:
+                        # The scan did not commit. Drop it so the next step starts fresh.
+                        # With no rungs there is no scan generator to drop, but the scan
+                        # may still have taken the pending patches.
+                        if adapter._scan_gen is None and adapter._runner is not None:
+                            adapter._runner.debug.abandon_scan()
+                        invalidate_mid_scan(adapter)
+                        raise
+                    adapter._flush_pending_snapshots_locked()
+                    hit_breakpoint = adapter._current_rung_hits_breakpoint_locked()
+                    adapter._flush_pending_snapshots_locked()
+                    hit_data_breakpoint = adapter._pending_predicate_pause
+                    if hit_data_breakpoint:
+                        adapter._pending_predicate_pause = False
+                    committed = adapter._runner is not None and (
+                        adapter._runner.current_state is not old_state
+                    )
+                    # With no rungs to step through, each advance is a whole committed scan.
+                    scan_completed = (
+                        advanced
+                        and old_scan_id is not None
+                        and adapter._current_scan_id != old_scan_id
+                    ) or (not advanced and committed)
+                    speed = adapter._speed
+                    sim_time = adapter._runner.current_state.timestamp if adapter._runner else 0.0
 
-            with adapter._state_lock:
-                if adapter._runner is None:
-                    return
-                old_scan_id = adapter._current_scan_id
-                old_state = adapter._runner.current_state
-                advanced = adapter._advance_one_step_locked()
-                adapter._flush_pending_snapshots_locked()
-                hit_breakpoint = adapter._current_rung_hits_breakpoint_locked()
-                adapter._flush_pending_snapshots_locked()
-                hit_data_breakpoint = adapter._pending_predicate_pause
+                if scan_completed:
+                    _emit_scan_frame()
+                    emit_bounds_violations(adapter)
+
+                if hit_breakpoint:
+                    stop = adapter._stopped_body("breakpoint")
+                    break
+
                 if hit_data_breakpoint:
-                    adapter._pending_predicate_pause = False
-                committed = adapter._runner is not None and (
-                    adapter._runner.current_state is not old_state
-                )
-                # With no rungs to step through, each advance is a whole committed scan.
-                scan_completed = (
-                    advanced and old_scan_id is not None and adapter._current_scan_id != old_scan_id
-                ) or (not advanced and committed)
-                speed = adapter._speed
-                sim_time = adapter._runner.current_state.timestamp if adapter._runner else 0.0
+                    stop = adapter._stopped_body("data breakpoint")
+                    break
 
-            if scan_completed:
-                _emit_scan_frame()
-                emit_bounds_violations(adapter)
-
-            if hit_breakpoint:
-                _emit_scan_frame(force=True, running=False)
-                adapter._enqueue_internal_event("stopped", adapter._stopped_body("breakpoint"))
-                return
-
-            if hit_data_breakpoint:
-                _emit_scan_frame(force=True, running=False)
-                adapter._enqueue_internal_event("stopped", adapter._stopped_body("data breakpoint"))
-                return
-
-            if committed:
-                adapter._actual_speed = meter.sample(sim_time)
-            wait = pacer.delay(speed, sim_time) if committed else 0.0
-            if wait > 0:
-                adapter._pace_wait(wait)
-            elif not advanced and speed <= 0:
-                time.sleep(0.005)
-
-        _emit_scan_frame(force=True, running=False)
+                if committed:
+                    adapter._actual_speed = meter.sample(sim_time)
+                wait = pacer.delay(speed, sim_time) if committed else 0.0
+                if wait > 0:
+                    adapter._pace_wait(wait)
+                elif not advanced and speed <= 0:
+                    time.sleep(0.005)
+        except Exception as exc:
+            # A raise in the scan, a frame or a bounds check ends the run like any other stop.
+            stop = {**adapter._stopped_body("exception"), "text": str(exc) or repr(exc)}
+        try:
+            _emit_scan_frame(force=True, running=False)
+        except Exception:
+            pass  # The stopped event still goes out.
+        if stop is not None:
+            adapter._enqueue_internal_event("stopped", stop)
     finally:
         with adapter._state_lock:
             adapter._continue_thread = None

@@ -13,6 +13,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- A scan that raises while the simulator runs freely (a DAP continue, or ClickNick's Simulator in RUN) now stops the run. ClickNick switches from RUN to STOP (it kept showing RUN). Step or continue again to carry on.
+
 ## v0.20.0 (2026-11-28)
 
 Upgrade if you use ClickNick, import CLICK projects, store characters such as `€` in TXT tags, or need CLICK's conditional END, which is now `end_early()`. When you build the program, pyrung now raises an error for more programs that a CLICK cannot run, such as text in a `math()` or in a rung expression. Read Behaviour changes first. pyrung 0.20.0 needs pyclickplc 0.13.0 or later, and upgrading pyrung upgrades it.
