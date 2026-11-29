@@ -944,3 +944,108 @@ def test_modbus_stop_command_pauses_and_enters_stop(tmp_path: Path):
     assert frames[-1]["running"] is False
     assert adapter._runner is not None and adapter._runner.mode == "stop"
     _shutdown(adapter, out_stream)
+
+
+_RAISING_PROGRAM = """from pyrung.core import Bool, Int, PLC, Program, rung, out, copy, run_function
+
+button = Bool("Button")
+light = Bool("Light")
+level = Int("Level")
+latched = Int("Latched")
+calls = []
+
+
+def boom():
+    calls.append(1)
+    if len(calls) == 5:
+        raise RuntimeError("scan blew up")
+
+
+with Program(strict=False) as prog:
+    with rung():
+        run_function(boom)
+    with rung(button):
+        out(light)
+    with rung():
+        copy(level, latched)
+
+runner = PLC(prog, dt=0.010)
+"""
+
+
+def _free_run_until_raise(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO, list[dict[str, Any]]]:
+    adapter, out_stream = _launch(tmp_path, _RAISING_PROGRAM)
+    _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped")
+    thread = adapter._continue_thread
+    if thread is not None:
+        thread.join(timeout=5.0)
+        assert not thread.is_alive()
+    return adapter, out_stream, seen
+
+
+def test_a_scan_that_raises_in_a_free_run_ends_on_a_stopped_event(tmp_path: Path):
+    adapter, out_stream, seen = _free_run_until_raise(tmp_path)
+
+    stopped = _events(seen, "stopped")[-1]
+    assert stopped["reason"] == "exception"
+    assert "scan blew up" in stopped["text"]
+    frames = _events(seen, "pyrungScanFrame")
+    assert frames[-1]["running"] is False
+    # The last frame comes before the stopped event.
+    names = [m["event"] for m in seen if m.get("type") == "event"]
+    assert names.index("stopped") > max(i for i, n in enumerate(names) if n == "pyrungScanFrame")
+    _shutdown(adapter, out_stream)
+
+
+def test_a_session_steps_and_continues_after_a_scan_raised_in_a_free_run(tmp_path: Path):
+    adapter, out_stream, _ = _free_run_until_raise(tmp_path)
+
+    messages = _request(adapter, out_stream, "pyrungStepScan")
+    assert _response(messages)["success"] is True
+    assert _events(messages, "stopped")[-1]["reason"] == "step"
+
+    _request(adapter, out_stream, "continue")
+    _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
+    _request(adapter, out_stream, "pause")
+    _shutdown(adapter, out_stream)
+
+
+def test_a_patch_pending_when_a_scan_raises_is_applied_by_the_next_step(tmp_path: Path):
+    source = _RAISING_PROGRAM.replace("== 5", "== 1")
+    adapter, out_stream = _launch(tmp_path, source)
+    assert adapter._runner is not None
+    adapter._runner.patch({"Button": True})
+    _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped")
+    assert _events(seen, "stopped")[-1]["reason"] == "exception"
+    assert adapter._runner.current_state.scan_id == 0
+    thread = adapter._continue_thread
+    if thread is not None:
+        thread.join(timeout=5.0)
+
+    _request(adapter, out_stream, "pyrungStepScan")
+    assert adapter._runner.current_state.tags["Light"] is True
+    _shutdown(adapter, out_stream)
+
+
+def test_a_raise_after_a_scan_frame_still_ends_on_a_stopped_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    adapter, out_stream = _launch(tmp_path)
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("no trace")
+
+    monkeypatch.setattr("pyrung.dap.bounds_console.emit_bounds_violations", broken)
+    _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped")
+
+    stopped = _events(seen, "stopped")[-1]
+    assert stopped["reason"] == "exception"
+    assert "no trace" in stopped["text"]
+    thread = adapter._continue_thread
+    if thread is not None:
+        thread.join(timeout=5.0)
+        assert not thread.is_alive()
+    _shutdown(adapter, out_stream)
