@@ -13,29 +13,35 @@
 
 ## Unreleased
 
+## v0.21.0 (2026-11-29)
+
+Upgrade if you write to pyrung's soft PLC from ClickNick or another Modbus client, debug in VS Code, or use `how()` with `immediate()`. A client now reads back its own write before the next scan, as a CLICK does. Read Behaviour changes first, because `debug.abandon_scan()` is gone and a forced tag now reads as its force.
+
 ### What's new
 
-- `PLC.live_value(tag)` and `CompiledPLC.live_value(tag)` return what `Tag.value` reads, with no `with` block.
-- The `CMP_PRESET_STAYS_ZERO` warning now covers the presets of `debounce()`, `flasher()` and `timed()`, as it does those of timers and counters.
+- `PLC.live_value(tag)` and `CompiledPLC.live_value(tag)` read a tag as a Modbus client sees it now, with no `with` block.
+- pyrung now warns when a `debounce()`, `flasher()` or `timed()` preset stays 0, as it does for timers and counters (`CMP_PRESET_STAYS_ZERO`). The finding prints the call and marks the preset.
+- pyrung now warns when `==` or `!=` compares the `mean()` of an integer range with a value that the mean cannot equal exactly, such as 3.3333 against the mean of three slots (`CMP_EQ_ON_COMPUTED_REAL`). It warns against any value when the range is a `Dint` range or so long that its sum may not be exact.
 
 ### Behaviour changes
 
 - `plc.debug.abandon_scan()` is removed. A paused scan that you drop now leaves its patches pending for the next scan.
   To drop a paused scan, close its generator, such as `steps.close()`.
-- A read of a forced tag, such as `Tag.value`, now returns the force when a write is also pending (0.20.0's `Tag.value` returned the write). The next scan stores the force.
+- A read of a forced tag, such as `Tag.value`, now returns the force when a write is also pending (0.20.0 returned the write). The next scan stores the force.
   Unforce the tag first if a test reads back its write.
 
 ### Fixes
 
-- A debug launch no longer takes the TagMap of another project that ran earlier in the same process. A program with no TagMap now launches without one. A snapshot load now fails with "found no module" instead of using another project's TagMap.
-- A scan that raises while the simulator runs freely (a DAP continue, or ClickNick's Simulator in RUN) now stops the run. ClickNick switches from RUN to STOP (it kept showing RUN). Step or continue again to carry on.
-- A Modbus client of pyrung's soft PLC now reads back a write before the next scan, as a CLICK does (0.20.0 returned the value from the last scan). The debugger's Tags pane, its watches and the console's `get` read it back too. A ClickNick Data View write of several TXTs now stores each one, and a write to one register of a DD, DF or CTD keeps the other register.
+- A Modbus client of the soft PLC now reads back its write before the next scan, as a CLICK does (0.20.0 returned the value from the last scan).
+- A ClickNick Data View write of several TXTs now stores each one. A write to one register of a DD, DF or CTD now keeps the other register.
+- The debugger's Tags pane and watches, and the console's `get`, now show a write that waits for the next scan.
 - A scan that raises now leaves its pending writes for the next scan (0.20.0 lost them).
-- `how()` now plans through a tag in `immediate()` as it does through the plain tag. 0.20.0 stopped on some goals that run through such a tag, such as a value that `pack_bits()` packs from inputs in `immediate()`.
-- The CircuitPython check now reports a tag in `immediate()` that is not P1AM I/O, in a contact or in an instruction such as `out()`. 0.20.0 skipped it.
-- `CompiledPLC` now starts with the same tags as `PLC`, such as a slot that `map_to()` names inside a `fill()` range. 0.20.0 left such a slot out of its state until a rung wrote the slot.
-- `CMP_EQ_ON_COMPUTED_REAL` now flags `==` and `!=` between the `mean()` of an integer range, or a `Real` that holds one, and a value that the mean cannot equal exactly, such as 3.3333 against the mean of three slots. 0.20.0 did not flag these.
-- `set_rtc()`, monitors and breakpoints now work on the PLC that `replay_to()` returns. 0.20.0 ignored all three on it.
+- A scan that raises while the simulator runs freely, in a VS Code continue or in ClickNick's Simulator in RUN, now stops the run. ClickNick switches to STOP (it kept showing RUN).
+- A debug launch now uses only its own project's TagMap (0.20.0 could take the TagMap of a project that ran earlier in the same process).
+- `how()` and the other analyses now read a tag in `immediate()` as they read the plain tag (0.20.0's `how()` stopped on goals such as a value that `pack_bits()` packs from inputs in `immediate()`).
+- The CircuitPython check now reports a tag in `immediate()` that is not P1AM I/O, in a contact or in an instruction such as `out()` (0.20.0 skipped it).
+- `CompiledPLC` now starts with the same tags as `PLC`, such as a slot that `map_to()` names inside a `fill()` range.
+- `set_rtc()`, monitors and breakpoints now work on the PLC that `replay_to()` returns (0.20.0 ignored all three on it).
 
 ## v0.20.0 (2026-11-28)
 
