@@ -56,6 +56,17 @@ The cases are spread over these areas.
 | System bits, fault flags and power-up | 50 |
 | Modbus addressing | 1 |
 
+## Lenient files, strict build, faithful Simulator
+
+Files are lenient so an existing project keeps working. The build is strict so new code does what it says.
+
+- **Files.** The CLICK import, the CLICK export and laddercodec take what CLICK's editor saves. An existing project round-trips unchanged.
+- **The build.** When a CLICK would turn what you wrote into something else, pyrung refuses. `copy("Ā", txt[1])` raises an error that says `A Char tag holds one Windows-1252 character`. See [Text memory](../dialects/click.md#text-memory-txt).
+- **The Simulator.** It copies CLICK's quirks on purpose, because its job is to predict the PLC. CLICK reads `DH1 OR DH2 AND DH3` from the left, so with 6, 3 and 8 it gives 0. Python reads `&` first, so `math(DH[1] | DH[2] & DH[3], DH[4])` gives 6. Write `math((DH[1] | DH[2]) & DH[3], DH[4])` to get CLICK's 0. `copy("€", txt[1])` stores 80h.
+- **What no CLICK has confirmed.** When the CLICK import reads a formula whose operator order no CLICK has confirmed, pyrung applies its own reading and warns. The warning asks you to add brackets in CLICK.
+
+The suite records the quirks the Simulator copies. [Where pyrung knowingly differs](#where-pyrung-knowingly-differs) lists the few it does not.
+
 ## Where pyrung knowingly differs
 
 Eight cases record two known differences.
