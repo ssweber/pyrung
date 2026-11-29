@@ -17,6 +17,7 @@
 
 - A debug launch no longer takes the TagMap of another project that ran earlier in the same process. A program with no TagMap now launches without one. A snapshot load now fails with "found no module" instead of using another project's TagMap.
 - A scan that raises while the simulator runs freely (a DAP continue, or ClickNick's Simulator in RUN) now stops the run. ClickNick switches from RUN to STOP (it kept showing RUN). Step or continue again to carry on.
+- A Modbus client of pyrung's soft PLC now reads back a write before the next scan, as a CLICK does (0.20.0 returned the value from the last scan). A ClickNick Data View write of several TXTs now stores each one, and a write to one register of a DD, DF or CTD keeps the other register.
 
 ## v0.20.0 (2026-11-28)
 

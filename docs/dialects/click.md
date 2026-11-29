@@ -627,7 +627,7 @@ provider = ClickDataProvider(runner, tag_map=mapping)
 server = ClickServer(provider, port=502)
 ```
 
-Reads return the current committed state. Writes queue a `runner.patch()` for the next scan.
+A read returns the last value that a client wrote since the last scan, or else the value that the last scan stored, as a CLICK does. Writes queue a `runner.patch()`, so the ladder sees the value at the start of the next scan.
 
 If another device on the LAN can't reach the soft PLC, check the Windows Firewall. It must allow both the TCP port (default 502) and the Python interpreter.
 

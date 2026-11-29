@@ -118,7 +118,7 @@ def test_provider_write_to_writable_system_slots_succeeds(monkeypatch):
     provider.write("SD32", 10)
     provider.write("SC53", True)
 
-    assert provider.read("SD29") == 0
+    assert provider.read("SD29") == 2030
 
     runner.step()
     assert provider.read("SD29") == 2030

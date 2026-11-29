@@ -5100,10 +5100,17 @@ class PLC:
         self._pause_requested_this_scan = False
         return pause_requested
 
-    def _peek_live_tag_value(self, name: str, default: Any) -> Any:
-        """Read a tag as seen by live Tag.value access."""
-        has_override, value = self._input_overrides.get_live_override(name)
-        if has_override:
+    def live_value(self, name: str, default: Any = None) -> Any:
+        """Return a tag's value as a Modbus read or ``Tag.value`` sees it now.
+
+        A write that no scan has stored yet wins, including one that a scan paused in the
+        debugger has already taken. Next come a force, a system value and the committed tag.
+        """
+        patches = self.pending_patches
+        if name in patches:
+            return patches[name]
+        has_force, value = self._input_overrides.get_live_override(name)
+        if has_force:
             return value
 
         resolved, value = self._system_runtime.resolve(name, self._state)
