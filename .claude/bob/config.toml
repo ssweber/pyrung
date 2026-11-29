@@ -7,6 +7,12 @@ jobs_dir = "../pyrung-wt/buildbot/jobs"     # job notes, writable by the read-on
 jobs_keep_days = 14                         # `run.py worktree rm` prunes job folders quiet this long; a file named KEEP keeps one
 base = "origin/main"                        # new worktrees start here, with no upstream
 branch_prefix = "bob/"                      # ... on branch <prefix><name>
+# `run.py worktree new` runs this in each new worktree, so each has its own .venv on Python 3.14.
+# A run that uses a worktree without .venv is refused, so it never imports another checkout's src.
+worktree_setup = ["uv", "sync", "--locked", "--all-extras", "--dev"]
+worktree_setup_env = { UV_PYTHON = "3.14" }
+worktree_requires = [".venv"]
+unset_env = ["UV_PROJECT_ENVIRONMENT"]     # it would point uv at another checkout's environment
 # Cap per run, all its processes (Windows Job Object). 0 = no cap. The largest gate stage peaks
 # at 2.9 GB on 6 pytest workers. The cap sits well above pytest's own 4096 MB cap per process,
 # so pytest's cap fires first and names the test.
