@@ -16,6 +16,7 @@
 ### Fixes
 
 - A debug launch no longer takes the TagMap of another project that ran earlier in the same process. A program with no TagMap now launches without one. A snapshot load now fails with "found no module" instead of using another project's TagMap.
+- A scan that raises while the simulator runs freely (a DAP continue, or ClickNick's Simulator in RUN) now stops the run. ClickNick switches from RUN to STOP (it kept showing RUN). Step or continue again to carry on.
 
 ## v0.20.0 (2026-11-28)
 
