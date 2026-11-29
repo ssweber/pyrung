@@ -1636,12 +1636,8 @@ def _domain_from_write_instruction(
         if not domain:
             return domain
         match instr.source:
-            # This reader has never modelled an immediate() source, so it returns no
-            # domain for one.
-            case RangeArg(span=span, immediate=False) | PointerRangeArg(span=span):
+            case RangeArg(span=span) | PointerRangeArg(span=span):
                 return _stored_domain(domain, span.block.type, target)
-            case RangeArg():
-                return None
             case _:
                 assert_never(instr.source)
 

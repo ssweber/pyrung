@@ -63,11 +63,10 @@ class SearchCrossing(BaseCrossing):
                 # matching windows, so defer until the constraint algebra has a
                 # window-search shape.
                 return REVERSE_FALLTHROUGH
-            case TagArg(tag=value_tag, immediate=False):
+            case TagArg(tag=value_tag):
                 value_is_tag, bound = True, value_tag.name
             case (
-                TagArg(tag=read)
-                | PointerArg(ref=read)
+                PointerArg(ref=read)
                 | ExprArg(expr=read)
                 | ConstArg(value=read)
                 | RangeArg(span=read)

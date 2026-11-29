@@ -81,14 +81,14 @@ def _tag_type(tag: Any) -> TagType | None:
 
 
 def _plain_tag(register: Dest) -> Tag | None:
-    """Return the tag that *register* holds, or ``None`` for a pointer or an ``immediate()`` tag.
+    """Return the tag that *register* holds, or ``None`` for a pointer.
 
-    The crossings fall through on ``None``.
+    A tag in ``immediate()`` returns the tag.  The crossings fall through on ``None``.
     """
     match register:
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             return tag
-        case TagArg() | PointerArg():
+        case PointerArg():
             return None
         case _:
             assert_never(register)

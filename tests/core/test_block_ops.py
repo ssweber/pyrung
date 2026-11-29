@@ -130,6 +130,59 @@ class TestFill:
         assert runner.current_state.tags["DS2"] == 42
         assert runner.current_state.tags["DS3"] == 42
 
+    def test_a_slot_mapped_into_the_range_starts_with_its_default(self, runner_factory):
+        """Both runners hold Stray at its default before the fill writes it, and 5 after."""
+        Enable = Bool("Enable")
+        DS = Block("DS", TagType.INT, 1, 8)
+        Int("Stray", default=3).map_to(DS[2])
+
+        with Program() as logic:
+            with rung(Enable):
+                fill(5, DS.select(1, 4))
+
+        runner = runner_factory(logic)
+        assert runner.current_state.tags["Stray"] == 3
+        runner.step()
+        assert runner.current_state.tags["Stray"] == 3
+        runner.patch({"Enable": True})
+        runner.step()
+        assert runner.current_state.tags["Stray"] == 5
+
+    def test_a_slot_indexed_outside_the_range_starts_with_its_default(self, runner_factory):
+        """Both runners hold DS7 at its default after a reboot, though no rung writes it."""
+        Enable = Bool("Enable")
+        DS = Block("DS", TagType.INT, 1, 8)
+        DS[7]
+
+        with Program() as logic:
+            with rung(Enable):
+                fill(5, DS.select(1, 4))
+
+        runner = runner_factory(logic)
+        assert runner.current_state.tags["DS7"] == 0
+        runner.reboot()
+        assert runner.current_state.tags["DS7"] == 0
+
+    def test_a_compiled_plc_given_a_plc_walk_knows_the_tags_that_plc_knows(self):
+        """A CompiledPLC built as how() builds one reuses the PLC's walk of the rungs."""
+        from pyrung.core import PLC
+        from pyrung.core.compiled_plc import CompiledPLC
+
+        Enable = Bool("Enable")
+        DS = Block("DS", TagType.INT, 1, 8)
+        Int("Stray", default=3).map_to(DS[2])
+        with Program() as logic:
+            with rung(Enable):
+                fill(5, DS.select(1, 4))
+
+        plc = PLC(logic)
+        reach = plc._soft_exec_tags_rungs_reach()
+        assert reach is plc._tags_rungs_reach
+        compiled = CompiledPLC(logic, plc.state, tags_rungs_reach=reach)
+        assert compiled._tags_rungs_reach is reach
+        assert set(compiled.current_state.tags) == set(plc.state.tags)
+        assert compiled.current_state.tags["Stray"] == 3
+
     def test_oneshot(self, runner_factory):
         Enable = Bool("Enable")
         DS = Block("DS", TagType.INT, 1, 100)

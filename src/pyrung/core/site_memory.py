@@ -317,10 +317,9 @@ def _first_tag_name(instr: Instruction) -> str | None:
 
     for name in type(instr)._writes + type(instr)._reads:
         match getattr(instr, name, None):
-            case TagArg(tag=tag, immediate=False) | (Tag() as tag):
+            case TagArg(tag=tag) | (Tag() as tag):
                 return tag.name
             case _:
-                # A field that holds a tag in immediate() names no tag here.
                 pass
     return None
 

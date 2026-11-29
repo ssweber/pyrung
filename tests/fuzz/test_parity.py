@@ -141,14 +141,8 @@ def test_indirect_copy_tag_materialization():
     assert dict(i_state.memory) == dict(c_state.memory)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "PLC holds a slot the program writes as DS[1] but no rung uses, and CompiledPLC does not "
-        "(tests/fuzz/reproducers/parity_20261117_indexed_unused_slot.py)"
-    ),
-)
 def test_unused_indexed_slot_parity():
+    """Both runners hold DS1, which the user's code indexed and no rung uses."""
     DS = Block("DS", TagType.INT, 1, 7)
     D0 = Dint("D0")
     B1 = Bool("B1")

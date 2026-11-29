@@ -1838,6 +1838,8 @@ class PLC:
         # user + plant), built lazily and cached.  ``None`` ⇒ no synthesis (use
         # the bare program).  Invalidated by the harness when the overlay changes.
         self._soft_exec_program_cache: Any | None = None
+        # (soft program, what its rungs reach), so that a CompiledPLC of it walks them once.
+        self._soft_exec_reach_cache: tuple[Any, TagsRungsReach] | None = None
         # Replay slabs keyed by checkpoint anchor.  A causal backward walk reads
         # state at scans scattered across a few checkpoint intervals and revisits
         # them; keeping one slab per anchor (LRU-bounded) for the walk's duration
@@ -3531,6 +3533,21 @@ class PLC:
         self._soft_exec_program_cache = bracketed
         return bracketed
 
+    def _soft_exec_tags_rungs_reach(self) -> TagsRungsReach:
+        """Return what the rungs of :meth:`_soft_exec_program` reach, walking them once.
+
+        Without a bracket, the soft program is the user program, and this runner's own walk
+        answers.  So a ``CompiledPLC`` built with it knows the tags that this runner knows.
+        """
+        program = self._soft_exec_program()
+        if program is self._program:
+            return self._tags_rungs_reach
+        cached = self._soft_exec_reach_cache
+        if cached is None or cached[0] is not program:
+            cached = (program, TagsRungsReach(program.rungs, program))
+            self._soft_exec_reach_cache = cached
+        return cached[1]
+
     def _compiled_replay_supported_kernel(self) -> CompiledKernel | None:
         from pyrung.circuitpy.codegen import compile_kernel
         from pyrung.core import jit_stats
@@ -3866,6 +3883,9 @@ class PLC:
             for event in lifecycle_by_scan.get(target_scan_id + 1, []):
                 _apply_lifecycle_to_replay(replay, event)
             replay._set_rtc_internal(self._rtc_base, self._rtc_base_sim_time)
+        # The caller steps the fork on from here, so set_rtc(), monitors and breakpoints
+        # must work on it.
+        replay._replay_mode = False
         return replay
 
     def _start_from_state(self, state: SystemState) -> None:

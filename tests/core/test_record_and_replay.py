@@ -44,7 +44,7 @@ from datetime import datetime
 import pytest
 
 from pyrung import program, rung
-from pyrung.core import PLC, Bool, Dint, math, out
+from pyrung.core import PLC, Bool, Dint, Int, Program, copy, math, out, system
 
 # --------------------------------------------------------------------------- #
 # Equality helper — explicit field coverage for every replay channel.
@@ -464,14 +464,41 @@ def test_replay_to_rejects_invalid_target() -> None:
         source.replay_to(source.current_state.scan_id + 1)
 
 
-def test_replay_fork_is_in_replay_mode() -> None:
-    """The returned fork has ``_replay_mode=True`` so further steps
-    would still suppress monitors/breakpoints unless cleared."""
-    source = PLC(dt=0.01)
-    source.step()
-    replay = source.replay_to(1)
-    assert replay._replay_mode is True
-    assert source._replay_mode is False  # parent unaffected
+def test_set_rtc_sets_the_clock_of_a_replay_fork() -> None:
+    """The PLC that ``replay_to()`` returns sets its clock, at the tip and before it."""
+    year = Int("Year")
+    with Program() as logic:
+        with rung():
+            copy(system.rtc.year4, year)
+    source = PLC(logic, dt=0.01)
+    source.step()  # scan 1
+    source.step()  # scan 2
+    for target in (1, 2):
+        replay = source.replay_to(target)
+        replay.set_rtc(datetime(2031, 2, 3, 4, 5, 6))
+        replay.step()
+        assert replay._rtc_at_sim_time(replay.current_state.timestamp) == datetime(
+            2031, 2, 3, 4, 5, 6, 10_000
+        )
+        assert replay.current_state.tags["Year"] == 2031
+    assert source._rtc_base != datetime(2031, 2, 3, 4, 5, 6)  # parent unaffected
+
+
+def test_monitors_and_breakpoints_fire_on_a_replay_fork() -> None:
+    count = Int("Count")
+    with Program() as logic:
+        with rung():
+            math(count + 1, count)
+    source = PLC(logic, dt=0.01)
+    source.run(4)
+    for target in (2, 4):
+        replay = source.replay_to(target)
+        seen: list[tuple[int, int]] = []
+        replay.monitor(count, lambda now, before, seen=seen: seen.append((before, now)))
+        replay.when(count >= target + 2).pause()
+        replay.run(cycles=10)
+        assert seen == [(target, target + 1), (target + 1, target + 2)]
+        assert replay.current_state.scan_id == target + 2
 
 
 # --------------------------------------------------------------------------- #

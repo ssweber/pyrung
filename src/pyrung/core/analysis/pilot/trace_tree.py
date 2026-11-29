@@ -163,7 +163,7 @@ class TraceNode:
     is_steerable: bool = False
     writer_rung: int | None = None
     children: list[TraceNode] = field(default_factory=list)
-    data_flow: str | None = None  # "copy" | "calc" | None
+    data_flow: str | None = None  # "enable", "producer", "lookup", "aggregate" or None
     provenance: tuple[str, ...] = ()
     pipeline_internal: bool = False
     advance: Any = None

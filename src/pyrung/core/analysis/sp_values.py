@@ -25,7 +25,7 @@ from pyrung.core.crossing import (
     Literal,
     invert_affine_candidate,
 )
-from pyrung.core.instruction.operands import TagArg, plain_tag_name
+from pyrung.core.instruction.operands import TagArg, one_tag_name
 
 if TYPE_CHECKING:
     from pyrung.core.condition import Condition
@@ -292,7 +292,7 @@ def writer_value_facts(program: Any, pdg: ProgramGraph) -> dict[str, tuple[Write
                 instr = _writer_for_tag(rung_obj, tag_name)
                 if not (
                     isinstance(instr, OutInstruction)
-                    and plain_tag_name(instr.target) == tag_name
+                    and one_tag_name(instr.target) == tag_name
                     and not getattr(instr, "_oneshot", False)
                 ):
                     continue
@@ -322,7 +322,7 @@ def _named_copy_source(instr: Any) -> str | None:
 
     src = instr.source if isinstance(instr, CopyInstruction) else getattr(instr, "value", None)
     match src:
-        case TagArg(tag=tag, immediate=False) if not tag.readonly:
+        case TagArg(tag=tag) if not tag.readonly:
             return tag.name
         case _:
             return None

@@ -49,11 +49,11 @@ def _literal_write(ro: Any, tag: str) -> Any | None:
         target = getattr(instr, "target", None)
         if target is None:
             target = getattr(instr, "dest", None)
-        # This reader skips a pointer and an operand in immediate().
+        # This reader skips a pointer.  A tag in immediate() is still a write of that tag.
         match target:
-            case TagArg(tag=one, immediate=False):
+            case TagArg(tag=one):
                 members = [one]
-            case RangeArg(span=span, immediate=False):
+            case RangeArg(span=span):
                 members = span.tags()
             case _:
                 continue
@@ -66,7 +66,7 @@ def _literal_write(ro: Any, tag: str) -> Any | None:
             return True
         if isinstance(instr, CopyInstruction):
             match instr.source:
-                case TagArg(tag=read, immediate=False):
+                case TagArg(tag=read):
                     return read.default if read.readonly else None
                 case ConstArg(value=value) if isinstance(value, (bool, int, float, str)):
                     return value
@@ -111,7 +111,7 @@ def _is_bulk_fill_reset(ro: Any, tag: str) -> bool:
         if not isinstance(instr, FillInstruction):
             continue
         match instr.dest:
-            case RangeArg(span=span, immediate=False):
+            case RangeArg(span=span):
                 try:
                     names = {dt.name for dt in span.tags()}
                 except Exception:

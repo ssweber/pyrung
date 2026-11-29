@@ -328,7 +328,8 @@ def _call_operands(instr: Any) -> tuple[tuple[str, str | tuple[str, ...]], ...] 
 
 def renders_in_full(instr: Any) -> bool:
     """Return True if :func:`render_instruction` writes every operand of *instr*."""
-    return type(instr).__name__ in _IN_FULL or _call_operands(instr) is not None
+    name = type(instr).__name__
+    return name in _IN_FULL or name in OUT_COIL_SIDES or _call_operands(instr) is not None
 
 
 def _operand_text(instr: Any, name: str, attribute: str | tuple[str, ...]) -> ArgumentText:
@@ -548,8 +549,72 @@ def call_of(verb: str, arguments: Sequence[tuple[str, ArgumentText, str]]) -> Ca
     return Call(code, tuple(spans), tuple(items))
 
 
+# The attributes that hold each side of a debounce, flasher or timed coil, as
+# (side, accumulator, preset). A timed coil has an on side only, in ``timer_acc``.
+OUT_COIL_SIDES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "DebounceInstruction": (("on", "on_acc", "on_preset"), ("off", "off_acc", "off_preset")),
+    "FlasherInstruction": (("on", "on_acc", "on_preset"), ("off", "off_acc", "off_preset")),
+    "TimedInstruction": (("on", "timer_acc", "on_preset"),),
+}
+_OUT_COIL_VERBS = {
+    "DebounceInstruction": "debounce",
+    "FlasherInstruction": "flasher",
+    "TimedInstruction": "timed",
+}
+
+
+def _timer_of(acc: Any) -> str:
+    """Return the name of the timer that holds *acc*, such as ``Timer1`` for ``Timer1.Acc``."""
+    text = operand_name(acc)
+    return text.rpartition(".")[0] or text
+
+
+def out_coil_call(instr: Any) -> Call:
+    """Return a debounce, flasher or timed coil as its author wrote it.
+
+    A debounce and a flasher write ``on=(Timer1, 500), off=(Timer2, 200)``. A timed coil
+    writes ``Timer1, 500``. The unit shows only when it is not milliseconds.
+    """
+    from pyrung.core.time_mode import TimeUnit
+
+    name = type(instr).__name__
+    text = f"{_OUT_COIL_VERBS[name]}("
+    arguments: list[tuple[str, int, int, str]] = []
+
+    def add(argument: str, shown: str, kind: str) -> None:
+        nonlocal text
+        arguments.append((argument, len(text), len(shown), kind))
+        text += shown
+
+    shown = operand_name(instr.target.tag)
+    if instr.target.immediate:
+        shown = f"immediate({shown})"
+    add("target", shown, "positional")
+    for side, acc, preset in OUT_COIL_SIDES[name]:
+        if name == "TimedInstruction":
+            text += ", "
+            add("on_acc", _timer_of(instr.timer_acc.tag), "positional")
+            text += ", "
+            add("on_preset", operand_name(operand_object(instr.on_preset)), "positional")
+            continue
+        text += f", {side}=("
+        add(f"{side}_acc", _timer_of(getattr(instr, acc).tag), "keyword")
+        text += ", "
+        add(f"{side}_preset", operand_name(operand_object(getattr(instr, preset))), "keyword")
+        text += ")"
+    if instr.unit is not TimeUnit.Tms:
+        text += ", unit="
+        add("unit", repr(instr.unit.value), "keyword")
+    if getattr(instr, "maintained", False):
+        text += ", maintained="
+        add("maintained", "True", "keyword")
+    return Call(text + ")", tuple(arguments))
+
+
 def _call(instr: Any, target_name: str) -> Call:
     """Return *instr* as :func:`render_instruction` writes it."""
+    if type(instr).__name__ in OUT_COIL_SIDES:
+        return out_coil_call(instr)
     return call_of(*_arguments(instr, target_name))
 
 

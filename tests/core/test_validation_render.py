@@ -396,3 +396,33 @@ def test_a_list_argument_keeps_the_span_of_each_item() -> None:
     # A call that has no such item marks the whole list.
     assert call.span("outputs", 2) == (13, 12)
     assert call.span("reset", 0) == (33, 3)
+
+
+def test_a_debounce_flasher_or_timed_coil_shows_its_call() -> None:
+    from pyrung import Int, Program, debounce, flasher, rung, timed
+    from pyrung.core.validation._common import walk_instructions
+    from pyrung.core.validation.render import argument_span
+
+    preset = Int("RenderTest_Preset")
+    with Program(strict=False) as program:
+        with rung():
+            debounce(
+                Bool("RenderTest_A"),
+                on=(Timer.clone("RenderTest_On"), preset),
+                off=(Timer.clone("RenderTest_Off"), 200),
+            )
+            flasher(
+                Bool("RenderTest_B"),
+                on=(Timer.clone("RenderTest_F1"), 5),
+                off=(Timer.clone("RenderTest_F2"), 6),
+                unit="sec",
+            )
+            timed(Bool("RenderTest_C"), Timer.clone("RenderTest_P"), 3, maintained=True)
+    shown = [argument_span(instr, "on_preset") for instr in walk_instructions(program)]
+    assert [text for text, _span in shown] == [
+        "debounce(RenderTest_A, on=(RenderTest_On, RenderTest_Preset), off=(RenderTest_Off, 200))",
+        "flasher(RenderTest_B, on=(RenderTest_F1, 5), off=(RenderTest_F2, 6), unit='seconds')",
+        "timed(RenderTest_C, RenderTest_P, 3, maintained=True)",
+    ]
+    marked = [text[span[0] : span[0] + span[1]] for text, span in shown if span is not None]
+    assert marked == ["RenderTest_Preset", "5", "3"]
