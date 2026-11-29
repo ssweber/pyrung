@@ -88,6 +88,9 @@ def _find_project_tags_module(project_dir: Path) -> ModuleType | None:
 
     Generated projects keep it in ``plc.tags`` while hand-written ones often use
     a top-level ``tags`` module, so search by location rather than module name.
+    A top-level ``tags`` module from outside *project_dir* counts only when the
+    program's own ``import tags`` would load that same file, because an earlier project
+    in the same process may have left another one behind.
     """
     import sys
 
@@ -108,9 +111,21 @@ def _find_project_tags_module(project_dir: Path) -> ModuleType | None:
     if fallback is not None:
         return fallback
 
-    # A ``tags`` module importable from outside the program directory.
+    # A ``tags`` module the program reaches through sys.path (the cwd, a parent folder).
     tags_mod = sys.modules.get("tags")
-    return tags_mod if isinstance(getattr(tags_mod, "mapping", None), TagMap) else None
+    if not isinstance(getattr(tags_mod, "mapping", None), TagMap):
+        return None
+    from importlib.machinery import PathFinder
+
+    spec = PathFinder.find_spec("tags", [str(project_dir), *sys.path])
+    loaded = getattr(tags_mod, "__file__", None)
+    if spec is None or spec.origin is None or not isinstance(loaded, str):
+        return None
+    if os.path.normcase(os.path.realpath(spec.origin)) != os.path.normcase(
+        os.path.realpath(loaded)
+    ):
+        return None
+    return tags_mod
 
 
 def discover_click_project(
