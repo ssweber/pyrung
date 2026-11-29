@@ -4086,6 +4086,22 @@ class TestRangeAggregateCodegen:
         assert "sorted((" in source_code
         assert ") / 4)" in source_code
 
+    def test_a_bit_operation_on_a_mean_agrees_on_every_backend(self, monkeypatch):
+        """The mean of an Int range is a float, so a bit operation reads its integer part."""
+        vals = Block("Vals", TagType.INT, 1, 2)
+        outs = [Int(f"Out{i}") for i in range(3)]
+        with Program(strict=False) as prog:
+            with rung():
+                copy(3, vals[1])
+                copy(4, vals[2])
+            with rung():
+                math(vals.select(1, 2).mean() & 7, outs[0])
+                math(lsh(vals.select(1, 2).mean(), 2), outs[1])
+                math(~vals.select(1, 2).mean(), outs[2])
+
+        results = _on_every_backend(prog, monkeypatch, outs, scans=1)
+        assert results == dict.fromkeys(("interpreted", "compiled", "circuitpy"), (3, 12, -4))
+
 
 class TestCharAgainstChar:
     """A Char tag compares with another Char tag (or slot) the same on every backend."""

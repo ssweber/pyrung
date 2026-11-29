@@ -168,7 +168,7 @@ When the lint cannot prove exclusivity statically, it keeps the finding.
 | `CMP_ALWAYS_FALSE` | Warning | A comparison that is false for every value its operand can hold, as set by its Bool type, its `choices=`, its integer bounds, or the values the rungs that write it produce. |
 | `CMP_ALWAYS_TRUE` | Info | An equality or inequality comparison that is true for every value in a complete domain. |
 | `CMP_EQ_ON_MONOTONE` | Warning | Equality against a timer or counter accumulator that can step past the exact value. |
-| `CMP_EQ_ON_COMPUTED_REAL` | Advisory | `==` or `!=` on a REAL the ladder computes with `math()` (or copies from one), where rounding can step over the exact value. Use a range or a tolerance. |
+| `CMP_EQ_ON_COMPUTED_REAL` | Advisory | `==` or `!=` on a REAL the ladder computes with `math()` (or copies from one), where rounding can step over the exact value. The `mean()` of an integer range counts only against a value that the mean cannot equal exactly, such as 3.3333 against the mean of three slots. Use a range or a tolerance. |
 | `CMP_OPERAND_NO_WRITER` | Advisory | A numeric comparison operand has no ladder writer or declared outside source. |
 | `CMP_PRESET_STAYS_ZERO` | Warning | A preset is a tag that starts at 0 and no rung writes. The preset is a timer's, a counter's, a drum step's, or the time of a `debounce()`, `flasher()` or `timed()` coil. A timer, counter or drum step with such a preset finishes at once. |
 | `CMP_STEPPER_VALUE_NOT_SET` | Warning | A step tag (one the program moves through a set of values) is compared with a value no rung sets it to. |

@@ -10,7 +10,7 @@ import pytest
 from pyrung import copy, fill, lsh, randint, search, sqrt
 from pyrung.core import Block, Bool, Int, ScanContext, SystemState, TagType
 from pyrung.core.condition import Condition
-from pyrung.core.expression import CALC_FAULTS
+from pyrung.core.expression import CALC_FAULTS, may_be_float
 from tests.conftest import evaluate_condition
 
 # =============================================================================
@@ -884,6 +884,12 @@ class TestRangeAggregateExpr:
 
     def test_mean_is_exact_quotient(self):
         assert _eval_in(self.DS.select(1, 4).mean(), self.VALUES) == 2.5
+
+    def test_only_the_mean_of_an_integer_range_may_be_a_float(self):
+        span = self.DS.select(1, 4)
+        assert may_be_float(span.mean())
+        assert not any(may_be_float(getattr(span, kind)()) for kind in ("max", "min", "median"))
+        assert not may_be_float(span.sum())
 
     def test_single_element(self):
         for method in ("max", "min", "median", "mean"):

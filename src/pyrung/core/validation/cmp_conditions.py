@@ -15,7 +15,11 @@ expression-tree ``ExprCompare``:
 
 * ``CMP_EQ_ON_COMPUTED_REAL`` — ``==`` / ``!=`` where a side is a REAL the ladder
   computes: written by ``math()`` (directly, or through a ``copy()`` of such a REAL) or
-  an inline computed REAL expression.  Rounding can step over the exact value.
+  an inline computed REAL expression.  Rounding can step over the exact value.  The
+  ``mean()`` of a short Int, Word or Bool range is exact, and so is that mean plus or
+  minus an integer.  It is flagged only against a value that the mean cannot equal
+  exactly, such as 3.3333 against the mean of three slots.  A longer range is flagged
+  against any value, because its sum can pass 2**22, where a P1AM float rounds.
   A REAL nothing writes (analog input, setpoint), one only ``copy()``-ed from a
   constant or integer, and ``== 0`` / ``!= 0`` are exempt; ordered compares are
   never flagged.  **advisory**.
@@ -475,24 +479,114 @@ def _calc_derived_names(program: Program) -> set[str]:
     return names
 
 
-def _computed_real_names(program: Program) -> set[str]:
-    """Return the names of the REAL tags that the ladder computes.
+# Every float on pyrung's targets holds each integer below this limit exactly.  A CLICK
+# REAL is a 32-bit float, exact below 2**24.  A CircuitPython float on the P1AM has 30
+# bits, exact below about 2**22.
+_EXACT_FLOAT_LIMIT = 2**22
+
+# The largest magnitude that a tag of each integer type holds.
+_INTEGER_BOUNDS = {"BOOL": 1, "INT": 32_768, "WORD": 65_535, "DINT": 2**31}
+
+
+@dataclass(frozen=True)
+class _Mean:
+    """A value built from the ``mean()`` of integer ranges and integers alone.
+
+    *lengths* lists the slot count of each mean, with None for a range with pointer
+    bounds.  *bound* is the largest magnitude that the value can reach.
+    """
+
+    lengths: frozenset[int | None]
+    bound: int
+
+    def join(self, other: _Mean) -> _Mean:
+        return _Mean(self.lengths | other.lengths, max(self.bound, other.bound))
+
+
+def _integer_term_bound(expr: Any) -> int | None:
+    """Return the largest magnitude of *expr* if it is an integer constant or tag, else None."""
+    from pyrung.core.expression import LiteralExpr, TagExpr
+
+    match expr:
+        case LiteralExpr(value=bool()):
+            return None
+        case LiteralExpr(value=int() as value):
+            return abs(value)
+        case LiteralExpr(value=float() as value) if value.is_integer():
+            return int(abs(value))
+        case TagExpr(tag=tag):
+            return _INTEGER_BOUNDS.get(tag.type.name)
+    return None
+
+
+def _mean_of(expr: Any) -> _Mean | None:
+    """Return *expr* as a :class:`_Mean`, or None if it holds anything but means and integers.
+
+    A mean passes through ``+`` and ``-`` with an integer, unary minus and ``abs()``.  It
+    passes through ``*`` by an integer only when each slot count is a power of two.  Then
+    the mean has an exact binary value.  The mean of 49 slots times 49 can round to
+    0.9999999999999999 instead of 1.
+    """
+    from pyrung.core.expression import BinaryExpr, RangeAggregateExpr, UnaryExpr
+    from pyrung.core.memory_block import BlockRange
+
+    match expr:
+        case RangeAggregateExpr(kind="mean", block_range=span):
+            type_name = getattr(getattr(getattr(span, "block", None), "type", None), "name", None)
+            bound = _INTEGER_BOUNDS.get(type_name)
+            if bound is None:
+                return None
+            return _Mean(frozenset({len(span) if isinstance(span, BlockRange) else None}), bound)
+        case UnaryExpr(symbol="-" | "abs", operand=operand):
+            return _mean_of(operand)
+        case BinaryExpr(symbol="+" | "-" | "*" as symbol, left=left, right=right):
+            mean, term = _mean_of(left), _integer_term_bound(right)
+            if mean is None:
+                mean, term = _mean_of(right), _integer_term_bound(left)
+            if mean is None or term is None:
+                return None
+            if symbol != "*":
+                return _Mean(mean.lengths, mean.bound + term)
+            if all(n is not None and n & (n - 1) == 0 for n in mean.lengths):
+                return _Mean(mean.lengths, mean.bound * term)
+    return None
+
+
+def _join_held(old: _Mean | None, new: _Mean | None) -> _Mean | None:
+    """Return what a REAL holds when one writer stores *old* and another stores *new*."""
+    if old is None or new is None:
+        return None
+    return old.join(new)
+
+
+def _computed_real_names(program: Program) -> dict[str, _Mean | None]:
+    """Return each REAL tag that the ladder computes, mapped to what it holds.
 
     A tag counts if it receives a float ``math()`` result, or a ``copy()`` of one,
     followed to a fixed point. A REAL that is only copied from constants or integer
-    tags, or never written, is not in the set.
+    tags, or never written, is not in the map.  A REAL that holds only the ``mean()``
+    of integer ranges, and integers, maps to a :class:`_Mean`.  Any other REAL maps to
+    None.
     """
     from pyrung.core.expression import may_be_float
     from pyrung.core.instruction.calc import CalcInstruction
     from pyrung.core.instruction.data_transfer import CopyInstruction
 
-    names: set[str] = set()
+    names: dict[str, _Mean | None] = {}
+
+    def add(name: str, held: _Mean | None) -> bool:
+        joined = _join_held(names[name], held) if name in names else held
+        if name in names and names[name] == joined:
+            return False
+        names[name] = joined
+        return True
+
     copies: list[tuple[str, str]] = []
     for instr in walk_instructions(program):
         match instr:
             case CalcInstruction(dest=TagArg(tag=dest)) if dest.type is TagType.REAL:
                 if may_be_float(instr.expression):
-                    names.add(dest.name)
+                    add(dest.name, _mean_of(instr.expression))
             case CopyInstruction(dest=TagArg(tag=dest)) if dest.type is TagType.REAL:
                 match instr.source:
                     case TagArg(tag=source):
@@ -500,7 +594,7 @@ def _computed_real_names(program: Program) -> set[str]:
                             copies.append((source.name, dest.name))
                     case ExprArg(expr=expr):
                         if may_be_float(expr):
-                            names.add(dest.name)
+                            add(dest.name, _mean_of(expr))
                     case PointerArg() | ConstArg():
                         pass
                     case _:
@@ -509,32 +603,82 @@ def _computed_real_names(program: Program) -> set[str]:
     while changed:
         changed = False
         for src, dst in copies:
-            if src in names and dst not in names:
-                names.add(dst)
+            if src in names and add(dst, names[src]):
                 changed = True
     return names
 
 
-def _computed_real_operand(op: _Operand, computed_reals: set[str]) -> _Operand | None:
+def _computed_real_operand(
+    op: _Operand, computed_reals: dict[str, _Mean | None]
+) -> tuple[_Operand, _Mean | None] | None:
+    """Return *op* and what it holds if it is a computed REAL, else None."""
     from pyrung.core.expression import may_be_float
 
     if op.kind == "tag":
-        return op if op.name in computed_reals else None
+        if op.name not in computed_reals:
+            return None
+        return op, computed_reals[op.name]
     if op.kind == "computed" and may_be_float(op.raw):
-        return op
+        return op, _mean_of(op.raw)
     return None
 
 
-def _computed_real_eq_display(cmp: _Compare, operand: _Operand) -> FindingDisplay:
+def _mean_compares_exactly(mean: _Mean, other: _Operand) -> bool:
+    """Return True if ``==`` between *mean* and *other* gives the exact answer on every target.
+
+    A mean of n integers is k / n, and the division rounds correctly.  Each slot count n
+    must be known, and the largest sum, the bound times n, must be below
+    ``_EXACT_FLOAT_LIMIT``.  Then every value on the way is exact, and the mean equals an
+    integer exactly when k / n is that integer.  It equals a fraction c exactly when c
+    times n is an integer for each n.  On a longer range, two means can lie closer
+    together than a float can tell apart, so a long range is never exempt.  Neither is a
+    Dint mean, which can exceed the limit, or a range with pointer bounds.
+    """
+    from fractions import Fraction
+    from math import isfinite
+
+    from pyrung.core.expression import INTEGER_TAG_TYPE_NAMES
+
+    if not all(n is not None and mean.bound * n < _EXACT_FLOAT_LIMIT for n in mean.lengths):
+        return False
+    if other.kind == "literal":
+        value = other.value
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+            return False
+        exact = Fraction(value)
+        return all((exact * n).denominator == 1 for n in mean.lengths if n is not None)
+    tag = _operand_tag(other)
+    return tag is not None and tag.type.name in INTEGER_TAG_TYPE_NAMES
+
+
+def _computed_real_eq_display(
+    cmp: _Compare, operand: _Operand, other: _Operand, mean: _Mean | None
+) -> FindingDisplay:
+    from pyrung.core.expression import RangeAggregateExpr
+
     name = _render(operand)
-    hint = (
-        f"rounding can step over the exact value: compare {name} with a range "
-        f"(>= and <= together) or a tolerance instead of {cmp.op}"
-    )
+    if mean is None:
+        label = f"{name} is a computed REAL"
+        hint = (
+            f"rounding can step over the exact value: compare {name} with a range "
+            f"(>= and <= together) or a tolerance instead of {cmp.op}"
+        )
+    else:
+        if operand.kind != "computed":
+            label = f"{name} holds a mean of integers"
+        elif isinstance(operand.raw, RangeAggregateExpr):
+            label = f"{name} is a mean of integers"
+        else:
+            label = f"{name} is computed from a mean of integers"
+        hint = (
+            f"a mean of integers can be a fraction or round, so it may never equal "
+            f"{_render(other)} exactly: compare {name} with a range (>= and <= together) "
+            f"or a tolerance instead of {cmp.op}"
+        )
     return FindingDisplay(
         code=CMP_EQ_ON_COMPUTED_REAL,
         severity="advisory",
-        frames=(_cmp_frame(cmp, f"{name} is a computed REAL"),),
+        frames=(_cmp_frame(cmp, label),),
         hint=hint,
     )
 
@@ -1279,16 +1423,20 @@ def validate_cmp_conditions(
         if cmp.op not in ("==", "!="):
             continue
         for real, other in ((cmp.left, cmp.right), (cmp.right, cmp.left)):
-            operand = _computed_real_operand(real, computed_reals)
-            if operand is None:
+            found = _computed_real_operand(real, computed_reals)
+            if found is None:
                 continue
+            operand, mean = found
             if other.kind == "literal" and other.value == 0:
+                break
+            if mean is not None and _mean_compares_exactly(mean, other):
+                # A mean of integers is exact, so == against a value that it can reach is sound.
                 break
             findings.append(
                 CmpConditionFinding(
                     CMP_EQ_ON_COMPUTED_REAL,
                     cmp.loc,
-                    _computed_real_eq_display(cmp, operand),
+                    _computed_real_eq_display(cmp, operand, other, mean),
                     "advisory",
                 )
             )
