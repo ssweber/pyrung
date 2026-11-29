@@ -18,7 +18,8 @@ BEEFh, so a Math that writes nothing reads -16657.
   it sets SC43. ``FFFBh MOD DH`` (Result2) is 2h and sets no flag. ErrorCode adds 1 for SC43
   after the first and 2 for SC43 after the second, and reads 1. The export writes the first
   formula as ``- 5h MOD DH``. It must not write ``FFFBh``, which gives 2h. Round b29 read both
-  formulas on a CLICK in a program of their own. This case has not run on a CLICK yet.
+  formulas on a CLICK in a program of their own. A CLICK ran this case on 2026-11-28 and it
+  passed.
 
 No case divides by a value below 0.  Round b23 read four such formulas, and
 ``tests/click/test_click_formula.py`` runs them on every backend.

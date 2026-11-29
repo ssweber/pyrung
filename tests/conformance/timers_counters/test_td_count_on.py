@@ -3,7 +3,8 @@
 
 A CLICK C2-03CPU on firmware 4.00 ran a TON of 1000 ms and had its TD written 500 over Modbus
 about 300 ms in.  The TD counted on from 500 at one a ms.  The ms it had counted before the
-write were gone.  This case asks the same with a ladder write, and has not run on a CLICK yet.
+write were gone.  This case asks the same with a ladder write.  A CLICK ran it on 2026-11-18 and it
+passed.
 
 ``ton_counts_on_from_written_td``: TON A has a preset of 1000 ms.  Each step's rungs come below
 the timers in reverse order, so each new step starts on the next scan.

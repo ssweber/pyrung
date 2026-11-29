@@ -2,9 +2,9 @@
 ``fill_binary`` group (part ``follow5_reads``).
 
 A CLICK C2-03CPU on firmware 4.00 ran each of these stores in a short program written for the
-question, and pyrung was changed to match.  No case here has run on a CLICK yet.  Each case
-does all its work on the scan it fires (``probe_kit.once``).  A rung right after each store
-reads SC43, so no later instruction can clear the flag first.
+question, and pyrung was changed to match.  The same CLICK ran every case here on 2026-11-28 and each
+passed.  Each case does all its work on the scan it fires (``probe_kit.once``).  A rung right
+after each store reads SC43, so no later instruction can clear the flag first.
 
 - ``fill_number_into_txt`` writes "ZZZZ" into TXT451..TXT454, then fills 5 into
   TXT451..TXT453.  Result1..Result4 hold the ASCII code of each TXT.  A CLICK writes the
