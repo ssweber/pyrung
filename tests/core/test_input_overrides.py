@@ -6,6 +6,7 @@ import pytest
 
 from pyrung.core import Bool
 from pyrung.core.input_overrides import InputOverrideManager
+from pyrung.core.state import SystemState
 
 
 class _CtxProbe:
@@ -101,31 +102,55 @@ def test_forces_property_is_read_only_view() -> None:
         active["A"] = False  # ty: ignore[invalid-assignment]
 
 
-def test_get_live_override_prefers_pending_patch_over_force() -> None:
+def test_live_value_prefers_force_over_pending_patch() -> None:
     manager = _manager()
     manager.add_force("A", True)
-    manager.patch({"A": False})
+    manager.patch({"A": False, "B": 3})
+    state = SystemState().with_tags({"A": False, "B": 1, "C": 2})
 
-    found, value = manager.get_live_override("A")
-    assert found is True
-    assert value is False
+    def no_system(_name: str, _state: SystemState) -> tuple[bool, None]:
+        return False, None
 
-    missing_found, missing_value = manager.get_live_override("Missing")
-    assert missing_found is False
-    assert missing_value is None
+    assert manager.live_value("A", state, no_system) is True
+    assert manager.live_value("B", state, no_system) == 3
+    assert manager.live_value("C", state, no_system) == 2
+    assert manager.live_value("Missing", state, no_system, "default") == "default"
 
 
-def test_apply_pre_scan_applies_patch_then_force_and_clears_patches() -> None:
+def test_apply_pre_scan_applies_patch_then_force_and_keeps_patches_until_settled() -> None:
     manager = _manager()
     ctx = _CtxProbe()
     manager.patch({"A": 1})
     manager.add_force("B", True)
 
-    manager.apply_pre_scan(ctx)
+    taken = manager.apply_pre_scan(ctx)
 
     assert ctx.calls == [{"A": 1}, {"B": True}]
+    assert manager.pending_patches == {"A": 1}
+    assert taken is not None
+    manager.settle(taken)
     assert manager.pending_patches == {}
     assert dict(manager.forces) == {"B": True}
+
+
+def test_settle_keeps_a_patch_written_after_the_take() -> None:
+    manager = _manager()
+    manager.patch({"A": 1, "B": 2})
+
+    taken = manager.apply_pre_scan(_CtxProbe())
+    manager.patch({"A": 1})
+    assert taken is not None
+    manager.settle(taken)
+
+    assert manager.pending_patches == {"A": 1}
+
+
+def test_live_overlay_lays_a_force_over_a_pending_patch() -> None:
+    manager = _manager()
+    manager.patch({"A": 1, "B": 2})
+    manager.add_force("B", 3)
+
+    assert manager.live_overlay() == {"A": 1, "B": 3}
 
 
 def test_apply_post_logic_applies_forces_only() -> None:

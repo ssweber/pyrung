@@ -10,7 +10,7 @@ from pyrung.circuitpy.p1am import is_board_tag
 from pyrung.core.condition import Condition
 from pyrung.core.copy_converters import CopyConverter
 from pyrung.core.expression import Expression
-from pyrung.core.instruction.operands import operand_parts
+from pyrung.core.instruction.operands import operand_object, unwrap
 from pyrung.core.memory_block import (
     BlockRange,
     IndirectBlockRange,
@@ -116,24 +116,15 @@ def _collect_hw_blocks(hw: P1AM) -> set[int]:
     return block_ids
 
 
-def _operand_object(value: Any) -> Any:
-    """Return the object inside a parsed operand, or None for a tag or range in ``immediate()``.
-
-    Any other value comes back unchanged.  The P1AM I/O check skips an operand in
-    ``immediate()``.  It skips a contact in ``immediate()`` too.
-    """
-    held_object, immediate = operand_parts(value)
-    return None if immediate else held_object
-
-
 def _extract_io_tags(instruction: Any) -> list[Tag]:
     found: list[Tag] = []
     seen_values: set[int] = set()
     seen_tags: set[int] = set()
 
     def walk(value: Any) -> None:
-        # A drum's outputs and presets are tuples of parsed operands.
-        value = _operand_object(value)
+        # A drum's outputs and presets are tuples of parsed operands.  An operand or a
+        # contact in immediate() still reads or writes its tag, so the check sees it.
+        value = unwrap(operand_object(value))[0]
         value_id = id(value)
         if value_id in seen_values:
             return

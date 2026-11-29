@@ -17,6 +17,7 @@ from pyrsistent import PMap, pmap
 from pyrung.core._messages import read_only_system_point
 
 if TYPE_CHECKING:
+    from pyrung.core.input_overrides import TakenPatches
     from pyrung.core.runner import PLC
     from pyrung.core.scan_log import IoResultRecord, IoSubmitRecord
     from pyrung.core.state import SystemState
@@ -330,6 +331,7 @@ class ScanContext:
         "_replay_io_submits",
         "_replay_io_drains",
         "_is_replay_io",
+        "_taken_patches",
     )
 
     def __init__(
@@ -411,6 +413,9 @@ class ScanContext:
         self._replay_io_drains: Mapping[str, IoResultRecord] = (
             replay_io[1] if replay_io is not None else {}
         )
+        # The patches this scan applied.  Its commit records them, and removes each one that
+        # no newer write has replaced.
+        self._taken_patches: TakenPatches | None = None
 
     # =========================================================================
     # Read operations (with pending visibility)

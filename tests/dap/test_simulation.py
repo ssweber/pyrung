@@ -1029,6 +1029,48 @@ def test_a_patch_pending_when_a_scan_raises_is_applied_by_the_next_step(tmp_path
     _shutdown(adapter, out_stream)
 
 
+_NO_RUNGS_PROGRAM = """from pyrung.core import PLC, Program
+
+with Program(strict=False) as prog:
+    pass
+
+runner = PLC(prog, dt=0.010)
+"""
+
+
+def test_a_raise_in_a_scan_with_no_rungs_ends_on_its_own_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """With no rungs to step through, continue runs whole scans.  Its stop shows the error."""
+    adapter, out_stream = _launch(tmp_path, _NO_RUNGS_PROGRAM)
+    runner = adapter._runner
+    assert runner is not None
+    end_of_scan = runner._system_runtime.on_scan_end
+    raised: list[bool] = []
+
+    def raise_once(ctx: Any) -> None:
+        if not raised:
+            raised.append(True)
+            raise RuntimeError("the scan raised")
+        end_of_scan(ctx)
+
+    monkeypatch.setattr(runner._system_runtime, "on_scan_end", raise_once)
+    runner.patch({"Flag": True})
+    _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped")
+    thread = adapter._continue_thread
+    if thread is not None:
+        thread.join(timeout=5.0)
+
+    stopped = _events(seen, "stopped")[-1]
+    assert stopped["reason"] == "exception"
+    assert stopped["text"] == "the scan raised"
+    assert runner.current_state.scan_id == 0
+    _request(adapter, out_stream, "pyrungStepScan")
+    assert runner.current_state.tags["Flag"] is True
+    _shutdown(adapter, out_stream)
+
+
 def test_a_raise_after_a_scan_frame_still_ends_on_a_stopped_event(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

@@ -90,6 +90,27 @@ def test_holds_live_on_overlay_not_program_or_deploy_root() -> None:
     assert "Held" not in compile_kernel(plc._program).referenced_tags
 
 
+def test_the_soft_program_rungs_are_walked_once_per_bracket() -> None:
+    """A CompiledPLC of the bracketed program reads one walk, which covers the bracket rungs."""
+    from pyrung.core.synthesis import Synthesis, copy_hold_rung
+
+    Enable = Bool("Enable", external=True)
+    Held = Bool("Held", external=True)
+    with Program() as prog:
+        with rung(Enable):
+            copy(1, Int("Stage"))
+    plc = PLC(prog, dt=0.1)
+    assert plc._soft_exec_tags_rungs_reach() is plc._tags_rungs_reach
+    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Held)])
+    plc._soft_exec_program_cache = None
+    reach = plc._soft_exec_tags_rungs_reach()
+    assert reach is not plc._tags_rungs_reach
+    assert reach is plc._soft_exec_tags_rungs_reach()
+    assert "Held" in reach.names() and "Held" not in plc._tags_rungs_reach.names()
+    plc._soft_exec_program_cache = None
+    assert plc._soft_exec_tags_rungs_reach() is not reach
+
+
 # ── Replay model: bool feedback recomputes (it is logic, not recorded) ────────
 
 
@@ -559,7 +580,7 @@ def test_a_replayed_range_across_a_late_install_keeps_each_side() -> None:
 
 
 def test_a_replay_before_a_coupling_change_has_no_harness() -> None:
-    """The plant it runs is not the one today's harness describes: it runs each scan."""
+    """The replay runs the plant of the recording, not the one that today's harness describes."""
     enable, over, shown = Bool("Enable"), Bool("Over"), Real("Shown")
     timer = Timer.clone("Tm")
     temp = Real(
@@ -587,7 +608,8 @@ def test_a_replay_before_a_coupling_change_has_no_harness() -> None:
     assert replay._harness is None
     counter = ScansOutsideLoop(replay)
     replay.run_for(30.0)
-    assert counter["n"] == 3_000, "every scan of the run ran"
+    # A plain run takes 1_001 of its 3_000 scans outside the loop.
+    assert counter["n"] < 1_100, "the guarded loop ran part of the run"
     replay._recent_state_cache.clear()
     replay._replay_slabs.clear()
     for scan in (2_000, 3_000, 3_999, 4_000):

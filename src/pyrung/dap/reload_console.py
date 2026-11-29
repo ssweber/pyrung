@@ -712,6 +712,8 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
         or old.type != new.type
     }
 
+    # A reload does not carry the patch queue, so a write queued before it is lost.
+    # committed state: the new program starts from the committed tags. Forces move separately.
     patched_tags = {k: v for k, v in old_state.tags.items() if k not in tags_to_drop}
     # Site memory (one-shots, drum and shift edges, edge contacts) is keyed by
     # site, and site keys are ordinal.  Carry each site's memory to the site of

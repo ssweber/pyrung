@@ -20,7 +20,7 @@ from pyrsistent import PMap
 from pyrung.core._messages import read_only_system_point
 from pyrung.core.context import ScanContext, refused_inside_its_own_scan, same_stored_value
 from pyrung.core.expression import randint_numbers, randint_sites
-from pyrung.core.input_overrides import InputOverrideManager, TagsRungsReach
+from pyrung.core.input_overrides import InputOverrideManager, TagsRungsReach, TakenPatches
 from pyrung.core.kernel import CompiledKernel, ReplayKernel
 from pyrung.core.site_memory import migrate_legacy_edge_memory, site_table_of
 from pyrung.core.state import SystemState, snapshot_dict
@@ -209,6 +209,7 @@ class CompiledPLC:
         compiled: CompiledKernel | None = None,
         keep_forces_on_run: bool = False,
         exact_anchor: bool = False,
+        tags_rungs_reach: TagsRungsReach | None = None,
     ) -> None:
         """Start from *initial_state*, or from a fresh state.
 
@@ -216,6 +217,9 @@ class CompiledPLC:
         tag it knows, so a tag that the state lacks is one that stepping has not written
         yet, and it stays absent.  Without *exact_anchor*, every tag the program knows is
         seeded with its default.
+
+        Pass *tags_rungs_reach* when the caller has already walked the rungs of *program*.
+        The walk is the slow part of a build that is given *compiled*.
         """
         from pyrung.circuitpy.codegen.render_kernel import compile_kernel
         from pyrung.core.program import Program
@@ -251,7 +255,11 @@ class CompiledPLC:
             rtc_now_getter=self._rtc_at_sim_time,
             rtc_setter=self._apply_rtc,
         )
-        self._tags_rungs_reach = TagsRungsReach(program.rungs, program)
+        self._tags_rungs_reach = (
+            tags_rungs_reach
+            if tags_rungs_reach is not None
+            else TagsRungsReach(program.rungs, program)
+        )
         self._input_overrides = InputOverrideManager(
             is_read_only=self._system_runtime.is_read_only,
             known_type=self._tags_rungs_reach.type_of,
@@ -308,21 +316,21 @@ class CompiledPLC:
             for name, tag in self._compiled.referenced_tags.items()
             if name not in SYSTEM_TAGS_BY_NAME
         }
+        self._added_tags_a_plc_seeds = False
         self._state = initial_state if initial_state is not None else SystemState()
         # A state saved before edge memory was per contact (``_prev:X``).
         self._state = migrate_legacy_edge_memory(self._state, site_table_of(program))
         self._extra_commit_tag_names: set[str] = set()
         # With an exact anchor, missing tags stay absent, as they do in stepping.  The
         # kernel uses the default for them in the meantime.
-        seed = (
-            {}
-            if exact_anchor
-            else {
+        seed = {}
+        if not exact_anchor:
+            self._add_tags_a_plc_seeds()
+            seed = {
                 t.name: t.default
                 for t in self._known_tags_by_name.values()
                 if t.name not in self._state.tags and self._should_seed_tag(t.name)
             }
-        )
         if seed:
             self._state = self._state.with_tags(seed)
         self._initialize_from_state(self._state)
@@ -363,18 +371,20 @@ class CompiledPLC:
         else:
             self._extra_commit_tag_names.add(name)
 
-    def _apply_pre_scan_overrides(self, scan_ctx: ScanContext) -> None:
+    def _apply_pre_scan_overrides(self, scan_ctx: ScanContext) -> TakenPatches | None:
         force_names = tuple(self._input_overrides.forces)
-        drained = self._input_overrides.apply_pre_scan(scan_ctx)
-        for name in drained:
-            self._mark_override_name_live(name)
+        taken = self._input_overrides.apply_pre_scan(scan_ctx)
+        if taken is not None:
+            for name in taken.values:
+                self._mark_override_name_live(name)
         if self._randint_sites:
             for name in self._input_overrides.apply_randint_draws(
-                scan_ctx, self._randint_sites, self._randint_numbers, drained
+                scan_ctx, self._randint_sites, self._randint_numbers, taken
             ):
                 self._mark_override_name_live(name)
         for name in force_names:
             self._mark_override_name_live(name)
+        return taken
 
     def patch(
         self,
@@ -469,6 +479,15 @@ class CompiledPLC:
     def pending_patches(self) -> Mapping[str, bool | int | float | str]:
         """Return a read-only view of the patches queued for the next scan."""
         return MappingProxyType(self._pending_patches)
+
+    def live_value(self, tag: str | Tag, default: Any = None) -> Any:
+        """Return a tag's value in the order that ``PLC.live_value`` reads it."""
+        name = self._input_overrides._normalize_tag_name(tag, method="live_value")
+        if default is None and isinstance(tag, Tag):
+            default = tag.default
+        return self._input_overrides.live_value(
+            name, self._state, self._system_runtime.resolve, default
+        )
 
     def stop(self) -> None:
         if self._kernel_pass_open:
@@ -581,7 +600,7 @@ class CompiledPLC:
             # ``plant`` pass: reads the previous commit (before the input drain),
             # synthesizing feedback as this scan's input image.
             self._run_kernel_pass(self._compiled.pre_step_fn)
-        self._apply_pre_scan_overrides(scan_ctx)
+        taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
         # Post-logic forces re-apply *inside* the bracket so a force that fights a
         # rung write lands in the block array (and is flushed), keeping the array
@@ -602,6 +621,8 @@ class CompiledPLC:
         self._kernel.scan_id = next_scan_id
         self._kernel.timestamp = next_timestamp
         self._state = next_state
+        if taken is not None:
+            self._input_overrides.settle(taken)
         # The commit just published this memory, and the kernel's holds both keys.
         memory = self._kernel.memory
         self._running = bool(memory.get(_MODE_RUN_KEY, True))
@@ -643,7 +664,7 @@ class CompiledPLC:
         ctx.blocks_live = True
         if self._compiled.pre_step_fn is not None:
             self._run_kernel_pass(self._compiled.pre_step_fn)
-        self._apply_pre_scan_overrides(scan_ctx)
+        taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
         self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
@@ -656,6 +677,8 @@ class CompiledPLC:
 
         self._kernel.scan_id += 1
         self._kernel.timestamp += scan_dt
+        if taken is not None:
+            self._input_overrides.settle(taken)
 
     def _materialize_replay_state(self) -> SystemState:
         """Build a SystemState from the current kernel state (replay fast path)."""
@@ -795,6 +818,25 @@ class CompiledPLC:
             self._rtc_fields_until = timestamp + 1.0 - now.microsecond / 1e6 - 2e-6
         return self._rtc_fields, self._rtc_fields_from, self._rtc_fields_until
 
+    def _add_tags_a_plc_seeds(self) -> None:
+        """Add each tag that a ``PLC`` of the program seeds to the known tags.
+
+        Then a ``CompiledPLC`` and a ``PLC`` seed the same tags.  A ``PLC`` also seeds two
+        kinds of block slot that the kernel names nowhere.  One is a slot that ``map_to()``
+        put into a block that a rung's range or pointer reaches.  The other is a slot of
+        such a block that the user's code indexed.
+        """
+        if self._added_tags_a_plc_seeds:
+            return
+        self._added_tags_a_plc_seeds = True
+        walked = self._tags_rungs_reach.walk()
+        for tag in (*walked.named, *walked.beyond_rungs):
+            if tag.name in SYSTEM_TAGS_BY_NAME:
+                continue
+            self._known_tags_by_name.setdefault(tag.name, tag)
+            if tag.name in self._block_element_names:
+                self._materialized_block_tag_names.add(tag.name)
+
     def _should_seed_tag(self, name: str) -> bool:
         return name not in self._block_element_names or name in self._materialized_block_tag_names
 
@@ -902,6 +944,7 @@ class CompiledPLC:
         self._running = True
 
     def _rebuild_tags_for_reset(self, *, preserve_retentive: bool) -> dict[str, Any]:
+        self._add_tags_a_plc_seeds()
         current_tags = self._state.tags
         rebuilt: dict[str, Any] = {}
         for tag in self._known_tags_by_name.values():
@@ -944,7 +987,7 @@ class CompiledPLC:
         self._unseen_scalars = {}
         self._initialize_from_state(self._state)
         self._set_rtc_internal(rtc_after_reset, self._state.timestamp)
-        self._pending_patches.clear()
+        self._input_overrides.clear_patches()
         self._forces.clear()
 
     def _sync_runtime_flags_from_state(self) -> None:

@@ -385,13 +385,11 @@ def test_lifecycle_calls_beside_a_paused_or_abandoned_scan_stay_legal(act, debug
     act(paused)
     assert paused.mode == ("stop" if act is LIFECYCLE["stop"] else "run")
     gen.close()
-    paused.debug.abandon_scan()
 
     abandoned, _ = _built(BACKENDS["interpreted"])
     abandoned.run(2)
     gen = _paused_past_the_callable(abandoned, debug=debug)
     gen.close()
-    abandoned.debug.abandon_scan()
     act(abandoned)
     assert abandoned.mode == paused.mode
     assert abandoned.current_state.scan_id == paused.current_state.scan_id
@@ -414,7 +412,6 @@ def test_a_paused_scans_callable_may_not_stop_it_even_once_stopped(debug):
         for _ in gen:
             pass
     assert plc.mode == "stop"
-    plc.debug.abandon_scan()
 
 
 def test_a_commit_callback_may_stop_the_plc():
@@ -561,7 +558,6 @@ def test_setting_the_battery_beside_a_paused_scan_stays_legal(debug):
     _set_battery(plc, False)
     assert plc.battery_present is False
     gen.close()
-    plc.debug.abandon_scan()
 
 
 # -- a run of no scans --
@@ -781,7 +777,6 @@ def test_abandoning_a_paused_scan_leaves_the_plc_free(debug):
 
     gen = _paused_past_the_callable(plc, debug=debug)
     gen.close()
-    plc.debug.abandon_scan()
     for runner in (plc, plain):
         runner.step()
         assert runner.run(2).scan_id == 3
@@ -803,7 +798,6 @@ def test_a_paused_scans_own_callable_is_refused(debug):
         for _ in gen:
             pass
     assert plc.current_state is before
-    plc.debug.abandon_scan()
     assert plc.step().scan_id == before.scan_id + 1
 
 

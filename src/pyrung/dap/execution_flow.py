@@ -212,6 +212,7 @@ def continue_worker(adapter: Any) -> None:
             trace_body = adapter._live_trace_body_locked(allow_empty=force or no_rungs)
             if trace_body is None:
                 return
+            # committed state: a frame's changes compare one committed scan with the last
             current_tags = dict(adapter._runner.current_state.tags)
 
             changes: list[dict[str, Any]] = []
@@ -259,6 +260,7 @@ def continue_worker(adapter: Any) -> None:
             if runner is None:
                 return
             adapter._session.scan_frame_buffer = ScanFrameBuffer(
+                # committed state: a frame's changes compare one committed scan with the last
                 previous_tags=dict(runner.current_state.tags),
             )
 
@@ -280,10 +282,6 @@ def continue_worker(adapter: Any) -> None:
                         advanced = adapter._advance_one_step_locked()
                     except Exception:
                         # The scan did not commit. Drop it so the next step starts fresh.
-                        # With no rungs there is no scan generator to drop, but the scan
-                        # may still have taken the pending patches.
-                        if adapter._scan_gen is None and adapter._runner is not None:
-                            adapter._runner.debug.abandon_scan()
                         invalidate_mid_scan(adapter)
                         raise
                     adapter._flush_pending_snapshots_locked()
@@ -351,13 +349,11 @@ def invalidate_mid_scan(adapter: Any) -> None:
     and only takes effect on the *following* scan — a 1-scan lag that
     diverges from pure ``PLC.force()`` + ``step()`` behaviour.
 
-    The abandoned scan already drained the pending patches into its context
-    (``prepare_scan``).  So they are queued again.  Without that, they would
-    vanish without ever being committed.
+    The dropped scan never commits, so the patches it applied stay queued for the next
+    scan.  Closing the generator ends the scan now, rather than whenever Python frees it.
     """
     if adapter._scan_gen is not None:
-        if adapter._runner is not None:
-            adapter._runner.debug.abandon_scan()
+        adapter._scan_gen.close()
         adapter._scan_gen = None
         adapter._current_step = None
         adapter._current_rung_index = None

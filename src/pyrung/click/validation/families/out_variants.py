@@ -10,8 +10,7 @@ from typing import Any
 from laddercodec import OutVariant, OutVariantKind
 
 from pyrung.core.instruction.operands import ConstArg, Preset, TagArg, operand_object
-from pyrung.core.time_mode import TimeUnit
-from pyrung.core.validation.render import Call, operand_name
+from pyrung.core.validation.render import OUT_COIL_SIDES, Call, out_coil_call
 
 from ..fields import (
     Family,
@@ -29,15 +28,6 @@ _KINDS: dict[str, OutVariantKind] = {
     "DebounceInstruction": "debounce",
     "FlasherInstruction": "flasher",
     "TimedInstruction": "timed",
-}
-
-# The attributes that hold each side of a variant, as (side, accumulator, preset). A
-# debounce and a flasher have an on and an off side. A timed coil has an on side only, and
-# its accumulator is ``timer_acc``.
-_SIDES: dict[str, tuple[tuple[str, str, str], ...]] = {
-    "DebounceInstruction": (("on", "on_acc", "on_preset"), ("off", "off_acc", "off_preset")),
-    "FlasherInstruction": (("on", "on_acc", "on_preset"), ("off", "off_acc", "off_preset")),
-    "TimedInstruction": (("on", "timer_acc", "on_preset"),),
 }
 
 # CLICK v4's Out dialog offers fewer time units than its timers do.
@@ -82,10 +72,10 @@ def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache)
 def _operands(instruction: Any) -> list[Operand]:
     """Return each argument of the call that holds the target, a timer or a preset."""
     name = type(instruction).__name__
-    if name not in _SIDES:
+    if name not in OUT_COIL_SIDES:
         return list(declared_operands(instruction, {"target": "target"}))
     found = [Operand(0, "target", (("target", instruction.target.tag),))]
-    for side, acc, preset in _SIDES[name]:
+    for side, acc, preset in OUT_COIL_SIDES[name]:
         found.append(
             Operand(f"{side}_acc", f"{side} timer", ((acc, getattr(instruction, acc).tag),))
         )
@@ -99,52 +89,11 @@ def _operands(instruction: Any) -> list[Operand]:
     return found
 
 
-def _owner(acc: Any) -> str:
-    """Return the name of the timer that holds *acc*, such as ``Timer1`` for ``Timer1.Acc``."""
-    text = operand_name(acc)
-    return text.rpartition(".")[0] or text
-
-
 def _call(instruction: Any) -> Call:
-    """Return the call of the variant as its author wrote it.
-
-    A debounce and a flasher write ``on=(Timer1, 500), off=(Timer2, 200)``. A timed coil
-    writes ``Timer1, 500``. The unit shows only when it is not milliseconds.
-    """
-    name = type(instruction).__name__
-    if name not in _SIDES:
+    """Return the call of the variant as its author wrote it."""
+    if type(instruction).__name__ not in OUT_COIL_SIDES:
         return immediate_call(instruction)
-    text = f"{_KINDS[name]}("
-    arguments: list[tuple[str, int, int, str]] = []
-
-    def add(argument: str, shown: str, kind: str) -> None:
-        nonlocal text
-        arguments.append((argument, len(text), len(shown), kind))
-        text += shown
-
-    shown = operand_name(instruction.target.tag)
-    if instruction.target.immediate:
-        shown = f"immediate({shown})"
-    add("target", shown, "positional")
-    for side, acc, preset in _SIDES[name]:
-        if name == "TimedInstruction":
-            text += ", "
-            add("on_acc", _owner(instruction.timer_acc.tag), "positional")
-            text += ", "
-            add("on_preset", operand_name(operand_object(instruction.on_preset)), "positional")
-            continue
-        text += f", {side}=("
-        add(f"{side}_acc", _owner(getattr(instruction, acc).tag), "keyword")
-        text += ", "
-        add(f"{side}_preset", operand_name(operand_object(getattr(instruction, preset))), "keyword")
-        text += ")"
-    if instruction.unit is not TimeUnit.Tms:
-        text += ", unit="
-        add("unit", repr(instruction.unit.value), "keyword")
-    if getattr(instruction, "maintained", False):
-        text += ", maintained="
-        add("maintained", "True", "keyword")
-    return Call(text + ")", tuple(arguments))
+    return out_coil_call(instruction)
 
 
 def _build(instruction: Any, exporter: Any) -> list[Any]:
@@ -156,10 +105,10 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     immediate = target.immediate
     operand = render_operand(exporter, target.tag, "target", instruction)
     kind = _KINDS[name]
-    if name not in _SIDES:
+    if name not in OUT_COIL_SIDES:
         return refusals_of(lambda: OutVariant(kind, operand, immediate=immediate))
     values: dict[str, Any] = {}
-    for side, acc, preset in _SIDES[name]:
+    for side, acc, preset in OUT_COIL_SIDES[name]:
         values[f"{side}_acc"] = render_operand(
             exporter, getattr(instruction, acc).tag, acc, instruction
         )

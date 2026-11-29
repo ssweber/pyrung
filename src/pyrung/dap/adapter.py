@@ -746,6 +746,7 @@ class DAPAdapter:
         )
         if body is not None:
             body["forces"] = force_patch.json_safe_forces(runner.forces)
+            # committed state: a trace shows the values of the scan that it traced
             body["tagValues"] = self._tag_values_body(runner.current_state.tags)
             body["tagTypes"] = self._tag_types_locked(runner)
             body["tagHints"] = self._tag_hints_locked(runner)
@@ -789,6 +790,7 @@ class DAPAdapter:
             "step": None,
             "regions": all_regions,
             "forces": force_patch.json_safe_forces(runner.forces),
+            # committed state: a trace shows the values of the scan that it traced
             "tagValues": self._tag_values_body(runner.current_state.tags),
             "tagTypes": self._tag_types_locked(runner),
             "tagHints": self._tag_hints_locked(runner),

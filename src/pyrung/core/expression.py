@@ -1394,7 +1394,8 @@ def may_be_float(expr: Any) -> bool:
 
     - a REAL operand or a float constant;
     - a ``/`` or a ``**``;
-    - a math function.
+    - a math function;
+    - the ``mean`` of a block range, which divides with ``/`` even for an integer range.
 
     This function treats anything it does not recognise as a float. It reads the
     formula's operands, not how a Math computes them. So ``A + 1`` with an Int A is
@@ -1413,6 +1414,8 @@ def may_be_float(expr: Any) -> bool:
         return expr.symbol != "~" and may_be_float(expr.operand)
     if isinstance(expr, (ShiftFuncExpr, RandIntExpr)):
         return False
+    if isinstance(expr, RangeAggregateExpr) and expr.kind == "mean":
+        return True
     if isinstance(expr, (SumExpr, RangeAggregateExpr)):
         block = getattr(expr.block_range, "block", None)
         return getattr(getattr(block, "type", None), "name", None) not in INTEGER_TAG_TYPE_NAMES

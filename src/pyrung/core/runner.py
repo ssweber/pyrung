@@ -803,16 +803,6 @@ class _DebugNamespace:
         """Execute one scan cycle yielding fine-grained debug steps."""
         return self._plc._scan_steps_debug()
 
-    def abandon_scan(self) -> None:
-        """Forget a partially stepped scan without committing it.
-
-        Call this when dropping a ``scan_steps()`` / ``scan_steps_debug()``
-        generator before it is exhausted.  The scan has already taken the pending
-        patches. The runner queues them again, ahead of any newer patch for the same
-        tag, so the next scan applies them instead of losing them.
-        """
-        self._plc._requeue_drained_patches()
-
     def rung_trace(self, rung_id: int) -> RungTrace:
         """Return rung-level debug trace for the most recently committed scan.
 
@@ -1810,7 +1800,6 @@ class PLC:
         self._checkpoint_interval = checkpoint_interval
         self._checkpoints: dict[int, SystemState] = {}
         self._forces_last_recorded: dict[str, bool | int | float | str] = {}
-        self._this_scan_drained_patches: dict[str, bool | int | float | str] = {}
         # Replay plumbing. ``_dt_override_for_next_scan`` lets
         # ``replay_to`` inject the recorded dt for each replayed scan in
         # REALTIME mode; ``_replay_mode`` suppresses user monitors,
@@ -1849,6 +1838,8 @@ class PLC:
         # user + plant), built lazily and cached.  ``None`` ⇒ no synthesis (use
         # the bare program).  Invalidated by the harness when the overlay changes.
         self._soft_exec_program_cache: Any | None = None
+        # (soft program, what its rungs reach), so that a CompiledPLC of it walks them once.
+        self._soft_exec_reach_cache: tuple[Any, TagsRungsReach] | None = None
         # Replay slabs keyed by checkpoint anchor.  A causal backward walk reads
         # state at scans scattered across a few checkpoint intervals and revisits
         # them; keeping one slab per anchor (LRU-bounded) for the walk's duration
@@ -3542,6 +3533,21 @@ class PLC:
         self._soft_exec_program_cache = bracketed
         return bracketed
 
+    def _soft_exec_tags_rungs_reach(self) -> TagsRungsReach:
+        """Return what the rungs of :meth:`_soft_exec_program` reach, walking them once.
+
+        Without a bracket, the soft program is the user program, and this runner's own walk
+        answers.  So a ``CompiledPLC`` built with it knows the tags that this runner knows.
+        """
+        program = self._soft_exec_program()
+        if program is self._program:
+            return self._tags_rungs_reach
+        cached = self._soft_exec_reach_cache
+        if cached is None or cached[0] is not program:
+            cached = (program, TagsRungsReach(program.rungs, program))
+            self._soft_exec_reach_cache = cached
+        return cached[1]
+
     def _compiled_replay_supported_kernel(self) -> CompiledKernel | None:
         from pyrung.circuitpy.codegen import compile_kernel
         from pyrung.core import jit_stats
@@ -3877,6 +3883,9 @@ class PLC:
             for event in lifecycle_by_scan.get(target_scan_id + 1, []):
                 _apply_lifecycle_to_replay(replay, event)
             replay._set_rtc_internal(self._rtc_base, self._rtc_base_sim_time)
+        # The caller steps the fork on from here, so set_rtc(), monitors and breakpoints
+        # must work on it.
+        replay._replay_mode = False
         return replay
 
     def _start_from_state(self, state: SystemState) -> None:
@@ -4501,7 +4510,6 @@ class PLC:
         self._plant_changes = []
         self._epoch_caches.on_recording_reset()
         self._forces_last_recorded = {}
-        self._this_scan_drained_patches = {}
 
     def set_rtc(self, value: datetime) -> None:
         """Set the current RTC value for the runner."""
@@ -4712,7 +4720,7 @@ class PLC:
         self._history._reset_labels()
         self._playhead = self._state.scan_id
 
-        self._pending_patches.clear()
+        self._input_overrides.clear_patches()
         self._forces.clear()
         self._pause_requested_this_scan = False
         self._clear_retained_debug_trace_state()
@@ -4744,15 +4752,6 @@ class PLC:
         self._reset_recording()
         self._forces.update(kept_forces)
         self._running = True
-
-    def _requeue_drained_patches(self) -> None:
-        drained = self._this_scan_drained_patches
-        if not drained:
-            return
-        restored = {**drained, **self._pending_patches}
-        self._pending_patches.clear()
-        self._pending_patches.update(restored)
-        self._this_scan_drained_patches = {}
 
     def _refuse_inside_a_call(self) -> None:
         if self._user_calls_running:
@@ -4790,8 +4789,9 @@ class PLC:
     ) -> None:
         """Queue tag values for next scan (one-shot).
 
-        Values are applied at the start of the next step() call,
-        then cleared. Use for momentary inputs like button presses.
+        The next scan applies the values at its start.  Each value stays queued until a
+        scan that applied it commits.  A scan that raises leaves it for the next scan.
+        Use for momentary inputs like button presses.
 
         Args:
             tags: Dict of tag names or Tag objects to values.
@@ -4893,13 +4893,10 @@ class PLC:
     def pending_patches(self) -> Mapping[str, bool | int | float | str]:
         """Read-only view of patches not yet in the committed state.
 
-        Returns the patches queued for the next scan, plus any that a scan still
-        being stepped (``debug.scan_steps_debug()``) has taken but not committed.
+        A patch stays here until a scan that applied it commits.  That includes a patch
+        that a scan paused in ``debug.scan_steps_debug()`` has applied.
         """
-        drained = self._this_scan_drained_patches
-        if not drained:
-            return MappingProxyType(self._pending_patches)
-        return MappingProxyType({**drained, **self._pending_patches})
+        return MappingProxyType(self._pending_patches)
 
     def monitor(self, tag: str | Tag, callback: Callable[[Any, Any], None]) -> _RunnerHandle:
         """Call ``callback(current, previous)`` after commit when tag value changes."""
@@ -5100,17 +5097,34 @@ class PLC:
         self._pause_requested_this_scan = False
         return pause_requested
 
-    def _peek_live_tag_value(self, name: str, default: Any) -> Any:
-        """Read a tag as seen by live Tag.value access."""
-        has_override, value = self._input_overrides.get_live_override(name)
-        if has_override:
-            return value
+    def live_value(self, tag: str | Tag, default: Any = None) -> Any:
+        """Return a tag's value as ``Tag.value`` reads it now.
 
-        resolved, value = self._system_runtime.resolve(name, self._state)
-        if resolved:
-            return value
+        The value is the tag's force, if it has one.  Otherwise it is a write that no scan
+        has stored yet, then the system value, then the committed tag.  A tag that has none
+        of these returns *default*, or the tag's own default when you pass a ``Tag``.
+        """
+        from pyrung.core.tag import Tag as TagClass
 
-        return self._state.tags.get(name, default)
+        if default is None and isinstance(tag, TagClass):
+            default = tag.default
+        name = self._input_overrides._normalize_tag_name(tag, method="live_value")
+        return self._input_overrides.live_value(
+            name, self._state, self._system_runtime.resolve, default
+        )
+
+    def _live_overlay(self, ctx: ScanContext | None = None) -> dict[str, Any]:
+        """Return the tag values that the debugger's Tags pane and watches lay over the state.
+
+        Between scans that is the pending patches, then the forces.  Inside a paused scan
+        *ctx* it is the scan's draft only.  The draft already holds the patches the scan took
+        and the forces applied before the logic.  A force laid over it again would hide a
+        rung that changed the forced tag, and a newer write would show a value that the
+        scan's rungs never read.
+        """
+        if ctx is not None:
+            return dict(ctx._tags_pending)
+        return self._input_overrides.live_overlay()
 
     def _calculate_dt(self) -> float:
         """Calculate scan delta time based on current time mode."""
@@ -5189,14 +5203,14 @@ class PLC:
                 observer=synthesis_observer,
             )
         ctx._read_sink = None
-        self._this_scan_drained_patches = self._input_overrides.apply_pre_scan(ctx)
+        taken = ctx._taken_patches = self._input_overrides.apply_pre_scan(ctx)
         sites = self._randint_site_list()
         if sites:
             self._input_overrides.apply_randint_draws(
                 ctx,
                 sites,
                 self._tags_rungs_reach.randint_numbers(),
-                self._this_scan_drained_patches,
+                taken,
             )
         return ctx, dt
 
@@ -5293,9 +5307,12 @@ class PLC:
         # is unconditional — replay reads force state from the checkpoint
         # scan's log entry, so diff-eliding it would strand reconstruction.
         is_checkpoint = new_scan_id > 0 and new_scan_id % self._checkpoint_interval == 0
-        if self._this_scan_drained_patches:
-            self._scan_log.record_patches(new_scan_id, self._this_scan_drained_patches)
-            self._this_scan_drained_patches = {}
+        taken = ctx._taken_patches
+        if taken is not None:
+            # No scan removes a patch until it commits, so every reader finds the patch in
+            # the queue until this scan's state holds it.
+            self._scan_log.record_patches(new_scan_id, taken.values)
+            self._input_overrides.settle(taken)
         current_forces = dict(self._input_overrides.forces)
         if is_checkpoint or current_forces != self._forces_last_recorded:
             self._scan_log.record_force_changes(new_scan_id, current_forces)

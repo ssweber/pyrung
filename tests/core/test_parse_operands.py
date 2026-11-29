@@ -22,12 +22,12 @@ from pyrung.core.instruction.operands import (
     PointerRangeArg,
     RangeArg,
     TagArg,
+    one_tag_name,
     operand_object,
     operand_parts,
     operand_tag_names,
     operand_tags,
     parse_value,
-    plain_tag_name,
 )
 from pyrung.core.memory_block import IndirectExprRef, IndirectRef
 from pyrung.core.tag import ImmediateRef
@@ -185,13 +185,13 @@ def test_operand_tag_names_expands_a_pointer_only_with_expand():
         assert operand_tag_names(parse_value(value), expand) == []
 
 
-def test_plain_tag_name_names_only_one_tag_outside_immediate():
-    assert plain_tag_name(parse_value(Count)) == "Count"
-    assert plain_tag_name(parse_value(immediate(x[1]))) is None
-    assert plain_tag_name(TagArg(x[1], True)) is None
+def test_one_tag_name_names_one_tag_in_or_out_of_immediate():
+    assert one_tag_name(parse_value(Count)) == "Count"
+    assert one_tag_name(parse_value(immediate(x[1]))) == "X001"
+    assert one_tag_name(TagArg(x[1], True)) == "X001"
     for value in (ds.select(1, 2), ds[Ptr], ds.select(Lo, Hi), Count + 1, 5):
-        assert plain_tag_name(parse_value(value)) is None
-    assert plain_tag_name(Count) is None
+        assert one_tag_name(parse_value(value)) is None
+    assert one_tag_name(Count) is None
 
 
 def test_tag_parse_returns_a_tag_or_a_pointer():

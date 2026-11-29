@@ -315,7 +315,7 @@ class TestFeedbackStaysInTheLoop:
         counter = _kernel_scans(replay)
         replay.run_for(30.0)
         assert replay.state.scan_id == 4_000
-        assert counter["n"] == 3_000, "every scan of the seek ran"
+        assert counter["n"] < 50, "the seek ran in the loop, as a live PLC's does"
         assert replay.state.tags == ran[4_000].tags
         assert replay.state.memory == ran[4_000].memory
 

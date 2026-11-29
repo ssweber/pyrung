@@ -118,14 +118,11 @@ def on_variables(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     ref = int(parsed.variablesReference)
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
-        current_ctx = adapter._current_ctx
-        state = runner.current_state
+        state = effective_evaluate_state_locked(adapter)
         forces = dict(runner.forces)
 
     if ref == adapter.TAGS_SCOPE_REF:
         values = dict(state.tags)
-        if current_ctx is not None:
-            values.update(getattr(current_ctx, "_tags_pending", {}))
         return {"variables": adapter._as_dap_variables(visible_tags(values))}, []
 
     if ref == adapter.FORCES_SCOPE_REF:
@@ -133,8 +130,6 @@ def on_variables(adapter: Any, args: dict[str, Any]) -> HandlerResult:
 
     if ref == adapter.MEMORY_SCOPE_REF:
         values = dict(state.memory)
-        if current_ctx is not None:
-            values.update(getattr(current_ctx, "_memory_pending", {}))
         variables = adapter._as_dap_variables(values)
         _label_site_memory(variables, getattr(runner, "_site_table", None))
         variables.sort(key=lambda item: _natural_key(item["name"]))
@@ -266,15 +261,19 @@ def _with_choice_values(adapter: Any, expr: Expr, tags: Any, state: SystemState)
 
 
 def effective_evaluate_state_locked(adapter: Any) -> SystemState:
+    """Return the state that the Tags pane and the watches show.
+
+    Between scans its tags are what ``runner.live_value()`` reads.  Inside a paused scan
+    they are the scan's draft, which is what the scan's next rung reads.
+    """
     runner = adapter._require_runner_locked()
     state = runner.current_state
     current_ctx = adapter._current_ctx
+    overlay = runner._live_overlay(current_ctx)
+    if overlay:
+        state = state.with_tags(overlay)
     if current_ctx is None:
         return state
-
-    pending_tags = getattr(current_ctx, "_tags_pending", {})
-    if isinstance(pending_tags, dict) and pending_tags:
-        state = state.with_tags(dict(pending_tags))
 
     pending_memory = getattr(current_ctx, "_memory_pending", {})
     if isinstance(pending_memory, dict) and pending_memory:

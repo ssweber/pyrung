@@ -414,7 +414,7 @@ class Tag:
             ```
         """
         runner = _require_active_runner(self.name)
-        return runner._peek_live_tag_value(self.name, self.default)
+        return runner.live_value(self.name, self.default)
 
     @value.setter
     def value(self, new_value: Any) -> None:

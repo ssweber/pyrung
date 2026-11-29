@@ -150,7 +150,7 @@ def test_write_yd0_updates_y001_to_y016_on_next_scan():
     provider = ClickDataProvider(runner, mapping)
 
     provider.write("YD0", 0xA55A)
-    assert provider.read("YD0") == 0
+    assert provider.read("YD0") == 0xA55A
 
     runner.step()
     _assert_slot_bits(provider, "Y", 1, 0xA55A)
@@ -164,7 +164,7 @@ def test_write_yd0u_updates_y021_to_y036_on_next_scan():
     provider = ClickDataProvider(runner, mapping)
 
     provider.write("YD0u", 0x5AA5)
-    assert provider.read("YD0u") == 0
+    assert provider.read("YD0u") == 0x5AA5
 
     runner.step()
     _assert_slot_bits(provider, "Y", 21, 0x5AA5)
@@ -205,7 +205,7 @@ def test_yd_read_normalizes_case_and_format():
     assert provider.read("yd0u") == 0x8001
 
 
-def test_non_xy_banks_preserve_existing_runtime_behavior():
+def test_non_xy_writes_read_back_at_once_and_reach_the_tags_on_the_next_scan():
     valve = Tag("Valve", TagType.BOOL)
     letter = Tag("Letter", TagType.CHAR)
     mapping = TagMap({valve: c[1], letter: txt[1]})
@@ -217,9 +217,10 @@ def test_non_xy_banks_preserve_existing_runtime_behavior():
     provider.write("DS1", 42)
     provider.write("TXT1", "A")
 
-    assert provider.read("C1") is False
+    assert provider.read("C1") is True
     assert provider.read("DS1") == 42
-    assert provider.read("TXT1") == "\x00"
+    assert provider.read("TXT1") == "A"
+    assert "Letter" not in runner.current_state.tags
 
     runner.step()
     assert provider.read("C1") is True
@@ -227,14 +228,15 @@ def test_non_xy_banks_preserve_existing_runtime_behavior():
     assert provider.read("TXT1") == "A"
 
 
-def test_mapped_txt_write_is_visible_after_next_scan():
+def test_mapped_txt_write_reads_back_before_the_next_scan():
     letter = Tag("Letter", TagType.CHAR)
     mapping = TagMap({letter: txt[1]})
     runner = PLC(logic=[])
     provider = ClickDataProvider(runner, mapping)
 
     provider.write("TXT1", "A")
-    assert provider.read("TXT1") == "\x00"
+    assert provider.read("TXT1") == "A"
+    assert "Letter" not in runner.current_state.tags
 
     runner.step()
     assert provider.read("TXT1") == "A"

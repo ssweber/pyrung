@@ -223,6 +223,7 @@ def on_pyrung_add_monitor(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         monitor_id_ref["id"] = handle.id
         adapter._monitor_handles[handle.id] = handle
         adapter._monitor_meta[handle.id] = MonitorMeta(id=handle.id, tag=tag_name, enabled=True)
+        # committed state: a monitor reports the value that each scan commits
         current = runner.current_state.tags.get(tag_name)
         adapter._monitor_values[handle.id] = adapter._format_value(current)
     return {"id": handle.id, "tag": tag_name, "enabled": True}, []

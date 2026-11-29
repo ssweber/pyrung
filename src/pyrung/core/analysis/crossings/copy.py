@@ -96,12 +96,13 @@ def _source(instr: CopyInstruction | FillInstruction) -> Value:
 def _named_source(src: Value) -> Tag | None:
     """Return the tag that *src* reads, or ``None`` for any other source.
 
-    A pointer, a constant, an expression and a tag in ``immediate()`` return ``None``.
+    A pointer, a constant and an expression return ``None``.  A tag in ``immediate()``
+    returns the tag.
     """
     match src:
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             return tag
-        case TagArg() | PointerArg() | ConstArg() | ExprArg():
+        case PointerArg() | ConstArg() | ExprArg():
             return None
         case _:
             assert_never(src)
@@ -156,15 +157,16 @@ def _affine_of(src: Any) -> tuple[Any, int | float, int | float] | None:
 def _dest_type(instr: Any, dest_name: str, ctx: CrossingContext) -> TagType | None:
     """The destination element's type — from the instruction, else the context.
 
-    A tag dest has its own type.  A pointer or a fill range has the type of its
-    block.  A dest in ``immediate()`` takes the type from the context's tag table.
+    A tag dest has its own type, in ``immediate()`` or not.  A pointer or a fill range
+    has the type of its block.  Any other dest takes the type from the context's tag
+    table.
     """
     match getattr(instr, "dest", None):
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             return tag.type
         case PointerArg(ref=ref):
             return ref.block.type
-        case RangeArg(span=span, immediate=False) | PointerRangeArg(span=span):
+        case RangeArg(span=span) | PointerRangeArg(span=span):
             return span.block.type
     tag = ctx.tags_by_name.get(dest_name)
     t = getattr(tag, "type", None)
@@ -174,9 +176,9 @@ def _dest_type(instr: Any, dest_name: str, ctx: CrossingContext) -> TagType | No
 def _dest_tag(instr: Any, dest_name: str, ctx: CrossingContext) -> Any | None:
     """Resolve the concrete destination element named by *dest_name*."""
     match getattr(instr, "dest", None):
-        case TagArg(tag=tag, immediate=False) if tag.name == dest_name:
+        case TagArg(tag=tag) if tag.name == dest_name:
             return tag
-        case RangeArg(span=span, immediate=False):
+        case RangeArg(span=span):
             for tag in range_tags(span) or ():
                 if tag.name == dest_name:
                     return tag

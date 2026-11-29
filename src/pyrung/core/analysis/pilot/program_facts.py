@@ -20,7 +20,7 @@ from pyrung.core.instruction.operands import (
     PointerArg,
     TagArg,
     Value,
-    plain_tag_name,
+    one_tag_name,
 )
 from pyrung.core.memory_block import IndirectExprRef, IndirectRef
 from pyrung.core.tag import tag_written_from_outside
@@ -115,8 +115,8 @@ def compute_reference_constants(
         for rung in rungs:
             for instruction in getattr(rung, "_instructions", ()):
                 if isinstance(instruction, CopyInstruction):
-                    source_name = plain_tag_name(instruction.source)
-                    destination_name = plain_tag_name(instruction.dest)
+                    source_name = one_tag_name(instruction.source)
+                    destination_name = one_tag_name(instruction.dest)
                     if (
                         source_name
                         and destination_name

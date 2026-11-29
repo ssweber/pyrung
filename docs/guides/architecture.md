@@ -88,7 +88,7 @@ for rung_index, rung, ctx in runner.scan_steps():
 # scan commits when generator is exhausted
 ```
 
-Executes one scan, yielding after each top-level rung evaluation. The scan only commits atomically when the generator is fully exhausted. Partially consuming the generator leaves the runner in a partially-evaluated state.
+Executes one scan, yielding after each top-level rung evaluation. The scan only commits atomically when the generator is fully exhausted. If you stop early, the runner keeps its last committed state, and the patches that the scan applied stay pending. Call the generator's `close()` to drop the scan.
 
 ### `scan_steps_debug()` — instruction-level stepping
 
