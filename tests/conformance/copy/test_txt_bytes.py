@@ -2,8 +2,8 @@
 group (part ``follow7_reads``).
 
 A CLICK C2-03CPU on firmware 4.00 ran these stores in a short program written for the
-question (reading b29), and pyrung was changed to match.  No case here has run on a CLICK
-yet.  Each case does all its work on the scan it fires (``probe_kit.once``).
+question (reading b29), and pyrung was changed to match.  The same CLICK ran every case here on
+2026-11-28 and each passed.  Each case does all its work on the scan it fires (``probe_kit.once``).
 
 - ``euro_and_quote`` copies the text "€" into TXT461 and "’" into TXT462.  Result1 and
   Result2 hold the byte of each TXT, read with Copy ASCII.  A CLICK stores the Windows-1252

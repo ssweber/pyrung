@@ -42,7 +42,7 @@ scan.
   Result3 is 1 if Done is on once the clock reads 500 ms.  A reset that holds until the rung
   falls reads Result1 = 0, Result3 = 0, Result4 = 1.
 
-No CLICK has run these two cases, so every expectation is pyrung's. The group owns what
+A CLICK ran these four cases on 2026-11-12 and each passed. The group owns what
 ``memory.OWNED_APART`` lists under it. The two RTON cases raise ``Fired`` in their last step.
 """
 

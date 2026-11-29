@@ -449,8 +449,8 @@ APART_PARTS: dict[str, ApartPart] = {
     # What a hex Math's division and MOD store, which fault flags a Math sets, and what a
     # decimal Math's power stores.  A CLICK was read making each in a program of its own.
     "follow6_reads": ApartPart(("hex_divmod", "hex_div_down", "math_flags", "pow_doubles")),
-    # A conditional END in main over forms that no CLICK has run under one. It is alone in its
-    # part, because its END skips every rung below it in main.
+    # A conditional END in main over a TOF, a timer in seconds and a down counter. It is alone
+    # in its part, because its END skips every rung below it in main.
     "end_early": ApartPart(("end_early",)),
     # The bytes that a text Copy stores for each of these constants.
     # - the euro sign and a right single quotation mark

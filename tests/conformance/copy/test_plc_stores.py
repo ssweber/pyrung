@@ -2,9 +2,9 @@
 group (part ``follow4_reads``).
 
 A CLICK C2-03CPU on firmware 4.00 ran each of these stores in a short program written for the
-question, and pyrung was changed to match.  No case here has run on a CLICK yet.  Each case
-does all its work on the scan it fires (``probe_kit.once``).  A coil reads SC43 on the rung
-right after each store, so no later instruction can clear the flag first.
+question, and pyrung was changed to match.  A CLICK ran every case here on 2026-11-18 and each passed.
+Each case does all its work on the scan it fires (``probe_kit.once``).  A coil reads SC43 on
+the rung right after each store, so no later instruction can clear the flag first.
 
 - ``fraction_into_word`` copies the constants 1.5, 2.5, -1.5 and 1.4 into DHs that hold 0, and
   copies each DH into a Result.  A CLICK drops the fraction toward zero and keeps the low 16

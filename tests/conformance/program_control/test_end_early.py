@@ -2,9 +2,9 @@
 
 ``end_early()`` ends the scan when its rung is true, and every rung below it keeps its state.
 A CLICK was read doing this for an Out, a TON and a TONR in ms and an up counter. These cases
-ask the same of three forms no CLICK has run: an off-delay timer, a timer in seconds and a down
-counter. CLICK refuses an END in a subroutine, so the group runs its case rungs in main
-(``Group(in_main=True)``). An END skips the cases below it as well. Each case counts its own
+ask the same of an off-delay timer, a timer in seconds and a down counter. A CLICK ran all
+three on 2026-11-28 and each passed. CLICK refuses an END in a subroutine, so the group runs
+its case rungs in main (``Group(in_main=True)``). An END skips the cases below it as well. Each case counts its own
 scans and steps on its own timer, so a case below another's END reads the same.
 
 The two timer cases hold their END on for a time that a TON above the END measures. That TON
@@ -26,8 +26,10 @@ in reverse order, so each new step starts on the next scan.
   saw on scan 2 counts scans 1 and 7 (-2). A counter that counted the pulses under the END
   reads -3. One that tracked its input under the END without counting reads -1.
 
-No CLICK has run these cases, so every expectation is pyrung's. T333 and T343 time the timer
-cases out (``scans.deadline``). The group owns what ``memory.OWNED_APART`` lists under it.
+The CLICK kept the TOF's TD and Done, and kept the TON's TD at 1 s. The down counter counted
+the input pulses of scans 1 and 7, and none under the END, so its Acc is -2. T333 and T343
+time the timer cases out (``scans.deadline``). The group owns what ``memory.OWNED_APART``
+lists under it.
 """
 
 from __future__ import annotations

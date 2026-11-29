@@ -484,7 +484,7 @@ Each line becomes a sentence, a ladder, and a row in the report. `[x]` lines nam
 - [x] subroutines: same rules (every case runs inside its group's subroutine)
 - [x] a subroutine called twice a scan: an edge contact fires once per edge (`call_twice/rise_once_per_scan`, pending S3)
 - [x] call into a subroutine from a For body (probe; `loop_call/call_inside_loop`; a call from a group's own subroutine is nested, which CLICK refuses and `CLK_NESTED_CALL` flags)
-- [ ] a conditional END in main keeps the state of a TOF, a timer in seconds and a down counter below it (part `end_early`, `end_early/tof_held`, `end_early/seconds_held`, `end_early/down_counter`). A CLICK was read keeping the state of an Out, a TON, a TONR and an up counter.
+- [x] a conditional END in main keeps the state of a TOF, a timer in seconds and a down counter below it (part `end_early`, `end_early/tof_held`, `end_early/seconds_held`, `end_early/down_counter`). A CLICK was read keeping the state of an Out, a TON, a TONR and an up counter, and a CLICK run on 2026-11-28 kept all three.
 - [ ] subroutine memory writes visible to the caller after the call
 - [x] forloop runs N times in one scan (`loop/loop_runs_n_times`)
 - [x] forloop body sees its own prior-iteration writes (`loop/loop_runs_n_times`)
@@ -529,7 +529,7 @@ Each line becomes a sentence, a ladder, and a row in the report. `[x]` lines nam
 - [x] a hex division or MOD by 0 inside a formula gives 0 and the formula goes on (`math_flags/hex_by_zero_goes_on`)
 - [x] a Math on a false rung clears SC46 and writes nothing, and a coil rung leaves it (`math_flags/false_rung_clears_sc46`)
 - [x] a hex Math rounds each division down (`hex_divmod/division_truncates`), also when the dividend is below 0 (`hex_div_down/negative_quotient`). A hex MOD truncates, and a negative result sets SC43 (`hex_divmod/mod_truncates`). It reads each DH unsigned and does not cut a product to 16 bits before a MOD (`hex_divmod/product_not_cut`)
-- [x] in a hex Math, a minus sign before a typed constant applies first, so `- 5h MOD DH` with DH = 3h is FFFEh, and FFFBh is the constant 65531 (`hex_div_down/minus_constant`, read on a CLICK in b29, not yet run on a CLICK)
+- [x] in a hex Math, a minus sign before a typed constant applies first, so `- 5h MOD DH` with DH = 3h is FFFEh, and FFFBh is the constant 65531 (`hex_div_down/minus_constant`, read on a CLICK in b29, run on a CLICK on 2026-11-28)
 - [x] a decimal Math computes a power as a double. A DS or a DD keeps the double's low bits (`pow_doubles/low_bits_into_dd`, `pow_doubles/double_low_bits`), and a power past the double range stores 0, or +Inf in a DF (`pow_doubles/infinite_power`). Each such store sets SC43
 
 ### Per instruction
@@ -586,8 +586,8 @@ Each line becomes a sentence, a ladder, and a row in the report. `[x]` lines nam
 - [x] to_text suppress_zero default vs fixed-width (`text/to_text_suppress`, `text/to_text_fixed`, `text/to_text_fixed_negative`)
 - [x] to_text with termination_code appends one char after the digits (`text/to_text_termination`)
 - [x] copy literal string fans out across consecutive txt slots (`text/literal_fanout`)
-- [x] a text Copy of a Windows-1252 character stores its Windows-1252 byte, 80h for the euro sign and 92h for a right single quote (`txt_bytes/euro_and_quote`, read on a CLICK in b29, not yet run on one)
-- [x] a Copy of `$0A`, `$1F`, `$7F` or `$81` writes that one byte and no closing 00h, and `"A$0AB"` writes five plain characters (`txt_bytes/hex_codes`, `txt_bytes/quoted_code`, read on a CLICK in b31, not yet run on one)
+- [x] a text Copy of a Windows-1252 character stores its Windows-1252 byte, 80h for the euro sign and 92h for a right single quote (`txt_bytes/euro_and_quote`, read on a CLICK in b29, run on a CLICK on 2026-11-28)
+- [x] a Copy of `$0A`, `$1F`, `$7F` or `$81` writes that one byte and no closing 00h, and `"A$0AB"` writes five plain characters (`txt_bytes/hex_codes`, `txt_bytes/quoted_code`, read on a CLICK in b31, run on a CLICK on 2026-11-28)
 - [ ] blockcopy only supports to_value / to_ascii converters
 - [x] blockcopy length match (`block/blockcopy_range`)
 - [x] fill writes constant (`block/fill_constant`)
