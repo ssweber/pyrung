@@ -43,6 +43,9 @@ Groups (this is the brief for the tool, written after two branches regressed how
     enums      a copy and a fill of an IntEnum member, and a copy of sqrt() of a tag: the
                value each one stores, a value that no copy stores, and an IntEnum request
                that the ladder clears
+    immediate  pairs of programs that differ only in immediate(): a copy of a reference
+               value, a request that the ladder clears, a latched lamp and a pack of bits.
+               The two rows of a pair should give the same answer
 
 Cases marked fast=False only run with --full.  The case name is its key.  The tool compares
 two runs by name, so give a new case a name that no case has used, and never rename a case.
@@ -68,6 +71,7 @@ from pyrung import (  # noqa: E402
     Bool,
     Counter,
     Dint,
+    InputBlock,
     Int,
     Or,
     Program,
@@ -78,11 +82,13 @@ from pyrung import (  # noqa: E402
     count_up,
     fill,
     forloop,
+    immediate,
     latch,
     math,
     off_delay,
     on_delay,
     out,
+    pack_bits,
     reset,
     rung,
     sqrt,
@@ -2055,3 +2061,79 @@ def _enum_request_cleared():
 
 
 _add("enums", "enums/an IntEnum request that the ladder clears", _enum_request_cleared)
+
+
+# --------------------------------------------------------------------------- immediate
+
+
+def _maybe_immediate(operand, wrap):
+    return immediate(operand) if wrap else operand
+
+
+def _immediate_reference_copy(wrap):
+    """Start copies Ref (3, which no rung writes) into State.  Motor follows State == Ref."""
+    ref, state, motor = Int("Ref", default=3), Int("State"), Bool("Motor")
+    with Program(strict=False) as prog:
+        with rung(Bool("Start", external=True)):
+            copy(_maybe_immediate(ref, wrap), state)
+        with rung(state == ref):
+            out(motor)
+    return dict(plc=PLC(prog, dt=0.01), targets=(motor,), goal=_tag_goal(motor))
+
+
+def _immediate_request_cleared(wrap):
+    """Running is on for the scan in which Request is on.  The same rung resets Request."""
+    request, running = Bool("Request"), Bool("Running")
+    with Program(strict=False) as prog:
+        with rung(request):
+            out(running)
+            reset(_maybe_immediate(request, wrap))
+    return dict(plc=PLC(prog, dt=0.01), targets=(running,), goal=_tag_goal(running))
+
+
+def _immediate_latched_lamp(wrap):
+    """Start latches Lamp, Stop resets it, and Seen follows Lamp."""
+    lamp, seen = Bool("Lamp"), Bool("Seen")
+    with Program(strict=False) as prog:
+        with rung(Bool("Start", external=True)):
+            latch(_maybe_immediate(lamp, wrap))
+        with rung(Bool("Stop", external=True)):
+            reset(lamp)
+        with rung(lamp):
+            out(seen)
+    return dict(plc=PLC(prog, dt=0.01), targets=(seen,), goal=_tag_goal(seen))
+
+
+def _immediate_packed_bits(wrap):
+    """Bits 1..3 (inputs) pack into Packed.  Hit follows Packed == 5."""
+    bits = InputBlock("Bits", TagType.BOOL, 1, 3)
+    packed, hit = Int("Packed"), Bool("Hit")
+    with Program(strict=False) as prog:
+        with rung():
+            pack_bits(_maybe_immediate(bits.select(1, 3), wrap), packed)
+        with rung(packed == 5):
+            out(hit)
+    return dict(plc=PLC(prog, dt=0.01), targets=(hit,), goal=_tag_goal(hit))
+
+
+for _form, _wrap in (("plain", False), ("in immediate()", True)):
+    _add(
+        "immediate",
+        f"immediate/a copy of a reference value, {_form}",
+        lambda wrap=_wrap: _immediate_reference_copy(wrap),
+    )
+    _add(
+        "immediate",
+        f"immediate/a request that the ladder clears, {_form}",
+        lambda wrap=_wrap: _immediate_request_cleared(wrap),
+    )
+    _add(
+        "immediate",
+        f"immediate/a latched lamp, {_form}",
+        lambda wrap=_wrap: _immediate_latched_lamp(wrap),
+    )
+    _add(
+        "immediate",
+        f"immediate/a pack of input bits, {_form}",
+        lambda wrap=_wrap: _immediate_packed_bits(wrap),
+    )

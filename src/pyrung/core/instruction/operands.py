@@ -258,14 +258,14 @@ def operand_tag_names(
             assert_never(operand)
 
 
-def plain_tag_name(operand: Any) -> str | None:
-    """Return the name of the tag in *operand* if it is one tag without ``immediate()``.
+def one_tag_name(operand: Any) -> str | None:
+    """Return the name of the tag in *operand* if it is one tag.
 
-    Return None for anything else.  The readers that call this skip a tag in
-    ``immediate()``.
+    Return None for anything else.  A tag in ``immediate()`` counts, because an
+    immediate read or write still reads or writes that tag.
     """
     match operand:
-        case TagArg(tag=tag, immediate=False):
+        case TagArg(tag=tag):
             return tag.name
         case _:
             return None

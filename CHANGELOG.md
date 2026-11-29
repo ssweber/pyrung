@@ -13,6 +13,11 @@
 
 ## Unreleased
 
+### Fixes
+
+- `how()` now plans through a tag in `immediate()` as it does through the plain tag. 0.20.0 stopped on some goals that run through such a tag, such as a value that `pack_bits()` packs from inputs in `immediate()`.
+- The CircuitPython check now reports a tag in `immediate()` that is not P1AM I/O, in a contact or in an instruction such as `out()`. 0.20.0 skipped it.
+
 ## v0.20.0 (2026-11-28)
 
 Upgrade if you use ClickNick, import CLICK projects, store characters such as `€` in TXT tags, or need CLICK's conditional END, which is now `end_early()`. When you build the program, pyrung now raises an error for more programs that a CLICK cannot run, such as text in a `math()` or in a rung expression. Read Behaviour changes first. pyrung 0.20.0 needs pyclickplc 0.13.0 or later, and upgrading pyrung upgrades it.

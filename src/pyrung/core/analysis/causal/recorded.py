@@ -1799,11 +1799,8 @@ def _replayed_writer_proves_value(
     # though Boolean coil semantics remain exact.
     instr = _writer_for_tag(rung, tag_name)
     if isinstance(instr, CopyInstruction) and instr.convert is None:
-        # This reader skips an operand in immediate().
         match instr.source, instr.dest:
-            case TagArg(tag=read, immediate=False), TagArg(tag=dest, immediate=False) if (
-                dest.name == tag_name
-            ):
+            case TagArg(tag=read), TagArg(tag=dest) if dest.name == tag_name:
                 try:
                     source = fire_view.get_tag(read.name)
                     stored = _store_copy_value_to_tag_type(source, dest, read.type)

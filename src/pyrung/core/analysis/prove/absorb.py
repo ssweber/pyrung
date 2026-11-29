@@ -1015,10 +1015,9 @@ def _direct_write_target(instr: Any) -> Any:
 
     if isinstance(instr, CopyInstruction):
         match instr.target:
-            # The progress readers skip a copy into an immediate() tag.
-            case TagArg(tag=tag, immediate=False):
+            case TagArg(tag=tag):
                 return tag
-            case TagArg() | PointerArg():
+            case PointerArg():
                 return None
             case _:
                 assert_never(instr.target)

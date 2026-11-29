@@ -20,6 +20,7 @@ from pyrung.core import (
     Timer,
     branch,
     event_drum,
+    immediate,
     off_delay,
     on_delay,
     out,
@@ -133,6 +134,27 @@ class TestIOBlockUntracked:
         report = validate_circuitpy_program(prog, hw=hw, mode="warn")
 
         assert CPY_IO_BLOCK_UNTRACKED in _finding_codes(report)
+
+    def test_immediate_io_tags_not_from_p1am_emit_findings(self):
+        hw = P1AM()
+        hw.slot(1, "P1-08SIM")
+        remote_button = InputBlock("RemoteIn", TagType.BOOL, 1, 8)[1]
+        remote_light = OutputBlock("RemoteOut", TagType.BOOL, 1, 8)[1]
+
+        def logic():
+            with rung(immediate(remote_button)):
+                out(immediate(remote_light))
+
+        prog = _build_program(logic)
+        report = validate_circuitpy_program(prog, hw=hw, mode="warn")
+
+        messages = [
+            finding.message
+            for finding in _all_findings(report)
+            if finding.code == CPY_IO_BLOCK_UNTRACKED
+        ]
+        assert any("'RemoteIn1'" in message for message in messages)
+        assert any("'RemoteOut1'" in message for message in messages)
 
     def test_drum_output_not_from_p1am_emits_finding(self):
         hw = P1AM()

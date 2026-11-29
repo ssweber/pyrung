@@ -100,14 +100,14 @@ def range_tags(block_range: BlockRange) -> list[Tag] | None:
 
 
 def fixed_tags(span: Span) -> list[Tag] | None:
-    """Return the tags of *span*, or ``None`` for a range with pointers or an ``immediate()`` one.
+    """Return the tags of *span*, or ``None`` for a range with pointers.
 
-    The crossings fall through on ``None``.
+    A range in ``immediate()`` returns its tags.  The crossings fall through on ``None``.
     """
     match span:
-        case RangeArg(span=fixed, immediate=False):
+        case RangeArg(span=fixed):
             return range_tags(fixed)
-        case RangeArg() | PointerRangeArg():
+        case PointerRangeArg():
             return None
         case _:
             assert_never(span)
