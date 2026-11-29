@@ -209,6 +209,7 @@ class CompiledPLC:
         compiled: CompiledKernel | None = None,
         keep_forces_on_run: bool = False,
         exact_anchor: bool = False,
+        tags_rungs_reach: TagsRungsReach | None = None,
     ) -> None:
         """Start from *initial_state*, or from a fresh state.
 
@@ -216,6 +217,9 @@ class CompiledPLC:
         tag it knows, so a tag that the state lacks is one that stepping has not written
         yet, and it stays absent.  Without *exact_anchor*, every tag the program knows is
         seeded with its default.
+
+        Pass *tags_rungs_reach* when the caller has already walked the rungs of *program*.
+        The walk is the slow part of a build that is given *compiled*.
         """
         from pyrung.circuitpy.codegen.render_kernel import compile_kernel
         from pyrung.core.program import Program
@@ -251,7 +255,11 @@ class CompiledPLC:
             rtc_now_getter=self._rtc_at_sim_time,
             rtc_setter=self._apply_rtc,
         )
-        self._tags_rungs_reach = TagsRungsReach(program.rungs, program)
+        self._tags_rungs_reach = (
+            tags_rungs_reach
+            if tags_rungs_reach is not None
+            else TagsRungsReach(program.rungs, program)
+        )
         self._input_overrides = InputOverrideManager(
             is_read_only=self._system_runtime.is_read_only,
             known_type=self._tags_rungs_reach.type_of,
@@ -308,21 +316,21 @@ class CompiledPLC:
             for name, tag in self._compiled.referenced_tags.items()
             if name not in SYSTEM_TAGS_BY_NAME
         }
+        self._added_tags_a_plc_seeds = False
         self._state = initial_state if initial_state is not None else SystemState()
         # A state saved before edge memory was per contact (``_prev:X``).
         self._state = migrate_legacy_edge_memory(self._state, site_table_of(program))
         self._extra_commit_tag_names: set[str] = set()
         # With an exact anchor, missing tags stay absent, as they do in stepping.  The
         # kernel uses the default for them in the meantime.
-        seed = (
-            {}
-            if exact_anchor
-            else {
+        seed = {}
+        if not exact_anchor:
+            self._add_tags_a_plc_seeds()
+            seed = {
                 t.name: t.default
                 for t in self._known_tags_by_name.values()
                 if t.name not in self._state.tags and self._should_seed_tag(t.name)
             }
-        )
         if seed:
             self._state = self._state.with_tags(seed)
         self._initialize_from_state(self._state)
@@ -795,6 +803,25 @@ class CompiledPLC:
             self._rtc_fields_until = timestamp + 1.0 - now.microsecond / 1e6 - 2e-6
         return self._rtc_fields, self._rtc_fields_from, self._rtc_fields_until
 
+    def _add_tags_a_plc_seeds(self) -> None:
+        """Add each tag that a ``PLC`` of the program seeds to the known tags.
+
+        Then a ``CompiledPLC`` and a ``PLC`` seed the same tags.  A ``PLC`` also seeds two
+        kinds of block slot that the kernel names nowhere.  One is a slot that ``map_to()``
+        put into a block that a rung's range or pointer reaches.  The other is a slot of
+        such a block that the user's code indexed.
+        """
+        if self._added_tags_a_plc_seeds:
+            return
+        self._added_tags_a_plc_seeds = True
+        walked = self._tags_rungs_reach.walk()
+        for tag in (*walked.named, *walked.beyond_rungs):
+            if tag.name in SYSTEM_TAGS_BY_NAME:
+                continue
+            self._known_tags_by_name.setdefault(tag.name, tag)
+            if tag.name in self._block_element_names:
+                self._materialized_block_tag_names.add(tag.name)
+
     def _should_seed_tag(self, name: str) -> bool:
         return name not in self._block_element_names or name in self._materialized_block_tag_names
 
@@ -902,6 +929,7 @@ class CompiledPLC:
         self._running = True
 
     def _rebuild_tags_for_reset(self, *, preserve_retentive: bool) -> dict[str, Any]:
+        self._add_tags_a_plc_seeds()
         current_tags = self._state.tags
         rebuilt: dict[str, Any] = {}
         for tag in self._known_tags_by_name.values():

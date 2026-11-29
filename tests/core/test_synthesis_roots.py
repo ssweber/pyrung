@@ -90,6 +90,27 @@ def test_holds_live_on_overlay_not_program_or_deploy_root() -> None:
     assert "Held" not in compile_kernel(plc._program).referenced_tags
 
 
+def test_the_soft_program_rungs_are_walked_once_per_bracket() -> None:
+    """A CompiledPLC of the bracketed program reads one walk, which covers the bracket rungs."""
+    from pyrung.core.synthesis import Synthesis, copy_hold_rung
+
+    Enable = Bool("Enable", external=True)
+    Held = Bool("Held", external=True)
+    with Program() as prog:
+        with rung(Enable):
+            copy(1, Int("Stage"))
+    plc = PLC(prog, dt=0.1)
+    assert plc._soft_exec_tags_rungs_reach() is plc._tags_rungs_reach
+    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Held)])
+    plc._soft_exec_program_cache = None
+    reach = plc._soft_exec_tags_rungs_reach()
+    assert reach is not plc._tags_rungs_reach
+    assert reach is plc._soft_exec_tags_rungs_reach()
+    assert "Held" in reach.names() and "Held" not in plc._tags_rungs_reach.names()
+    plc._soft_exec_program_cache = None
+    assert plc._soft_exec_tags_rungs_reach() is not reach
+
+
 # ── Replay model: bool feedback recomputes (it is logic, not recorded) ────────
 
 
