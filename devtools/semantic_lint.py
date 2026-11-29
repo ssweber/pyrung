@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import ast
+import io
 import sys
+import tokenize
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -81,14 +83,202 @@ def find_with_rung_class(paths: list[Path]) -> list[tuple[Path, int]]:
     return found
 
 
+COMMITTED_READ_DIRS = (
+    PROJECT_ROOT / "src" / "pyrung" / "click",
+    PROJECT_ROOT / "src" / "pyrung" / "dap",
+)
+COMMITTED_READ_MARK = "# committed state:"
+_STATE_ATTRS = ("current_state", "_state", "state")
+_QUEUE_ATTRS = ("_pending_patches", "_forces")
+_SCOPES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.Lambda,
+    ast.ClassDef,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
+
+#: Each name a scope binds, with the line of each binding and whether it binds a state.
+_Bindings = dict[str, list[tuple[int, bool]]]
+
+
+def _attribute(node: ast.AST) -> tuple[ast.expr, str] | None:
+    """Return the object and name that ``obj.name`` or ``getattr(obj, "name")`` reads."""
+    if isinstance(node, ast.Attribute):
+        return node.value, node.attr
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+    ):
+        return node.args[0], node.args[1].value
+    return None
+
+
+def _is_state(node: ast.AST | None) -> bool:
+    found = None if node is None else _attribute(node)
+    return found is not None and found[1] in _STATE_ATTRS
+
+
+def _own_nodes(scope: ast.AST) -> list[ast.AST]:
+    """Return the nodes of *scope*, without the bodies of the functions and classes in it."""
+    found = []
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if not isinstance(node, _SCOPES):
+            stack.extend(ast.iter_child_nodes(node))
+    return found
+
+
+def _bindings(nodes: list[ast.AST]) -> _Bindings:
+    """Return each name that *nodes* bind.  Only ``name = <state>`` binds a state."""
+    found: _Bindings = {}
+
+    def bind(target: ast.AST, value: ast.AST | None) -> None:
+        if isinstance(target, ast.Name):
+            found.setdefault(target.id, []).append((target.lineno, _is_state(value)))
+            return
+        for node in ast.walk(target):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                found.setdefault(node.id, []).append((node.lineno, False))
+
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                bind(target, node.value)
+        elif isinstance(node, ast.AnnAssign):
+            bind(node.target, node.value)
+        elif isinstance(
+            node, ast.AugAssign | ast.For | ast.AsyncFor | ast.NamedExpr | ast.comprehension
+        ):
+            bind(node.target, None)
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            bind(node.optional_vars, None)
+        elif isinstance(node, ast.arg):
+            bind(ast.Name(id=node.arg, ctx=ast.Store(), lineno=node.lineno), None)
+    return found
+
+
+def _holds_state(name: str, line: int, chain: list[_Bindings]) -> bool:
+    """Return whether *name*, read at *line*, holds a state that this file bound to it.
+
+    The innermost scope that binds the name decides, by its last binding before the read.
+    """
+    for bindings in chain:
+        if name in bindings:
+            before = sorted(binding for binding in bindings[name] if binding[0] < line)
+            return bool(before) and before[-1][1]
+    return False
+
+
+def _committed_read(node: ast.expr, chain: list[_Bindings]) -> str | None:
+    """Return the expression text if *node* reads state that misses a pending write or force."""
+    found = _attribute(node)
+    if found is None:
+        return None
+    obj, attr = found
+    if attr in _QUEUE_ATTRS:
+        return f".{attr}"
+    if attr != "tags":
+        return None
+    if _is_state(obj):
+        inner = _attribute(obj)
+        assert inner is not None
+        return f".{inner[1]}.tags"
+    if isinstance(obj, ast.Name) and _holds_state(obj.id, node.lineno, chain):
+        return f"{obj.id}.tags"
+    return None
+
+
+def _comments(source: str) -> dict[int, str]:
+    """Return each line's comment, so a mark inside a string does not count."""
+    found = {}
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            found[token.start[0]] = token.string
+    return found
+
+
+def find_committed_reads(paths: list[Path]) -> list[tuple[Path, int, str]]:
+    """Return the file, line and expression of each read of committed state in *paths*.
+
+    A Modbus read and the console's ``get`` show what a CLICK's memory holds now.  So do the
+    Tags pane and the watches between scans.  (Inside a paused scan they show the scan's
+    draft.)  Memory is the force, then a write that no scan has stored, then the committed
+    value, and ``runner.live_value()`` reads it in that order.  The committed state alone
+    misses the first two.
+
+    The rule flags these reads:
+
+    - ``x.current_state.tags``, ``x._state.tags`` and any ``x.state.tags``
+    - ``getattr()`` with one of those names as a constant
+    - ``name.tags``, when *name* was last set to ``x.current_state`` (or ``_state`` or
+      ``state``) before the read, in the innermost scope that sets it
+    - any ``._pending_patches`` or ``._forces``
+
+    It misses a state that reaches the code another way.  That includes a parameter, a
+    state passed straight to a call, a tuple target, a walrus and an attribute such as
+    ``self.state``.  It also misses a bind and a read on the same line, a closure defined
+    before the name is bound, and an if/else whose last branch by line binds something else.
+
+    A site that means the committed scan carries ``# committed state: <reason>`` in a
+    comment on one of its lines, or on the line above.
+    """
+    found = []
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        lines = source.splitlines()
+        comments = _comments(source)
+        tree = ast.parse(source, filename=str(path))
+        pending: list[tuple[ast.AST, list[_Bindings]]] = [(tree, [])]
+        while pending:
+            scope, outer = pending.pop()
+            nodes = _own_nodes(scope)
+            chain = [_bindings(nodes), *outer]
+            # A method does not see the names of its class body.
+            inner = outer if isinstance(scope, ast.ClassDef) else chain
+            for node in nodes:
+                if isinstance(node, _SCOPES):
+                    pending.append((node, inner))
+                if not isinstance(node, ast.expr):
+                    continue
+                text = _committed_read(node, chain)
+                if text is not None and not _marked(node, lines, comments):
+                    found.append((path, node.lineno, text))
+    return sorted(found, key=lambda item: (str(item[0]), item[1]))
+
+
+def _marked(node: ast.expr, lines: list[str], comments: dict[int, str]) -> bool:
+    """Return whether a comment on *node*'s lines, or on the line above, gives a reason."""
+    end = node.end_lineno or node.lineno
+    candidates = list(range(node.lineno, end + 1))
+    above = node.lineno - 1
+    if above >= 1 and lines[above - 1].strip().startswith("#"):
+        candidates.append(above)
+    return any(
+        comments.get(line, "").partition(COMMITTED_READ_MARK)[2].strip() for line in candidates
+    )
+
+
 def main() -> int:
     source = CONDITION_FILE.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(CONDITION_FILE))
     visitor = CompareDefaultVisitor()
     visitor.visit(tree)
     with_rung = find_with_rung_class(sorted(TESTS_DIR.rglob("*.py")))
+    committed = find_committed_reads(
+        sorted(path for root in COMMITTED_READ_DIRS for path in root.rglob("*.py"))
+    )
 
-    if not visitor.violations and not with_rung:
+    if not visitor.violations and not with_rung and not committed:
         print("semantic-lint: ok")
         return 0
 
@@ -100,6 +290,14 @@ def main() -> int:
         print("semantic-lint: found `with Rung(` in tests. Use `with rung(` instead:")
         for path, line in with_rung:
             print(f"  - {path}:{line}")
+    if committed:
+        print(
+            "semantic-lint: found reads of committed state in click/ or dap/. Read"
+            " runner.live_value() instead. If the site means the committed scan, add a comment"
+            f" `{COMMITTED_READ_MARK} <reason>` on one of its lines or on the line above:"
+        )
+        for path, line, text in committed:
+            print(f"  - {path}:{line}: {text}")
     return 1
 
 

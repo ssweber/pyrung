@@ -468,7 +468,6 @@ def _runner_image(plc: Any, start: int, end: int) -> dict[str, Any]:
         "log: rtc base at the start": _rtc_at_the_start(plc, start),
         "forces": dict(plc._forces),
         "pending patches": dict(plc._pending_patches),
-        "drained patches": dict(plc._this_scan_drained_patches),
         "bounds violations": sorted(plc._bounds_violations),
         "pause requested": plc._pause_requested_this_scan,
         "log: rtc": _in_range(log._rtc_base_changes, start, end),

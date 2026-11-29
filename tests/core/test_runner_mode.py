@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from datetime import datetime
 
 import pytest
@@ -263,16 +264,39 @@ def test_keep_forces_on_run_is_inherited_by_forks():
     assert runner.fork().keep_forces_on_run is True
 
 
-def test_abandoned_debug_scan_requeues_its_patches():
+@pytest.mark.parametrize("drop", ["close", "garbage-collect"])
+def test_a_dropped_paused_scan_leaves_its_patch_for_the_next_scan(drop: str):
+    speed = Int("Speed")
+    witness = Int("Witness")
+    with Program(strict=False) as logic:
+        with rung():
+            copy(speed, witness)
+    runner = PLC(logic)
+    runner.patch({speed: 5})
+
+    if drop == "close":
+        steps = runner.debug.scan_steps_debug()
+        next(steps)
+        steps.close()
+    else:
+        steps = runner.debug.scan_steps()
+        next(steps)
+        del steps
+        gc.collect()
+    runner.step()
+
+    assert runner.current_state.tags[witness.name] == 5
+
+
+def test_a_dropped_debug_scan_leaves_its_patches_queued():
     program, _button, _lamp, level = _mode_program()
     runner = PLC(program)
     runner.patch({level: 4})
     steps = runner.debug.scan_steps_debug()
     next(steps)
-    assert dict(runner.pending_patches) == {level.name: 4}  # taken, not committed
+    assert dict(runner.pending_patches) == {level.name: 4}  # applied, not committed
     runner.patch({level: 6})
     steps.close()
-    runner.debug.abandon_scan()
-    assert dict(runner.pending_patches) == {level.name: 6}  # newer patch wins
+    assert dict(runner.pending_patches) == {level.name: 6}  # the newer patch replaced it
     runner.step()
     assert runner.current_state.tags[level.name] == 6

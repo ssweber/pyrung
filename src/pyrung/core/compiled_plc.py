@@ -20,7 +20,7 @@ from pyrsistent import PMap
 from pyrung.core._messages import read_only_system_point
 from pyrung.core.context import ScanContext, refused_inside_its_own_scan, same_stored_value
 from pyrung.core.expression import randint_numbers, randint_sites
-from pyrung.core.input_overrides import InputOverrideManager, TagsRungsReach
+from pyrung.core.input_overrides import InputOverrideManager, TagsRungsReach, TakenPatches
 from pyrung.core.kernel import CompiledKernel, ReplayKernel
 from pyrung.core.site_memory import migrate_legacy_edge_memory, site_table_of
 from pyrung.core.state import SystemState, snapshot_dict
@@ -363,18 +363,20 @@ class CompiledPLC:
         else:
             self._extra_commit_tag_names.add(name)
 
-    def _apply_pre_scan_overrides(self, scan_ctx: ScanContext) -> None:
+    def _apply_pre_scan_overrides(self, scan_ctx: ScanContext) -> TakenPatches | None:
         force_names = tuple(self._input_overrides.forces)
-        drained = self._input_overrides.apply_pre_scan(scan_ctx)
-        for name in drained:
-            self._mark_override_name_live(name)
+        taken = self._input_overrides.apply_pre_scan(scan_ctx)
+        if taken is not None:
+            for name in taken.values:
+                self._mark_override_name_live(name)
         if self._randint_sites:
             for name in self._input_overrides.apply_randint_draws(
-                scan_ctx, self._randint_sites, self._randint_numbers, drained
+                scan_ctx, self._randint_sites, self._randint_numbers, taken
             ):
                 self._mark_override_name_live(name)
         for name in force_names:
             self._mark_override_name_live(name)
+        return taken
 
     def patch(
         self,
@@ -469,6 +471,15 @@ class CompiledPLC:
     def pending_patches(self) -> Mapping[str, bool | int | float | str]:
         """Return a read-only view of the patches queued for the next scan."""
         return MappingProxyType(self._pending_patches)
+
+    def live_value(self, tag: str | Tag, default: Any = None) -> Any:
+        """Return a tag's value in the order that ``PLC.live_value`` reads it."""
+        name = self._input_overrides._normalize_tag_name(tag, method="live_value")
+        if default is None and isinstance(tag, Tag):
+            default = tag.default
+        return self._input_overrides.live_value(
+            name, self._state, self._system_runtime.resolve, default
+        )
 
     def stop(self) -> None:
         if self._kernel_pass_open:
@@ -581,7 +592,7 @@ class CompiledPLC:
             # ``plant`` pass: reads the previous commit (before the input drain),
             # synthesizing feedback as this scan's input image.
             self._run_kernel_pass(self._compiled.pre_step_fn)
-        self._apply_pre_scan_overrides(scan_ctx)
+        taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
         # Post-logic forces re-apply *inside* the bracket so a force that fights a
         # rung write lands in the block array (and is flushed), keeping the array
@@ -602,6 +613,8 @@ class CompiledPLC:
         self._kernel.scan_id = next_scan_id
         self._kernel.timestamp = next_timestamp
         self._state = next_state
+        if taken is not None:
+            self._input_overrides.settle(taken)
         # The commit just published this memory, and the kernel's holds both keys.
         memory = self._kernel.memory
         self._running = bool(memory.get(_MODE_RUN_KEY, True))
@@ -643,7 +656,7 @@ class CompiledPLC:
         ctx.blocks_live = True
         if self._compiled.pre_step_fn is not None:
             self._run_kernel_pass(self._compiled.pre_step_fn)
-        self._apply_pre_scan_overrides(scan_ctx)
+        taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
         self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
@@ -656,6 +669,8 @@ class CompiledPLC:
 
         self._kernel.scan_id += 1
         self._kernel.timestamp += scan_dt
+        if taken is not None:
+            self._input_overrides.settle(taken)
 
     def _materialize_replay_state(self) -> SystemState:
         """Build a SystemState from the current kernel state (replay fast path)."""
@@ -944,7 +959,7 @@ class CompiledPLC:
         self._unseen_scalars = {}
         self._initialize_from_state(self._state)
         self._set_rtc_internal(rtc_after_reset, self._state.timestamp)
-        self._pending_patches.clear()
+        self._input_overrides.clear_patches()
         self._forces.clear()
 
     def _sync_runtime_flags_from_state(self) -> None:

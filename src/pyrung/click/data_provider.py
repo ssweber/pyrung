@@ -50,9 +50,10 @@ class ClickDataProvider:
     Implements the ``DataProvider`` interface so pyrung can act as a soft PLC
     accessible over Modbus TCP via ``pyclickplc.server.ClickServer``.
 
-    - **Reads** return the value that a client wrote since the last scan, if there is
-      one, and otherwise the committed ``SystemState.tags`` value for the mapped
-      logical tag. A CLICK also reads back a Modbus write at once.
+    - **Reads** return the mapped tag's value as ``runner.live_value()`` reads it.
+      That is the tag's force, if it has one, then a value that a client wrote since
+      the last scan, then the committed value. A CLICK also reads back a Modbus write
+      at once.
     - **Writes** queue a ``runner.patch()`` so the new value takes effect at
       the start of the next scan.
     - Addresses without a TagMap entry are served from *blocks* when given

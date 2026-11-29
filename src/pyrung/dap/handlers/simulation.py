@@ -254,6 +254,7 @@ def resolve_target_locked(adapter: Any, target: str) -> str:
     runner = adapter._require_runner_locked()
     if (
         runner._tag_known_or_reached(target) is not None
+        # committed state: this asks only whether the tag exists
         or target in runner.current_state.tags
         or target in runner.forces
         or runner._system_runtime.resolve(target, runner.current_state)[0]

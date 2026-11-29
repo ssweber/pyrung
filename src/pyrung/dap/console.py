@@ -158,12 +158,13 @@ def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
     if len(parts) < 2:
         raise adapter.DAPAdapterError("Usage: get <tag> [tag2 ...]")
     runner = adapter._require_runner_locked()
-    tags = runner._state.tags
+    missing = object()
     lines: list[str] = []
     for name in parts[1:]:
-        if name not in tags:
+        value = runner.live_value(name, missing)
+        if value is missing:
             raise adapter.DAPAdapterError(f"Unknown tag '{name}'.")
-        lines.append(f"{name} = {tags[name]!r}")
+        lines.append(f"{name} = {value!r}")
     return ConsoleResult("\n".join(lines))
 
 
@@ -1434,6 +1435,7 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
     from pyrung.dap.handlers.monitor_data_breakpoints import MonitorMeta
 
     adapter._monitor_meta[handle.id] = MonitorMeta(id=handle.id, tag=tag_name, enabled=True)
+    # committed state: a monitor reports the value that each scan commits
     current = runner.current_state.tags.get(tag_name)
     adapter._monitor_values[handle.id] = adapter._format_value(current)
     return ConsoleResult(f"Monitor added: {tag_name} (id={handle.id})")

@@ -131,7 +131,7 @@ written as a tag or a condition stays in the kernel. Prefer `run_until(Tmr.Done)
 runner.patch({Button: True, Step: 5})
 ```
 
-Values are applied at the start of the next `step()` and then discarded. Multiple patches before a step merge. The last write per tag wins.
+The next scan applies the values at its start. Each value stays pending until that scan commits. If that scan raises, or you drop it while it is paused in the debugger, the value stays pending and the next scan applies it. After the commit, the tag holds whatever the program left in it. Multiple patches before a step merge. The last write per tag wins.
 
 ### `.value` via context manager
 
@@ -144,6 +144,8 @@ with PLC(logic) as plc:
     plc.step()                # executes with the queued patch
     assert Motor.value is True
 ```
+
+A `.value` read returns the tag's force if it has one. Otherwise it returns a pending patch, and otherwise the committed value. `plc.live_value(Step)` reads the same value without the `with` block.
 
 ### Forces
 
@@ -232,6 +234,7 @@ runner.dt               # configured scan period in seconds
 runner.time_mode        # current TimeMode
 runner.forces           # read-only view of active force overrides
 runner.pending_patches  # read-only view of patches not yet committed
+runner.live_value(Step) # the value Step.value reads now
 runner.mode             # "run" or "stop"
 ```
 

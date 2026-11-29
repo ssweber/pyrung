@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from pyrung.core.context import ScanContext
     from pyrung.core.expression import RandIntExpr
+    from pyrung.core.state import SystemState
     from pyrung.core.tag import Tag
 
 
@@ -472,8 +473,23 @@ class TagsKnownOrReached(Mapping[str, "Tag"]):
         return "{" + ", ".join(shown) + "}"
 
 
+class TakenPatches(NamedTuple):
+    """The patches that one scan copied from the queue, and the number of each write.
+
+    The scan's commit removes a patch from the queue only while its number is unchanged.
+    A write made after the take gets a new number, so it stays queued for the next scan.
+    """
+
+    values: dict[str, bool | int | float | str]
+    seqs: dict[str, int]
+
+
 class InputOverrideManager:
-    """Holds one-shot patches and persistent force overrides."""
+    """Holds one-shot patches and persistent force overrides.
+
+    A patch stays queued until a scan that took it commits.  So a scan that raises, or a
+    paused scan that a caller drops, leaves its patches for the next scan.
+    """
 
     def __init__(
         self,
@@ -484,6 +500,8 @@ class InputOverrideManager:
         self._is_read_only = is_read_only
         self._known_type = known_type
         self._pending_patches: dict[str, bool | int | float | str] = {}
+        self._patch_seqs: dict[str, int] = {}
+        self._last_seq = 0
         self._forces: dict[str, bool | int | float | str] = {}
 
     @property
@@ -535,7 +553,7 @@ class InputOverrideManager:
         | Mapping[Tag, bool | int | float | str]
         | Mapping[str | Tag, bool | int | float | str],
     ) -> None:
-        self._pending_patches.update(self._normalize_tag_updates(tags, method="patch"))
+        self._queue(self._normalize_tag_updates(tags, method="patch"))
 
     def restore_patch(self, recorded: Mapping[str, bool | int | float | str]) -> None:
         """Queue a patch from a scan log, using the values that the log recorded for that scan.
@@ -544,7 +562,18 @@ class InputOverrideManager:
         then.  A replay may know more (a kernel knows every slot of a range).  Checking it
         again would turn a replayed scan into a different scan.
         """
-        self._pending_patches.update(recorded)
+        self._queue(recorded)
+
+    def _queue(self, updates: Mapping[str, bool | int | float | str]) -> None:
+        seqs = self._patch_seqs
+        for name, value in updates.items():
+            self._last_seq += 1
+            self._pending_patches[name] = value
+            seqs[name] = self._last_seq
+
+    def clear_patches(self) -> None:
+        self._pending_patches.clear()
+        self._patch_seqs.clear()
 
     def add_force(self, tag: str | Tag, value: bool | int | float | str) -> None:
         name = self._normalize_tag_name(tag, method="force")
@@ -581,46 +610,83 @@ class InputOverrideManager:
     def forces(self) -> Mapping[str, bool | int | float | str]:
         return MappingProxyType(self._forces)
 
-    def get_live_override(self, name: str) -> tuple[bool, Any]:
-        if name in self._pending_patches:
-            return True, self._pending_patches[name]
-        if name in self._forces:
-            return True, self._forces[name]
-        return False, None
+    def live_value(
+        self,
+        name: str,
+        state: SystemState,
+        resolve: Callable[[str, SystemState], tuple[bool, Any]],
+        default: Any = None,
+    ) -> Any:
+        """Return the value that a read of *name* sees now, from *state* and the overrides.
 
-    def apply_pre_scan(self, ctx: ScanContext) -> dict[str, bool | int | float | str]:
-        """Drain patches and apply forces.
-
-        Return a copy of the patches drained this scan, or an empty dict if there were
-        none, for the recorder.
+        The order is a force, then a pending patch, then a system value from *resolve*,
+        then the tag in *state*.  A force comes before a patch because the next scan's
+        force pass stores the force over the patch.
         """
-        drained: dict[str, bool | int | float | str] = {}
+        if name in self._forces:
+            return self._forces[name]
+        if name in self._pending_patches:
+            return self._pending_patches[name]
+        resolved, value = resolve(name, state)
+        if resolved:
+            return value
+        return state.tags.get(name, default)
+
+    def live_overlay(self) -> dict[str, Any]:
+        """Return the pending patches, then the forces, that a read between scans sees."""
+        overlay = dict(self._pending_patches)
+        overlay.update(self._forces)
+        return overlay
+
+    def apply_pre_scan(self, ctx: ScanContext) -> TakenPatches | None:
+        """Write the queued patches into *ctx*, then apply forces.
+
+        Return what the scan took, or None if the queue was empty.  The patches stay
+        queued.  The scan's commit passes the result to :meth:`settle`.
+        """
+        taken = None
         if self._pending_patches:
-            drained = dict(self._pending_patches)
-            ctx.set_tags(self._pending_patches)
-            self._pending_patches.clear()
+            values = dict(self._pending_patches)
+            seqs = self._patch_seqs
+            for name in values:
+                if name not in seqs:
+                    # A fork that copies another runner's queue writes the dict directly,
+                    # so those patches have no number yet.
+                    self._last_seq += 1
+                    seqs[name] = self._last_seq
+            taken = TakenPatches(values, {name: seqs[name] for name in values})
+            ctx.set_tags(values)
 
         if self._forces:
             self._apply_forces_if_changed(ctx)
-        return drained
+        return taken
+
+    def settle(self, taken: TakenPatches) -> None:
+        """Remove each patch that a committed scan took, unless a newer write replaced it."""
+        seqs = self._patch_seqs
+        for name, seq in taken.seqs.items():
+            if seqs.get(name) == seq:
+                del seqs[name]
+                self._pending_patches.pop(name, None)
 
     def apply_randint_draws(
         self,
         ctx: ScanContext,
         sites: tuple[RandIntExpr, ...],
         numbers: Mapping[int, int],
-        drained: Mapping[str, object],
+        taken: TakenPatches | None,
     ) -> tuple[str, ...]:
-        """Write this scan's ``randint`` draws after the drain.
+        """Write this scan's ``randint`` draws after the scan takes its patches.
 
         A site whose tag was patched this scan or is forced keeps that value
         (the test override).  Draws are a pure function of the scan id.  They
         are not recorded, because replay recomputes them.  Return the drawn names.
         """
+        patched = taken.values if taken is not None else {}
         draws = {
             site.tag.name: site.draw(ctx, numbers)
             for site in sites
-            if site.tag.name not in drained and site.tag.name not in self._forces
+            if site.tag.name not in patched and site.tag.name not in self._forces
         }
         if draws:
             ctx.set_tags(draws)

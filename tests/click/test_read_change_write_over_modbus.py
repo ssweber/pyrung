@@ -147,11 +147,11 @@ def test_a_read_while_a_scan_is_paused_returns_the_write_that_scan_took():
 
 
 def test_a_read_change_write_while_a_scan_is_paused_keeps_the_first_write():
-    runner, _provider, context, base, _steps = _paused_scan_over_two_txts()
+    runner, _provider, context, base, steps = _paused_scan_over_two_txts()
 
     register = context.getValues(3, base, 1)[0]
     context.setValues(16, base, [(register & 0x00FF) | (ord("B") << 8)])
-    runner.debug.abandon_scan()
+    steps.close()
     runner.step()
 
     assert _chars(runner, 2) == "AB"
