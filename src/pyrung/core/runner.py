@@ -3894,6 +3894,9 @@ class PLC:
             for event in lifecycle_by_scan.get(target_scan_id + 1, []):
                 _apply_lifecycle_to_replay(replay, event)
             replay._set_rtc_internal(self._rtc_base, self._rtc_base_sim_time)
+        # The caller steps the fork on from here, so set_rtc(), monitors and breakpoints
+        # must work on it.
+        replay._replay_mode = False
         return replay
 
     def _start_from_state(self, state: SystemState) -> None:

@@ -580,7 +580,7 @@ def test_a_replayed_range_across_a_late_install_keeps_each_side() -> None:
 
 
 def test_a_replay_before_a_coupling_change_has_no_harness() -> None:
-    """The plant it runs is not the one today's harness describes: it runs each scan."""
+    """The replay runs the plant of the recording, not the one that today's harness describes."""
     enable, over, shown = Bool("Enable"), Bool("Over"), Real("Shown")
     timer = Timer.clone("Tm")
     temp = Real(
@@ -608,7 +608,8 @@ def test_a_replay_before_a_coupling_change_has_no_harness() -> None:
     assert replay._harness is None
     counter = ScansOutsideLoop(replay)
     replay.run_for(30.0)
-    assert counter["n"] == 3_000, "every scan of the run ran"
+    # A plain run takes 1_001 of its 3_000 scans outside the loop.
+    assert counter["n"] < 1_100, "the guarded loop ran part of the run"
     replay._recent_state_cache.clear()
     replay._replay_slabs.clear()
     for scan in (2_000, 3_000, 3_999, 4_000):

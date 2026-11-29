@@ -18,6 +18,7 @@
 - `how()` now plans through a tag in `immediate()` as it does through the plain tag. 0.20.0 stopped on some goals that run through such a tag, such as a value that `pack_bits()` packs from inputs in `immediate()`.
 - The CircuitPython check now reports a tag in `immediate()` that is not P1AM I/O, in a contact or in an instruction such as `out()`. 0.20.0 skipped it.
 - `CompiledPLC` now starts with the same tags as `PLC`, such as a slot that `map_to()` names inside a `fill()` range. 0.20.0 left such a slot out of its state until a rung wrote the slot.
+- `set_rtc()`, monitors and breakpoints now work on the PLC that `replay_to()` returns. 0.20.0 ignored all three on it.
 
 ## v0.20.0 (2026-11-28)
 
