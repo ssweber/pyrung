@@ -13,6 +13,10 @@
 
 ## Unreleased
 
+### What's new
+
+- The `CMP_PRESET_STAYS_ZERO` warning now covers the presets of `debounce()`, `flasher()` and `timed()`, as it does those of timers and counters.
+
 ### Fixes
 
 - `how()` now plans through a tag in `immediate()` as it does through the plain tag. 0.20.0 stopped on some goals that run through such a tag, such as a value that `pack_bits()` packs from inputs in `immediate()`.

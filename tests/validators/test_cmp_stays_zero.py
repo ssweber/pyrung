@@ -15,10 +15,13 @@ from pyrung.core import (
     Timer,
     copy,
     count_up,
+    debounce,
+    flasher,
     on_delay,
     rung,
     time_drum,
     time_event_drum,
+    timed,
 )
 from pyrung.core.system_points import system
 from pyrung.core.validation import (
@@ -270,3 +273,74 @@ class TestDrumPresetStaysZero:
     def test_written_and_external_step_presets_are_clean(self) -> None:
         program = self._drums(Int("Written"), Int("FromHmi", external=True))
         assert not _codes(program, CMP_PRESET_STAYS_ZERO)
+
+
+class TestCoilPresetStaysZero:
+    """A debounce, flasher or timed coil whose preset tag stays 0 gets the finding."""
+
+    @staticmethod
+    def _coils(on: Tag, off: Tag, pulse: Tag) -> Program:
+        enable = Bool("Enable", external=True)
+        with Program(strict=False) as program:
+            with rung(system.sys.first_scan):
+                copy(500, Int("Written"))
+            with rung(enable):
+                debounce(
+                    Bool("Steady"), on=(Timer.clone("DebOn"), on), off=(Timer.clone("DebOff"), 5)
+                )
+            with rung(enable):
+                flasher(
+                    Bool("Beacon"),
+                    on=(Timer.clone("FlashOn"), 5),
+                    off=(Timer.clone("FlashOff"), off),
+                )
+            with rung(enable):
+                timed(Bool("Horn"), Timer.clone("Pulse"), pulse)
+        return program
+
+    def test_unwritten_coil_presets_are_reported(self) -> None:
+        program = self._coils(Int("OnTime"), Int("OffTime"), Int("PulseTime"))
+        findings = _codes(program, CMP_PRESET_STAYS_ZERO)
+        assert sorted(finding.target_name for finding in findings) == [
+            "OffTime",
+            "OnTime",
+            "PulseTime",
+        ]
+        assert all(finding.severity == "warning" for finding in findings)
+        lines = {finding.target_name: finding.message for finding in findings}
+        assert "debounce(Steady, on=(DebOn, OnTime), off=(DebOff, 5))" in lines["OnTime"]
+        assert "flasher(Beacon, on=(FlashOn, 5), off=(FlashOff, OffTime))" in lines["OffTime"]
+        assert "timed(Horn, Pulse, PulseTime)" in lines["PulseTime"]
+        for finding in findings:
+            assert "^ preset stays 0" in finding.message
+            assert f"set {finding.target_name} to the intended time" in finding.message
+            assert finding.message.isascii()
+
+    def test_written_and_external_coil_presets_are_clean(self) -> None:
+        program = self._coils(Int("Written"), Int("FromHmi", external=True), Int("Written"))
+        assert not _codes(program, CMP_PRESET_STAYS_ZERO)
+
+    def test_one_preset_on_both_sides_is_reported_once(self) -> None:
+        shared = Int("Shared")
+        enable = Bool("Enable", external=True)
+        with Program(strict=False) as program:
+            with rung(enable):
+                debounce(
+                    Bool("Steady"),
+                    on=(Timer.clone("DebOn"), shared),
+                    off=(Timer.clone("DebOff"), shared),
+                )
+        findings = _codes(program, CMP_PRESET_STAYS_ZERO)
+        assert [finding.target_name for finding in findings] == ["Shared"]
+
+    def test_off_accumulator_comparison_is_not_reported_twice(self) -> None:
+        preset = Int("OffTime")
+        off = Timer.clone("DebOff")
+        enable = Bool("Enable", external=True)
+        with Program(strict=False) as program:
+            with rung(enable):
+                debounce(Bool("Steady"), on=(Timer.clone("DebOn"), 5), off=(off, preset))
+            with rung(off.Acc >= preset):
+                copy(1, Bool("Result", external=True))
+        findings = _codes(program, CMP_OPERAND_NO_WRITER, CMP_PRESET_STAYS_ZERO)
+        assert [finding.code for finding in findings] == [CMP_PRESET_STAYS_ZERO]

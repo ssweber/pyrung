@@ -39,9 +39,9 @@ expression-tree ``ExprCompare``:
   The missing source may be intentional, so this is an **advisory**.
 
 * ``CMP_PRESET_STAYS_ZERO`` — the same high-confidence check for a tag-valued
-  timer/counter preset, and a drum step's (a step whose preset stays 0 ends at
-  once).  Literal zero remains an intentional, supported elapsed-accumulator
-  idiom and is exempt.  **warning**.
+  preset of a timer, a counter, a drum step, or a debounce, flasher or timed coil.
+  A drum step whose preset stays 0 ends at once.  Literal zero remains an
+  intentional, supported elapsed-accumulator idiom and is exempt.  **warning**.
 
 * ``CMP_STEPPER_VALUE_NOT_SET`` — a discrete stepping tag is tested for
   equality with a numeric value that none of its fully understood direct or
@@ -663,58 +663,91 @@ def _is_default_only_boolish_compare(cmp: _Compare, graph: Any) -> bool:
     )
 
 
-def _preset_sites(program: Program, graph: Any) -> list[tuple[Any, Tag, Any]]:
-    """Return ``(write_site, preset_tag, instruction)`` for zero timer, counter and drum presets."""
+def _accumulated_presets(
+    instr: Any,
+) -> tuple[tuple[Tag, tuple[TagArg | ConstArg | None, ...]], ...]:
+    """Return each accumulator of *instr* with the presets that it counts to.
+
+    Return an empty tuple for an instruction that counts to no preset.
+    """
     from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
     from pyrung.core.instruction.drums import _TimedDrumInstruction
+    from pyrung.core.instruction.out_variants import (
+        DebounceInstruction,
+        FlasherInstruction,
+        TimedInstruction,
+    )
     from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstruction
 
-    accumulating = (
-        OnDelayInstruction,
-        OffDelayInstruction,
-        CountUpInstruction,
-        CountDownInstruction,
-        _TimedDrumInstruction,
-    )
-    sites: list[tuple[Any, Tag, Any]] = []
+    match instr:
+        case (
+            OnDelayInstruction()
+            | OffDelayInstruction()
+            | CountUpInstruction()
+            | CountDownInstruction()
+        ):
+            return ((instr.accumulator.tag, (instr.preset,)),)
+        case _TimedDrumInstruction():
+            return ((instr.accumulator.tag, tuple(instr.presets)),)
+        case DebounceInstruction() | FlasherInstruction():
+            return (
+                (instr.on_acc.tag, (instr.on_preset,)),
+                (instr.off_acc.tag, (instr.off_preset,)),
+            )
+        case TimedInstruction():
+            return ((instr.timer_acc.tag, (instr.on_preset,)),)
+        case _:
+            return ()
+
+
+def _preset_sites(program: Program, graph: Any) -> list[tuple[Any, Tag, Tag]]:
+    """Return ``(write_site, preset_tag, accumulator)`` for each preset that stays 0.
+
+    The instructions are timers, counters, time drums and the debounce, flasher and
+    timed coils.  Each pair of an accumulator and a preset tag appears once.
+    """
+    sites: list[tuple[Any, Tag, Tag]] = []
     seen: set[int] = set()
     for site in _collect_write_sites(program):
         instr = site.instruction
-        if not isinstance(instr, accumulating) or id(instr) in seen:
+        accumulated = _accumulated_presets(instr)
+        if not accumulated or id(instr) in seen:
             continue
-        # _collect_write_sites emits Done and Acc sites (a drum's outputs, step
-        # and flag too).  Keep the accumulator site as the instruction anchor.
-        if site.target_name != instr.accumulator.tag.name:
+        # _collect_write_sites emits a site for each tag that the instruction writes.
+        # The first accumulator's site anchors the finding.
+        if site.target_name != accumulated[0][0].name:
             continue
         seen.add(id(instr))
-        presets = instr.presets if isinstance(instr, _TimedDrumInstruction) else (instr.preset,)
-        named: set[str] = set()
-        for preset in presets:
-            match preset:
-                case TagArg(tag=tag) if tag.name not in named:
-                    if _tag_stays_zero(tag, graph):
-                        sites.append((site, tag, instr))
-                    named.add(tag.name)
-                case TagArg() | ConstArg() | None:
-                    pass
-                case _:
-                    assert_never(preset)
+        for acc, presets in accumulated:
+            named: set[str] = set()
+            for preset in presets:
+                match preset:
+                    case TagArg(tag=tag) if tag.name not in named:
+                        if _tag_stays_zero(tag, graph):
+                            sites.append((site, tag, acc))
+                        named.add(tag.name)
+                    case TagArg() | ConstArg() | None:
+                        pass
+                    case _:
+                        assert_never(preset)
     return sites
 
 
 def _preset_display(site: Any, preset: Tag) -> FindingDisplay:
     from pyrung.core.instruction.drums import _TimedDrumInstruction
+    from pyrung.core.validation.render import OUT_COIL_SIDES
 
     name = operand_name(preset)
+    label = "preset stays 0"
+    # A drum's line does not show its presets, so the hint names the tag.
     if isinstance(site.instruction, _TimedDrumInstruction):
-        # The drum's line does not show its presets, so the hint names the tag.
-        label = "preset stays 0"
         hint = (
             f"step preset {name} stays 0, so the step ends at once. Set it to the "
             "step's intended time, or mark it external"
         )
+    elif type(site.instruction).__name__ in OUT_COIL_SIDES:
+        hint = f"set {name} to the intended time, or mark it external"
     else:
-        label = "preset stays 0"
         hint = f"set {name} to the intended delay or count, or mark it external"
     return FindingDisplay(
         code=CMP_PRESET_STAYS_ZERO,
@@ -1201,10 +1234,14 @@ def validate_cmp_conditions(
     findings: list[CmpConditionFinding] = []
 
     preset_sites = _preset_sites(program, graph)
-    zero_preset_pairs = {
-        (instr.accumulator.tag.name, preset.name) for _site, preset, instr in preset_sites
-    }
-    for site, preset, _instr in preset_sites:
+    zero_preset_pairs = {(acc.name, preset.name) for _site, preset, acc in preset_sites}
+    reported: set[tuple[int, str]] = set()
+    for site, preset, _acc in preset_sites:
+        # A coil whose on and off sides share one preset tag gets one finding.
+        key = (id(site.instruction), preset.name)
+        if key in reported:
+            continue
+        reported.add(key)
         findings.append(
             CmpConditionFinding(
                 CMP_PRESET_STAYS_ZERO,
