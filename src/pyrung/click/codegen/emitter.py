@@ -477,6 +477,8 @@ def _emit_slot_aliases(
         kwargs: list[str] = []
         if has_nickname:
             kwargs.append(f"name={decl.tag_name!r}")
+        if decl.retentive is not None:
+            kwargs.append(f"retentive={decl.retentive}")
         if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
             kwargs.append(f"default={_format_literal(decl.default)}")
         _append_metadata_kwargs(kwargs, decl.metadata, collection)
@@ -542,7 +544,7 @@ def _emit_plain_block_decl(
         kwargs: list[str] = []
         if slot.name_overridden:
             kwargs.append(f"name={slot.tag_name!r}")
-        if slot.retentive_overridden and slot.retentive != block_retentive:
+        if slot.retentive != block_retentive:
             kwargs.append(f"retentive={slot.retentive}")
         if slot.default_overridden and not slot.retentive:
             kwargs.append(f"default={_format_literal(slot.default)}")
@@ -599,21 +601,20 @@ def _emit_named_array_decl(
     type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(decl.base_type or "Int", True)
     for field_name, _type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
-        effective_default = _type_default_value(decl.base_type or "Int") if retentive else default
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
         if retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")
-            if effective_default != _type_default_value(decl.base_type or "Int"):
-                kwargs.append(f"default={_format_default(effective_default)}")
+            if default != _type_default_value(decl.base_type or "Int"):
+                kwargs.append(f"default={_format_default(default)}")
             _append_metadata_kwargs(kwargs, metadata, collection)
             lines.append(f"    {field_name} = Field({', '.join(kwargs)})")
         else:
-            default_repr = _format_default(effective_default)
+            default_repr = _format_default(default)
             lines.append(f"    {field_name} = {default_repr}")
     _emit_structure_slot_metadata(lines, decl, collection)
-    _emit_structure_slot_defaults(lines, decl)
+    _emit_structure_slot_settings(lines, decl)
 
 
 def _emit_udt_decl(
@@ -632,21 +633,20 @@ def _emit_udt_decl(
     for field_name, type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
         type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
-        effective_default = _type_default_value(type_name) if retentive else default
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
         if retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")
-            if effective_default != _type_default_value(type_name):
-                kwargs.append(f"default={_format_default(effective_default)}")
+            if default != _type_default_value(type_name):
+                kwargs.append(f"default={_format_default(default)}")
             _append_metadata_kwargs(kwargs, metadata, collection)
             lines.append(f"    {field_name}: {type_name} = Field({', '.join(kwargs)})")
         else:
-            default_repr = _format_default(effective_default)
+            default_repr = _format_default(default)
             lines.append(f"    {field_name}: {type_name} = {default_repr}")
     _emit_structure_slot_metadata(lines, decl, collection)
-    _emit_structure_slot_defaults(lines, decl)
+    _emit_structure_slot_settings(lines, decl)
 
 
 def _emit_structure_slot_metadata(
@@ -661,10 +661,23 @@ def _emit_structure_slot_metadata(
             lines.append(f"{decl.name}.{field_name}.slot({index}, {', '.join(kwargs)})")
 
 
-def _emit_structure_slot_defaults(lines: list[str], decl: _StructureDecl) -> None:
-    """Emit per-slot ``default=`` overrides the field default does not reconstruct."""
-    for (field_name, index), value in sorted(decl.field_slot_default.items()):
-        lines.append(f"{decl.name}.{field_name}.slot({index}, default={_format_literal(value)})")
+def _emit_structure_slot_settings(lines: list[str], decl: _StructureDecl) -> None:
+    """Emit each slot's settings that the field declaration does not give it."""
+    keys = (
+        decl.field_slot_retentive.keys()
+        | decl.field_slot_default.keys()
+        | decl.field_slot_comment.keys()
+    )
+    for field_name, index in sorted(keys):
+        key = (field_name, index)
+        kwargs: list[str] = []
+        if key in decl.field_slot_retentive:
+            kwargs.append(f"retentive={decl.field_slot_retentive[key]}")
+        if key in decl.field_slot_default:
+            kwargs.append(f"default={_format_literal(decl.field_slot_default[key])}")
+        if key in decl.field_slot_comment:
+            kwargs.append(f"comment={decl.field_slot_comment[key]!r}")
+        lines.append(f"{decl.name}.{field_name}.slot({index}, {', '.join(kwargs)})")
 
 
 def _format_default(default: object) -> str:
@@ -1609,6 +1622,12 @@ def _emit_tag_map(lines: list[str], collection: _OperandCollection) -> None:
             )
 
         lines.append("})")
+
+    # Indexing the bank first makes slot() change the mapped tag itself.
+    for (block_var, index), settings in sorted(collection.mapped_slot_settings.items()):
+        kwargs = ", ".join(f"{key}={_format_literal(value)}" for key, value in settings.items())
+        lines.append(f"_ = {block_var}[{index}]  # so that slot() changes the mapped tag")
+        lines.append(f"{block_var}.slot({index}, {kwargs})")
 
 
 def _emit_slot_overrides(lines: list[str], collection: _OperandCollection) -> None:

@@ -18,7 +18,7 @@ from pyclickplc.addresses import (
     parse_address,
 )
 from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, MEMORY_TYPE_BASES
-from pyclickplc.blocks import compute_all_block_ranges, format_block_tag
+from pyclickplc.blocks import compute_all_block_ranges, format_block_tag, parse_block_tag
 from pyclickplc.validation import validate_nickname
 
 from pyrung.core import Block, Physical, Tag
@@ -185,9 +185,10 @@ def tag_map_from_nickname_file(
 
     Args:
         path: Path to the Click nickname CSV file.
-        mode: Behavior for explicit ``:udt`` grouping failures:
-            ``"warn"`` (default) falls back to plain blocks and records
-            ``structure_warnings``; ``"strict"`` raises ``ValueError``.
+        mode: What happens to a ``:udt`` group that cannot be one udt, or a
+            ``:named_array`` group with a gap before a named field. ``"warn"`` (default)
+            imports the udt as plain blocks and the named array as separate tags, and
+            records ``structure_warnings``. ``"strict"`` raises ``ValueError``.
 
     Returns:
         A `TagMap` ready for use with `validate()` and `to_nickname_file()`.
@@ -236,6 +237,7 @@ def tag_map_from_nickname_file(
     named_array_spans: dict[str, tuple[str, int, int]] = {}
     seen_names: dict[str, tuple[str, int]] = {}
     covered_rows: set[int] = set()
+    gap_rows: set[int] = set()
     unmapped_defaults: dict[tuple[str, int], object] = {}
     unmapped_retentive: dict[tuple[str, int], bool] = {}
     unmapped_comments: dict[tuple[str, int], str] = {}
@@ -343,6 +345,33 @@ def tag_map_from_nickname_file(
             )
         seen_names[name] = (memory_type, address)
 
+    def apply_row_settings(block: Block, addr: int, row: AddressRecord) -> None:
+        """Copy *row*'s retentive setting, initial value, comment and metadata to one slot."""
+        sv = block.slot(addr)
+        comment, tag_meta, _ = _row_comment(row)
+        meta = tag_meta if tag_meta is not None else TagMeta()
+        with _naming(row):
+            physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
+        settings: dict[str, Any] = {
+            "retentive": row.retentive,
+            "default": _parse_default(row.initial_value, block.type),
+            "comment": comment,
+            "choices": meta.choices,
+            "readonly": meta.readonly,
+            "external": meta.external,
+            "final": meta.final,
+            "public": meta.public,
+            "physical": physical,
+            "link": link_for_meta(tag_meta),
+            "min": meta.min,
+            "max": meta.max,
+            "uom": meta.uom,
+        }
+        changed = {key: value for key, value in settings.items() if value != getattr(sv, key)}
+        if changed:
+            with _naming(row):
+                block.slot(addr, **changed)
+
     def apply_block_rows(logical_block: Block, spec: _BlockImportSpec) -> None:
         logical_block._pyrung_click_bg_color = spec.bg_color
         logical_addresses = tuple(
@@ -370,79 +399,7 @@ def tag_map_from_nickname_file(
                 if row.nickname != sv.name:
                     logical_block.slot(logical_addr, name=row.nickname)
 
-            default = _parse_default(row.initial_value, logical_block.type)
-            comment, tag_meta, _ = _row_comment(row)
-            choices = tag_meta.choices if tag_meta is not None else None
-            readonly = tag_meta.readonly if tag_meta is not None else False
-            external = tag_meta.external if tag_meta is not None else False
-            final = tag_meta.final if tag_meta is not None else False
-            public = tag_meta.public if tag_meta is not None else False
-            with _naming(row):
-                physical = physical_for_meta(
-                    tag_meta,
-                    owner_name=physical_owner_name(logical_block, sv.name),
-                )
-            link = link_for_meta(tag_meta)
-            min_val = tag_meta.min if tag_meta is not None else None
-            max_val = tag_meta.max if tag_meta is not None else None
-            uom = tag_meta.uom if tag_meta is not None else None
-            retentive_changed = row.retentive != sv.retentive
-            default_changed = default != sv.default
-            comment_changed = comment != sv.comment
-            choices_changed = choices != sv.choices
-            readonly_changed = readonly != sv.readonly
-            external_changed = external != sv.external
-            final_changed = final != sv.final
-            public_changed = public != sv.public
-            physical_changed = physical != sv.physical
-            link_changed = link != sv.link
-            min_changed = min_val != sv.min
-            max_changed = max_val != sv.max
-            uom_changed = uom != sv.uom
-            if (
-                retentive_changed
-                or default_changed
-                or comment_changed
-                or choices_changed
-                or readonly_changed
-                or external_changed
-                or final_changed
-                or public_changed
-                or physical_changed
-                or link_changed
-                or min_changed
-                or max_changed
-                or uom_changed
-            ):
-                slot_kw: dict[str, Any] = {}
-                if retentive_changed:
-                    slot_kw["retentive"] = row.retentive
-                if default_changed:
-                    slot_kw["default"] = default
-                if comment_changed:
-                    slot_kw["comment"] = comment
-                if choices_changed:
-                    slot_kw["choices"] = choices
-                if readonly_changed:
-                    slot_kw["readonly"] = readonly
-                if external_changed:
-                    slot_kw["external"] = external
-                if final_changed:
-                    slot_kw["final"] = final
-                if public_changed:
-                    slot_kw["public"] = public
-                if physical_changed:
-                    slot_kw["physical"] = physical
-                if link_changed:
-                    slot_kw["link"] = link
-                if min_changed:
-                    slot_kw["min"] = min_val
-                if max_changed:
-                    slot_kw["max"] = max_val
-                if uom_changed:
-                    slot_kw["uom"] = uom
-                with _naming(row):
-                    logical_block.slot(logical_addr, **slot_kw)
+            apply_row_settings(logical_block, logical_addr, row)
 
     def inferred_block_start(spec: _BlockImportSpec, explicit_start: int | None) -> int:
         if explicit_start is not None:
@@ -581,6 +538,7 @@ def tag_map_from_nickname_file(
             is_compact = not use_always_number and count == 1
             field_offsets: dict[str, int] = {}
             field_rows: dict[tuple[str, int], AddressRecord] = {}
+            blank_rows: dict[int, int] = {}  # position -> row index
             for row_idx in range(spec.start_idx, spec.end_idx + 1):
                 row = rows[row_idx]
                 if row.memory_type != spec.memory_type:
@@ -589,9 +547,7 @@ def tag_map_from_nickname_file(
                 if position is None:
                     continue
                 if row.nickname == "":
-                    continue
-
-                if _is_marker_only_boundary_row(row, block_name=spec.name):
+                    blank_rows[position] = row_idx
                     continue
 
                 match = nickname_pattern.fullmatch(row.nickname)
@@ -683,9 +639,28 @@ def tag_map_from_nickname_file(
                             f"maps to {display}, expected {expected_display}."
                         )
 
+            if [offset for _, offset in ordered_fields_with_offsets] != list(
+                range(len(ordered_fields_with_offsets))
+            ):
+                # named_array puts its fields on the first addresses of each instance. So it
+                # would put a field that follows a gap on the wrong address.
+                if mode == "strict":
+                    raise ValueError(
+                        f"Named array {base_name!r} has a gap before a named field. Move the "
+                        "gap to the end of each instance."
+                    )
+                structure_warnings.append(
+                    f"pyrung imported the named array {base_name!r} as separate tags, because "
+                    "it has a gap before a named field."
+                )
+                span_rows = range(spec.start_idx, spec.end_idx + 1)
+                gap_rows.update(span_rows)
+                covered_rows.difference_update(span_rows)
+                continue
+
             runtime_namespace: dict[str, object] = {"__module__": __name__}
             for field, _ in ordered_fields_with_offsets:
-                runtime_namespace[field] = Field()
+                runtime_namespace[field] = Field(retentive=DEFAULT_RETENTIVE[spec.memory_type])
             runtime_type = cast(type[Any], type(base_name, (), runtime_namespace))
             inferred_always_number = use_always_number and count == 1
             runtime = named_array(
@@ -697,89 +672,26 @@ def tag_map_from_nickname_file(
             runtime._pyrung_click_bg_color = spec.bg_color
             runtime_blocks = runtime._blocks
 
-            for field, _ in ordered_fields_with_offsets:
+            for field, offset in ordered_fields_with_offsets:
                 block = runtime_blocks[field]
                 for instance in range(1, count + 1):
                     row = field_rows.get((field, instance))
                     if row is None:
+                        blank_idx = blank_rows.pop((instance - 1) * stride + offset, None)
+                        if blank_idx is not None and not _is_marker_only_boundary_row(
+                            rows[blank_idx], block_name=spec.name
+                        ):
+                            apply_row_settings(block, instance, rows[blank_idx])
                         continue
                     sv = block.slot(instance)
                     if row.nickname != sv.name:
                         block.slot(instance, name=row.nickname)
 
-                    default = _parse_default(row.initial_value, block.type)
-                    comment, tag_meta, _ = _row_comment(row)
-                    choices = tag_meta.choices if tag_meta is not None else None
-                    readonly = tag_meta.readonly if tag_meta is not None else False
-                    external = tag_meta.external if tag_meta is not None else False
-                    final = tag_meta.final if tag_meta is not None else False
-                    public = tag_meta.public if tag_meta is not None else False
-                    with _naming(row):
-                        physical = physical_for_meta(
-                            tag_meta,
-                            owner_name=physical_owner_name(block, sv.name),
-                        )
-                    link = link_for_meta(tag_meta)
-                    min_val = tag_meta.min if tag_meta is not None else None
-                    max_val = tag_meta.max if tag_meta is not None else None
-                    uom = tag_meta.uom if tag_meta is not None else None
-                    retentive_changed = row.retentive != sv.retentive
-                    default_changed = default != sv.default
-                    comment_changed = comment != sv.comment
-                    choices_changed = choices != sv.choices
-                    readonly_changed = readonly != sv.readonly
-                    external_changed = external != sv.external
-                    final_changed = final != sv.final
-                    public_changed = public != sv.public
-                    physical_changed = physical != sv.physical
-                    link_changed = link != sv.link
-                    min_changed = min_val != sv.min
-                    max_changed = max_val != sv.max
-                    uom_changed = uom != sv.uom
-                    if (
-                        retentive_changed
-                        or default_changed
-                        or comment_changed
-                        or choices_changed
-                        or readonly_changed
-                        or external_changed
-                        or final_changed
-                        or public_changed
-                        or physical_changed
-                        or link_changed
-                        or min_changed
-                        or max_changed
-                        or uom_changed
-                    ):
-                        slot_kw: dict[str, Any] = {}
-                        if retentive_changed:
-                            slot_kw["retentive"] = row.retentive
-                        if default_changed:
-                            slot_kw["default"] = default
-                        if comment_changed:
-                            slot_kw["comment"] = comment
-                        if choices_changed:
-                            slot_kw["choices"] = choices
-                        if readonly_changed:
-                            slot_kw["readonly"] = readonly
-                        if external_changed:
-                            slot_kw["external"] = external
-                        if final_changed:
-                            slot_kw["final"] = final
-                        if public_changed:
-                            slot_kw["public"] = public
-                        if physical_changed:
-                            slot_kw["physical"] = physical
-                        if link_changed:
-                            slot_kw["link"] = link
-                        if min_changed:
-                            slot_kw["min"] = min_val
-                        if max_changed:
-                            slot_kw["max"] = max_val
-                        if uom_changed:
-                            slot_kw["uom"] = uom
-                        with _naming(row):
-                            block.slot(instance, **slot_kw)
+                    apply_row_settings(block, instance, row)
+
+            # What is left is on gap addresses, which the bank holds and no field does.
+            gap_rows.update(blank_rows.values())
+            covered_rows.difference_update(blank_rows.values())
 
             mappings.extend(runtime.map_to(spec.hardware_range))
             append_structure(
@@ -822,15 +734,23 @@ def tag_map_from_nickname_file(
         if fallback_reason is None:
             try:
                 runtime_annotations: dict[str, object] = {}
+                runtime_fields: dict[str, object] = {}
                 for spec, field_name in grouped_specs:
                     runtime_annotations[field_name] = _tag_type_for_memory_type(spec.memory_type)
+                    runtime_fields[field_name] = Field(
+                        retentive=DEFAULT_RETENTIVE[spec.memory_type]
+                    )
 
                 runtime_type = cast(
                     type[Any],
                     type(
                         base_name,
                         (),
-                        {"__annotations__": runtime_annotations, "__module__": __name__},
+                        {
+                            "__annotations__": runtime_annotations,
+                            "__module__": __name__,
+                            **runtime_fields,
+                        },
                     ),
                 )
                 count = next(iter(logical_counts))
@@ -878,8 +798,11 @@ def tag_map_from_nickname_file(
             if not row.has_content:
                 continue
             key = (row.memory_type, row.address)
-            if row.comment != "":
-                unmapped_comments[key] = row.comment
+            comment = row.comment
+            if idx in gap_rows:  # the block marker is not part of the comment
+                comment = parse_block_tag(comment).remaining_text.strip()
+            if comment != "":
+                unmapped_comments[key] = comment
             if not row.is_default_retentive:
                 unmapped_retentive[key] = row.retentive
             if not row.retentive and not row.is_default_initial_value:
@@ -922,6 +845,7 @@ def tag_map_from_nickname_file(
     mapping._structure_by_name = {structure.name: structure for structure in structures}
     mapping._structure_warnings = tuple(structure_warnings)
     mapping._named_array_spans = named_array_spans
+    mapping._source_rows = {(row.memory_type, row.address): row for row in rows}
     mapping._source_unmapped_defaults = unmapped_defaults
     mapping._source_unmapped_retentive = unmapped_retentive
     mapping._source_unmapped_comments = unmapped_comments

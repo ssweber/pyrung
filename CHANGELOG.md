@@ -13,6 +13,17 @@
 
 ## Unreleased
 
+### Behaviour changes
+
+- A `:named_array` group with a gap before a named field now imports as separate tags, and `mode="strict"` raises `ValueError` (0.21.0 put the field on the wrong address).
+  Move the gap to the end of each instance to keep the array.
+
+### Fixes
+
+- Importing a CLICK program now keeps each address's Retentive setting, and its initial value if it is not retentive (0.21.0 could lose either). System memory is not included.
+- Importing also keeps the comments of `:udt` and `:named_array` addresses that have no nickname (0.21.0 lost them).
+- A `:named_array` group now imports when no other tag has its type (0.21.0 could write code that stopped with a `NameError`).
+
 ## v0.21.0 (2026-11-29)
 
 Upgrade if you write to pyrung's soft PLC from ClickNick or another Modbus client, debug in VS Code, or use `how()` with `immediate()`. A client now reads back its own write before the next scan, as a CLICK does. Read Behaviour changes first, because `debug.abandon_scan()` is gone and a forced tag now reads as its force.

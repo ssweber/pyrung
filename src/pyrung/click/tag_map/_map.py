@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pyclickplc.addresses import (
+    AddressRecord,
     format_address_display,
     get_addr_key,
     parse_address,
@@ -143,6 +144,7 @@ class TagMap:
         self._structure_by_name: dict[str, StructuredImport] = {}
         self._structure_warnings: tuple[str, ...] = ()
         self._named_array_spans: dict[str, tuple[str, int, int]] = {}
+        self._source_rows: dict[tuple[str, int], AddressRecord] = {}
         self._source_unmapped_defaults: dict[tuple[str, int], object] = {}
         self._source_unmapped_retentive: dict[tuple[str, int], bool] = {}
         self._source_unmapped_comments: dict[tuple[str, int], str] = {}

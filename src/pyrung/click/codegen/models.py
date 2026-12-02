@@ -139,6 +139,8 @@ class _TagDecl:
     comment: str  # inline comment (e.g. "# X001" when using nicknames)
     metadata: _TagMetadata = field(default_factory=_TagMetadata)
     default: object = None
+    # The address's Retentive setting. None means that it is the default of the bank.
+    retentive: bool | None = None
 
 
 @dataclass
@@ -186,7 +188,6 @@ class _BlockSlotDecl:
     tag_name: str
     name_overridden: bool
     retentive: bool
-    retentive_overridden: bool
     default: object
     default_overridden: bool
     comment: str
@@ -244,12 +245,16 @@ class _StructureDecl:
     hw_block_var: str  # "ds", "c", etc. (primary, for named_array)
     hw_start: int | None  # first hw address (for named_array)
     hw_end: int | None  # last hw address (for named_array)
-    field_retentive: dict[str, bool] = field(default_factory=dict)
+    field_retentive: dict[str, bool] = field(default_factory=dict)  # instance 1's setting
+    # The instances whose setting differs from instance 1's.
+    field_slot_retentive: dict[tuple[str, int], bool] = field(default_factory=dict)
     field_metadata: dict[str, _TagMetadata] = field(default_factory=dict)
     field_slot_metadata: dict[tuple[str, int], _TagMetadata] = field(default_factory=dict)
     # Per-slot default overrides (deviants only) — reconstructs values that the
     # field-level default / auto() sequence does not cover.
     field_slot_default: dict[tuple[str, int], object] = field(default_factory=dict)
+    # Comments of the rows that have no nickname.
+    field_slot_comment: dict[tuple[str, int], str] = field(default_factory=dict)
     field_hw: dict[str, _FieldHw] = field(default_factory=dict)  # per-field hw (for udt)
     always_number: bool = False
 
@@ -292,6 +297,9 @@ class _OperandCollection:
     unmapped_defaults: dict[tuple[str, int], object] = field(default_factory=dict)
     unmapped_retentive: dict[tuple[str, int], bool] = field(default_factory=dict)
     unmapped_comments: dict[tuple[str, int], str] = field(default_factory=dict)
+    # Settings that a one-instance structure or a timer cannot declare. The generated code
+    # sets them through the bank, after the tag map.
+    mapped_slot_settings: dict[tuple[str, int], dict[str, object]] = field(default_factory=dict)
     range_aliases: dict[str, str] = field(default_factory=dict)
     plain_blocks: list[_PlainBlockDecl] = field(default_factory=list)
     structures: list[_StructureDecl] = field(default_factory=list)
