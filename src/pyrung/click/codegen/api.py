@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import pyclickplc
+from pyclickplc.addresses import format_address_display, parse_address
+from pyclickplc.banks import DEFAULT_RETENTIVE
 
 from pyrung.click.codegen.analyzer import _analyze_rungs
 from pyrung.click.codegen.collector import _collect_operands
@@ -16,8 +18,15 @@ from pyrung.click.codegen.parser import (
     _parse_subroutines,
 )
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
+from pyrung.click.tag_map._parsers import (
+    _hardware_block_for,
+    _parse_default,
+    _tag_type_for_memory_type,
+)
 from pyrung.click.validation.initial_values import _refuse_txt_initial_values
-from pyrung.core.structure import resolve_default
+from pyrung.core.storage import char_default
+from pyrung.core.structure import Counter, Timer, resolve_default
+from pyrung.core.tag import TagType
 
 WorkspaceKind = Literal["temporary", "persistent"]
 
@@ -28,60 +37,136 @@ if TYPE_CHECKING:
 
 
 class CodegenIdentityError(Exception):
-    """Generated code would not reconstruct the source project's per-slot values.
+    """Generated code would not rebuild the settings in the nickname CSV.
 
-    Raised by the ``validate=True`` self-check when the compressed structure
-    representation the emitter is about to write (field default + ``auto()``
-    sequence + per-slot overrides) does not resolve back to every value read
-    from the source runtime.
+    The ``validate=True`` check raises this error when the generated declarations would give
+    an address a different Retentive setting or initial value than its CSV row has.
     """
 
 
-_MISSING = object()
+def _declared_settings(
+    collection: _OperandCollection,
+) -> dict[tuple[str, int], tuple[str, bool, object]]:
+    """Return the name, Retentive setting and default that the declarations give each address.
+
+    The keys are ``(memory_type, address)``. An address that no declaration sets is left out.
+    """
+    declared: dict[tuple[str, int], tuple[str, bool, object]] = {}
+
+    def declare(
+        memory_type: str,
+        address: int,
+        retentive: bool | None,
+        default: object,
+        name: str | None = None,
+    ) -> None:
+        if memory_type not in DEFAULT_RETENTIVE:
+            return  # xd0u and yd0u
+        if retentive is None:
+            retentive = DEFAULT_RETENTIVE[memory_type]
+        name = name or format_address_display(memory_type, address)
+        declared[(memory_type, address)] = (name, retentive, default)
+
+    for operand, tag in collection.tags.items():
+        if operand in collection.semantic_operands or operand in collection.timer_counter_operands:
+            continue
+        declare(tag.block_var.upper(), tag.block_index, tag.retentive, tag.default)
+    unmapped = collection.unmapped_retentive.keys() | collection.unmapped_defaults.keys()
+    for bank, address in unmapped:
+        declare(
+            bank.upper(),
+            address,
+            collection.unmapped_retentive.get((bank, address)),
+            collection.unmapped_defaults.get((bank, address)),
+        )
+    for clone in collection.timer_counter_clones:
+        builtin = Timer if clone.kind == "Timer" else Counter
+        for field_name, operand in (("Done", clone.done_operand), ("Acc", clone.acc_operand)):
+            memory_type, address = parse_address(operand)
+            settings = collection.mapped_slot_settings.get((memory_type.lower(), address), {})
+            retentive = builtin._blocks[field_name].slot(1).retentive
+            declare(
+                memory_type,
+                address,
+                clone.retentive.get(field_name, retentive),
+                settings.get("default"),
+            )
+    for block in collection.plain_blocks:
+        memory_type = block.hw_block_var.upper()
+        hardware = _hardware_block_for(memory_type).select(block.hw_start, block.hw_end)
+        slots = [slot for _, slot in sorted(block.slots.items())]
+        for address, slot in zip(hardware.addresses, slots, strict=True):
+            declare(
+                memory_type,
+                address,
+                slot.retentive,
+                slot.default if slot.default_overridden and not slot.retentive else None,
+                f"{block.name}[{slot.index}]",
+            )
+    for structure in collection.structures:
+        for field_name, _, base_default in structure.fields:
+            hw = structure.field_hw.get(field_name)
+            if hw is None:
+                continue
+            memory_type = hw.block_var.upper()
+            if structure.structure_type == "named_array":
+                stride = structure.stride or 1
+                addresses = [hw.start + i * stride for i in range(structure.count)]
+            else:
+                hardware = _hardware_block_for(memory_type).select(hw.start, hw.end)
+                addresses = list(hardware.addresses)
+            for index, address in enumerate(addresses, start=1):
+                key = (field_name, index)
+                retentive = structure.field_slot_retentive.get(
+                    key, structure.field_retentive[field_name]
+                )
+                declare(
+                    memory_type,
+                    address,
+                    retentive,
+                    structure.field_slot_default.get(key, resolve_default(base_default, index)),
+                    f"{structure.name}.{field_name}[{index}]",
+                )
+    return declared
 
 
 def _verify_codegen_identity(
     collection: _OperandCollection,
     structured_map: TagMap | None,
 ) -> None:
-    """Fail loudly when emitted structure defaults would drop source values.
+    """Raise when a declaration would change a CSV row's Retentive setting or initial value.
 
-    Decl-level check (no exec, no re-parse): for each structure field, resolve
-    what the emitted representation reconstructs and compare it to the source
-    per-slot default.  Retentive fields are skipped — pyrung's model discards
-    their power-on defaults, so they are intentionally not reconstructed.
+    The check reads the declarations and does not run the generated code. It expects a
+    retentive address to have the type default, because pyrung does not import the initial
+    value of a retentive address.
     """
     if structured_map is None:
         return
 
+    declared = _declared_settings(collection)
     mismatches: list[str] = []
-    for decl in collection.structures:
-        si = structured_map.structure_by_name(decl.name)
-        if si is None:
+    for key, row in structured_map._source_rows.items():
+        if not row.can_edit_retentive:
             continue
-        runtime = si.runtime
-        for field_name, _type_name, base_default in decl.fields:
-            if decl.field_retentive.get(field_name, False):
-                continue
-            block = runtime._blocks.get(field_name)
-            if block is None:
-                continue
-            for index in range(1, decl.count + 1):
-                override = decl.field_slot_default.get((field_name, index), _MISSING)
-                reconstructed = (
-                    override if override is not _MISSING else resolve_default(base_default, index)
-                )
-                source = block.slot(index).default
-                if reconstructed != source:
-                    mismatches.append(
-                        f"{decl.name}.{field_name}[{index}]: source default {source!r} "
-                        f"but generated code reconstructs {reconstructed!r}"
-                    )
+        tag_type = _tag_type_for_memory_type(row.memory_type)
+        blank = _parse_default("", tag_type)
+        unset = (row.display_address, DEFAULT_RETENTIVE[row.memory_type], None)
+        name, retentive, default = declared.get(key, unset)
+        default = blank if default is None else default
+        source = blank if row.retentive else _parse_default(row.initial_value, tag_type)
+        if tag_type is TagType.CHAR:
+            default, source = char_default(default, name), char_default(source, name)
+        if (retentive, default) != (row.retentive, source):
+            mismatches.append(
+                f"{name}: {row.display_address} in the nickname CSV needs "
+                f"retentive={row.retentive}, default={source!r}, but the generated code has "
+                f"retentive={retentive}, default={default!r}"
+            )
 
     if mismatches:
         raise CodegenIdentityError(
-            "The generated code would not rebuild these structure defaults. This is a bug "
-            "in pyrung. Please report it with your nickname CSV.\n  " + "\n  ".join(mismatches)
+            "The generated code would not rebuild these settings. This is a bug in pyrung. "
+            "Please report it with your nickname CSV.\n  " + "\n  ".join(mismatches)
         )
 
 
@@ -220,9 +305,9 @@ def ladder_to_pyrung(
             parameters; their generated tags are marked external.
         output_path: Optional path to write the generated Python file.
             If ``None``, the code is returned as a string only.
-        validate: When *True* (default), run three codegen self-checks.  A decl-level
-            identity check confirms that the generated structure defaults
-            reconstruct every source per-slot value (it raises
+        validate: When *True* (default), run three codegen self-checks.  A settings
+            check confirms that the declarations give each address the Retentive
+            setting and initial value of its nickname CSV row (it raises
             :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
             source contact is silently dropped for lack of wiring into an output.  A
             logic check confirms that every output in the generated code keeps the
@@ -240,8 +325,8 @@ def ladder_to_pyrung(
             contact (one that reaches no output, or one the generated code
             would leave out).
         TypeError: If ``source`` is not a supported type.
-        CodegenIdentityError: If ``validate`` is *True* and the generated code
-            would not reconstruct the source project's per-slot values.
+        CodegenIdentityError: If ``validate`` is *True* and the generated code would
+            not give an address the settings of its nickname CSV row.
     """
     analyzed, collection, nick_map, subroutines, structured_map = _prepare_codegen(
         source,
@@ -329,7 +414,7 @@ def ladder_to_pyrung_project(
         workspace_kind: Whether generated lifecycle guidance describes a
             temporary CLICK project folder or a configured persistent workspace.
         validate: When *True* (default), run codegen self-checks (see
-            :func:`ladder_to_pyrung`): a structure-default identity check
+            :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
             dropped contacts only warn.

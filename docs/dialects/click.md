@@ -317,7 +317,7 @@ For `count = 1`, nicknames default to the compact form `{Base}_{field}` (no inst
 
 The `always_number` flag only matters for singletons. A named array with `count > 1` is always numbered.
 
-**Instance rules.** Instance 1 defines the field template, so all its fields must be explicitly named. Instance 2+ fields must match instance 1's pattern (correct field name and instance number). Unnamed slots in instance 2+ are fine (silently skipped). A field name in instance 2+ that wasn't defined in instance 1 is an error.
+**Instance rules.** Instance 1 defines the field template, so all its fields must be explicitly named. Instance 2+ fields must match instance 1's pattern (correct field name and instance number). Unnamed slots in instance 2+ are fine. The importer reads their settings and comments. A field name in instance 2+ that wasn't defined in instance 1 is an error.
 
 Example: `Channel` with 2 instances, 3 fields, no gaps (`stride=3`):
 
@@ -337,7 +337,7 @@ Singleton with compact names (`count=1`):
 | DS501 | `Task_Call` | `<Task:named_array(1,2)>` |
 | DS502 | `Task_Done` | `</Task:named_array(1,2)>` |
 
-If stride exceeds the field count, the extra slots are gaps (empty nicknames):
+If stride exceeds the field count, the extra slots at the end of each instance are gaps (empty nicknames). If a gap comes before a named field, the group becomes separate tags, and `mapping.structure_warnings` says so. Example with gaps at the end:
 
 | Address | Nickname | Comment |
 |---------|----------|---------|

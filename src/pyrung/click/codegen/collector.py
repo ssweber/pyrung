@@ -18,6 +18,7 @@ from pyrung.click.codegen.constants import (
     _operand_matches,
     _split_compare,
 )
+from pyrung.click.codegen.emitter import _type_default_value
 from pyrung.click.codegen.models import (
     RungRole,
     _AnalyzedRung,
@@ -55,7 +56,7 @@ from pyrung.click.system_mappings import SYSTEM_OPERAND_PATHS
 from pyrung.core.structure import AutoDefault
 
 if TYPE_CHECKING:
-    from pyrung.click.tag_map import OwnerInfo, TagMap
+    from pyrung.click.tag_map import OwnerInfo, StructuredImport, TagMap
 
 
 # Numeric type names that support auto() incrementing defaults (mirrors
@@ -362,6 +363,27 @@ def _enrich_with_ownership(
                 hw = tag_entry.hardware
         return hw
 
+    def _keep_unnamed_comment(
+        si: StructuredImport,
+        field_name: str,
+        index: int,
+        comment: str,
+        slot_comments: dict[tuple[str, int], str],
+    ) -> None:
+        """Record *comment* for the generated code when its row has no nickname."""
+        hw = _resolve_hw_tag(cast(Any, si.runtime)._blocks[field_name]._tag_at(index))
+        if not comment or hw is None:
+            return
+        memory_type, address = parse_address(_hw_address_name(hw))
+        row = structured_map._source_rows.get((memory_type, address))
+        if row is None or row.nickname:
+            return
+        if si.count > 1:
+            slot_comments[(field_name, index)] = comment
+        else:
+            key = (_MEM_TO_BLOCK[memory_type], address)
+            collection.mapped_slot_settings.setdefault(key, {})["comment"] = comment
+
     def _ensure_structure_decl(structure_name: str) -> _StructureDecl | None:
         existing = seen_structures.get(structure_name)
         if existing is not None:
@@ -379,14 +401,26 @@ def _enrich_with_ownership(
         field_metadata: dict[str, _TagMetadata] = {}
         field_slot_metadata: dict[tuple[str, int], _TagMetadata] = {}
         field_slot_default: dict[tuple[str, int], object] = {}
+        field_slot_retentive: dict[tuple[str, int], bool] = {}
+        field_slot_comment: dict[tuple[str, int], str] = {}
         for fn in field_names:
             block = runtime._blocks[fn]
             type_name = _TAG_TYPE_MAP.get(block.type.name, block.type.name)
-            sv = block.slot(1)
-            field_retentive[fn] = sv.retentive
-            slot_defaults = [block.slot(i).default for i in range(1, si.count + 1)]
+            slots = [block.slot(i) for i in range(1, si.count + 1)]
+            field_retentive[fn] = slots[0].retentive
+            for idx, slot in enumerate(slots, start=1):
+                if slot.retentive != field_retentive[fn]:
+                    field_slot_retentive[(fn, idx)] = slot.retentive
+                _keep_unnamed_comment(si, fn, idx, slot.comment, field_slot_comment)
+            # A retentive slot has the type default, whatever its initial value.
+            blank = _type_default_value(type_name)
+            slot_defaults = [
+                blank if slot.retentive or slot.default is None else slot.default for slot in slots
+            ]
             base_default, default_overrides = _summarize_field_defaults(
-                slot_defaults, type_name=type_name, retentive=sv.retentive
+                slot_defaults,
+                type_name=type_name,
+                retentive=all(slot.retentive for slot in slots),
             )
             fields.append((fn, type_name, base_default))
             for idx, value in default_overrides.items():
@@ -452,6 +486,8 @@ def _enrich_with_ownership(
             hw_start=hw_start,
             hw_end=hw_end,
             field_retentive=field_retentive,
+            field_slot_retentive=field_slot_retentive,
+            field_slot_comment=field_slot_comment,
             field_metadata=field_metadata,
             field_slot_metadata=field_slot_metadata,
             field_slot_default=field_slot_default,
@@ -461,9 +497,8 @@ def _enrich_with_ownership(
         seen_structures[si.name] = decl
         collection.structures.append(decl)
 
-        if si.kind == "udt":
-            for _, type_name, _ in fields:
-                collection.used_types.add(type_name)
+        for _, type_name, _ in fields:
+            collection.used_types.add(type_name)
         if hw_block_var:
             collection.used_blocks.add(hw_block_var)
 
@@ -515,7 +550,6 @@ def _enrich_with_ownership(
                 tag_name=slot.name,
                 name_overridden=slot.name_overridden,
                 retentive=slot.retentive,
-                retentive_overridden=slot.retentive_overridden,
                 default=slot.default,
                 default_overridden=slot.default_overridden,
                 comment=slot.comment,
@@ -710,6 +744,7 @@ def _enrich_with_ownership(
         decl.metadata = _register_metadata(_metadata_from_tag(logical_tag))
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
+        decl.retentive = _retentive_override(operand, logical_tag)
 
     # Inject mapped tags not referenced in any rung so they still appear in
     # tags.py with their initial_value and TagMap entry.  Skip tags owned by
@@ -741,6 +776,7 @@ def _enrich_with_ownership(
         )
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
+        decl.retentive = _retentive_override(hw_name, logical_tag)
         collection.tags[hw_name] = decl
         collection.used_types.add(tag_type)
         collection.used_blocks.add(block_var)
@@ -749,7 +785,10 @@ def _enrich_with_ownership(
     # configuration must survive codegen. Preserve it for indirect reads and
     # later export without inventing a nickname.
     for (memory_type, index), default in structured_map._source_unmapped_defaults.items():
-        parsed = _parse_operand_prefix(format_address_display(memory_type, index))
+        operand = format_address_display(memory_type, index)
+        if operand in clone_operands:
+            continue  # it is in mapped_slot_settings
+        parsed = _parse_operand_prefix(operand)
         if parsed is None:
             continue
         _, _tag_type, block_var, _index = parsed
@@ -836,6 +875,16 @@ def _scan_token_for_operands(
 _TC_NICK_SUFFIXES = ("_Done", "_Acc")
 
 
+def _retentive_override(operand: str, logical_tag: Any) -> bool | None:
+    """Return the tag's retentive setting when it differs from its bank's default, else None."""
+    from pyclickplc.addresses import parse_address
+    from pyclickplc.banks import DEFAULT_RETENTIVE
+
+    memory_type, _ = parse_address(operand)
+    retentive = bool(logical_tag.retentive)
+    return None if retentive == DEFAULT_RETENTIVE[memory_type] else retentive
+
+
 def _conform_clone_to_addresses(
     collection: _OperandCollection,
     structured_map: TagMap,
@@ -843,7 +892,7 @@ def _conform_clone_to_addresses(
 ) -> None:
     """Record each clone field whose address retentive setting differs from the built-in's.
 
-    Also record each clone field whose address has a comment.
+    Also record each clone field whose address has a comment or an initial value.
     """
     from pyclickplc.addresses import parse_address
     from pyclickplc.banks import DEFAULT_RETENTIVE
@@ -858,11 +907,17 @@ def _conform_clone_to_addresses(
             if logical is not None:
                 retentive = bool(logical.retentive)
                 comment = logical.comment or ""
+                default = logical.default
             else:
                 retentive = structured_map._source_unmapped_retentive.get(
                     (memory_type, index), DEFAULT_RETENTIVE[memory_type]
                 )
                 comment = structured_map._source_unmapped_comments.get((memory_type, index), "")
+                default = structured_map._source_unmapped_defaults.get((memory_type, index))
+            # clone() has no parameter for a default.
+            if default and not retentive:
+                key = (memory_type.lower(), index)
+                collection.mapped_slot_settings.setdefault(key, {})["default"] = default
             if retentive != builtin._blocks[field_name]._tag_at(1).retentive:
                 decl.retentive[field_name] = retentive
             if comment:

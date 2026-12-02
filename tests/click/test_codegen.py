@@ -5303,7 +5303,7 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "ds.slot(301, name='Config1_timeout', default=100)" in code
+        assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
         assert "Config1_timeout = ds[301]" in code
         assert "@udt(" not in code
         assert "Config.timeout" not in code
@@ -5377,7 +5377,7 @@ class TestStructuredCodegen:
         # Should have both structure and flat tags
         assert "@named_array(" in code
         assert "class Channel:" in code
-        assert "ds.slot(200, name='FlatTag')" in code
+        assert "ds.slot(200, name='FlatTag', retentive=False)" in code
         assert "FlatTag = ds[200]" in code
 
     def test_singleton_structure_no_index(self, tmp_path: Path):
@@ -5497,7 +5497,7 @@ class TestStructuredCodegen:
 
         assert "sc.slot(20, name='ModeReady')" in code
         assert "sd.slot(91, name='RecipeShadow', default=123)" in code
-        assert "ds.slot(1, name='Mirror')" in code
+        assert "ds.slot(1, name='Mirror', retentive=False)" in code
         assert "ModeReady = sc[20]" in code
         assert "RecipeShadow = sd[91]" in code
         assert "Mirror = ds[1]" in code
@@ -5566,7 +5566,7 @@ class TestStructuredCodegen:
         assert "C_UnitMode = ds[1]" in code
         assert "default=5" not in code
         # Non-retentive DS2: initial_value=10 preserved
-        assert "ds.slot(2, name='StepCount', default=10)" in code
+        assert "ds.slot(2, name='StepCount', retentive=False, default=10)" in code
         assert "StepCount = ds[2]" in code
 
     def test_unnamed_row_configuration_is_emitted_for_indirect_read(self, tmp_path: Path):
