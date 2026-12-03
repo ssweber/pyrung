@@ -1,4 +1,4 @@
-"""Check the ClickNick workspace export: unchanged rungs must not show up in Preview Changes.
+"""Check the ClickNick workspace export: unchanged rungs must not show up in Review Changes.
 
 ClickNick compares CLICK's ladder snapshot (``csv/``) with the CSVs that the workspace's
 ``src/plc/`` exports to. So the source that ``make conformance-workspace`` writes has to

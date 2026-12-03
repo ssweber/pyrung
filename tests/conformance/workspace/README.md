@@ -16,13 +16,13 @@ The ClickNick workspace for the conformance CLICK project. `.clicknick.toml` lin
 
 1. Edit a group's cases (add the manifest line if `make test-conformance` asks for one).
 2. `make conformance-workspace` regenerates `src/plc/` from the suite, exactly as ClickNick would from the same ladder. It leaves `csv/` alone: that is what CLICK last accepted, and the baseline ClickNick diffs against.
-3. In ClickNick, **Preview Changes**. Only the changed rungs show: the group's case rungs and its hash rung (rung 1 of `Conf_<Group>`). **Copy to Click**, paste in CLICK, save, write to the PLC.
+3. In ClickNick, **Review Changes**. Only the changed rungs show: the group's case rungs and its hash rung (rung 1 of `Conf_<Group>`). **Copy to Click**, paste in CLICK, save, write to the PLC.
 
-   The first Preview Changes after the initial load may also show cosmetic diffs, because ladder rebuilt from a CLICK file looks a little different from pyrung's export. pyrung is the source of truth and changes only flow pyrung -> CLICK, so ignore them (or take them once).
+   The first Review Changes after the initial load may also show cosmetic diffs, because ladder rebuilt from a CLICK file looks a little different from pyrung's export. pyrung is the source of truth and changes only flow pyrung -> CLICK, so ignore them (or take them once).
 4. `make test-conformance PLC=host GROUP=<group>`
 
 New slots bring new nicknames. They are in the regenerated `src/plc/tags.py`; `clicknick-cli tag apply` stages them in the Address Editor (review **Changed**, then **Sync**). Nicknames only make the ladder readable; the harness reads registers, so this step can wait.
 
-Adding, removing, renaming, or moving a group changes the main program and the layout hash in `DS1`, so Preview Changes shows the main rungs too (`R1` and the `call` rungs). A new group's subroutine does not show at all, because ClickNick only diffs subroutines CLICK already has: paste `subroutines/Conf_<Group>.csv` from `make conformance-export` with Guided Paste first, then take main from Preview Changes.
+Adding, removing, renaming, or moving a group changes the main program and the layout hash in `DS1`, so Review Changes shows the main rungs too (`R1` and the `call` rungs). A new group's subroutine does not show at all, because ClickNick only diffs subroutines CLICK already has: paste `subroutines/Conf_<Group>.csv` from `make conformance-export` with Guided Paste first, then take main from Review Changes.
 
 If a CLICK save lands while `src/plc/` holds unpasted edits, ClickNick copies them to `backup/src/plc/` first; `make conformance-workspace` regenerates them anyway.
