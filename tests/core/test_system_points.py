@@ -567,7 +567,7 @@ def test_fault_address_error_carries_until_a_copy_runs(runner_factory):
 
 
 class TestSystemPointsStayOutOfBlocks:
-    """A CLICK never holds a system point in a block.  No fold sees one read through a pointer."""
+    """Check that you cannot put a system point in a block.  Only a CLICK bank makes such slots."""
 
     @pytest.mark.parametrize(
         ("point", "bank_type"),

@@ -370,7 +370,8 @@ class CodegenContext:
                 if layout.uses_backing_storage:
                     self._ensure_block_binding(value.block)
                 elif self.blockless:
-                    names = {tag.name for tag in layout.tags}
+                    # An instruction sets a fault flag as a scalar, so a flag needs its symbol.
+                    names = {tag.name for tag in layout.tags if not tag.name.startswith("fault.")}
                     self.dict_backed_tag_names.update(names)
                     for name in names:
                         self.tag_block_addresses.pop(name, None)

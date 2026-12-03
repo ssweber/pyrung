@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from pyrung.circuitpy import P1AM, generate_circuitpy
+from pyrung.circuitpy.codegen import compile_kernel
 from pyrung.click import (
     ClickBlocks,
     ClickDataProvider,
@@ -249,10 +250,14 @@ def test_a_long_run_equals_stepping(b):
     assert dict(ran.current_state.tags) == dict(stepped.current_state.tags)
 
 
-def test_how_runs_a_program_with_a_pointer_into_system_bits(b):
+@pytest.mark.parametrize("source", ["pointer", "range"])
+def test_how_runs_a_program_that_reads_system_bits(b, source):
     def body():
         with rung():
-            copy(b.sc[b.ds[1]], b.c[1])
+            if source == "pointer":
+                copy(b.sc[b.ds[1]], b.c[1])
+            else:
+                blockcopy(b.sc.select(40, 46), b.c.select(40, 46))
         with rung(b.x[1]):
             math(1 / b.ds[10], b.ds[11])
             out(b.c[2])
@@ -261,6 +266,8 @@ def test_how_runs_a_program_with_a_pointer_into_system_bits(b):
 
     plc = _start(PLC, body, DS1=1)
     plc.step()
+    # how() answers without its facts when this kernel does not compile.
+    compile_kernel(plc.program, blockless=True, proof_metadata=True)
     assert plc.how(b.c[2]).reachable
 
 
