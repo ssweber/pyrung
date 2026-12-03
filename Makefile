@@ -77,7 +77,7 @@ test-conformance-repeat:
 conformance-export:
 	uv run python -m tests.conformance.suite $(if $(PART),--part $(PART)) $(if $(CASES),--cases $(CASES)) $(or $(OUT),build/conformance$(if $(PART),-$(PART))$(if $(CASES),-cases))
 
-# Regenerate src/plc/ in the conformance ClickNick workspace, for Preview Changes.
+# Regenerate src/plc/ in the conformance ClickNick workspace, for Review Changes.
 conformance-workspace:
 	uv run python -m tests.conformance.suite $(if $(PART),--part $(PART)) --workspace $(or $(WORKSPACE),tests/conformance/workspace)
 

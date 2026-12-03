@@ -100,18 +100,22 @@ before closing CLICK if you want to keep it.
 `backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
 up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
 `clicknick-cli backup` does the same by hand. `rung apply` validates and exports
-the proposed ladder CSVs and opens Preview Changes without touching the backups.
+the proposed ladder CSVs and opens Review Changes without touching the backups.
 
 `clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
 lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
 restore replaces `src/plc/`, it backs up any edits there that no backup holds.
 Keep editing and applying from `src/plc/`, not from `backup/`.
 
-If regeneration lands after `rung apply` but before the engineer pastes, run
-`clicknick-cli restore`, then rerun `rung apply`. A ClickNick restart alone does
-not replace `src/plc/`. If CLICK Programming Software itself was closed, the
-temporary backup is gone unless the project folder was copied or exported
-elsewhere.
+If a save regenerates `src/plc/` after `rung apply` but before the engineer
+pastes, do this:
+
+1. Run `clicknick-cli restore`.
+2. Rerun `rung apply`.
+
+A ClickNick restart alone does not replace `src/plc/`. If CLICK Programming
+Software itself was closed, the temporary backup is gone unless the project
+folder was copied or exported elsewhere.
 
 A copied folder is an offline project, not the active ClickNick workspace. Its
 tests, `run.py`, VS Code debugger, and `project_to_csv.py` continue to work.
@@ -360,17 +364,21 @@ connection; it does not delete this configured workspace.
 `backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
 up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
 `clicknick-cli backup` does the same by hand. `rung apply` validates and exports
-the proposed ladder CSVs and opens Preview Changes without touching the backups.
+the proposed ladder CSVs and opens Review Changes without touching the backups.
 
 `clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
 lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
 restore replaces `src/plc/`, it backs up any edits there that no backup holds.
 Keep editing and applying from `src/plc/`, not from `backup/`.
 
-If regeneration lands after `rung apply` but before the engineer pastes, run
-`clicknick-cli restore`, then rerun `rung apply`. A ClickNick restart alone does
-not replace `src/plc/`. If CLICK closes, the workspace and its backups remain
-on disk.
+If a save regenerates `src/plc/` after `rung apply` but before the engineer
+pastes, do this:
+
+1. Run `clicknick-cli restore`.
+2. Rerun `rung apply`.
+
+A ClickNick restart alone does not replace `src/plc/`. If CLICK closes, the
+workspace and its backups remain on disk.
 
 Every `clicknick-cli` command is routed to ClickNick's configured active
 workspace, regardless of the terminal's current directory. The files remain
@@ -916,7 +924,7 @@ editable working branch. Read, test, and change the Python files here.
 Use the apply workflows to propose finished changes to the engineer.
 `clicknick-cli tag apply` stages tag changes and opens the Address Editor.
 `clicknick-cli rung apply` validates and exports the proposed ladder CSVs, then
-opens Preview Changes for Copy/paste. The engineer accepts the proposal by
+opens Review Changes for Copy/paste. The engineer accepts the proposal by
 Syncing or pasting it, then decides when to save in Click.
 
 The CLI reports only state it can know. Tags move from `staged` to `synced`
@@ -1165,7 +1173,7 @@ Edit `src/plc/main.py` or an existing `src/plc/subroutines/*.py` directly. Then:
 
 1. `clicknick-cli check` — review lint-style program findings
 2. `clicknick-cli rung apply <file>` — validate and export proposed ladder CSVs
-   to `csv_output/`, then open Preview Changes
+   to `csv_output/`, then open Review Changes
 3. Engineer clicks Copy, pastes in Click, and saves
 4. ScrWatcher detects the save and regenerates `pyrung_project/`, backing up
    a modified `src/plc/` to `backup/src/plc/` first

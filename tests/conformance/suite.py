@@ -28,7 +28,7 @@ ClickNick's PLC queue.  Each keeps its slot and its hash::
 
     make conformance-export CASES=word_store,drum/events_are_edges OUT=path/to/dir
 
-Regenerate the ClickNick workspace's ``src/plc/`` (for Preview Changes) with::
+Regenerate the ClickNick workspace's ``src/plc/`` (for Review Changes) with::
 
     make conformance-workspace
 """
@@ -886,7 +886,7 @@ def main(argv: list[str]) -> int:
             "(see its README.md)."
         )
     print(
-        "Next, in ClickNick: Preview Changes -> Copy to Click -> paste in CLICK -> save -> "
+        "Next, in ClickNick: Review Changes -> Copy to Click -> paste in CLICK -> save -> "
         "write to the PLC. New nicknames: clicknick-cli tag apply."
     )
     if note is not None:

@@ -183,7 +183,7 @@ class TestProjectBasic:
         assert "propose finished changes to the engineer" in normalized_guidance
         assert "tag apply` stages tag changes and opens the Address Editor" in normalized_guidance
         assert "rung apply` validates and exports the proposed ladder CSVs" in normalized_guidance
-        assert "then opens Preview Changes" in normalized_guidance
+        assert "then opens Review Changes" in normalized_guidance
         assert "Rungs remain `staged`" in normalized_guidance
         assert "copying to the clipboard is not treated as proof" in normalized_guidance
         assert "engineer accepts the proposal" in normalized_guidance
@@ -197,7 +197,7 @@ class TestProjectBasic:
         assert "`backup/src/plc/` holds the newest backup" in normalized_guidance
         assert "5 backups are kept in all (the newest and up to 4 older)" in normalized_guidance
         assert "A CLICK save backs up `src/plc/` when it holds edits" in normalized_guidance
-        assert "opens Preview Changes without touching the backups" in normalized_guidance
+        assert "opens Review Changes without touching the backups" in normalized_guidance
         assert "`clicknick-cli restore list`" in guidance
         assert "`clicknick-cli restore <time>`" in guidance
         assert "it backs up any edits there that no backup holds" in normalized_guidance
@@ -207,10 +207,10 @@ class TestProjectBasic:
             "Keep editing and applying from `src/plc/`, not from `backup/`" in normalized_guidance
         )
         assert (
-            "If regeneration lands after `rung apply` but before the engineer pastes"
+            "If a save regenerates `src/plc/` after `rung apply` but before the engineer pastes"
             in normalized_guidance
         )
-        assert "run `clicknick-cli restore`, then rerun `rung apply`" in normalized_guidance
+        assert "1. Run `clicknick-cli restore`. 2. Rerun `rung apply`." in normalized_guidance
         assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
         assert "clicknick-cli rung preview" not in guidance
         assert "clicknick-cli rung apply main --select r3" in guidance
