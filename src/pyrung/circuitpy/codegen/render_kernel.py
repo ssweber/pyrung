@@ -460,7 +460,9 @@ def _render_indirect_helpers(ctx: CodegenContext) -> list[str]:
         (ctx.block_bindings[bid] for bid in ctx.used_indirect_blocks),
         key=lambda b: ctx.index_helper_name(b.block_id),
     ):
-        lines.extend(_render_index_helpers(ctx, binding, fault_sym, fault_sym))
+        # The flag is an array cell when a pointer indexes SC.  A cell needs no ``global``.
+        fault_global = fault_sym if _FAULT_ADDRESS_ERROR_TAG in ctx.scalar_tags else None
+        lines.extend(_render_index_helpers(ctx, binding, fault_sym, fault_global))
     return lines
 
 

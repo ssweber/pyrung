@@ -561,13 +561,13 @@ def test_a_refusal_marks_the_refused_argument(write, code, kind, line, caret):
 @pytest.mark.parametrize(
     "write, line, caret",
     [
-        (lambda: copy(sd[1], sd[1]), "copy(SD1, SD1)", (0, 10, 3)),
-        (lambda: copy(sd[10], sd[1]), "copy(SD10, SD1)", (0, 11, 3)),
+        (lambda: copy(sd[2], sd[2]), "copy(SD2, SD2)", (0, 10, 3)),
+        (lambda: copy(sd[27], sd[2]), "copy(SD27, SD2)", (0, 11, 3)),
     ],
     ids=["same-name", "name-inside-a-name"],
 )
 def test_the_caret_marks_the_refused_argument_and_not_the_first_match(write, line, caret):
-    # SD1 is read-only, so CLICK refuses it as the destination.
+    # laddercodec lists SD2 as read-only, so the export refuses it as the destination.
     (finding,) = _errors(write)
     assert finding.code == Code.NOT_WRITABLE
     (frame,) = finding.display.frames
@@ -656,7 +656,7 @@ def test_a_label_shows_a_bank_address_as_the_call_spells_it(write, line, address
         c.select(1, 2),
         t[1],
         ct[1],
-        sc[1],
+        sc[20],
         ds.select(1, 2),
         dd[1],
         dh[1],
@@ -667,7 +667,7 @@ def test_a_label_shows_a_bank_address_as_the_call_spells_it(write, line, address
         yd0u,
         td[1],
         ctd[1],
-        sd[1],
+        sd[2],
         txt.select(1, 2),
     ],
     ids=lambda operand: getattr(operand, "name", None) or f"{operand.block.name}-range",
