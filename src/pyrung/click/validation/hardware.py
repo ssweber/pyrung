@@ -211,6 +211,7 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
                 source_tag=None,
                 suppress_zero=converter.suppress_zero,
                 exponential=converter.exponential,
+                as_word=converter.hex,
             )
         except (TypeError, ValueError, OverflowError):
             return None
@@ -224,8 +225,11 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
     return None if fixed is None else _Written(fixed[0] + tail, fixed[1])
 
 
-def _saved_constant_length(value: Any) -> int | None:
+def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     """Return how many characters CLICK saves for a Copy's constant, without outer quotes.
+
+    With *as_hex* True, *value* is a hex constant, and its ``h`` counts (Fh into TXT1 ends
+    at TXT2).
 
     CLICK sets a text Copy's end address from this length, not from the text it writes
     (1.5 into TXT1 ends at TXT3). Text and a whole number count in the export's spelling,
@@ -238,6 +242,7 @@ def _saved_constant_length(value: Any) -> int | None:
     CLICK's E form. No CLICK result covers the E form of a smaller Real, so a smaller
     Real counts in the export's spelling.
     """
+    from pyrung.click.ladder.instructions import hex_text_spelling
     from pyrung.click.ladder.translator import _float32, click_real_literal
 
     if isinstance(value, str):
@@ -245,7 +250,7 @@ def _saved_constant_length(value: Any) -> int | None:
     if isinstance(value, bool):
         return 1
     if isinstance(value, int):
-        return len(str(value))
+        return len(hex_text_spelling(value) if as_hex else str(value))
     if isinstance(value, float):
         text = click_real_literal(value)
         if text is None:
@@ -269,7 +274,9 @@ def constant_text_past_txt(instruction: Any, address: int) -> int | None:
         return None
     if _fewest_elements_written(instruction) is None:
         return None
-    length = _saved_constant_length(source.value)
+    converter = instruction.convert
+    as_hex = converter is not None and converter.hex
+    length = _saved_constant_length(source.value, as_hex=as_hex)
     if length is None or address + length - 1 <= BANKS["TXT"].max_addr:
         return None
     return length

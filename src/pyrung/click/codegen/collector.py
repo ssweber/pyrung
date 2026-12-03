@@ -51,6 +51,7 @@ from pyrung.click.codegen.utils import (
     _parse_operand_prefix,
     _strip_quoted_strings,
     _token_needs_literal_expr,
+    _with_hex_text_convert,
 )
 from pyrung.click.system_mappings import SYSTEM_OPERAND_PATHS
 from pyrung.core.structure import AutoDefault
@@ -1077,7 +1078,7 @@ def _scan_af_token(
         return
 
     # Strip quoted strings before scanning for operands
-    clean_args = _strip_quoted_strings(args_str)
+    clean_args = _strip_quoted_strings(_with_hex_text_convert(func_name, args_str))
 
     # Check for condition wrappers inside AF args (e.g. out(immediate(Y001)))
     for cw in _CONDITION_WRAPPERS:
@@ -1372,7 +1373,7 @@ def _ref_af_token(
         timer_keys = {f"{side}_acc" for side in ("on", "off")}
         args_str = ",".join([*ov_args, *(f"{k}={v}" for k, v in ov_kwargs if k not in timer_keys)])
 
-    clean_args = _strip_quoted_strings(args_str)
+    clean_args = _strip_quoted_strings(_with_hex_text_convert(func_name, args_str))
 
     for cw in _CONDITION_WRAPPERS:
         if cw + "(" in clean_args:

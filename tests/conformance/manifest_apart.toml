@@ -415,10 +415,11 @@ seconds_held = 2
 down_counter = 3
 
 [groups.txt_bytes]
-base = 2491 # Conf_TxtBytes: DS2491..DS2530
-slots = 3
+base = 2491 # Conf_TxtBytes: DS2491..DS2540
+slots = 4
 
 [groups.txt_bytes.cases]
 euro_and_quote = 1
 hex_codes = 2
 quoted_code = 3
+hex_constant = 4

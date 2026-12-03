@@ -22,6 +22,14 @@ would show.  Each result holds two bytes, the first times 100 plus the second.
   characters, so a CLICK writes 41h 24h 30h 41h 42h into TXT471..TXT475 and leaves TXT476 at
   2Dh.  Result1..Result3 hold TXT471..TXT476 in pairs.
 
+A CLICK C2-03CPU on firmware 4.00 ran the Copies of the next case in programs of their own
+(readings b35 and b36).  This case itself has not run on a CLICK.
+
+- ``hex_constant`` copies the constants Fh and ABh with Suppress zero, and Fh and 10h without
+  it.  Each result holds two bytes, as above.  A CLICK writes hex digits, 4 of them without
+  Suppress zero.  Fh is "F", ABh is "AB", and Fh and 10h are "000F" and "0010".  The decimal
+  values would read "15", "171", "00015" and "00016".
+
 The cases own what ``memory.OWNED_APART`` lists under this group.
 """
 
@@ -30,7 +38,7 @@ from __future__ import annotations
 from typing import Any
 
 from pyrung.conformance import Group, assert_all_passed, case, run
-from pyrung.core import copy, fill, math, rung, to_ascii
+from pyrung.core import copy, fill, math, rung, to_ascii, to_text
 from tests.conformance.memory import txt
 from tests.conformance.probe_kit import finish, once
 
@@ -88,6 +96,25 @@ def init_quoted_code(slot: Any) -> None:
     fill("-", txt.select(471, 476))
 
 
+def prove_hex_constant(slot: Any) -> None:
+    with rung(*once(slot)):
+        copy(0xF, txt[477], convert=to_text(hex=True))
+        copy(0xAB, txt[479], convert=to_text(hex=True))
+        copy(0xF, txt[481], convert=to_text(hex=True, suppress_zero=False))
+        copy(0x10, txt[486], convert=to_text(hex=True, suppress_zero=False))
+    for first, into in zip(
+        (477, 479, 483, 488, 489),
+        (slot.Result1, slot.Result2, slot.Result3, slot.Result4, slot.ErrorCode),
+        strict=True,
+    ):
+        _pair(slot, first, into)
+    finish(slot)
+
+
+def init_hex_constant(slot: Any) -> None:
+    fill("-", txt.select(477, 490))
+
+
 group = Group(
     "txt_bytes",
     [
@@ -121,6 +148,21 @@ group = Group(
                 "Result1": 0x41 * 100 + 0x24,
                 "Result2": 0x30 * 100 + 0x41,
                 "Result3": 0x42 * 100 + 0x2D,
+            },
+        ),
+        case(
+            "A Copy of a hex constant writes hex digits: Fh is F and leaves the next TXT at 2Dh "
+            "(Result1 = 46h*100 + 2Dh), ABh is AB (Result2 = 41h*100 + 42h). With Do not "
+            "suppress zero, Fh ends in 0F (Result3 = 30h*100 + 46h), and 10h is 0010 and leaves "
+            "the next TXT (Result4 = 31h*100 + 30h, ErrorCode = 30h*100 + 2Dh)",
+            ladder=prove_hex_constant,
+            init=init_hex_constant,
+            expect={
+                "Result1": 0x46 * 100 + 0x2D,
+                "Result2": 0x41 * 100 + 0x42,
+                "Result3": 0x30 * 100 + 0x46,
+                "Result4": 0x31 * 100 + 0x30,
+                "ErrorCode": 0x30 * 100 + 0x2D,
             },
         ),
     ],

@@ -59,6 +59,26 @@ def _exported_converter(instruction: Any) -> CopyConverter | None:
     return converter
 
 
+def _hex_text_constant(instruction: Any) -> str | None:
+    """Return the CLICK hex constant of a Copy with ``to_text(hex=True)``, such as ``Fh``.
+
+    Return ``None`` for any other Copy.
+    """
+    converter = instruction.convert
+    source = instruction.source
+    if converter is None or not converter.hex or not isinstance(source, ConstArg):
+        return None
+    return hex_text_spelling(source.value)
+
+
+def hex_text_spelling(value: int) -> str:
+    """Return the hex constant that the export writes for *value* in a Copy into TXT.
+
+    laddercodec 0.5.1 refuses Eh and 1Eh. A CLICK runs a pasted 0Eh or 01Eh as hex.
+    """
+    return f"0{value:X}h" if value in (0xE, 0x1E) else f"{value:X}h"
+
+
 # ---- Instruction token mixin ----
 
 
@@ -493,10 +513,14 @@ class _InstructionMixin:
             # CLICK refuses in a Copy is refused in the words that every instruction uses.
             dest = self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction)
             self._refuse_constant_text_past_txt(instruction, dest, path=f"{path}.dest")
-            with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
-                copy_source = self._render_arg(
-                    instruction.source, path=f"{path}.source", source=instruction
-                )
+            hex_text = _hex_text_constant(instruction)
+            if hex_text is not None:
+                copy_source = hex_text
+            else:
+                with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
+                    copy_source = self._render_arg(
+                        instruction.source, path=f"{path}.source", source=instruction
+                    )
             if converter is not None:
                 convert_kw["convert"] = self._render_converter(
                     converter, instruction, copy_source, path=f"{path}.convert"

@@ -216,10 +216,11 @@ def _classify_arg(
     args.append(token)
 
 
-def _render_to_text(args_str: str) -> str:
+def _render_to_text(args_str: str, *, hex_text: bool = False) -> str:
     """Render CSV ``to_text(suppress_zero=1,exponential=0,termination_code=$0D)`` as Python.
 
-    CLICK writes ``termination_code=none`` when the option is off.
+    CLICK writes ``termination_code=none`` when the option is off.  With *hex_text* True, the
+    source is a hex constant, and the text gets ``hex=True``.
     """
     args, kwargs = _parse_af_args(args_str)
     fields = dict(kwargs)
@@ -236,6 +237,8 @@ def _render_to_text(args_str: str) -> str:
         rendered.append(f'termination_code="{code}"')
     if not valid:
         raise ValueError(f"Unsupported CSV operand expression: 'to_text({args_str})'")
+    if hex_text:
+        rendered.append("hex=True")
     return f"to_text({', '.join(rendered)})"
 
 
@@ -263,12 +266,52 @@ def _check_to_text_source(source: str, convert: str) -> None:
     )
 
 
+def _with_hex_text_convert(func_name: str, args_str: str) -> str:
+    """Return *args_str* with ``convert=to_text()`` added to a bare Copy of a hex constant to TXT.
+
+    A hand-made CSV can leave the conversion out. A decimal constant there reads as Suppress
+    zero, and so does a hex one.
+    """
+    if func_name != "copy":
+        return args_str
+    args, kwargs = _parse_af_args(args_str)
+    if len(args) < 2 or "convert" in dict(kwargs) or not _hex_into_txt(args[0], args[1]):
+        return args_str
+    return f"{args_str},convert=to_text()"
+
+
+def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
+    """Return the match of the hex constant *source* if *dest* is a TXT, else None."""
+    return _CLICK_HEX_RE.fullmatch(source) if re.match(r"TXT[\d\[]", dest) else None
+
+
+def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
+    """Return True if a Copy of *source* into *dest* writes a hex constant's text.
+
+    Raise ``ValueError`` for a constant above FFFFh, which is past 16 bits.
+
+    A constant with an E is hex too. A CLICK runs a saved ``AEh`` as hex.
+    """
+    match = _hex_into_txt(source, dest)
+    if match is None or convert is None:
+        return False
+    if _TO_TEXT_RE.fullmatch(convert) is None:
+        return False
+    if int(match.group(1), 16) > 0xFFFF:
+        raise ValueError(
+            f"pyrung cannot import the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
+        )
+    return True
+
+
 def _sub_operand_kwarg(
     key: str,
     value: str,
     collection: _OperandCollection,
     nicknames: dict[str, str] | None,
     structured_map: TagMap | None = None,
+    *,
+    hex_text: bool = False,
 ) -> str:
     """Substitute a kwarg value, quoting string enum values."""
     if key in _STRING_KWARGS:
@@ -283,7 +326,7 @@ def _sub_operand_kwarg(
     if key == "convert":
         to_text = _TO_TEXT_RE.fullmatch(value)
         if to_text:
-            return _render_to_text(to_text.group(1))
+            return _render_to_text(to_text.group(1), hex_text=hex_text)
         _validate_operand(value)
         return _pythonize_csv_strings(value)
     return _sub_operand(value, collection, nicknames, structured_map)

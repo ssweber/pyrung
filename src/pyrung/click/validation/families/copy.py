@@ -216,6 +216,8 @@ def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) ->
 
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the instruction that the export writes."""
+    from pyrung.click.ladder.instructions import _hex_text_constant
+
     kind = type(instruction).__name__
     oneshot = bool(getattr(instruction, "oneshot", False))
     hex_dest = exporter._is_hex_bank_operand
@@ -237,8 +239,12 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
         # The export writes a text Copy's destination as the range that the text fills.
         # laddercodec's Copy takes the first address of it.
         dest = render(instruction.dest, "dest").partition("..")[0]
-        with exporter._hex_constants("copy" if hex_dest(dest) else None):
-            source = render(instruction.source, "source")
+        hex_text = _hex_text_constant(instruction)
+        if hex_text is not None:
+            source = hex_text
+        else:
+            with exporter._hex_constants("copy" if hex_dest(dest) else None):
+                source = render(instruction.source, "source")
         kwargs = _copy_kwargs(instruction, instruction.source)
         return refusals_of(lambda: Copy(source=source, dest=dest, oneshot=oneshot, **kwargs))
     if kind == "BlockCopyInstruction":

@@ -298,6 +298,8 @@ def _converter_text(converter: Any) -> str:
         options.append("suppress_zero=False")
     if converter.exponential:
         options.append("exponential=True")
+    if converter.hex:
+        options.append("hex=True")
     if converter.termination_code is not None:
         written = converter.written_termination_code
         code = converter.termination_code if written is None else written
@@ -338,7 +340,11 @@ def _operand_text(instr: Any, name: str, attribute: str | tuple[str, ...]) -> Ar
         # An instruction can hold an operand in another form than the author wrote. For
         # example, blockcopy() holds a dest tag as the range it writes. The call shows
         # what the author wrote.
-        return operand_name(getattr(instr, f"authored_{attribute}", getattr(instr, attribute)))
+        value = getattr(instr, f"authored_{attribute}", getattr(instr, attribute))
+        if attribute == "source" and getattr(getattr(instr, "convert", None), "hex", False):
+            # hex=True accepts only an integer constant.
+            return f"0x{operand_object(value):X}"
+        return operand_name(value)
     compose = getattr(instr, "_call_argument", None)
     if compose is not None:
         return compose(name, operand_name)

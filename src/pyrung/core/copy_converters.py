@@ -24,6 +24,7 @@ class CopyConverter:
     suppress_zero: bool = True
     exponential: bool = False
     termination_code: int | None = None
+    hex: bool = False
     # The termination code as the author wrote it, such as "$0D", so a finding can quote it.
     written_termination_code: int | str | None = field(default=None, compare=False, repr=False)
 
@@ -75,6 +76,7 @@ def to_text(
     suppress_zero: bool = True,
     exponential: bool = False,
     termination_code: int | str | None = None,
+    hex: bool = False,
 ) -> CopyConverter:
     """Numeric → Text conversion.
 
@@ -93,6 +95,10 @@ def to_text(
             or ``$XX`` hex string appended after the converted text.
             Corresponds to the Click PLC "Termination Code" option
             (C0-1x and C2-x CPUs).
+        hex: When True, an integer constant is written in hex, as a
+            Word is. Corresponds to a hex constant in the CLICK Copy
+            dialog, such as ``Fh``. Only an integer constant from 0 to
+            0xFFFF takes it.
 
     Examples::
 
@@ -101,12 +107,19 @@ def to_text(
         copy(DF[1], Txt[1], convert=to_text(exponential=True))
         copy(DS[1], Txt[1], convert=to_text(termination_code=0))
         copy(DS[1], Txt[1], convert=to_text(termination_code="$0D"))
+        copy(0xAB, Txt[1], convert=to_text(hex=True))
     """
+    if hex and exponential:
+        raise ValueError(
+            "to_text() got hex=True and exponential=True. hex=True writes an integer constant, "
+            "and exponential=True writes a Real. Remove one of them."
+        )
     return CopyConverter(
         mode="text",
         suppress_zero=bool(suppress_zero),
         exponential=bool(exponential),
         termination_code=_normalize_termination_code(termination_code),
+        hex=bool(hex),
         written_termination_code=termination_code,
     )
 

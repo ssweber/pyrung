@@ -1075,10 +1075,11 @@ def _number_text_lines(
     """
     ctx.mark_helper("_render_text_from_numeric")
     ctx.mark_helper("_termination_char")
+    source_type = "WORD" if converter.hex else _optional_value_type_name(source)
     return [
         f"{text_var} = _render_text_from_numeric(",
         f"    {value_expr},",
-        f"    source_type={_optional_value_type_name(source)!r},",
+        f"    source_type={source_type!r},",
         f"    suppress_zero={converter.suppress_zero!r},",
         "    pad=None,",
         f"    exponential={converter.exponential!r},",
