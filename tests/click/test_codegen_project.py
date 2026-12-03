@@ -210,7 +210,13 @@ class TestProjectBasic:
             "If a save regenerates `src/plc/` after `rung apply` but before the engineer pastes"
             in normalized_guidance
         )
-        assert "1. Run `clicknick-cli restore`. 2. Rerun `rung apply`." in normalized_guidance
+        assert "1. Run `clicknick-cli restore`. 2. Run `clicknick-cli rung diff`" in (
+            normalized_guidance
+        )
+        assert "3. Rerun `rung apply`." in normalized_guidance
+        assert "Run `clicknick-cli rung verify`, not `rung diff`." in normalized_guidance
+        assert "It opens no window and stages nothing" in normalized_guidance
+        assert "is one step. The engineer selects all the rungs" in normalized_guidance
         assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
         assert "clicknick-cli rung preview" not in guidance
         assert "clicknick-cli rung apply main --select r3" in guidance
