@@ -100,7 +100,7 @@ def test_laddercodec_csv_round_trips(name: str, tmp_path: Path) -> None:
 
     code = ladder_to_pyrung(first)
     ns = exec_with_source(code)
-    exported = pyrung_to_ladder(ns["logic"], ns["mapping"])  # ty: ignore[invalid-argument-type]
+    exported = pyrung_to_ladder(ns["logic"], ns["mapping"])
     assert ladder_to_pyrung(exported) == code
 
     # The exported program is the one that laddercodec read.
