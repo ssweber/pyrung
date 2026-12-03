@@ -7,6 +7,8 @@ as a counter's ``.reset()``. Each fault gets one finding, wherever the contact s
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from laddercodec import Code
 
@@ -29,6 +31,7 @@ from pyrung.core import (
     Timer,
     copy,
     count_up,
+    event_drum,
     fall,
     forloop,
     immediate,
@@ -393,10 +396,70 @@ def test_a_status_bit_in_a_pin_has_one_finding():
     assert finding.location.endswith("instruction.reset_condition")
 
 
-def test_an_immediate_contact_in_a_pin_has_one_finding():
+@pytest.mark.parametrize(
+    "contact", [lambda: immediate(c[4]), lambda: ~immediate(c[4])], ids=["no", "nc"]
+)
+def test_an_immediate_contact_outside_x_in_a_pin_has_one_finding(contact: Any):
     def body():
         with rung(x[1]):
-            count_up(_COUNTER, preset=5).reset(~immediate(c[4]))
+            count_up(_COUNTER, preset=5).reset(contact())
+
+    (finding,) = _findings(body)
+    assert finding.code == Code.IMMEDIATE_CONTACT_NOT_X
+
+
+def test_an_immediate_contact_outside_x_that_drives_a_counter_has_one_finding():
+    def body():
+        with rung(immediate(c[4])):
+            count_up(_COUNTER, preset=5).reset(x[1])
+
+    (finding,) = _findings(body)
+    assert finding.code == Code.IMMEDIATE_CONTACT_NOT_X
+
+
+@pytest.mark.parametrize("edge", [rise, fall])
+@pytest.mark.parametrize("place", ["pin", "pin-or", "rung"])
+def test_an_immediate_edge_of_a_counter_has_one_finding(edge: Any, place: str):
+    def body():
+        bad: Any = edge(immediate(x[2]))
+        pin = {"pin": bad, "pin-or": Or(x[3], bad), "rung": x[3]}[place]
+        with rung(bad if place == "rung" else x[1]):
+            count_up(_COUNTER, preset=5).reset(pin)
+
+    (finding,) = _findings(body)
+    assert finding.code == CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED
+
+
+@pytest.mark.parametrize(
+    "event",
+    [lambda: immediate(x[2]), lambda: ~immediate(x[2])],
+    ids=["no", "nc"],
+)
+def test_an_immediate_drum_event_is_refused(event: Any):
+    def body():
+        with rung(x[1]):
+            event_drum(
+                outputs=[c[11], c[12]],
+                events=[event(), c[14]],
+                pattern=[[1, 0], [0, 1]],
+                current_step=ds[1],
+                completion_flag=c[15],
+            ).reset(x[3])
+
+    # A drum's event is an operand, so it takes an address alone.
+    (finding,) = _findings(body)
+    assert finding.code == Code.NOT_AN_ADDRESS
+
+
+@pytest.mark.parametrize("place", ["timer-rung", "counter-rung", "pin"])
+def test_an_immediate_operand_of_a_compare_has_one_finding(place: str):
+    def body():
+        bad: Any = ds[1] == immediate(ds[2])
+        with rung(x[1] if place == "pin" else bad):
+            if place == "timer-rung":
+                on_delay(_TIMER, preset=100)
+            else:
+                count_up(_COUNTER, preset=5).reset(bad if place == "pin" else x[3])
 
     (finding,) = _findings(body)
     assert finding.code == CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED
