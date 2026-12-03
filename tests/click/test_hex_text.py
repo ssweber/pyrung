@@ -1,8 +1,8 @@
 """Check a Copy of a hex constant into TXT, ``copy(0xF, TXT1, convert=to_text(hex=True))``.
 
-The expected characters, the saved end address and the refusals are what CLICK 4.00 and a
-C2-03CPU did with ``Fh``, ``10h``, ``ABh`` and ``FFFFh``, and with pasted ``Eh``, ``1Eh``
-and ``AEh``.
+The expected characters are what a C2-03CPU on firmware 4.00 stored for ``Fh``, ``10h``,
+``ABh`` and ``FFFFh``, and for pasted ``Eh``, ``1Eh`` and ``AEh``. The refusals past TXT1000
+are laddercodec 0.5.1's.
 """
 
 from __future__ import annotations
@@ -290,7 +290,7 @@ def test_a_finding_shows_the_constant_in_hex():
         ("copy(Fh,TXT1,convert=to_text(exponential=1))", "needs a Real source"),
     ],
 )
-def test_the_import_refuses_a_copy_that_click_does_not_have(token, message):
+def test_the_import_refuses_a_hex_copy_that_it_cannot_read(token, message):
     with pytest.raises(ValueError, match=message):
         _import(token)
 
@@ -342,8 +342,8 @@ def test_laddercodec_accepts_every_exported_spelling():
     [(0xF, 999), (0xE, 998), (0x1E, 997), (0x10, 998), (0xAB, 998), (0xFFFF, 996)],
 )
 def test_the_last_txt_counts_the_constant_as_click_saves_it(value, highest):
-    # CLICK saves Fh into TXT1 with TXT2 as its last TXT, and FFFFh with TXT5. It refused Fh
-    # into TXT1000, which would end at TXT1001. Eh and 1Eh count the zero that the export adds.
+    # CLICK saves a pasted Fh in TXT1 with TXT2 as its last TXT. laddercodec refuses Fh into
+    # TXT1000, because it would end at TXT1001. Eh and 1Eh count the zero that the export adds.
     assert Code.TEXT_PAST_BANK not in _findings(_program(value, txt[highest], suppress_zero=False))
     program = _program(value, txt[highest + 1], suppress_zero=False)
     assert Code.TEXT_PAST_BANK in _findings(program)

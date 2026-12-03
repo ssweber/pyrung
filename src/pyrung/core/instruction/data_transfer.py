@@ -320,8 +320,8 @@ def _refuse_converter_from(
 def _refuse_hex_source(source: Value, authored_source: Any) -> None:
     """Raise ``ValueError`` for a source that ``to_text(hex=True)`` cannot write.
 
-    A CLICK hex constant is 16 bits, from 0h to FFFFh.  A register has no such option,
-    because its bank decides the text.
+    ``hex=True`` writes the constant as a Word, which is 16 bits.  A register has no such
+    option, because its bank decides the text.
     """
     value = source.value if isinstance(source, ConstArg) else None
     got = f"copy() got to_text(hex=True) with {describe(authored_source)} as the source."
