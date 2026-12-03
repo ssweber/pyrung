@@ -26,6 +26,15 @@
 
 - A pointer such as `DS[Ptr]` as an operand in an expression now raises `TypeError` when you build the program, with a message that says what to do. 0.21.1 built `DS[1] + DS[Ptr]` outside `math()` and raised in the scan.
   `copy()` the pointer's element into a tag first, and use that tag in the expression.
+- An `sc` or `sd` slot that has a system tag is now named after that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`).
+  If you patch, force or read such a slot by the name `"SD21"`, use `sd[21]` or `system.rtc.month`.
+- A program that writes a read-only system register, such as `copy(1, sd[21])`, now raises `ValueError` in the scan that writes it. In 0.21.1 the write changed a tag named `SD21`.
+  Remove the write. A CLICK export already refuses it.
+
+### Fixes
+
+- An `sc` or `sd` slot and its system tag are now one value, such as `sd[21]` and `system.rtc.month`. In 0.21.1, `blockcopy(sd.select(21, 26), ...)` and `sd[Ptr]` read 0.
+- A CLICK program that reads the clock both by address and as a range now exports again after an import (0.21.1 refused it with `CLK_ADDRESS_IDENTITY_CONFLICT`).
 
 ### Fixes
 

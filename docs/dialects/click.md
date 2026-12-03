@@ -65,6 +65,13 @@ c[1].name   # "C1"
 ds[1].name  # "DS1"
 ```
 
+A system address that has a tag in `system` is that tag:
+
+```python
+sd[21].name  # "rtc.month"
+blockcopy(sd.select(21, 26), ds.select(500, 505))  # the date and time
+```
+
 ### Sparse banks
 
 X and Y are sparse banks with non-contiguous valid addresses. `.select()` filters to valid addresses automatically:
