@@ -44,10 +44,14 @@ from ._types import StructuredImport, _BlockEntry, _BlockImportSpec
 if TYPE_CHECKING:
     from ._map import TagMap
 
-#: Banks whose slots can carry identity without a TagMap entry.  XD/YD use
-#: display-indexed addressing, and timer/counter/system banks are always
-#: reached through TagMap entries.
+#: Banks of plain data, which snapshot loading and the data provider read.  XD and YD are
+#: left out because their addresses are display-indexed.  A caller that also needs timer or
+#: counter banks adds them.
 _PLAIN_DATA_BANKS = frozenset({"X", "Y", "C", "DS", "DD", "DH", "DF", "TXT"})
+
+#: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT or CTD
+#: address that the tag map does not hold has its settings only on its bank.
+_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD"}
 
 
 def _tag_meta_from_hints(
@@ -870,8 +874,8 @@ def write_tag_map_to_nickname_file(
         blocks: Extra blocks to scan for configured-but-unmapped slots.
             Accepts a ``ClickBlockSet`` or any iterable of blocks;
             non-Block items (e.g. standalone tags) are silently skipped.
-            When omitted, only blocks already known from TagMap entries
-            are scanned.
+            A block that this TagMap maps is skipped, because its rows are written
+            already.
 
     Returns:
         Number of rows written.
@@ -1009,14 +1013,11 @@ def nickname_records(
     # Bank-resident scalars carry identity on the public Click bank slots
     # (installed by generated ``bank.slot(...)`` config or ``map_to`` stamping)
     # and may have no TagMap entry — emit rows for configured slots not already
-    # covered.  Only the plain data banks are scanned.
-    seen_block_ids: set[int] = set()
+    # covered.
+    # A mapped block has its rows above.  It can have the name of a bank that it is not
+    # in, such as a T block for temperatures in DS.
+    seen_block_ids = {id(entry.logical) for entry in self._block_entries_tuple}
     all_blocks: list[Block] = []
-    for entry in self._block_entries_tuple:
-        bid = id(entry.logical)
-        if bid not in seen_block_ids:
-            seen_block_ids.add(bid)
-            all_blocks.append(entry.logical)
     if blocks is not None:
         for blk in blocks:
             if not isinstance(blk, Block):
@@ -1026,9 +1027,13 @@ def nickname_records(
                 seen_block_ids.add(bid)
                 all_blocks.append(blk)
     for bank in all_blocks:
-        if bank.name not in _PLAIN_DATA_BANKS:
+        if bank.name not in _EXPORTED_BANKS:
             continue
+        config = BANKS[bank.name]
+        valid_ranges = config.valid_ranges or ((config.min_addr, config.max_addr),)
         for address in sorted(bank._configured_addresses()):
+            if not any(low <= address <= high for low, high in valid_ranges):
+                continue
             addr_key = get_addr_key(bank.name, address)
             if addr_key in records:
                 continue
