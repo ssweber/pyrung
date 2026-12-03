@@ -955,7 +955,7 @@ class CodegenContext:
                 # Blockless code has no array, and an index helper sets this flag as a global.
                 return
             for block_id in self.used_indirect_blocks:
-                addr =self._slot_addresses(self.block_bindings[block_id]).get(tag.name)
+                addr = self._slot_addresses(self.block_bindings[block_id]).get(tag.name)
                 if addr is not None:
                     self.tag_block_addresses[tag.name] = (block_id, addr)
                     break

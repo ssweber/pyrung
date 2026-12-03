@@ -527,6 +527,7 @@ def _program_writes_read_only_system_tags(program: Any) -> bool:
 
     if not isinstance(program, Program):
         return False
+
     def targets(instr: Any) -> list[tuple[str, str]]:
         found = _any_write_targets(instr)
         for target in instruction_write_targets(instr):
