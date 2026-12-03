@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from laddercodec import Code
+from laddercodec import Code, Copy
 from pyclickplc.banks import BANKS
 
 from pyrung.click.capabilities import (
@@ -23,6 +23,7 @@ from pyrung.core.memory_block import _element_name, _store_block, block_room
 from pyrung.core.tag import TagType
 from pyrung.core.validation.walker import ProgramLocation
 
+from .fields import refusals_of
 from .findings import (
     CLK_COPY_WIDE_CONSTANT,
     CLK_TEXT_PAST_BANK,
@@ -262,19 +263,46 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     return None
 
 
-def constant_text_past_txt(instruction: Any, address: int) -> int | None:
-    """Return how many characters CLICK saves for a text Copy's constant into TXT *address*.
+def _binary_copy_past_txt(value: int, address: int) -> bool:
+    """Return whether CLICK counts a Copy Binary of *value* into TXT *address* past TXT1000.
 
-    Return ``None`` unless those characters run past TXT1000. CLICK's Copy dialog refuses
-    that store (OBJ-003). CLICK's Copy accepts a register source, which saves no end
-    address, so this function does not judge a register source.
+    A Copy Binary writes one TXT, but CLICK counts one TXT for each character of the
+    constant. laddercodec has that count, so this function asks laddercodec.
+    """
+    refusals = refusals_of(
+        lambda: Copy(source=str(value), dest=f"TXT{address}", convert="to_binary")
+    )
+    return any(refusal.code == Code.TEXT_PAST_BANK for refusal in refusals)
+
+
+def _highest_binary_start(value: int) -> int:
+    """Return the highest TXT that laddercodec accepts for a Copy Binary of *value*."""
+    bank = BANKS["TXT"]
+    return next(
+        address
+        for address in range(bank.max_addr, bank.min_addr - 1, -1)
+        if not _binary_copy_past_txt(value, address)
+    )
+
+
+def constant_text_past_txt(instruction: Any, address: int) -> int | None:
+    """Return how many TXT CLICK counts for a Copy's constant into TXT *address*.
+
+    The Copy writes text, or is a Copy Binary. Return ``None`` unless the count runs past
+    TXT1000. CLICK's Copy dialog refuses that store (OBJ-003). CLICK's Copy accepts a
+    register source, which saves no end address, so this function does not judge a
+    register source.
     """
     source = instruction.source
     if not isinstance(source, ConstArg) or copy_source_kind(source) != LITERAL:
         return None
+    converter = instruction.convert
+    if converter is not None and converter.mode == "binary":
+        if not _binary_copy_past_txt(source.value, address):
+            return None
+        return BANKS["TXT"].max_addr - _highest_binary_start(source.value) + 1
     if _fewest_elements_written(instruction) is None:
         return None
-    converter = instruction.convert
     as_hex = converter is not None and converter.hex
     length = _saved_constant_length(source.value, as_hex=as_hex)
     if length is None or address + length - 1 <= BANKS["TXT"].max_addr:
@@ -283,22 +311,25 @@ def constant_text_past_txt(instruction: Any, address: int) -> int | None:
 
 
 def constant_text_past_bank_advice(instruction: Any, resolver: _ResolutionCache) -> str | None:
-    """Return the advice for a text Copy's constant that runs past TXT1000.
+    """Return the advice for a Copy's constant that runs past TXT1000.
 
-    The advice names the highest TXT that keeps every character that CLICK saves and
-    every character that the Copy writes.
+    For text, the advice names the highest TXT that keeps every character that CLICK saves
+    and every character that the Copy writes. For a Copy Binary, which writes one
+    character, it names the highest TXT that CLICK accepts.
     """
     if type(instruction).__name__ != "CopyInstruction":
         return None
     written = _fewest_elements_written(instruction)
     resolution = resolver.resolve_operand_slots(operand_object(instruction.dest))
-    if written is None or resolution.unresolved or len(resolution.slots) != 1:
+    if resolution.unresolved or len(resolution.slots) != 1:
         return None
     address = resolution.slots[0].address
     saved = None if address is None else constant_text_past_txt(instruction, address)
     if saved is None:
         return None
     bank = BANKS["TXT"]
+    if written is None:
+        return f"Start it at TXT{bank.max_addr - saved + 1} or lower."
     lowest = bank.max_addr - max(saved, written.count) + 1
     if lowest < bank.min_addr:
         return None

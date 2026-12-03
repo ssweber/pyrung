@@ -74,7 +74,7 @@ def _hex_text_constant(instruction: Any) -> str | None:
 def hex_text_spelling(value: int) -> str:
     """Return the hex constant that the export writes for *value* in a Copy into TXT.
 
-    0xE and 0x1E get a leading zero. A CLICK runs a pasted 0Eh or 01Eh as hex.
+    CLICK's Copy can read Eh and 1Eh as reals, so 0xE and 0x1E get a leading zero.
     """
     return f"0{value:X}h" if value in (0xE, 0x1E) else f"{value:X}h"
 
@@ -467,12 +467,16 @@ class _InstructionMixin:
             return
         count = constant_text_past_txt(instruction, int(match.group(1)))
         if count is not None:
+            converter = instruction.convert
+            if converter is not None and converter.mode == "binary":
+                what = f"is a Copy Binary that CLICK counts as {count} TXT"
+            else:
+                what = f"has a {count}-character constant"
             self._raise_issue(
                 path=path,
                 message=(
-                    f"text-past-bank: copy() into {dest} has a {count}-character constant, which runs past "
-                    "TXT1000. CLICK's Copy refuses it (OBJ-003), so this cannot be written "
-                    "in CLICK."
+                    f"text-past-bank: copy() into {dest} {what}, which runs past TXT1000. "
+                    "CLICK's Copy refuses it (OBJ-003), so this cannot be written in CLICK."
                 ),
                 source=instruction,
             )
