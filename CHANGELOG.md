@@ -18,6 +18,12 @@
 - A pointer such as `DS[Ptr]` as an operand in an expression now raises `TypeError` when you build the program, with a message that says what to do. 0.21.1 built `DS[1] + DS[Ptr]` outside `math()` and raised in the scan.
   `copy()` the pointer's element into a tag first, and use that tag in the expression.
 
+### Fixes
+
+- You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
+- A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
+- You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).
+
 ## v0.21.1 (2026-12-03)
 
 Upgrade if you import CLICK programs, or export a nickname CSV. An import now keeps each address's Retentive setting. A nickname CSV export now keeps every `T`, `TD`, `CT` and `CTD` address that you configured. Read Behaviour changes first if you use `:named_array` groups.

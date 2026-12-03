@@ -176,8 +176,6 @@ def _judge_leaves(
     Some findings are left out, because another finding reports the same fault:
 
     - The instruction's family reports a pin contact's CLK_BANK_UNRESOLVED.
-    - CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED reports any immediate contact in a pin, so the
-      contact gets no immediate-contact-not-x.
     - A timer's or counter's status bit gets CLK_STATUS_BIT_NOT_PORTABLE and no
       CLK_BANK_UNRESOLVED.
     """
@@ -188,9 +186,6 @@ def _judge_leaves(
         result = evaluate_family(
             site.leaf, site.location, exporter, mode, resolver, names, line=site.line
         )
-        if site.pin:
-            refusals = tuple(r for r in result.refusals if r.code != Code.IMMEDIATE_CONTACT_NOT_X)
-            result = replace(result, refusals=refusals)
         if site.pin or any(_is_status_bit_tag(tag) for tag, _name in _value_tags(site.leaf)):
             checks = [f for f in result.checks if f.code != CLK_BANK_UNRESOLVED]
             result = replace(result, checks=checks)

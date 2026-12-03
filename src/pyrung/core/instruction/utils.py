@@ -73,9 +73,14 @@ def _settle_fault_flags(instr: Any, ctx: ScanContext) -> None:
 
 def to_condition(obj: Any) -> Any:
     """Normalize instruction condition input(s) to a single Condition."""
-    from pyrung.core.condition import BitCondition, Condition, _normalize_and_condition
+    from pyrung.core.condition import (
+        BitCondition,
+        Condition,
+        _as_condition,
+        _normalize_and_condition,
+    )
+    from pyrung.core.tag import ImmediateRef, TagType
     from pyrung.core.tag import Tag as TagClass
-    from pyrung.core.tag import TagType
 
     if obj is None:
         return None
@@ -83,6 +88,8 @@ def to_condition(obj: Any) -> Any:
     def _coerce(value: object) -> Condition:
         if isinstance(value, Condition):
             return value
+        if isinstance(value, ImmediateRef):
+            return _as_condition(value)
         if isinstance(value, TagClass):
             if value.type == TagType.BOOL:
                 return BitCondition(value)
