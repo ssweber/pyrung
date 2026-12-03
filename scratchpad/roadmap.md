@@ -38,8 +38,6 @@ Specs that later work needs are kept beside this file:
 ## After 0.21.1
 
 These branches come next. The orchestrator planned them on 2026-11-28. [nothing]
-- **Refuse a pointer inside an expression or a `math()` at build** (Sam, 2026-11-28, and again on 2026-12-02).
-  It is the first step after 0.21.1. The case is "A pointer inside an expression" under "Small fixes". [nothing]
 - **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
   The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass.
 
@@ -472,15 +470,6 @@ All [nothing] unless marked.
     doubles and match. docs/dialects/circuitpy.md already says so.
   - `3 ^ 41` into a DD stores 8192 less on a CLICK than the low bits of the nearest double. CLICK readings showed
     the rest of a CLICK's power model, which pyrung follows.
-- **A pointer inside an expression.** `rung(DS1 + ds[ds[100]] > 5)` builds and raises `TypeError` in the scan on
-  `PLC`, and `CompiledPLC` raises `UnsupportedValue`. `_wrap` stores the pointer as a LiteralExpr and evaluates it to
-  the ref object. With the pointer first (`ds[ds[2]] + 1`), or after a minus sign, Python raises `TypeError` at
-  build. A pointer anywhere in a `math()` formula fails at build too, as in `math(ds[1] + ds[ds[100]], ds[5])` and
-  `math(ds[ds[100]] * 2, ds[5])`. So a CLICK Math such as `- DS[DS1] * 2` imports as code that fails to load. A
-  pointer in a Math is an ordinary CLICK form, so the choice covers `math()` too. Either support a pointer in an
-  expression or refuse it at build with a message that says why. The text-expr builder called the pointer form
-  realistic (2026-11-28). Sam chose the refusal at build (2026-11-28), for an expression and a `math()` alike. The
-  message should tell the author to copy the pointer's element into a tag first. [nothing]
 - **The formula parser's node classes.** `pyrung.click` exports `parse_click_formula` and `Formula` but not the node
   classes, such as `BinaryOp`. Export them if ClickNick needs to check a node's class.
   - ClickNick's Review Changes compares each Math formula as `pyrung.click.parse_click_formula(text, hex_mode=)`
