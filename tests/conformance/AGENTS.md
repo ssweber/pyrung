@@ -585,6 +585,7 @@ Each line becomes a sentence, a ladder, and a row in the report. `[x]` lines nam
 - [x] to_ascii of default/null TXT ($00) writes 0 to destination (not a no-op) (`text/null_ascii`); to_value of NUL writes 0 (`text/to_value_rejects`, pending TEXT)
 - [x] to_text suppress_zero default vs fixed-width (`text/to_text_suppress`, `text/to_text_fixed`, `text/to_text_fixed_negative`)
 - [x] to_text with termination_code appends one char after the digits (`text/to_text_termination`)
+- [x] to_text of a hex constant writes hex digits, 4 of them with Do not suppress zero (`txt_bytes/hex_constant`)
 - [x] copy literal string fans out across consecutive txt slots (`text/literal_fanout`)
 - [x] a text Copy of a Windows-1252 character stores its Windows-1252 byte, 80h for the euro sign and 92h for a right single quote (`txt_bytes/euro_and_quote`, read on a CLICK in b29, run on a CLICK on 2026-11-28)
 - [x] a Copy of `$0A`, `$1F`, `$7F` or `$81` writes that one byte and no closing 00h, and `"A$0AB"` writes five plain characters (`txt_bytes/hex_codes`, `txt_bytes/quoted_code`, read on a CLICK in b31, run on a CLICK on 2026-11-28)

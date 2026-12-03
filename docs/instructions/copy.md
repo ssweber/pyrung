@@ -92,6 +92,17 @@ copy(DS[1], Txt[1], convert=to_text(termination_code="$0D"))   # "123" + CR     
 copy(DS[1], Txt[1], convert=to_binary)                         # raw byte: 123 → '{' (Copy Binary)
 ```
 
+To write an integer constant in hex, pass `hex=True`:
+
+```python
+copy(0xAB, Txt[1], convert=to_text(hex=True))                        # "AB"
+copy(0xAB, Txt[1], convert=to_text(hex=True, suppress_zero=False))   # "00AB"
+```
+
+In CLICK this is a Copy of the constant `ABh`. `hex=True` accepts only an integer constant from 0 to 65535 (0xFFFF). Without it, `copy(0xAB, Txt[1])` writes "171".
+
+The CLICK export rejects a constant with an E in its hex digits, such as 0xE or 0xCAFE. CLICK changes some of these, such as `Eh`, to a real number. Copy the value into a `Word` first, then copy that `Word` with `to_text()`.
+
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 
 `exponential` applies to a `Real` source. `suppress_zero` applies to any other source. This matches CLICK's Copy dialog. A `Real` source ignores `suppress_zero`. The CLICK export rejects `exponential=True` from a source that is not a `Real`.
