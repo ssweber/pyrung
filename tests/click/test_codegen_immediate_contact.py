@@ -8,13 +8,16 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from laddercodec import read_bundle, write_bundle
 
+from pyrung import PLC
 from pyrung.click import ladder_to_pyrung, ladder_to_pyrung_project, pyrung_to_ladder
 from pyrung.click.codegen.constants import _HEADER_WIDTH
 from pyrung.click.ladder.types import LadderBundle
+from pyrung.core import CompiledPLC
 from tests.click.helpers import exec_with_source
 
 _HEADER = ("marker", *[chr(65 + i) for i in range(26)], "AA", "AB", "AC", "AD", "AE", "AF")
@@ -114,7 +117,7 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         [
             _row("R", ["~X001.immediate"], 'call("sub")'),
             _row("R", ["X003.immediate"], "count_up(CT1,CTD1,preset=3)"),
-            _row("", ["~X004.immediate"], ".reset()"),
+            _row("", ["X004.immediate"], ".reset()"),
         ],
         [_row("R", ["X002.immediate"], "out(Y001)"), _row("R", [], "return()")],
     )
@@ -192,3 +195,65 @@ def test_text_and_comments_keep_the_suffix() -> None:
     assert 'copy("X001.immediate", TXT11)' in code
     assert "comment('X001.immediate')" in code
     assert "immediate(X001)" not in code
+
+
+_DRUM_CSV = "outputs=[C11,C12],{},pattern=[[1,0],[0,1]],current_step=DS1,{}completion_flag=C15"
+_DRUM_CSV_EVENTS = _DRUM_CSV.format("events=[C13,C14]", "")
+_DRUM_CSV_TIMES = _DRUM_CSV.format("presets=[1000,1000],unit=Tms", "accumulator=TD1,")
+_DRUM_CSV_BOTH = _DRUM_CSV.format(
+    "presets=[1000,1000],unit=Tms,events=[C13,C14]", "accumulator=TD1,"
+)
+
+
+@pytest.mark.parametrize("plc_class", [PLC, CompiledPLC])
+@pytest.mark.parametrize("cell", ["X002.immediate", "~X002.immediate"])
+@pytest.mark.parametrize(
+    ("box", "pins", "watch"),
+    [
+        ("count_up(CT1,CTD1,preset=5)", [".reset()"], "CTD1"),
+        ("count_up(CT1,CTD1,preset=5)", ["X005 .down()", ".reset()"], "CTD1"),
+        ("count_down(CT1,CTD1,preset=-5)", [".reset()"], "CTD1"),
+        ("on_delay(T1,TD1,preset=1000,unit=Tms)", [".reset()"], "TD1"),
+        ("shift(C1..C4)", ["X001 .clock()", ".reset()"], "C1"),
+        ("shift(C1..C4)", [".clock()", "X005 .reset()"], "C1"),
+        (f"event_drum({_DRUM_CSV_EVENTS})", [".reset()"], "DS1"),
+        (f"event_drum({_DRUM_CSV_EVENTS})", ["X005 .reset()", ".jump(DS2)"], "DS1"),
+        (f"event_drum({_DRUM_CSV_EVENTS})", ["X005 .reset()", ".jog()"], "DS1"),
+        (f"time_drum({_DRUM_CSV_TIMES})", [".reset()"], "DS1"),
+        (f"time_drum({_DRUM_CSV_TIMES})", ["X005 .reset()", ".jump(DS2)"], "DS1"),
+        (f"time_drum({_DRUM_CSV_TIMES})", ["X005 .reset()", ".jog()"], "DS1"),
+        (f"time_event_drum({_DRUM_CSV_BOTH})", [".reset()"], "DS1"),
+        (f"time_event_drum({_DRUM_CSV_BOTH})", ["X005 .reset()", ".jump(DS2)"], "DS1"),
+        (f"time_event_drum({_DRUM_CSV_BOTH})", ["X005 .reset()", ".jog()"], "DS1"),
+    ],
+)
+def test_an_imported_pin_reads_its_input(
+    box: str, pins: list[str], watch: str, cell: str, plc_class: Any
+) -> None:
+    """A pin is written ``X005 .reset()``, or ``.reset()`` when it reads *cell*."""
+    rows = [_row("R", ["X001"], box)]
+    for pin in pins:
+        contact, _, token = pin.rpartition(" ")
+        rows.append(_row("", [contact or cell], token))
+
+    negated = cell.startswith("~")
+
+    def run(text: str, pin_on: bool) -> list[object]:
+        plain = [tuple(text if c == cell else c for c in row) for row in rows]
+        logic: Any = exec_with_source(ladder_to_pyrung(_bundle(plain)))["logic"]
+        plc = plc_class(logic)
+        seen = []
+        for scan in range(4):
+            # A count and a clock need an edge, so the pin turns on after the first scan.
+            contact = pin_on and scan > 0
+            plc.patch({"X001": scan != 1, "X002": contact != negated, "X005": False})
+            if watch == "DS1" and scan == 0:
+                # Reset and jump go to step 1. Jog goes from step 1 to step 2.
+                plc.patch({"DS1": 1 if pins[-1] == ".jog()" else 2, "DS2": 1})
+            plc.step()
+            seen.append(plc.current_state.tags.get(watch))
+        return seen
+
+    for pin_on in (False, True):
+        assert run(cell, pin_on) == run(cell.removesuffix(".immediate"), pin_on)
+    assert run(cell, False) != run(cell, True)

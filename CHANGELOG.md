@@ -21,6 +21,7 @@
 ### Fixes
 
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
+- A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 
 ## v0.21.1 (2026-12-03)
 

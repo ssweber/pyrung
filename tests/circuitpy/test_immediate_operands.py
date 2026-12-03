@@ -18,17 +18,24 @@ from pyrung.core import (
     Block,
     Bool,
     CompiledPLC,
+    Counter,
     Dint,
     Int,
     Program,
     Real,
     Tag,
     TagType,
+    Timer,
     Word,
     blockcopy,
     copy,
+    count_down,
+    count_up,
+    event_drum,
     fill,
     math,
+    on_delay,
+    out,
     pack_bits,
     pack_text,
     pack_words,
@@ -36,6 +43,9 @@ from pyrung.core import (
     run_function,
     rung,
     search,
+    shift,
+    time_drum,
+    time_event_drum,
     unpack_to_bits,
     unpack_to_words,
 )
@@ -436,3 +446,108 @@ def test_a_value_written_through_an_immediate_function_out_lands():
     plc.patch({"Sel": 6})
     plc.step()
     assert plc.current_state.tags["Dest"] == 7
+
+
+_PIN_CASES = [
+    "count_up reset",
+    "count_up down",
+    "count_down reset",
+    "on_delay reset",
+    "shift clock",
+    "shift reset",
+    *(
+        f"{drum} {pin}"
+        for drum in ("event_drum", "time_drum", "time_event_drum")
+        for pin in ("reset", "jump", "jog")
+    ),
+]
+
+
+def _pin_program(case: str, contact: Callable[[Any], Any]):
+    """Return a program whose pin reads *contact* of input 1, and the tags that show its effect."""
+    kind, pin = case.split()
+    hw, x, _y = _hardware()
+    counter, timer = Counter.clone("Cn"), Timer.clone("Tm")
+    on, off = Bool("On", default=True), Bool("Off")
+    bits = Block("Bits", TagType.BOOL, 1, 4)
+    step, acc, done = Int("Step", default=2), Int("Acc"), Bool("Done")
+    read = contact(x[1])
+    with Program(strict=False) as prog:
+        with rung(off if case == "count_up down" else on):
+            if kind == "count_up":
+                box = count_up(counter, preset=5)
+                if pin == "down":
+                    box.down(read).reset(off)
+                else:
+                    box.reset(read)
+                watch = (counter.Acc,)
+            elif kind == "count_down":
+                count_down(counter, preset=-5).reset(read)
+                watch = (counter.Acc,)
+            elif kind == "on_delay":
+                # The backends may time the first scan differently, so this watches the sign.
+                on_delay(timer, preset=1000).reset(read)
+                watch = (done,)
+            elif kind == "shift":
+                box = shift(bits.select(1, 4))
+                if pin == "clock":
+                    box.clock(read).reset(off)
+                else:
+                    box.clock(on).reset(read)
+                watch = (bits[1],)
+            else:
+                common: dict[str, Any] = {
+                    "outputs": [bits[1], bits[2]],
+                    "pattern": [[1, 0], [0, 1], [1, 1]],
+                    "current_step": step,
+                    "completion_flag": done,
+                }
+                if kind == "event_drum":
+                    drum: Any = event_drum(events=[off, off, off], **common)
+                elif kind == "time_drum":
+                    drum = time_drum(presets=[1000] * 3, accumulator=acc, **common)
+                else:
+                    drum = time_event_drum(
+                        presets=[1000] * 3, events=[off, off, off], accumulator=acc, **common
+                    )
+                if pin == "reset":
+                    drum.reset(read)
+                elif pin == "jump":
+                    drum.reset(off).jump(read, step=3)
+                else:
+                    drum.reset(off).jog(read)
+                watch = (step,)
+        if kind == "on_delay":
+            with rung(timer.Acc > 0):
+                out(done)
+    return hw, prog, x[1], watch
+
+
+@pytest.mark.parametrize("case", _PIN_CASES)
+@pytest.mark.parametrize("negated", [False, True], ids=["no", "nc"])
+def test_immediate_contact_in_a_pin_agrees_on_every_backend(case, negated, monkeypatch):
+    def wrapped(tag: Any) -> Any:
+        return ~immediate(tag) if negated else immediate(tag)
+
+    def plain(tag: Any) -> Any:
+        return ~tag if negated else tag
+
+    hw, prog, source, watch = _pin_program(case, wrapped)
+    results = _on_every_backend(prog, hw, (source,), watch, monkeypatch)
+    assert results["compiled"] == results["interpreted"], results
+    assert results["circuitpy"] == results["interpreted"], results
+
+    _hw, plain_prog, plain_source, plain_watch = _pin_program(case, plain)
+    with_input = _interpreted(plain_prog, (plain_source,), plain_watch)
+    assert results["interpreted"] == with_input
+    # The pin reads the input, so the values differ with the input off.
+    _hw, idle_prog, _source, idle_watch = _pin_program(case, wrapped)
+    assert _interpreted(idle_prog, (), idle_watch) != with_input
+
+
+def test_an_int_tag_alone_is_no_pin_condition():
+    level = Int("Level")
+    with Program(strict=False):
+        with rung():
+            with pytest.raises(TypeError, match="cannot be a condition by itself"):
+                count_up(Counter.clone("Cn"), preset=5).reset(level)
