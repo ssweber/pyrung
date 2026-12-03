@@ -35,34 +35,13 @@ Specs that later work needs are kept beside this file:
   of ulps in a CLICK's power function. Each is a known difference. The item that moves them to the conformance page is
   under "Small fixes".
 
-## After 0.20.0
+## After 0.21.1
 
 These branches come next. The orchestrator planned them on 2026-11-28. [nothing]
-- **Refuse a pointer inside an expression or a `math()` at build** (Sam, 2026-11-28). It goes in with the
-  fixes below. The case is "A pointer inside an expression" under "Small fixes". [nothing]
-- **ClickDataProvider loses the odd TXT of each pair** when a ClickClient writes several TXTs before the PLC that
-  the provider serves runs a scan. "ABCDEFGH" reads back as `\x00 B \x00 D \x00 F \x00 H`. It was found on
-  2026-11-28, and the released 0.20.0 has it. The likely cause is that the provider's reads miss writes still pending in the same scan.
-  ClickNick can likely hit it (the clicknick session, 2026-11-28). Its Data View editor writes all its rows in one
-  call (`ModbusService.write(rows)`, clicknick views/dataview_editor/window.py:363). pyclickplc's `_build_spans`
-  probably groups adjacent TXTs into one span.
-- **The cleanup branch.** It holds these items.
-  - **Readers that skip a tag in `immediate()`.** About ten readers in prove, pilot, the analyses and codegen treat
-    an `immediate()` tag as unknown. They do it only because ImmediateRef had no `.name`. The orchestrator ruled on
-    2026-11-28 that each one should read the inner tag, because an immediate read is still a read of that tag. Sam did not
-    object. The list is in `pyrung-wt/buildbot/jobs/parse-sweep/LEDGER.md`, in the B6d2 entry and the entry after
-    the B7 brief.
-  - **PLC and CompiledPLC disagree on a slot that `map_to()` put inside a range,** before anything writes the slot.
-    When a PLC is built, it puts the slot into its state with the tag's default. CompiledPLC leaves the slot out until
-    something writes it. `fill(5, Ds.select(1, 4))` with `Int("Stray").map_to(Ds[2])` shows it under
-    `--runner-backend=both`.
-  - **A PLC that `replay_to()` returns ignores `set_rtc()`.** It keeps `_replay_mode` True (runner.py ~4642).
-  - **The presets of `debounce()`, `flasher()` and `timed()` never get the "preset stays 0" finding.** Timers and
-    counters do get it.
-  - **`may_be_float()` (expression.py:1390) returns False for `mean()` of an int range,** but `aggregate_values()` divides with
-    `/` (expression.py ~1370). `may_be_float()` has 23 callers.
-  - **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
-    The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass.
+- **Refuse a pointer inside an expression or a `math()` at build** (Sam, 2026-11-28, and again on 2026-12-02).
+  It is the first step after 0.21.1. The case is "A pointer inside an expression" under "Small fixes". [nothing]
+- **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
+  The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass.
 
 Then comes the order that the plan and Sam set on 2026-11-20.
 1. Export through laddercodec (plan step 5), under "laddercodec and pyclickplc".
@@ -271,14 +250,20 @@ the VS Code extension release together. [nothing, with a joint release]
   pyrung holds a link or a force on such an address and reports it as waiting. pyrung applies it at the first reload
   where a rung reaches the address. A patch on such an address is refused, because there is nothing to hold.
 - Console verbs can already return structured data (`ConsoleResult.body`, as `reload` does).
+- Every write must go through the patch queue (Sam, 2026-11-29). Then a recording captures each write at one point,
+  and a replay reproduces the scans.
+- **Console assert compares against the committed state** (dap/capture.py:290), so it misses a pending write. `devtools/semantic_lint.py`
+  misses it, because the assert passes the state to a helper function.
+- **A reload does not carry pending patches into the new runner.** A patch that was recorded before a reload must
+  replay the same way. Decide it here.
 - Today panel force and patch never reach `capture_hook`, so recordings miss them. That is the gap this step closes.
 - **An address that no rung uses.** In a generated project, `force X002 true` and `patch X003 true` work on an
   address that no rung uses, but `link` refuses it. Sam ruled for ClickNick 0.26.0 that such an address does not
   exist in the program yet (2026-11-20). The conservative design in "Who decides links" settles how the console
   becomes consistent. The links build makes the change.
 - **Link an address that no rung uses.** It opens again if users ask to change an input before they write a rung.
-  The parked branch `bob/link-unused` (3c314d4, notes in `../pyrung-wt/buildbot/jobs/link-unused/HANDOFF.md`) shows
-  the cost.
+  The branch `bob/link-unused` (3c314d4) was deleted on 2026-12-02 (Sam). A backup is in
+  `../pyrung-wt/buildbot/archive/branches-lc-diff-link-unused-2026-12-02.bundle`. The branch shows the cost.
   - The runner alone cannot do it. On a program with no rungs, `_tag_known_or_reached("X001")` is None and
     `_slots_by_name()` is empty. The adapter's `ClickDataProvider` holds the mapping and blocks, so ClickNick needs no
     change.
@@ -441,7 +426,7 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 
 - **laddercodec as a dependency.** Validation runs on laddercodec 0.5.1. The rest follows the plan's order (Sam,
   2026-11-16). [nothing]
-  - Export through laddercodec (plan step 5), first in Sam's order under "After 0.20.0". laddercodec 0.5.0 has `csv_rows()`, a
+  - Export through laddercodec (plan step 5), first in Sam's order under "After 0.21.1". laddercodec 0.5.0 has `csv_rows()`, a
     public `CSV_HEADER`, and `write_bundle()` and `read_bundle()` for `main.csv` plus `subroutines/<name>.csv`. When
     pyrung moves to `write_bundle()`, delete the `_2` suffix code in click/ladder/types.py. It never fires, because
     `Program.subroutines` is a dict keyed by name.
@@ -460,14 +445,23 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 - **Add a `.python-version` file that holds 3.14.** pyclickplc added one. A fresh venv otherwise picks
   CPython 3.15, where the docs build fails because pyyaml has no wheel. Then the `UV_PYTHON` lines in
   .claude/bob/profile.md can go. [nothing]
-- **The next release's CHANGELOG notes the new nickname warning.** pyrung 0.20.0 takes pyclickplc 0.13.0. So a
-  nickname with a character that cp1252 lacks, such as `温度`, now gets a `TagMap.warnings` entry ("Nickname '温度'
-  is invalid: Not in cp1252: '温'."). 0.20.0's CHANGELOG does not say so. [nothing]
 
 ## Small fixes
 
 All [nothing] unless marked.
 
+- **A system command written by patch or over Modbus applies one scan late.** Patch `rtc.new_year4=2040` and
+  `rtc.apply_date=True`. `year4` is still 2026 after scan 1 and 2040 after scan 2. `_prepare_scan` runs
+  `on_scan_start` before `apply_pre_scan` (runner.py). Reproduced on 2026-11-29.
+- **An import loses some comments and nicknames.** It loses the comments of named addresses and of named structure
+  rows, and the nicknames of `:udt` rows.
+- **A timer in a `:block` or `:udt` cannot be imported** when `on_delay` uses it. The import raises `ValueError`,
+  because two tags have the name.
+- **An import never shows `mapping.structure_warnings`.** So a group that imports as separate tags does so silently.
+- **An import can write mixed defaults as `auto(start=5, step=-5)`.** The values are right, but hard to read.
+- **An export can take a hand-written block for the bank that has its name.** With `TagMap({L[1]: ds[101]})`, where
+  `L` is `Block("T", ...)`, a false T1 row or a second `CLK_NICKNAME_TOO_LONG` finding can appear. Skip a slot whose
+  tag is mapped to another address, by the TagMap or by `_hw_alias`.
 - **The conformance page lists only two known differences.** Move these to it, and off this list (the orchestrator,
   2026-11-28).
   - A decimal Math whose formula is only a DF stores the DF's -0.0 as +0.0 on a CLICK. pyrung keeps
@@ -498,18 +492,9 @@ All [nothing] unless marked.
   instead.
 - **The jit declines a Math power with a variable exponent.** Let `math.log` into scan_trace's `_PURE_MATH`, so that
   the scan traces. The released 0.20.0 declines it.
-- **A scan that raises during a free run leaves the client showing "running".** The continue worker's thread dies
-  with no last frame and no `stopped` event, so ClickNick's Simulator keeps showing RUN. Base 0.18.0 does the same.
-  The fix is for the worker's `finally` to queue a frame with `running` false, a `stopped` event and the exception.
-  The bob/stop-frame review found it (2026-11-21). [nothing]
 - **On the live socket, a new frame request merges into one already queued.** `_request_state_frame` (dap) keeps the
   earlier place in the queue. If a Modbus write queued a frame and a live `step` then pauses the worker, the step's
   frame goes out at the earlier place, and the worker's frame comes after it. [nothing]
-- **A launch can borrow another project's TagMap.** `_find_project_tags_module` (dap/handlers/lifecycle_launch.py)
-  falls back to any top-level `tags` module in `sys.modules`. A program with no TagMap then takes the TagMap of a
-  project that ran before it in the same process. CI showed it, because a test left `tags` behind. Use the fallback
-  only when `tags` is importable from the program's own directory. The same function finds the TagMap for a
-  snapshot load (`_apply_snapshot`, lifecycle_launch.py:176), so the fix changes that too.
 - **A force on an unused address is lost at a reload.** Each ClickNick Write reloads, and the new runner does not know
   the tag, so the force goes. This is read in the code, not run. The links design holds such a force until a rung
   reaches the address, so the links build fixes it. [nothing, with links]
