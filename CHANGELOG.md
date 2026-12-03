@@ -20,7 +20,7 @@
 
 ### Fixes
 
-- A CLICK program with an immediate contact now imports when the contact is written `X001.immediate`, as laddercodec writes it (0.21.1 raised `ValueError`).
+- You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 
 ## v0.21.1 (2026-12-03)
 

@@ -90,7 +90,7 @@ def test_both_spellings_import_the_same(name: str) -> None:
     exec_with_source(code)
 
 
-# The export refuses immediate() in a pin, so a program with one cannot go back to CSV.
+# The export refuses immediate() on a counter, so a program with one cannot go back to CSV.
 @pytest.mark.parametrize("name", [name for name in _PROGRAMS if not name.startswith("pin_")])
 def test_laddercodec_csv_round_trips(name: str, tmp_path: Path) -> None:
     rows = _PROGRAMS[name]
@@ -162,6 +162,10 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         "immediate(X001).immediate",
         "DS1==DS2.immediate",
         "Start.immediate",
+        "C1.immediate",
+        "DS1.immediate",
+        "X999999.immediate",
+        "|:X001.immediate",
     ],
 )
 def test_other_suffixes_are_refused(cell: str) -> None:

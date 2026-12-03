@@ -7,21 +7,21 @@ from pathlib import Path
 
 from pyrung.click.codegen._syntax import _csv_string_value, _txt_send_pair, _typed_text_cell
 from pyrung.click.codegen.analyzer import _analyze_rungs
-from pyrung.click.codegen.constants import _HEADER_WIDTH, _OPERAND_PATTERN
+from pyrung.click.codegen.constants import _HEADER_WIDTH
 from pyrung.click.codegen.models import _RawRung, _SubroutineInfo
 from pyrung.click.codegen.utils import _slugify
 
 _RUNG_MARKER = re.compile(r"^R\d*$")
 
 # A whole immediate contact cell, such as X001.immediate, ~X001.immediate or T:X001.immediate.
-_IMMEDIATE_SUFFIX = re.compile(rf"((?:[T|]:)?~?)({_OPERAND_PATTERN})\.immediate")
+_IMMEDIATE_SUFFIX = re.compile(r"((?:T:)?~?)(X\d{1,3})\.immediate")
 
 
 def _immediate_wrapper(cell: str) -> str:
     """Return *cell* with ``X001.immediate`` written as ``immediate(X001)``.
 
-    laddercodec reads both spellings and writes the first. The rest of the importer reads
-    only the second.
+    laddercodec reads both spellings and writes ``X001.immediate``. The rest of the importer
+    reads only ``immediate(X001)``.
     """
     match = _IMMEDIATE_SUFFIX.fullmatch(cell)
     if match is None:
