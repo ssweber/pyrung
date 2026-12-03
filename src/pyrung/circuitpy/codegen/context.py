@@ -43,7 +43,7 @@ from pyrung.core.memory_block import (
 )
 from pyrung.core.program import Program
 from pyrung.core.rung import dsl_call
-from pyrung.core.system_points import system
+from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME, system
 from pyrung.core.tag import Tag, TagType
 from pyrung.core.validation.walker import walk_rung_operands
 
@@ -138,7 +138,8 @@ def describe_static_range(range_value: BlockRange) -> StaticRangeLayout:
     addresses = tuple(int(addr) for addr in range_value.addresses)
     tags = tuple(range_value.tags())
     uses_backing_storage = len(tags) == len(addresses) and all(
-        tag is range_value.block._get_tag(addr) for tag, addr in zip(tags, addresses, strict=True)
+        tag is range_value.block._get_tag(addr) and tag.name not in SYSTEM_TAGS_BY_NAME
+        for tag, addr in zip(tags, addresses, strict=True)
     )
     return StaticRangeLayout(
         tags=tags,
@@ -359,6 +360,11 @@ class CodegenContext:
             elif isinstance(value, IndirectRef | IndirectExprRef | IndirectBlockRange):
                 self._ensure_block_binding(value.block)
                 self.used_indirect_blocks.add(id(value.block))
+                # A pointer can reach every system point in the block.
+                for addr, name in value.block._system_names.items():
+                    tag = value.block._get_tag(addr)
+                    if tag.name == name:
+                        self.referenced_tags.setdefault(name, tag)
             elif isinstance(value, BlockRange):
                 layout = self.static_range_layout(value)
                 if layout.uses_backing_storage:
@@ -941,6 +947,15 @@ class CodegenContext:
 
     def _associate_tag_with_known_block(self, tag: Tag) -> None:
         if tag.name in self.tag_block_addresses or tag.name in self.dict_backed_tag_names:
+            return
+        if tag.name in SYSTEM_TAGS_BY_NAME:
+            # The runtime sets a system point by name.  Put the point in an array only
+            # when a pointer indexes its block.
+            for block_id in self.used_indirect_blocks:
+                addr = self._slot_addresses(self.block_bindings[block_id]).get(tag.name)
+                if addr is not None:
+                    self.tag_block_addresses[tag.name] = (block_id, addr)
+                    break
             return
         if self.blockless:
             annotated_block = getattr(tag, "_pyrung_block", None)

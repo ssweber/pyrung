@@ -8,7 +8,7 @@ BlockRange represents contiguous ranges for block operations.
 from __future__ import annotations
 
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Never, cast, overload
 
@@ -475,6 +475,11 @@ class Block:
     # A Copy whose source pointer is past the end writes nothing (CLICK's DS, DH, DF
     # and TXT).  Otherwise the read is the type's zero.  The dialect's banks set this.
     _past_end_keeps: bool = field(default=False, init=False, repr=False, compare=False)
+    # The slots that are system points, by address.  The dialect's banks set this, and the
+    # bank then makes such a slot with the system point's name.
+    _system_names: Mapping[int, str] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     # The set is weak, so that listing a Block here does not keep it alive after its
     # program is gone.
@@ -1010,7 +1015,7 @@ class Block:
         mapped = self._mapped_tags.get(addr)
         if mapped is not None:
             return mapped.name
-        return self._format_tag_name(addr)
+        return self._system_names.get(addr) or self._format_tag_name(addr)
 
     def _format_tag_name(self, addr: int) -> str:
         if self.address_formatter is None:

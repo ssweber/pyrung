@@ -291,7 +291,10 @@ class CompiledPLC:
         self._steady_system_key: Any = None
         self._steady_system_values: dict[str, Any] = {}
         self._block_element_names: frozenset[str] = frozenset(
-            name for spec in self._compiled.block_specs.values() for name in spec.tag_names
+            name
+            for spec in self._compiled.block_specs.values()
+            for name in spec.tag_names
+            if name not in SYSTEM_TAGS_BY_NAME
         )
         # tag name -> (block symbol, array index): lets the input drain write a
         # block-element override straight into the live array during the bracket.
@@ -306,6 +309,11 @@ class CompiledPLC:
                 self._block_pos[name] = (spec.symbol, idx)
                 idx_names[idx] = name
             self._block_index_names[spec.symbol] = idx_names
+        # The system points in a block that a pointer indexes.  The runtime sets them in
+        # ``tags``, so each scan copies them into the arrays before the rungs run.
+        self._system_cells: tuple[tuple[str, str, int], ...] = tuple(
+            (name, *pos) for name, pos in self._block_pos.items() if name in SYSTEM_TAGS_BY_NAME
+        )
         self._materialized_block_tag_names: set[str] = {
             name
             for name in self._compiled.materialized_tag_names
@@ -668,7 +676,8 @@ class CompiledPLC:
         self._run_kernel_pass(self._compiled.step_fn)
         self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
-        if not defer_flush:
+        # The scan hooks read the system points from ``tags``, so a write to one must be there.
+        if not defer_flush or self._system_cells:
             self._flush_blocks_tracked(tracked)
 
         if not self._system_runtime.scan_end_is_quiet(self._kernel.tags, scan_dt):
@@ -803,6 +812,9 @@ class CompiledPLC:
             tags.update(self._steady_system_values)
         if self._rtc_field_tags:
             tags.update(self._rtc_fields_at(ctx)[0])
+        for name, symbol, index in self._system_cells:
+            # Not ``arr[index] =``, which would record a write by the rungs.
+            list.__setitem__(self._kernel.blocks[symbol], index, tags[name])
 
     def _rtc_fields_at(self, ctx: _KernelRuntimeContext) -> tuple[dict[str, Any], float, float]:
         """Return the RTC fields at ``ctx.timestamp`` and the times they hold from and until."""

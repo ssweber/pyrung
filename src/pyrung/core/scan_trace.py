@@ -2164,6 +2164,8 @@ class ScanLoop:
             return "force"
         if replay._randint_sites:
             return "randint"
+        if replay._system_cells:
+            return "pointer into system tags"
         for name in replay._referenced_system_tags:
             if name in DECLINING_SYSTEM_TAGS:
                 return "scan-derived system tag"
