@@ -30,6 +30,8 @@
   If you patch, force or read such a slot by the name `"SD21"`, use `sd[21]` or `system.rtc.month`.
 - A program that writes a read-only system register, such as `copy(1, sd[21])`, now raises `ValueError` in the scan that writes it. In 0.21.1 the write changed a tag named `SD21`.
   Remove the write. A CLICK export already refuses it.
+- A write to a system address that you may write now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`).
+  Remove such a write if your program relied on it doing nothing.
 
 ### Fixes
 
