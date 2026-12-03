@@ -563,8 +563,12 @@ def test_a_refusal_marks_the_refused_argument(write, code, kind, line, caret):
     [
         (lambda: copy(sd[2], sd[2]), "copy(SD2, SD2)", (0, 10, 3)),
         (lambda: copy(sd[27], sd[2]), "copy(SD27, SD2)", (0, 11, 3)),
-        (lambda: copy(sd[1], sd[1]), "copy(SD1, SD1)", (0, 10, 3)),
-        (lambda: copy(sd[10], sd[1]), "copy(SD10, SD1)", (0, 11, 3)),
+        (lambda: copy(sd[1], sd[1]), "copy(fault.code, fault.code)", (0, 17, 10)),
+        (
+            lambda: copy(sd[10], sd[1]),
+            "copy(sys.scan_time_current_ms, fault.code)",
+            (0, 31, 10),
+        ),
     ],
     ids=["same-name", "name-inside-a-name", "same-system-tag", "two-system-tags"],
 )
@@ -658,7 +662,6 @@ def test_a_label_shows_a_bank_address_as_the_call_spells_it(write, line, address
         c.select(1, 2),
         t[1],
         ct[1],
-        sc[1],
         sc[20],
         ds.select(1, 2),
         dd[1],
@@ -670,7 +673,6 @@ def test_a_label_shows_a_bank_address_as_the_call_spells_it(write, line, address
         yd0u,
         td[1],
         ctd[1],
-        sd[1],
         sd[2],
         txt.select(1, 2),
     ],
@@ -693,6 +695,20 @@ def test_each_bank_address_in_a_call_is_named_as_the_call_spells_it(operand):
     names = _call_names(declared_operands(instruction, {}), {}, _ResolutionCache(TagMap()))
     assert spelled <= set(names.values())
     assert all(parse_address(name) == parse_address(address) for address, name in names.items())
+
+
+@pytest.mark.parametrize(
+    "operand, address, name",
+    [(sc[1], "SC1", "sys.always_on"), (sd[1], "SD1", "fault.code")],
+    ids=["SC1", "SD1"],
+)
+def test_a_system_address_in_a_call_is_named_by_its_system_tag(operand, address, name):
+    from pyrung.click.validation.fields import _call_names, declared_operands
+    from pyrung.click.validation.resolve import _ResolutionCache
+
+    instruction = CopyInstruction(operand, ds[101])
+    names = _call_names(declared_operands(instruction, {}), {}, _ResolutionCache(TagMap()))
+    assert (operand.name, names[address]) == (name, name)
 
 
 def test_a_tag_named_like_an_address_keeps_its_bracket():
