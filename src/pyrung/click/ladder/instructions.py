@@ -73,14 +73,21 @@ def _hex_text_constant(instruction: Any) -> str | None:
     return f"{source.value:X}h"
 
 
-# The Copy into a DH writes such a constant in decimal. A Copy into a TXT cannot, because
-# the decimal constant stores other text.
-HEX_TEXT_WITH_E = (
-    "is a hex constant with an E, and CLICK's Copy reads some of those as a real number"
-)
-HEX_TEXT_WITH_E_ADVICE = (
-    "Copy the value into a Word tag, then copy that tag with convert=to_text()."
-)
+HEX_TEXT_ADVICE = "Copy the value into a Word tag, then copy that tag with convert=to_text()."
+
+
+def _hex_text_refusal(hex_text: str) -> str | None:
+    """Return why the export refuses the Copy of *hex_text* into TXT, or None.
+
+    CLICK keeps a pasted ``AEh``, but its dialog turns a typed one into a real number. The
+    decimal constant is no substitute, because it stores other text.
+    """
+    if "E" not in hex_text:
+        return None
+    return (
+        f"{hex_text} is a hex constant with an E, and CLICK's Copy dialog turns a typed one "
+        "into a real number"
+    )
 
 
 # ---- Instruction token mixin ----
@@ -519,12 +526,12 @@ class _InstructionMixin:
             self._refuse_constant_text_past_txt(instruction, dest, path=f"{path}.dest")
             hex_text = _hex_text_constant(instruction)
             if hex_text is not None:
-                if "E" in hex_text:
+                refusal = _hex_text_refusal(hex_text)
+                if refusal is not None:
                     self._raise_issue(
                         path=f"{path}.source",
                         message=(
-                            f"{Code.COPY_HEX_READS_AS_REAL}: {hex_text} {HEX_TEXT_WITH_E}. "
-                            f"{HEX_TEXT_WITH_E_ADVICE}"
+                            f"{Code.COPY_HEX_READS_AS_REAL}: {refusal}. {HEX_TEXT_ADVICE}"
                         ),
                         source=instruction,
                     )

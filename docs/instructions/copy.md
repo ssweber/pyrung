@@ -101,7 +101,7 @@ copy(0xAB, Txt[1], convert=to_text(hex=True, suppress_zero=False))   # "00AB"
 
 In CLICK this is a Copy of the constant `ABh`. `hex=True` accepts only an integer constant from 0 to 65535 (0xFFFF). Without it, `copy(0xAB, Txt[1])` writes "171".
 
-The CLICK export rejects a constant with an E in its hex digits, such as 0xE or 0xCAFE. CLICK changes some of these, such as `Eh`, to a real number. Copy the value into a `Word` first, then copy that `Word` with `to_text()`.
+The CLICK export rejects a constant with an E in its hex digits, such as 0xE or 0xCAFE. CLICK's Copy dialog turns such a constant into a real number when you type it. Copy the value into a `Word` first, then copy that `Word` with `to_text()`.
 
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 

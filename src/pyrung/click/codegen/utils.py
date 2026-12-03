@@ -269,8 +269,11 @@ def _check_to_text_source(source: str, convert: str) -> None:
 def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
     """Return True if a Copy of *source* into *dest* writes a hex constant's text.
 
-    Raise ``ValueError`` for a constant with an E or above FFFFh, and for a Copy with no
-    conversion, which CLICK does not have.
+    Raise ``ValueError`` for a constant above FFFFh and for a Copy with no conversion. CLICK
+    has neither Copy.
+
+    A constant with an E is hex too. CLICK's dialog turns a typed ``AEh`` into a real number,
+    so a saved ``AEh`` was pasted, and CLICK runs that one as hex.
     """
     match = _CLICK_HEX_RE.fullmatch(source)
     if match is None or not re.match(r"TXT[\d\[]", dest):
@@ -282,14 +285,7 @@ def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
         )
     if _TO_TEXT_RE.fullmatch(convert) is None:
         return False
-    digits = match.group(1)
-    if "E" in digits.upper():
-        raise ValueError(
-            f"The Copy of {source} into {dest} has a hex constant with an E. CLICK's Copy reads "
-            "some of those as a real number. Copy the value into a DH first, then copy that DH "
-            f"into {dest}."
-        )
-    if int(digits, 16) > 0xFFFF:
+    if int(match.group(1), 16) > 0xFFFF:
         raise ValueError(
             f"CLICK refuses the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
         )

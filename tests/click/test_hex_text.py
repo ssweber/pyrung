@@ -1,7 +1,8 @@
 """Check a Copy of a hex constant into TXT, ``copy(0xF, TXT1, convert=to_text(hex=True))``.
 
 The expected characters, the saved end address and the refusals are what CLICK 4.00 and a
-C2-03CPU did with ``Fh``, ``10h``, ``ABh`` and ``FFFFh``.
+C2-03CPU did with ``Fh``, ``10h``, ``ABh`` and ``FFFFh``, and with pasted ``Eh``, ``1Eh``
+and ``AEh``.
 """
 
 from __future__ import annotations
@@ -66,6 +67,12 @@ def _import(token: str) -> str:
         (0x10, {"suppress_zero": False}, "0010"),
         (0xAB, {}, "AB"),
         (0xAB, {"suppress_zero": False}, "00AB"),
+        (0xE, {}, "E"),
+        (0xE, {"suppress_zero": False}, "000E"),
+        (0x1E, {}, "1E"),
+        (0x1E, {"suppress_zero": False}, "001E"),
+        (0xAE, {}, "AE"),
+        (0xAE, {"suppress_zero": False}, "00AE"),
         (0xFFFF, {}, "FFFF"),
         (0xFFFF, {"suppress_zero": False}, "FFFF"),
         (0xF, {"termination_code": "$0D"}, "F\r"),
@@ -211,9 +218,14 @@ def test_the_import_leaves_other_copies_alone(token):
 
 @pytest.mark.parametrize("constant", ["Eh", "eh", "0Eh", "1E5h", "AEh", "CAFEh"])
 @pytest.mark.parametrize("target", ["TXT1", "TXT[DS1]"])
-def test_the_import_refuses_a_constant_with_an_e(constant, target):
-    with pytest.raises(ValueError, match="has a hex constant with an E.*Copy the value into a DH"):
-        _import(f"copy({constant},{target},convert=to_text(suppress_zero=1,termination_code=none))")
+def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
+    code = _import(
+        f"copy({constant},{target},convert=to_text(suppress_zero=1,termination_code=none))"
+    )
+    value = int(constant[:-1], 16)
+    assert re.findall(r"copy\((0x[0-9A-Fa-f]+), ", code) == [f"0x{value:X}"]
+    assert "convert=to_text(suppress_zero=True, hex=True))" in code
+    exec(code, {})
 
 
 @pytest.mark.parametrize(
