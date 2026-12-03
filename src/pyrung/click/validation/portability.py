@@ -253,6 +253,32 @@ _IMMEDIATE_COILS = frozenset(
 )
 
 
+# The instruction fields that repeat the condition of the instruction's rung. The finding
+# on the rung's own contact covers them.
+_RUNG_CONDITION_FIELDS = frozenset(
+    {
+        ("CountUpInstruction", "up_condition"),
+        ("CountDownInstruction", "down_condition"),
+        ("ShiftInstruction", "data_condition"),
+        *(
+            (drum, "auto_condition")
+            for drum in ("EventDrumInstruction", "TimeDrumInstruction", "TimeEventDrumInstruction")
+        ),
+    }
+)
+
+
+def _repeats_rung_condition(location: ProgramLocation) -> bool:
+    """Return whether *location* is in an instruction's copy of its rung's condition."""
+    parts = location.arg_path.split(".")
+    if len(parts) < 2 or location.instruction_type is None:
+        return False
+    return (
+        parts[1] == "enable_condition"
+        or (location.instruction_type, parts[1]) in _RUNG_CONDITION_FIELDS
+    )
+
+
 def _evaluate_immediate_usage(
     facts: tuple[OperandFact, ...],
     tag_map: TagMap,
@@ -279,33 +305,24 @@ def _evaluate_immediate_usage(
         location_text = _format_location(loc)
         site_key = _location_key(loc)
 
-        if loc.instruction_index is None:
-            parent_path = loc.arg_path.rsplit(".", 1)[0] if "." in loc.arg_path else ""
-            condition_type = condition_types.get((site_key, parent_path))
+        parent_path = loc.arg_path.rsplit(".", 1)[0] if "." in loc.arg_path else ""
+        condition_type = condition_types.get((site_key, parent_path))
 
-            if condition_type in {"BitCondition", "NormallyClosedCondition"}:
+        if condition_type in {"BitCondition", "NormallyClosedCondition"}:
+            # laddercodec checks that the contact is in X.
+            continue
+        if condition_type in {"RisingEdgeCondition", "FallingEdgeCondition"}:
+            if _repeats_rung_condition(loc):
                 continue
-            if condition_type in {"RisingEdgeCondition", "FallingEdgeCondition"}:
-                findings.append(
-                    ClickFinding(
-                        code=CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
-                        severity=_route_severity(CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED, mode),
-                        message=immediate_edge_text(f" at {location_text}"),
-                        location=location_text,
-                        suggestion=_build_suggestion(
-                            CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED, fact, tag_map
-                        ),
-                    )
-                )
-                continue
-
             findings.append(
                 ClickFinding(
-                    code=CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
-                    severity=_route_severity(CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED, mode),
-                    message=immediate_misplaced_text(f" at {location_text}"),
+                    code=CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
+                    severity=_route_severity(CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED, mode),
+                    message=immediate_edge_text(f" at {location_text}"),
                     location=location_text,
-                    suggestion=_build_suggestion(CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED, fact, tag_map),
+                    suggestion=_build_suggestion(
+                        CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED, fact, tag_map
+                    ),
                 )
             )
             continue
