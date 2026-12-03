@@ -288,10 +288,9 @@ def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
 def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
     """Return True if a Copy of *source* into *dest* writes a hex constant's text.
 
-    Raise ``ValueError`` for a constant above FFFFh, which CLICK refuses.
+    Raise ``ValueError`` for a constant above FFFFh, which is past 16 bits.
 
-    A constant with an E is hex too. CLICK's dialog turns a typed ``AEh`` into a real number,
-    so a saved ``AEh`` was pasted, and CLICK runs that one as hex.
+    A constant with an E is hex too. A CLICK runs a saved ``AEh`` as hex.
     """
     match = _hex_into_txt(source, dest)
     if match is None or convert is None:
