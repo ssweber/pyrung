@@ -35,11 +35,11 @@ Specs that later work needs are kept beside this file:
   of ulps in a CLICK's power function. Each is a known difference. The item that moves them to the conformance page is
   under "Small fixes".
 
-## After the next release
+## After 0.21.1
 
 These branches come next. The orchestrator planned them on 2026-11-28. [nothing]
 - **Refuse a pointer inside an expression or a `math()` at build** (Sam, 2026-11-28, and again on 2026-12-02).
-  It is the first step after the release. The case is "A pointer inside an expression" under "Small fixes". [nothing]
+  It is the first step after 0.21.1. The case is "A pointer inside an expression" under "Small fixes". [nothing]
 - **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
   The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass.
 
@@ -250,10 +250,10 @@ the VS Code extension release together. [nothing, with a joint release]
   pyrung holds a link or a force on such an address and reports it as waiting. pyrung applies it at the first reload
   where a rung reaches the address. A patch on such an address is refused, because there is nothing to hold.
 - Console verbs can already return structured data (`ConsoleResult.body`, as `reload` does).
-- Every write goes one way into one place, the patch queue (Sam, 2026-11-29). So a recording captures each write at
-  one point, and a replay reproduces the scans.
-- **Console assert compares against the committed state** (dap/capture.py:290), so it misses a pending write. The
-  lint misses it because a helper gets the state.
+- Every write must go through the patch queue (Sam, 2026-11-29). Then a recording captures each write at one point,
+  and a replay reproduces the scans.
+- **Console assert compares against the committed state** (dap/capture.py:290), so it misses a pending write. `devtools/semantic_lint.py`
+  misses it, because the assert passes the state to a helper function.
 - **A reload does not carry pending patches into the new runner.** A patch that was recorded before a reload must
   replay the same way. Decide it here.
 - Today panel force and patch never reach `capture_hook`, so recordings miss them. That is the gap this step closes.
@@ -426,7 +426,7 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 
 - **laddercodec as a dependency.** Validation runs on laddercodec 0.5.1. The rest follows the plan's order (Sam,
   2026-11-16). [nothing]
-  - Export through laddercodec (plan step 5), first in Sam's order under "After the next release". laddercodec 0.5.0 has `csv_rows()`, a
+  - Export through laddercodec (plan step 5), first in Sam's order under "After 0.21.1". laddercodec 0.5.0 has `csv_rows()`, a
     public `CSV_HEADER`, and `write_bundle()` and `read_bundle()` for `main.csv` plus `subroutines/<name>.csv`. When
     pyrung moves to `write_bundle()`, delete the `_2` suffix code in click/ladder/types.py. It never fires, because
     `Program.subroutines` is a dict keyed by name.
@@ -445,9 +445,6 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 - **Add a `.python-version` file that holds 3.14.** pyclickplc added one. A fresh venv otherwise picks
   CPython 3.15, where the docs build fails because pyyaml has no wheel. Then the `UV_PYTHON` lines in
   .claude/bob/profile.md can go. [nothing]
-- **The next release's CHANGELOG notes the new nickname warning.** pyrung 0.20.0 takes pyclickplc 0.13.0. So a
-  nickname with a character that cp1252 lacks, such as `温度`, now gets a `TagMap.warnings` entry ("Nickname '温度'
-  is invalid: Not in cp1252: '温'."). 0.20.0's CHANGELOG does not say so. [nothing]
 
 ## Small fixes
 
@@ -465,7 +462,6 @@ All [nothing] unless marked.
 - **An export can take a hand-written block for the bank that has its name.** With `TagMap({L[1]: ds[101]})`, where
   `L` is `Block("T", ...)`, a false T1 row or a second `CLK_NICKNAME_TOO_LONG` finding can appear. Skip a slot whose
   tag is mapped to another address, by the TagMap or by `_hw_alias`.
-
 - **The conformance page lists only two known differences.** Move these to it, and off this list (the orchestrator,
   2026-11-28).
   - A decimal Math whose formula is only a DF stores the DF's -0.0 as +0.0 on a CLICK. pyrung keeps
@@ -496,18 +492,9 @@ All [nothing] unless marked.
   instead.
 - **The jit declines a Math power with a variable exponent.** Let `math.log` into scan_trace's `_PURE_MATH`, so that
   the scan traces. The released 0.20.0 declines it.
-- **A scan that raises during a free run leaves the client showing "running".** The continue worker's thread dies
-  with no last frame and no `stopped` event, so ClickNick's Simulator keeps showing RUN. Base 0.18.0 does the same.
-  The fix is for the worker's `finally` to queue a frame with `running` false, a `stopped` event and the exception.
-  The bob/stop-frame review found it (2026-11-21). [nothing]
 - **On the live socket, a new frame request merges into one already queued.** `_request_state_frame` (dap) keeps the
   earlier place in the queue. If a Modbus write queued a frame and a live `step` then pauses the worker, the step's
   frame goes out at the earlier place, and the worker's frame comes after it. [nothing]
-- **A launch can borrow another project's TagMap.** `_find_project_tags_module` (dap/handlers/lifecycle_launch.py)
-  falls back to any top-level `tags` module in `sys.modules`. A program with no TagMap then takes the TagMap of a
-  project that ran before it in the same process. CI showed it, because a test left `tags` behind. Use the fallback
-  only when `tags` is importable from the program's own directory. The same function finds the TagMap for a
-  snapshot load (`_apply_snapshot`, lifecycle_launch.py:176), so the fix changes that too.
 - **A force on an unused address is lost at a reload.** Each ClickNick Write reloads, and the new runner does not know
   the tag, so the force goes. This is read in the code, not run. The links design holds such a force until a rung
   reaches the address, so the links build fixes it. [nothing, with links]
