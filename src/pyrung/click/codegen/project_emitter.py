@@ -436,7 +436,7 @@ later save replaces `src/plc/` and deletes `csv_output/`.
 
 2. Install [ClickNick](https://github.com/ssweber/clicknick):
 
-       uv tool install clicknick
+       uv tool install clicknick --python 3.14
 
 3. With CLICK and ClickNick open, confirm that ClickNick sees this project:
 
@@ -456,9 +456,9 @@ later save replaces `src/plc/` and deletes `csv_output/`.
 4. In ClickNick, connect to the CLICK project and go to
    **Ladder > Compare with > Folder...**. Choose the `csv_output` folder.
 
-   Review Changes opens. First click **Stage nicknames**, then **Sync and Close**
-   in the Address Editor. Then follow the steps to copy each program from ClickNick
-   and paste it into CLICK. Save in CLICK last.
+   Review Changes opens. If it offers **Stage nicknames**, click that first, then
+   **Sync and Close** in the Address Editor. Then follow the steps to copy each
+   program from ClickNick and paste it into CLICK. Save in CLICK last.
 """
 
 
