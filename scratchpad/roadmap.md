@@ -34,6 +34,9 @@ Specs that later work needs are kept beside this file:
 - **A difference that only a sign-of-zero test sees is not fixed** (Sam, 2026-11-27). Nor is a difference of a couple
   of ulps in a CLICK's power function. Each is a known difference. The item that moves them to the conformance page is
   under "Small fixes".
+- **A pointer is refused as an operand in an expression, and `math()` of a pointer alone stays** (Sam, 2026-12-03).
+  Sam believes that a CLICK Math takes no pointer. He goes by pyrung's CLICK check, and no PLC reading shows it.
+  The finding `POINTER_OUTSIDE_COPY` stays as it is.
 
 ## After 0.21.1
 
