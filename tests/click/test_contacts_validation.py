@@ -16,6 +16,7 @@ from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import (
     CLK_BANK_UNRESOLVED,
+    CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
     CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
     CLK_PTR_CONTEXT_ONLY_COPY,
     CLK_PTR_POINTER_MUST_BE_DS,
@@ -448,6 +449,20 @@ def test_an_immediate_drum_event_is_refused(event: Any):
     # A drum's event is an operand, so it takes an address alone.
     (finding,) = _findings(body)
     assert finding.code == Code.NOT_AN_ADDRESS
+
+
+@pytest.mark.parametrize("place", ["timer-rung", "counter-rung", "pin"])
+def test_an_immediate_operand_of_a_compare_has_one_finding(place: str):
+    def body():
+        bad: Any = ds[1] == immediate(ds[2])
+        with rung(x[1] if place == "pin" else bad):
+            if place == "timer-rung":
+                on_delay(_TIMER, preset=100)
+            else:
+                count_up(_COUNTER, preset=5).reset(bad if place == "pin" else x[3])
+
+    (finding,) = _findings(body)
+    assert finding.code == CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED
 
 
 # --- Two instructions of one class in one loop ------------------------------------------

@@ -22,7 +22,7 @@
 
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
-- You can now export an immediate contact that drives a timer, counter, shift, drum or `toggle()`, or one of their pins (0.21.1 refused it with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).
+- You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).
 
 ## v0.21.1 (2026-12-03)
 

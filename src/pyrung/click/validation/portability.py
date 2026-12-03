@@ -302,6 +302,8 @@ def _evaluate_immediate_usage(
             continue
 
         loc = fact.location
+        if _repeats_rung_condition(loc):
+            continue
         location_text = _format_location(loc)
         site_key = _location_key(loc)
 
@@ -312,8 +314,6 @@ def _evaluate_immediate_usage(
             # laddercodec checks that the contact is in X.
             continue
         if condition_type in {"RisingEdgeCondition", "FallingEdgeCondition"}:
-            if _repeats_rung_condition(loc):
-                continue
             findings.append(
                 ClickFinding(
                     code=CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
