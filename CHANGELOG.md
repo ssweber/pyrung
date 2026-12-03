@@ -22,6 +22,8 @@
 
 - Importing a CLICK program now keeps each address's Retentive setting, and its initial value if it is not retentive (0.21.0 could lose either). System memory is not included.
 - Importing also keeps the comments of `:udt` and `:named_array` addresses that have no nickname (0.21.0 lost them).
+- `to_nickname_file(blocks=...)` now writes every `T`, `TD`, `CT` and `CTD` address that you configured (0.21.0 left out an address that the tag map did not hold).
+- `to_nickname_file()` no longer writes extra rows for your own mapped block that has the name of a CLICK bank, such as `C` (0.21.0 wrote them, with duplicate nicknames).
 - A `:named_array` group now imports when no other tag has its type (0.21.0 could write code that stopped with a `NameError`).
 
 ## v0.21.0 (2026-11-29)

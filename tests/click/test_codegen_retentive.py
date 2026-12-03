@@ -16,7 +16,7 @@ from pyclickplc.addresses import AddressRecord, parse_address
 from pyclickplc.banks import DEFAULT_RETENTIVE
 from pyclickplc.blocks import parse_block_tag
 
-from pyrung import PLC
+from pyrung import PLC, Block, TagType
 from pyrung.click import CodegenIdentityError, TagMap, ladder_to_pyrung, ladder_to_pyrung_project
 from pyrung.click.codegen import api
 from pyrung.click.codegen.constants import _HEADER_WIDTH
@@ -122,6 +122,8 @@ def _check_round_trip(namespace: dict[str, Any], nicknames: Path, tmp_path: Path
     out = tmp_path / "exported.csv"
     namespace["mapping"].to_nickname_file(out, blocks=namespace["blocks"])
     exported = pyclickplc.read_csv(out)
+    named = [row.nickname for row in exported.values() if row.nickname]
+    assert len(named) == len(set(named))
     for key, row in pyclickplc.read_csv(nicknames).items():
         comment = _comment(row)
         if key not in exported:
@@ -263,8 +265,7 @@ def test_import_keeps_every_row(
 
 
 @pytest.mark.parametrize("pair", PAIRS)
-# The export leaves out a T, CT, TD or CTD slot that the tag map does not hold.
-@pytest.mark.parametrize("bank", [bank for bank in BANKS if bank not in {"T", "CT", "TD", "CTD"}])
+@pytest.mark.parametrize("bank", BANKS)
 @pytest.mark.parametrize("group", GROUPS)
 def test_project_export_keeps_every_row(
     tmp_path: Path, group: Group, bank: str, pair: tuple[bool, bool]
@@ -272,6 +273,51 @@ def test_project_export_keeps_every_row(
     rows = group(bank, _start(bank), *pair)
     _, namespace, nicknames = _import(tmp_path, "project", rows)
     _check_round_trip(namespace, nicknames, tmp_path)
+
+
+@pytest.mark.parametrize("retentive", [False, True])
+@pytest.mark.parametrize("nickname", ["", "Named"])
+@pytest.mark.parametrize(
+    ("bank", "rung"),
+    [
+        ("T", "copy(T1,C500)"),
+        ("CT", "copy(CT1,C500)"),
+        ("TD", "copy(TD1,DS900)"),
+        ("CTD", "copy(CTD1,DD900)"),
+    ],
+)
+def test_project_export_keeps_a_timer_or_counter_address_that_a_rung_only_reads(
+    tmp_path: Path, bank: str, rung: str, nickname: str, retentive: bool
+) -> None:
+    rows = [(f"{bank}1", nickname, retentive, "")]
+    _, namespace, nicknames = _import(tmp_path, "project", rows, (rung,))
+    _check_round_trip(namespace, nicknames, tmp_path)
+    if nickname:
+        exported = pyclickplc.read_csv(tmp_path / "exported.csv")
+        assert [row.nickname for row in exported.values()] == [nickname]
+
+
+@pytest.mark.parametrize("name", ["T", "TD", "CT", "CTD", "C"])
+def test_project_export_writes_no_bank_rows_for_a_group_with_the_name_of_a_bank(
+    tmp_path: Path, name: str
+) -> None:
+    rows = [("DS101", "Hot", True, f"<{name}:block>"), ("DS102", "Cold", True, f"</{name}:block>")]
+    _, namespace, nicknames = _import(tmp_path, "project", rows)
+    _check_round_trip(namespace, nicknames, tmp_path)
+    exported = pyclickplc.read_csv(tmp_path / "exported.csv")
+    assert [row.display_address for row in exported.values()] == ["DS101", "DS102"]
+
+
+@pytest.mark.parametrize("name", ["T", "DS"])
+def test_export_keeps_a_hand_written_block_that_stands_for_a_bank(
+    tmp_path: Path, name: str
+) -> None:
+    block = Block(name, TagType.BOOL if name == "T" else TagType.INT, 1, 9000)
+    block.slot(3, name="Foo")
+    block.slot(8000, name="PastTheBank")
+    out = tmp_path / "out.csv"
+    TagMap([]).to_nickname_file(out, blocks=[block])
+    assert [row.display_address for row in pyclickplc.read_csv(out).values()] == [f"{name}3"]
 
 
 @pytest.mark.parametrize("group", GROUPS)
