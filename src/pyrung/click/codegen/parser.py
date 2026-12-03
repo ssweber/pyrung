@@ -7,11 +7,27 @@ from pathlib import Path
 
 from pyrung.click.codegen._syntax import _csv_string_value, _txt_send_pair, _typed_text_cell
 from pyrung.click.codegen.analyzer import _analyze_rungs
-from pyrung.click.codegen.constants import _HEADER_WIDTH
+from pyrung.click.codegen.constants import _HEADER_WIDTH, _OPERAND_PATTERN
 from pyrung.click.codegen.models import _RawRung, _SubroutineInfo
 from pyrung.click.codegen.utils import _slugify
 
 _RUNG_MARKER = re.compile(r"^R\d*$")
+
+# A whole immediate contact cell, such as X001.immediate, ~X001.immediate or T:X001.immediate.
+_IMMEDIATE_SUFFIX = re.compile(rf"((?:[T|]:)?~?)({_OPERAND_PATTERN})\.immediate")
+
+
+def _immediate_wrapper(cell: str) -> str:
+    """Return *cell* with ``X001.immediate`` written as ``immediate(X001)``.
+
+    laddercodec reads both spellings and writes the first. The rest of the importer reads
+    only the second.
+    """
+    match = _IMMEDIATE_SUFFIX.fullmatch(cell)
+    if match is None:
+        return cell
+    return f"{match.group(1)}immediate({match.group(2)})"
+
 
 # ---------------------------------------------------------------------------
 # Phase 1: Parse CSV → Raw Rungs
@@ -50,6 +66,7 @@ def _parse_rows(all_rows: Iterable[Iterable[str]], *, typed_quotes: bool = True)
             pending_comments.append(row[1] if len(row) > 1 else "")
             continue
 
+        row[1:-1] = [_immediate_wrapper(cell) for cell in row[1:-1]]
         row[1:] = [_txt_send_pair(cell) for cell in row[1:]]
         if typed_quotes:
             row[1:] = [_typed_text_cell(cell) for cell in row[1:]]

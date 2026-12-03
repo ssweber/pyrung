@@ -1,0 +1,189 @@
+"""Import an immediate contact in both spellings that laddercodec reads.
+
+laddercodec writes ``X001.immediate``. pyrung's own export writes ``immediate(X001)``.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+from pathlib import Path
+
+import pytest
+from laddercodec import read_bundle, write_bundle
+
+from pyrung.click import ladder_to_pyrung, ladder_to_pyrung_project, pyrung_to_ladder
+from pyrung.click.codegen.constants import _HEADER_WIDTH
+from pyrung.click.ladder.types import LadderBundle
+from tests.click.helpers import exec_with_source
+
+_HEADER = ("marker", *[chr(65 + i) for i in range(26)], "AA", "AB", "AC", "AD", "AE", "AF")
+assert len(_HEADER) == _HEADER_WIDTH
+
+Row = tuple[str, ...]
+
+
+def _row(marker: str, cells: list[str], af: str, fill: str = "-") -> Row:
+    return (marker, *cells, *[fill] * (31 - len(cells)), af)
+
+
+_END = _row("R", [], "end()")
+
+# Each program is written with the suffix.
+_PROGRAMS: dict[str, list[Row]] = {
+    "single": [_row("R", ["X001.immediate"], "out(Y001)")],
+    "nc": [_row("R", ["~X001.immediate"], "out(Y001)")],
+    "series": [_row("R", ["X002", "X001.immediate", "~X003.immediate"], "out(Y001)")],
+    "or": [
+        _row("R", ["X001.immediate", "T"], "out(Y001)"),
+        _row("", ["~X002.immediate"], "", ""),
+    ],
+    "or_wire_down": [
+        _row("R", ["X004", "T:X001.immediate", "T"], "out(Y001)"),
+        _row("", ["", "T:~X002.immediate", "|"], "", ""),
+        _row("", ["", "X003"], "", ""),
+    ],
+    "branch": [
+        _row("R", ["X001.immediate", "T", "~X002.immediate"], "out(Y001)"),
+        _row("", ["", "-", "X003.immediate"], "out(Y002)"),
+    ],
+    "pin_rows": [
+        _row("R", ["X001.immediate"], "count_up(CT1,CTD1,preset=3)"),
+        _row("", ["~X002.immediate"], ".reset()"),
+    ],
+    "pin_row_or": [
+        _row("R", ["X001"], "count_up(CT1,CTD1,preset=3)"),
+        _row("", ["X002.immediate", "T"], ".reset()"),
+        _row("", ["~X003.immediate"], "", ""),
+    ],
+}
+
+
+def _wrapped(rows: list[Row]) -> list[Row]:
+    return [
+        tuple(re.sub(r"(X\d+)\.immediate", r"immediate(\1)", cell) for cell in row) for row in rows
+    ]
+
+
+def _bundle(main: list[Row], subroutine: list[Row] | None = None) -> LadderBundle:
+    subs = () if subroutine is None else (("sub", (_HEADER, *subroutine)),)
+    return LadderBundle(main_rows=(_HEADER, *main, _END), subroutine_rows=subs)
+
+
+def _one(cell: str) -> LadderBundle:
+    return _bundle([_row("R", [cell], "out(Y001)")])
+
+
+def _through_laddercodec(source: LadderBundle, directory: Path) -> Path:
+    """Write *source*, then have laddercodec read it and write it again."""
+    source.write(directory / "in")
+    write_bundle(directory / "out", read_bundle(directory / "in"))
+    return directory / "out"
+
+
+@pytest.mark.parametrize("name", _PROGRAMS)
+def test_both_spellings_import_the_same(name: str) -> None:
+    rows = _PROGRAMS[name]
+    code = ladder_to_pyrung(_bundle(rows))
+    assert code == ladder_to_pyrung(_bundle(_wrapped(rows)))
+    assert code.count("immediate(X0") == sum(c.count(".immediate") for r in rows for c in r)
+    exec_with_source(code)
+
+
+@pytest.mark.parametrize("name", _PROGRAMS)
+def test_laddercodec_csv_round_trips(name: str, tmp_path: Path) -> None:
+    rows = _PROGRAMS[name]
+    first = _through_laddercodec(_bundle(rows), tmp_path / "first")
+    text = (first / "main.csv").read_text(encoding="utf-8")
+    assert text.count(".immediate") == sum(c.count(".immediate") for r in rows for c in r)
+
+    code = ladder_to_pyrung(first)
+    ns = exec_with_source(code)
+    exported = pyrung_to_ladder(ns["logic"], ns["mapping"])  # ty: ignore[invalid-argument-type]
+    assert ladder_to_pyrung(exported) == code
+
+    # The exported program is the one that laddercodec read.
+    second = _through_laddercodec(exported, tmp_path / "second")
+    assert read_bundle(second) == read_bundle(first)
+    assert ladder_to_pyrung(second) == code
+
+
+def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> None:
+    suffix = _bundle(
+        [
+            _row("R", ["~X001.immediate"], 'call("sub")'),
+            _row("R", ["X003.immediate"], "count_up(CT1,CTD1,preset=3)"),
+            _row("", ["X004.immediate"], ".reset()"),
+        ],
+        [_row("R", ["X002.immediate"], "out(Y001)"), _row("R", [], "return()")],
+    )
+    wrapper = LadderBundle(
+        main_rows=tuple(_wrapped(list(suffix.main_rows))),
+        subroutine_rows=tuple(
+            (name, tuple(_wrapped(list(rows)))) for name, rows in suffix.subroutine_rows
+        ),
+    )
+    nicknames = tmp_path / "nicknames.csv"
+    with nicknames.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            ["Address", "Data Type", "Nickname", "Initial Value", "Retentive", "Address Comment"]
+        )
+        writer.writerow(["X001", "BIT", "Guard", "0", "No", ""])
+        writer.writerow(["X002", "BIT", "Door1_Open", "0", "No", "<Door.Open:udt(2) />"])
+        writer.writerow(["X003", "BIT", "immediate_Part", "0", "No", ""])
+        writer.writerow(["CT1", "BIT", "Parts_Done", "0", "No", ""])
+        writer.writerow(["CTD1", "INT2", "Parts_Acc", "0", "Yes", ""])
+    written = _through_laddercodec(suffix, tmp_path / "codec")
+    assert ".immediate" in next((written / "subroutines").iterdir()).read_text(encoding="utf-8")
+
+    expected = ladder_to_pyrung_project(wrapper, nickname_csv=nicknames)
+    assert ladder_to_pyrung_project(suffix, nickname_csv=nicknames) == expected
+    assert ladder_to_pyrung_project(written, nickname_csv=nicknames) == expected
+    main = expected["src/plc/main.py"]
+    assert "~immediate(Guard)" in main
+    assert "Counter.clone" in expected["src/plc/tags.py"]
+    sub = next(text for path, text in expected.items() if path.endswith("_sub.py"))
+    assert "immediate(Door" in sub
+
+    single = ladder_to_pyrung(written, nickname_csv=nicknames)
+    assert single == ladder_to_pyrung(wrapper, nickname_csv=nicknames)
+    exec_with_source(single)
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "rise(X001).immediate",
+        "fall(X001).immediate",
+        "rise(X001.immediate)",
+        "~rise(X001).immediate",
+        "immediate(X001).immediate",
+        "DS1==DS2.immediate",
+        "Start.immediate",
+    ],
+)
+def test_other_suffixes_are_refused(cell: str) -> None:
+    with pytest.raises(ValueError, match="Unsupported CSV operand expression"):
+        ladder_to_pyrung(_one(cell))
+
+
+@pytest.mark.parametrize("af", ["out(Y001.immediate)", "toggle(Y001.immediate)"])
+def test_a_coil_has_no_suffix_form(af: str) -> None:
+    with pytest.raises(ValueError, match="Unsupported CSV operand expression"):
+        ladder_to_pyrung(_bundle([_row("R", ["X001"], af)]))
+
+
+def test_text_and_comments_keep_the_suffix() -> None:
+    code = ladder_to_pyrung(
+        _bundle(
+            [
+                ("#", "X001.immediate"),
+                _row("R", ['TXT1=="X001.immediate"'], 'copy("X001.immediate",TXT11)'),
+            ]
+        )
+    )
+    assert 'TXT1 == "X001.immediate"' in code
+    assert 'copy("X001.immediate", TXT11)' in code
+    assert 'comment("X001.immediate")' in code
+    assert "immediate(X001)" not in code
