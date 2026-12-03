@@ -215,7 +215,7 @@ class TestProjectBasic:
         )
         assert "3. Rerun `rung apply`." in normalized_guidance
         assert "Run `clicknick-cli rung verify`. Do not use `rung diff`" in normalized_guidance
-        assert "clicks Next for each step" in normalized_guidance
+        assert "usually Copy, paste in CLICK, then Next." in normalized_guidance
         assert "It opens no window and stages nothing" in normalized_guidance
         assert "is one step. The engineer selects all the rungs" in normalized_guidance
         assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
