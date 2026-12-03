@@ -50,6 +50,7 @@ from pyrung.click.codegen.utils import (
     _CLICK_PI_RE,
     _EXPR_FUNC_IMPORT_NAMES,
     _check_to_text_source,
+    _hex_text_copy,
     _parse_af_args,
     _parse_operand_prefix,
     _render_math_formula,
@@ -1435,6 +1436,12 @@ def _render_af_token(
             if key == "convert":
                 _check_to_text_source(args[0], value)
 
+    hex_text = (
+        func_name == "copy"
+        and len(args) >= 2
+        and _hex_text_copy(args[0], args[1], dict(kwargs).get("convert"))
+    )
+
     # search("cond",value=V,search_range=R,...) → search(R <op> V, ...)
     if func_name == "search":
         return _render_search_token(args, kwargs, collection, nicknames, structured_map)
@@ -1479,7 +1486,9 @@ def _render_af_token(
     for key, value in kwargs:
         if key in _DROP_KWARGS:
             continue
-        rendered_v = _sub_operand_kwarg(key, value, collection, nicknames, structured_map)
+        rendered_v = _sub_operand_kwarg(
+            key, value, collection, nicknames, structured_map, hex_text=hex_text
+        )
         rendered_parts.append(f"{key}={rendered_v}")
 
     return f"{py_func}({', '.join(rendered_parts)})"

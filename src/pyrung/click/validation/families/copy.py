@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from laddercodec import BlockCopy, Copy, Fill, Pack, Unpack
+from laddercodec import BlockCopy, Code, Copy, FieldError, Fill, Pack, Unpack
 from pyclickplc.addresses import format_address_display, parse_address
 
 from pyrung.click.capabilities import single_register_fill_dest
@@ -109,9 +109,13 @@ _BIT_BANKS = frozenset({"X", "Y", "C", "T", "CT", "SC"})
 
 
 def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache) -> str | None:
+    from pyrung.click.ladder.instructions import HEX_TEXT_WITH_E_ADVICE, _hex_text_constant
+
     kind = type(instruction).__name__
     if code == "text-past-bank":
         return constant_text_past_bank_advice(instruction, resolver)
+    if code == Code.COPY_HEX_READS_AS_REAL and _hex_text_constant(instruction) is not None:
+        return HEX_TEXT_WITH_E_ADVICE
     if code == "option-not-offered":
         converter = getattr(instruction, "convert", None)
         if converter is not None and converter.exponential:
@@ -215,7 +219,13 @@ def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) ->
 
 
 def _build(instruction: Any, exporter: Any) -> list[Any]:
-    """Return laddercodec's refusals of the instruction that the export writes."""
+    """Return laddercodec's refusals of the instruction that the export writes.
+
+    laddercodec accepts some hex constants with an E, such as CAFEh. The export refuses each
+    one in a ``to_text(hex=True)`` Copy, so that refusal is built here.
+    """
+    from pyrung.click.ladder.instructions import HEX_TEXT_WITH_E, _hex_text_constant
+
     kind = type(instruction).__name__
     oneshot = bool(getattr(instruction, "oneshot", False))
     hex_dest = exporter._is_hex_bank_operand
@@ -237,8 +247,20 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
         # The export writes a text Copy's destination as the range that the text fills.
         # laddercodec's Copy takes the first address of it.
         dest = render(instruction.dest, "dest").partition("..")[0]
-        with exporter._hex_constants("copy" if hex_dest(dest) else None):
-            source = render(instruction.source, "source")
+        hex_text = _hex_text_constant(instruction)
+        if hex_text is not None and "E" in hex_text:
+            return [
+                FieldError(
+                    f"{hex_text} {HEX_TEXT_WITH_E}",
+                    code=Code.COPY_HEX_READS_AS_REAL,
+                    field="Copy.source",
+                )
+            ]
+        if hex_text is not None:
+            source = hex_text
+        else:
+            with exporter._hex_constants("copy" if hex_dest(dest) else None):
+                source = render(instruction.source, "source")
         kwargs = _copy_kwargs(instruction, instruction.source)
         return refusals_of(lambda: Copy(source=source, dest=dest, oneshot=oneshot, **kwargs))
     if kind == "BlockCopyInstruction":
@@ -292,9 +314,13 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
 def _export_ignores_allow(code: str, instruction: Any) -> bool:
     """Return True if the export refuses the fault of *code* even when the code is allowed.
 
+    The export refuses a ``to_text(hex=True)`` Copy of a constant whose hex holds an E.
+
     The export refuses a Fill of text with a quote among other characters, and a Fill of
     one register with text of several characters. It has no form of either to write.
     """
+    if code == Code.COPY_HEX_READS_AS_REAL:
+        return True
     if type(instruction).__name__ != "FillInstruction":
         return False
     parsed = instruction.value

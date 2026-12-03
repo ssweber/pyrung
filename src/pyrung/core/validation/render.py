@@ -298,6 +298,8 @@ def _converter_text(converter: Any) -> str:
         options.append("suppress_zero=False")
     if converter.exponential:
         options.append("exponential=True")
+    if converter.hex:
+        options.append("hex=True")
     if converter.termination_code is not None:
         written = converter.written_termination_code
         code = converter.termination_code if written is None else written

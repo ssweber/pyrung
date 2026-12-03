@@ -216,10 +216,11 @@ def _classify_arg(
     args.append(token)
 
 
-def _render_to_text(args_str: str) -> str:
+def _render_to_text(args_str: str, *, hex_text: bool = False) -> str:
     """Render CSV ``to_text(suppress_zero=1,exponential=0,termination_code=$0D)`` as Python.
 
-    CLICK writes ``termination_code=none`` when the option is off.
+    CLICK writes ``termination_code=none`` when the option is off.  With *hex_text* True, the
+    source is a hex constant, and the text gets ``hex=True``.
     """
     args, kwargs = _parse_af_args(args_str)
     fields = dict(kwargs)
@@ -236,6 +237,8 @@ def _render_to_text(args_str: str) -> str:
         rendered.append(f'termination_code="{code}"')
     if not valid:
         raise ValueError(f"Unsupported CSV operand expression: 'to_text({args_str})'")
+    if hex_text:
+        rendered.append("hex=True")
     return f"to_text({', '.join(rendered)})"
 
 
@@ -263,12 +266,44 @@ def _check_to_text_source(source: str, convert: str) -> None:
     )
 
 
+def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
+    """Return True if a Copy of *source* into *dest* writes a hex constant's text.
+
+    Raise ``ValueError`` for a constant with an E or above FFFFh, and for a Copy with no
+    conversion, which CLICK does not have.
+    """
+    match = _CLICK_HEX_RE.fullmatch(source)
+    if match is None or not re.match(r"TXT[\d\[]", dest):
+        return False
+    if convert is None:
+        raise ValueError(
+            f"The Copy of {source} into {dest} has no conversion. Add "
+            "convert=to_text(suppress_zero=1,termination_code=none) or convert=to_binary."
+        )
+    if _TO_TEXT_RE.fullmatch(convert) is None:
+        return False
+    digits = match.group(1)
+    if "E" in digits.upper():
+        raise ValueError(
+            f"The Copy of {source} into {dest} has a hex constant with an E. CLICK's Copy reads "
+            "some of those as a real number. Copy the value into a DH first, then copy that DH "
+            f"into {dest}."
+        )
+    if int(digits, 16) > 0xFFFF:
+        raise ValueError(
+            f"CLICK refuses the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
+        )
+    return True
+
+
 def _sub_operand_kwarg(
     key: str,
     value: str,
     collection: _OperandCollection,
     nicknames: dict[str, str] | None,
     structured_map: TagMap | None = None,
+    *,
+    hex_text: bool = False,
 ) -> str:
     """Substitute a kwarg value, quoting string enum values."""
     if key in _STRING_KWARGS:
@@ -283,7 +318,7 @@ def _sub_operand_kwarg(
     if key == "convert":
         to_text = _TO_TEXT_RE.fullmatch(value)
         if to_text:
-            return _render_to_text(to_text.group(1))
+            return _render_to_text(to_text.group(1), hex_text=hex_text)
         _validate_operand(value)
         return _pythonize_csv_strings(value)
     return _sub_operand(value, collection, nicknames, structured_map)

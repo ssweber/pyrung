@@ -6,6 +6,8 @@ import re
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 
+from laddercodec import Code
+
 from pyrung.click.capabilities import single_register_fill_dest
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
@@ -57,6 +59,28 @@ def _exported_converter(instruction: Any) -> CopyConverter | None:
         if copy_source_kind(instruction.dest) is TagType.REAL:
             return None
     return converter
+
+
+def _hex_text_constant(instruction: Any) -> str | None:
+    """Return the CLICK hex constant of a Copy with ``to_text(hex=True)``, such as ``Fh``.
+
+    Return ``None`` for any other Copy.
+    """
+    converter = instruction.convert
+    source = instruction.source
+    if converter is None or not converter.hex or not isinstance(source, ConstArg):
+        return None
+    return f"{source.value:X}h"
+
+
+# The Copy into a DH writes such a constant in decimal. A Copy into a TXT cannot, because
+# the decimal constant stores other text.
+HEX_TEXT_WITH_E = (
+    "is a hex constant with an E, and CLICK's Copy reads some of those as a real number"
+)
+HEX_TEXT_WITH_E_ADVICE = (
+    "Copy the value into a Word tag, then copy that tag with convert=to_text()."
+)
 
 
 # ---- Instruction token mixin ----
@@ -493,10 +517,23 @@ class _InstructionMixin:
             # CLICK refuses in a Copy is refused in the words that every instruction uses.
             dest = self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction)
             self._refuse_constant_text_past_txt(instruction, dest, path=f"{path}.dest")
-            with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
-                copy_source = self._render_arg(
-                    instruction.source, path=f"{path}.source", source=instruction
-                )
+            hex_text = _hex_text_constant(instruction)
+            if hex_text is not None:
+                if "E" in hex_text:
+                    self._raise_issue(
+                        path=f"{path}.source",
+                        message=(
+                            f"{Code.COPY_HEX_READS_AS_REAL}: {hex_text} {HEX_TEXT_WITH_E}. "
+                            f"{HEX_TEXT_WITH_E_ADVICE}"
+                        ),
+                        source=instruction,
+                    )
+                copy_source = hex_text
+            else:
+                with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
+                    copy_source = self._render_arg(
+                        instruction.source, path=f"{path}.source", source=instruction
+                    )
             if converter is not None:
                 convert_kw["convert"] = self._render_converter(
                     converter, instruction, copy_source, path=f"{path}.convert"

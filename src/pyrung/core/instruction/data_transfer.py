@@ -163,6 +163,7 @@ def _number_text(value: Any, source_tag: Tag | None, converter: CopyConverter) -
         suppress_zero=converter.suppress_zero,
         pad=None,
         exponential=converter.exponential,
+        as_word=converter.hex,
     )
     return rendered + _termination_char(converter.termination_code)
 
@@ -262,6 +263,8 @@ def _refuse_converter_into(
     shown = "to_text()" if convert.mode == "text" else f"to_{convert.mode}"
     if allowed is None or not isinstance(target_type, TagType) or target_type in allowed:
         _refuse_converter_from(convert, shown, source, authored_source, authored, target_type)
+        if convert.hex:
+            _refuse_hex_source(source, authored_source)
         return
     names = [tag_type.name.capitalize() for tag_type in allowed]
     article = "an" if names[0][0] in "AEIOU" else "a"
@@ -312,6 +315,25 @@ def _refuse_converter_from(
         f"{describe(authored)} as the target. {shown} reads {reads}. Leave convert out, or "
         "use a converter that matches the source and target."
     )
+
+
+def _refuse_hex_source(source: Value, authored_source: Any) -> None:
+    """Raise ``ValueError`` for a source that ``to_text(hex=True)`` cannot write.
+
+    CLICK has a hex constant from 0h to FFFFh only, and its Copy dialog refuses 10000h into
+    a TXT (OBJ-024).  A register has no such option, because its bank decides the text.
+    """
+    value = source.value if isinstance(source, ConstArg) else None
+    got = f"copy() got to_text(hex=True) with {describe(authored_source)} as the source."
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(
+            f"{got} hex=True accepts only an integer constant, such as 0xF. Remove hex=True. "
+            "A Word tag is written in hex without it."
+        )
+    if not 0 <= value <= 0xFFFF:
+        raise ValueError(
+            f"{got} hex=True accepts only an integer constant from 0 to 65535 (0xFFFF)."
+        )
 
 
 def _copy_dest(dest: Any) -> Any:

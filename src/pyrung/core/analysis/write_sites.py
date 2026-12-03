@@ -129,6 +129,7 @@ def _to_text_length(instr: CopyInstruction) -> int | None:
                 suppress_zero=converter.suppress_zero,
                 pad=None,
                 exponential=converter.exponential,
+                as_word=converter.hex,
             )
         except (TypeError, ValueError, OverflowError):
             return 0  # the copy raises its fault and writes nothing

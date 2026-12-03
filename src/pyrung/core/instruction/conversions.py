@@ -270,10 +270,17 @@ def _render_text_from_numeric(
     suppress_zero: bool,
     pad: int | None = None,
     exponential: bool,
+    as_word: bool = False,
 ) -> str:
+    """Return the text that ``to_text()`` writes for the number *value*.
+
+    With *as_word* True, the text is the one that a Word of that value has.
+    """
     from pyrung.core.tag import TagType
 
     source_type = source_tag.type if source_tag is not None else None
+    if as_word:
+        source_type = TagType.WORD
     if source_type == TagType.REAL or isinstance(value, float):
         numeric = float(value)
         if not math.isfinite(numeric):
