@@ -941,6 +941,8 @@ class Block:
                 choices=choices,
                 readonly=readonly,
                 external=external,
+                physical=physical,
+                link=link,
                 min=min,
                 max=max,
             )

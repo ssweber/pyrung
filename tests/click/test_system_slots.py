@@ -23,6 +23,7 @@ from pyrung.core import (
     PLC,
     Bool,
     Int,
+    Physical,
     Program,
     blockcopy,
     copy,
@@ -101,6 +102,8 @@ def test_the_shared_system_tag_is_not_changed_by_a_bank(b):
         {"choices": {1: "Jan"}},
         {"readonly": True},
         {"external": True},
+        {"link": "Motor"},
+        {"physical": Physical("MotorFb", on_delay="2s", off_delay="500ms")},
     ],
     ids=str,
 )
