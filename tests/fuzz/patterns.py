@@ -767,7 +767,9 @@ def chain_tail_preset(pool: TagPool) -> list[RungSpec] | None:
         return None
     timer = pool.timers[0]
     b = presets[0]
-    a = next(t for t in writable_nums if t is not b)
+    a = next((t for t in writable_nums if t is not b and _math_holds(t, b)), None)
+    if a is None:
+        return None
     cond = pool.all_conditions()[0]
     return [
         RungSpec(
