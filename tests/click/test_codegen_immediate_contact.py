@@ -90,7 +90,8 @@ def test_both_spellings_import_the_same(name: str) -> None:
     exec_with_source(code)
 
 
-@pytest.mark.parametrize("name", _PROGRAMS)
+# The export refuses immediate() in a pin, so a program with one cannot go back to CSV.
+@pytest.mark.parametrize("name", [name for name in _PROGRAMS if not name.startswith("pin_")])
 def test_laddercodec_csv_round_trips(name: str, tmp_path: Path) -> None:
     rows = _PROGRAMS[name]
     first = _through_laddercodec(_bundle(rows), tmp_path / "first")
@@ -113,7 +114,7 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         [
             _row("R", ["~X001.immediate"], 'call("sub")'),
             _row("R", ["X003.immediate"], "count_up(CT1,CTD1,preset=3)"),
-            _row("", ["X004.immediate"], ".reset()"),
+            _row("", ["~X004.immediate"], ".reset()"),
         ],
         [_row("R", ["X002.immediate"], "out(Y001)"), _row("R", [], "return()")],
     )
@@ -130,7 +131,7 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
             ["Address", "Data Type", "Nickname", "Initial Value", "Retentive", "Address Comment"]
         )
         writer.writerow(["X001", "BIT", "Guard", "0", "No", ""])
-        writer.writerow(["X002", "BIT", "Door1_Open", "0", "No", "<Door.Open:udt(2) />"])
+        writer.writerow(["X002", "BIT", "Door_Open", "0", "No", "<Door.Open:udt />"])
         writer.writerow(["X003", "BIT", "immediate_Part", "0", "No", ""])
         writer.writerow(["CT1", "BIT", "Parts_Done", "0", "No", ""])
         writer.writerow(["CTD1", "INT2", "Parts_Acc", "0", "Yes", ""])
@@ -185,5 +186,5 @@ def test_text_and_comments_keep_the_suffix() -> None:
     )
     assert 'TXT1 == "X001.immediate"' in code
     assert 'copy("X001.immediate", TXT11)' in code
-    assert 'comment("X001.immediate")' in code
+    assert "comment('X001.immediate')" in code
     assert "immediate(X001)" not in code
