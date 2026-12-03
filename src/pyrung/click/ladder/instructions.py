@@ -530,9 +530,7 @@ class _InstructionMixin:
                 if refusal is not None:
                     self._raise_issue(
                         path=f"{path}.source",
-                        message=(
-                            f"{Code.COPY_HEX_READS_AS_REAL}: {refusal}. {HEX_TEXT_ADVICE}"
-                        ),
+                        message=(f"{Code.COPY_HEX_READS_AS_REAL}: {refusal}. {HEX_TEXT_ADVICE}"),
                         source=instruction,
                     )
                 copy_source = hex_text
