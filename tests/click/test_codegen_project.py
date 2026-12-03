@@ -214,7 +214,8 @@ class TestProjectBasic:
             normalized_guidance
         )
         assert "3. Rerun `rung apply`." in normalized_guidance
-        assert "Run `clicknick-cli rung verify`, not `rung diff`." in normalized_guidance
+        assert "Run `clicknick-cli rung verify`. Do not use `rung diff`" in normalized_guidance
+        assert "clicks Next for each step" in normalized_guidance
         assert "It opens no window and stages nothing" in normalized_guidance
         assert "is one step. The engineer selects all the rungs" in normalized_guidance
         assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
@@ -307,6 +308,10 @@ class TestProjectBasic:
             tmp_path / "persistent",
             workspace_kind="persistent",
         )
+
+        steps = " ".join(persistent["AGENTS.pyrung.md"].split())
+        assert "2. Run `clicknick-cli rung diff`, and read the list" in steps
+        assert "3. Rerun `rung apply`. A ClickNick restart" in steps
 
         for path in ("README.pyrung.md", "AGENTS.pyrung.md"):
             persistent_text = persistent[path]

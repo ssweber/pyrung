@@ -113,6 +113,7 @@ pastes, do this:
 1. Run `clicknick-cli restore`.
 2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung
    that you did not edit may be the engineer's own change. Do not overwrite it.
+   Put CLICK's version of that rung in `src/plc/` before you apply.
 3. Rerun `rung apply`.
 
 A ClickNick restart alone does not replace `src/plc/`. If CLICK Programming
@@ -379,6 +380,7 @@ pastes, do this:
 1. Run `clicknick-cli restore`.
 2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung
    that you did not edit may be the engineer's own change. Do not overwrite it.
+   Put CLICK's version of that rung in `src/plc/` before you apply.
 3. Rerun `rung apply`.
 
 A ClickNick restart alone does not replace `src/plc/`. If CLICK closes, the
@@ -1180,32 +1182,15 @@ Edit `src/plc/main.py` or an existing `src/plc/subroutines/*.py` directly. Then:
    change, and why each one differs. It opens no window and stages nothing
 3. `clicknick-cli rung apply <file>` — validate and export proposed ladder CSVs
    to `csv_output/`, then open Review Changes
-4. Engineer copies and pastes each step, then saves in CLICK
+4. Engineer clicks Copy, pastes in CLICK and clicks Next for each step, then
+   saves in CLICK
 5. ScrWatcher detects the save and regenerates `pyrung_project/`, backing up
    a modified `src/plc/` to `backup/src/plc/` first
 6. `clicknick-cli rung verify` — check the rungs after the save
 
-A difference that replaces several rungs is one step. The engineer selects all
-the rungs that the step names and pastes over them. There is no separate delete
-step.
-
-### Check the rungs after the save
-
-Run `clicknick-cli rung verify`, not `rung diff`. It says how many of the staged
-rungs are in CLICK and lists the missing ones. It exits with code 1 if a rung is
-missing, if CLICK has extra rungs in an exported program, or if it cannot tell.
-
-- If it says `CLICK just saved. Try again in a few seconds.`, wait and run it
-  again.
-- If it says that ClickNick cannot read CLICK's saved files, ask the engineer to
-  save in CLICK, then run it again.
-- If rungs are missing, run `clicknick-cli restore`, then `clicknick-cli rung diff`.
-  Read the list before you apply. A rung that you did not edit may be the
-  engineer's own change. Do not overwrite it. Then rerun `rung apply`.
-
-The count can be too low, for example if the engineer edited another rung of that
-program. `rung verify` does not check that a whole subroutine was deleted.
-ClickNick forgets the staged rungs when it closes or connects to another project.
+Under **Changed rungs**, a difference that replaces several rungs is one step. The
+engineer selects all the rungs that the step names and pastes over them. That step
+needs no delete.
 
 Use `--select` for a focused proposal, for example
 `clicknick-cli rung apply main --select r3`. Rerun `rung apply` whenever the
@@ -1214,6 +1199,35 @@ proposal window needs to be refreshed or reopened.
 Verify every logic change with focused tests and direct patch/step scenarios,
 including the failure case. `how()` can provide additional evidence when it
 finds a path, but its failure to find one is not a failed verification.
+
+### Check the rungs after the save
+
+Run `clicknick-cli rung verify`. Do not use `rung diff` for this check.
+`rung verify` says how many of the staged rungs are in CLICK and lists the missing
+ones. It exits with code 1 if a rung is missing, if CLICK has extra rungs in an
+exported program, or if it cannot tell.
+
+`rung verify` checks all your edits, even after `--select` or `rung apply <file>`.
+Its list includes rungs that the engineer skipped. Ask the engineer before you
+propose a skipped rung again.
+
+- If `rung verify` says `CLICK just saved. Try again in a few seconds.`, wait and
+  run it again.
+- If `rung verify` says that ClickNick cannot read CLICK's saved files, ask the
+  engineer to save in CLICK, then run it again.
+- If CLICK has extra rungs, ask the engineer. They may be the engineer's own change,
+  or a delete step that was not done.
+- If rungs are missing, do this:
+  1. Run `clicknick-cli restore`. If a later save also held edits, use
+     `clicknick-cli restore list` and `clicknick-cli restore <time>`.
+  2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung that
+     you did not edit may be the engineer's own change. Do not overwrite it. Put
+     CLICK's version of that rung in `src/plc/` before you apply.
+  3. Rerun `rung apply`.
+
+The count can be too low, for example if the engineer edited another rung of that
+program. `rung verify` does not check that a whole subroutine was deleted.
+ClickNick forgets the staged rungs when it closes or connects to another project.
 
 ### Math formulas
 
