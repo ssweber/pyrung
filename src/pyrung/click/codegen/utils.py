@@ -299,7 +299,7 @@ def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
         return False
     if int(match.group(1), 16) > 0xFFFF:
         raise ValueError(
-            f"CLICK refuses the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
+            f"pyrung cannot import the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
         )
     return True
 

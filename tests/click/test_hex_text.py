@@ -263,7 +263,7 @@ def test_a_project_import_of_a_bare_copy_imports_to_text(tmp_path):
 
 
 def test_the_export_of_a_termination_code_needs_allow():
-    # laddercodec 0.5.1 refuses this Copy. A CLICK accepts it.
+    # laddercodec 0.5.1 refuses this Copy.
     program = _program(0xF, termination_code="$0D")
     assert _findings(program) == ["option-not-offered"]
     with pytest.raises(LadderExportError, match="option-not-offered"):
