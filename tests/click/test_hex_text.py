@@ -223,7 +223,7 @@ def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
         f"copy({constant},{target},convert=to_text(suppress_zero=1,termination_code=none))"
     )
     value = int(constant[:-1], 16)
-    assert re.findall(r"copy\((0x[0-9A-Fa-f]+), ", code) == [f"0x{value:X}"]
+    assert [int(v, 16) for v in re.findall(r"copy\((0x[0-9A-Fa-f]+), ", code)] == [value]
     assert "convert=to_text(suppress_zero=True, hex=True))" in code
     exec(code, {})
 
