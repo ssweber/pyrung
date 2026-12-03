@@ -242,6 +242,7 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     CLICK's E form. No CLICK result covers the E form of a smaller Real, so a smaller
     Real counts in the export's spelling.
     """
+    from pyrung.click.ladder.instructions import hex_text_spelling
     from pyrung.click.ladder.translator import _float32, click_real_literal
 
     if isinstance(value, str):
@@ -249,7 +250,7 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     if isinstance(value, bool):
         return 1
     if isinstance(value, int):
-        return len(f"{value:X}h" if as_hex else str(value))
+        return len(hex_text_spelling(value) if as_hex else str(value))
     if isinstance(value, float):
         text = click_real_literal(value)
         if text is None:

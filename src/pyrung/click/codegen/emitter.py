@@ -58,6 +58,7 @@ from pyrung.click.codegen.utils import (
     _sub_operand_kwarg,
     _text_code_value,
     _token_needs_literal_expr,
+    _with_hex_text_convert,
 )
 from pyrung.core._messages import internal_error
 from pyrung.core.structure import AutoDefault
@@ -1429,7 +1430,7 @@ def _render_af_token(
     if not args_str:
         return f"{py_func}()"
 
-    args, kwargs = _parse_af_args(args_str)
+    args, kwargs = _parse_af_args(_with_hex_text_convert(func_name, args_str))
 
     if func_name in {"copy", "blockcopy"} and args:
         for key, value in kwargs:

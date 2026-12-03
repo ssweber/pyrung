@@ -101,7 +101,9 @@ copy(0xAB, Txt[1], convert=to_text(hex=True, suppress_zero=False))   # "00AB"
 
 In CLICK this is a Copy of the constant `ABh`. `hex=True` accepts only an integer constant from 0 to 65535 (0xFFFF). Without it, `copy(0xAB, Txt[1])` writes "171".
 
-The CLICK export rejects a constant with an E in its hex digits, such as 0xE or 0xCAFE. CLICK's Copy dialog turns such a constant into a real number when you type it. Copy the value into a `Word` first, then copy that `Word` with `to_text()`.
+You can export a constant with an E in its hex digits, such as 0xAE. The export writes 0xE as `0Eh` and 0x1E as `01Eh`, because laddercodec 0.5.1 refuses `Eh` and `1Eh`. If you type such a constant in CLICK's Copy dialog, CLICK changes it to a real number. If you open the pasted Copy and press OK with no edit, CLICK keeps it as hex. OK after an edit has not been tested. If you import a CLICK program that has such a constant, pyrung runs it as hex.
+
+CLICK accepts a termination code with a hex constant, but laddercodec 0.5.1 refuses it. To export that Copy, pass `allow=("option-not-offered",)` to `pyrung_to_ladder()`.
 
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 

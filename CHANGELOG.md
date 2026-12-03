@@ -15,14 +15,14 @@
 
 ### What's new
 
-- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does. The CLICK export refuses a constant with an E in its hex digits, such as `0xE`.
+- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does. If you type a hex constant with an E, such as `AEh`, in CLICK's Copy dialog, CLICK changes it to a real number. Paste the exported rung instead.
 
 ### Behaviour changes
 
-- Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any other hex constant.
+- Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any hex constant from `0h` to `FFFFh`.
   Import the program again.
-- Importing a Copy of a hex constant into `TXT` now raises `ValueError` if the constant is above `FFFFh` or the Copy has no conversion. CLICK has no such Copy.
-  Use a constant up to `FFFFh`, and add `convert=to_text(...)`.
+- Importing a Copy of a hex constant into `TXT` now raises `ValueError` if the constant is above `FFFFh`. CLICK refuses that Copy.
+  Use a constant up to `FFFFh`.
 
 - A pointer such as `DS[Ptr]` as an operand in an expression now raises `TypeError` when you build the program, with a message that says what to do. 0.21.1 built `DS[1] + DS[Ptr]` outside `math()` and raised in the scan.
   `copy()` the pointer's element into a tag first, and use that tag in the expression.

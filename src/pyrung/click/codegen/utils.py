@@ -266,23 +266,36 @@ def _check_to_text_source(source: str, convert: str) -> None:
     )
 
 
+def _with_hex_text_convert(func_name: str, args_str: str) -> str:
+    """Return *args_str* with ``convert=to_text()`` added to a bare Copy of a hex constant to TXT.
+
+    A hand-made CSV can leave the conversion out. A decimal constant there reads as Suppress
+    zero, and so does a hex one.
+    """
+    if func_name != "copy":
+        return args_str
+    args, kwargs = _parse_af_args(args_str)
+    if len(args) < 2 or "convert" in dict(kwargs) or not _hex_into_txt(args[0], args[1]):
+        return args_str
+    return f"{args_str},convert=to_text()"
+
+
+def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
+    """Return the match of the hex constant *source* if *dest* is a TXT, else None."""
+    return _CLICK_HEX_RE.fullmatch(source) if re.match(r"TXT[\d\[]", dest) else None
+
+
 def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
     """Return True if a Copy of *source* into *dest* writes a hex constant's text.
 
-    Raise ``ValueError`` for a constant above FFFFh and for a Copy with no conversion. CLICK
-    has neither Copy.
+    Raise ``ValueError`` for a constant above FFFFh, which CLICK refuses.
 
     A constant with an E is hex too. CLICK's dialog turns a typed ``AEh`` into a real number,
     so a saved ``AEh`` was pasted, and CLICK runs that one as hex.
     """
-    match = _CLICK_HEX_RE.fullmatch(source)
-    if match is None or not re.match(r"TXT[\d\[]", dest):
+    match = _hex_into_txt(source, dest)
+    if match is None or convert is None:
         return False
-    if convert is None:
-        raise ValueError(
-            f"The Copy of {source} into {dest} has no conversion. Add "
-            "convert=to_text(suppress_zero=1,termination_code=none) or convert=to_binary."
-        )
     if _TO_TEXT_RE.fullmatch(convert) is None:
         return False
     if int(match.group(1), 16) > 0xFFFF:

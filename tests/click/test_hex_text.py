@@ -11,13 +11,21 @@ import re
 import warnings
 
 import pytest
-from laddercodec import Code
+from laddercodec import Code, Copy
 
 from pyrung import PLC, Block, Bool, Int, Program, TagType, copy, rung
-from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
+from pyrung.click import (
+    ClickBlocks,
+    TagMap,
+    ladder_to_pyrung,
+    ladder_to_pyrung_project,
+    pyrung_to_ladder,
+)
 from pyrung.click.ladder import LadderExportError
+from pyrung.click.ladder.instructions import hex_text_spelling
 from pyrung.click.ladder.types import LadderBundle
 from pyrung.click.validation import CLK_TEXT_PAST_BANK, validate_click_program
+from pyrung.click.validation.families.copy import _copy_kwargs, refusals_of
 from pyrung.core import CompiledPLC, out, system, to_ascii, to_text
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.validation.render import declared_call
@@ -143,7 +151,7 @@ def test_hex_and_exponential_are_refused_together():
 def test_a_finding_prints_the_option():
     (instruction,) = _program(0xF, termination_code="$0D").rungs[0]._instructions
     call = declared_call(instruction)
-    assert call.text == "copy(15, TXT1, convert=to_text(hex=True, termination_code='$0D'))"
+    assert call.text == "copy(0xF, TXT1, convert=to_text(hex=True, termination_code='$0D'))"
 
 
 def test_analysis_counts_the_characters_that_the_copy_writes():
@@ -228,11 +236,57 @@ def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
     exec(code, {})
 
 
+@pytest.mark.parametrize("target", ["TXT1", "TXT[DS1]"])
+@pytest.mark.parametrize("constant", ["Fh", "000Fh", "Eh", "FFFFh"])
+def test_the_import_reads_a_bare_copy_as_suppress_zero(constant, target):
+    code = _import(f"copy({constant},{target},oneshot=1)")
+    assert "oneshot=True, convert=to_text(hex=True))" in code
+    exec(code, {})
+
+
+def test_the_import_of_a_bare_copy_runs():
+    namespace: dict = {}
+    exec(_import("copy(AEh,TXT1)"), namespace)
+    plc = PLC(namespace["logic"])
+    plc.patch({"X001": True})
+    plc.step()
+    assert "".join(plc.current_state.tags[f"TXT{i}"] for i in (1, 2)) == "AE"
+
+
+def test_a_project_import_of_a_bare_copy_imports_to_text(tmp_path):
+    header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
+    rows = (header, tuple(_make_row("R", {0: "X001"}, "copy(Fh,TXT1)")))
+    bundle = LadderBundle(main_rows=rows, subroutine_rows=())
+    ladder_to_pyrung_project(bundle, output_dir=tmp_path)
+    main = next(p for p in tmp_path.rglob("*.py") if "hex=True" in p.read_text("utf-8"))
+    assert re.search(r"import[^#]*\bto_text\b", main.read_text("utf-8"))
+
+
+def test_the_export_of_a_termination_code_needs_allow():
+    # laddercodec 0.5.1 refuses this Copy. A CLICK accepts it.
+    program = _program(0xF, termination_code="$0D")
+    assert _findings(program) == ["option-not-offered"]
+    with pytest.raises(LadderExportError, match="option-not-offered"):
+        _export(program)
+    token = _export(program, allow=("option-not-offered",)).main_rows[1][-1]
+    assert token == "copy(Fh,TXT1,convert=to_text(suppress_zero=1,termination_code=$0D))"
+    assert 'termination_code="$0D", hex=True)' in _import(token)
+
+
+def test_a_finding_shows_the_constant_in_hex():
+    program = _program(0xCAFE, txt[1000])
+    report = validate_click_program(program, TagMap({}, include_system=False))
+    found = (*report.errors, *report.warnings, *report.hints)
+    (finding,) = [f for f in found if f.code == Code.TEXT_PAST_BANK]
+    assert "copy(0xCAFE, TXT1000, convert=to_text(hex=True))" in str(finding)
+
+
 @pytest.mark.parametrize(
     ("token", "message"),
     [
         ("copy(10000h,TXT1,convert=to_text(suppress_zero=1))", r"0h\.\.FFFFh"),
-        ("copy(Fh,TXT1)", "has no conversion"),
+        ("copy(10000h,TXT1)", r"0h\.\.FFFFh"),
+        ("copy(10000h,TXT[DS1])", r"0h\.\.FFFFh"),
         ("copy(Fh,TXT1,convert=to_text(exponential=1))", "needs a Real source"),
     ],
 )
@@ -241,22 +295,55 @@ def test_the_import_refuses_a_copy_that_click_does_not_have(token, message):
         _import(token)
 
 
-@pytest.mark.parametrize("value", [0xE, 0x1E, 0xE0, 0x1E5, 0xAE, 0xCAFE])
-def test_the_export_refuses_a_constant_with_an_e_even_when_allowed(value):
-    program = _program(value)
-    assert _findings(program) == [Code.COPY_HEX_READS_AS_REAL]
-    with pytest.raises(LadderExportError, match="Copy the value into a Word tag") as refused:
-        _export(program, allow=(Code.COPY_HEX_READS_AS_REAL,))
-    assert str(refused.value).isascii()
+@pytest.mark.parametrize(
+    ("value", "spelling"),
+    [
+        (0xE, "0Eh"),
+        (0x1E, "01Eh"),
+        (0x2E0, "2E0h"),
+        (0x1E5, "1E5h"),
+        (0xE0, "E0h"),
+        (0xAE, "AEh"),
+        (0x1AE, "1AEh"),
+        (0xCAFE, "CAFEh"),
+        (0xFFFE, "FFFEh"),
+        # A CLICK has not run these two. laddercodec accepts them.
+        (0x123E, "123Eh"),
+        (0xEEEE, "EEEEh"),
+    ],
+)
+@pytest.mark.parametrize("suppress", [True, False])
+def test_the_export_of_a_constant_with_an_e_round_trips(value, spelling, suppress):
+    program = _program(value, suppress_zero=suppress)
+    assert _findings(program) == []
+    bundle = _export(program)
+    assert bundle.main_rows[1][-1].startswith(f"copy({spelling},TXT1,")
+    namespace: dict = {}
+    exec(ladder_to_pyrung(bundle), namespace)
+    (instruction,) = namespace["logic"].rungs[0]._instructions
+    assert instruction.source.value == value
+    assert instruction.convert.hex
+    assert _export(namespace["logic"]).main_rows == bundle.main_rows
+
+
+def test_laddercodec_accepts_every_exported_spelling():
+    (instruction,) = _program(0xF).rungs[0]._instructions
+    kwargs = _copy_kwargs(instruction, instruction.source)
+    refused = [
+        spelling
+        for spelling in map(hex_text_spelling, range(0x10000))
+        if "E" in spelling and refusals_of(lambda s=spelling: Copy(source=s, dest="TXT1", **kwargs))
+    ]
+    assert refused == []
 
 
 @pytest.mark.parametrize(
     ("value", "highest"),
-    [(0xF, 999), (0x10, 998), (0xAB, 998), (0xFFFF, 996)],
+    [(0xF, 999), (0xE, 998), (0x1E, 997), (0x10, 998), (0xAB, 998), (0xFFFF, 996)],
 )
 def test_the_last_txt_counts_the_constant_as_click_saves_it(value, highest):
     # CLICK saves Fh into TXT1 with TXT2 as its last TXT, and FFFFh with TXT5. It refused Fh
-    # into TXT1000, which would end at TXT1001.
+    # into TXT1000, which would end at TXT1001. Eh and 1Eh count the zero that the export adds.
     assert Code.TEXT_PAST_BANK not in _findings(_program(value, txt[highest], suppress_zero=False))
     program = _program(value, txt[highest + 1], suppress_zero=False)
     assert Code.TEXT_PAST_BANK in _findings(program)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from laddercodec import BlockCopy, Code, Copy, FieldError, Fill, Pack, Unpack
+from laddercodec import BlockCopy, Copy, Fill, Pack, Unpack
 from pyclickplc.addresses import format_address_display, parse_address
 
 from pyrung.click.capabilities import single_register_fill_dest
@@ -109,13 +109,9 @@ _BIT_BANKS = frozenset({"X", "Y", "C", "T", "CT", "SC"})
 
 
 def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache) -> str | None:
-    from pyrung.click.ladder.instructions import HEX_TEXT_ADVICE, _hex_text_constant
-
     kind = type(instruction).__name__
     if code == "text-past-bank":
         return constant_text_past_bank_advice(instruction, resolver)
-    if code == Code.COPY_HEX_READS_AS_REAL and _hex_text_constant(instruction) is not None:
-        return HEX_TEXT_ADVICE
     if code == "option-not-offered":
         converter = getattr(instruction, "convert", None)
         if converter is not None and converter.exponential:
@@ -219,12 +215,8 @@ def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) ->
 
 
 def _build(instruction: Any, exporter: Any) -> list[Any]:
-    """Return laddercodec's refusals of the instruction that the export writes.
-
-    laddercodec accepts some constants that the export refuses in a ``to_text(hex=True)`` Copy,
-    such as CAFEh. The finding of such a constant is made here.
-    """
-    from pyrung.click.ladder.instructions import _hex_text_constant, _hex_text_refusal
+    """Return laddercodec's refusals of the instruction that the export writes."""
+    from pyrung.click.ladder.instructions import _hex_text_constant
 
     kind = type(instruction).__name__
     oneshot = bool(getattr(instruction, "oneshot", False))
@@ -248,15 +240,6 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
         # laddercodec's Copy takes the first address of it.
         dest = render(instruction.dest, "dest").partition("..")[0]
         hex_text = _hex_text_constant(instruction)
-        refusal = None if hex_text is None else _hex_text_refusal(hex_text)
-        if refusal is not None:
-            return [
-                FieldError(
-                    refusal,
-                    code=Code.COPY_HEX_READS_AS_REAL,
-                    field="Copy.source",
-                )
-            ]
         if hex_text is not None:
             source = hex_text
         else:
@@ -315,15 +298,9 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
 def _export_ignores_allow(code: str, instruction: Any) -> bool:
     """Return True if the export refuses the fault of *code* even when the code is allowed.
 
-    The export refuses some constants in a ``to_text(hex=True)`` Copy, such as 0xE.
-
     The export refuses a Fill of text with a quote among other characters, and a Fill of
     one register with text of several characters. It has no form of either to write.
     """
-    from pyrung.click.ladder.instructions import _hex_text_constant
-
-    if code == Code.COPY_HEX_READS_AS_REAL and _hex_text_constant(instruction) is not None:
-        return True
     if type(instruction).__name__ != "FillInstruction":
         return False
     parsed = instruction.value
