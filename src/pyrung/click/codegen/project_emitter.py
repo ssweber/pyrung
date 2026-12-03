@@ -427,6 +427,9 @@ def _generate_readme(workspace_kind: WorkspaceKind) -> str:
 Treat it as reference input. `csv_output/` is the proposed ladder export created
 from edits in `src/plc/`; this is the folder you load through Review Changes.
 
+If you have never saved the CLICK project, save it before you edit `src/plc/`. A
+later save replaces `src/plc/` and deletes `csv_output/`.
+
 1. Re-export the project to Click ladder CSV (picks up any edits you've made):
 
        uv run python project_to_csv.py
@@ -450,12 +453,12 @@ from edits in `src/plc/`; this is the folder you load through Review Changes.
    `clicknick-cli rung list main` to list the main program's rung numbers and
    comments.
 
-4. Save the CLICK project once first. In ClickNick, connect to the CLICK project
-   and go to **Ladder > Compare with > Folder...**. Choose the `csv_output` folder.
+4. In ClickNick, connect to the CLICK project and go to
+   **Ladder > Compare with > Folder...**. Choose the `csv_output` folder.
 
-   Review Changes opens. Follow its steps to copy each program from ClickNick and
-   paste it into CLICK, then save in CLICK. To bring over the nicknames, use
-   **Stage nicknames**, then **Sync and Close** in the Address Editor.
+   Review Changes opens. First click **Stage nicknames**, then **Sync and Close**
+   in the Address Editor. Then follow the steps to copy each program from ClickNick
+   and paste it into CLICK. Save in CLICK last.
 """
 
 

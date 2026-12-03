@@ -269,6 +269,9 @@ class TestProjectBasic:
         assert "`backup/src/plc/` holds the newest backup" in normalized_readme
         assert "5 backups are kept in all (the newest and up to 4 older)" in normalized_readme
         assert "`rung apply` does not touch the backups" in normalized_readme
+        assert "**Ladder > Compare with > Folder...**" in normalized_readme
+        assert "deletes `csv_output/`" in normalized_readme
+        assert "Guided Paste" not in readme + guidance
         assert "`clicknick-cli restore list`" in readme
         assert "`clicknick-cli restore <time>`" in readme
         assert "recovery snapshot" not in normalized_readme
@@ -315,6 +318,7 @@ class TestProjectBasic:
 
         for path in ("README.pyrung.md", "AGENTS.pyrung.md"):
             persistent_text = persistent[path]
+            assert "Guided Paste" not in persistent_text
             normalized = " ".join(persistent_text.split())
             assert "does not delete" in normalized
             assert "configured active workspace" in normalized
