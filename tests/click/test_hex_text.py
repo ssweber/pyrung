@@ -2,7 +2,7 @@
 
 The expected characters are what a C2-03CPU on firmware 4.00 stored for ``Fh``, ``10h``,
 ``ABh`` and ``FFFFh``, and for pasted ``Eh``, ``1Eh`` and ``AEh``. The refusals past TXT1000
-are laddercodec 0.5.1's.
+are laddercodec's.
 """
 
 from __future__ import annotations
@@ -262,13 +262,10 @@ def test_a_project_import_of_a_bare_copy_imports_to_text(tmp_path):
     assert re.search(r"import[^#]*\bto_text\b", main.read_text("utf-8"))
 
 
-def test_the_export_of_a_termination_code_needs_allow():
-    # laddercodec 0.5.1 refuses this Copy.
+def test_a_termination_code_exports():
     program = _program(0xF, termination_code="$0D")
-    assert _findings(program) == ["option-not-offered"]
-    with pytest.raises(LadderExportError, match="option-not-offered"):
-        _export(program)
-    token = _export(program, allow=("option-not-offered",)).main_rows[1][-1]
+    assert _findings(program) == []
+    token = _export(program).main_rows[1][-1]
     assert token == "copy(Fh,TXT1,convert=to_text(suppress_zero=1,termination_code=$0D))"
     assert 'termination_code="$0D", hex=True)' in _import(token)
 

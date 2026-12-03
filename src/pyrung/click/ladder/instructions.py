@@ -74,7 +74,7 @@ def _hex_text_constant(instruction: Any) -> str | None:
 def hex_text_spelling(value: int) -> str:
     """Return the hex constant that the export writes for *value* in a Copy into TXT.
 
-    laddercodec 0.5.1 refuses Eh and 1Eh. A CLICK runs a pasted 0Eh or 01Eh as hex.
+    0xE and 0x1E get a leading zero. A CLICK runs a pasted 0Eh or 01Eh as hex.
     """
     return f"0{value:X}h" if value in (0xE, 0x1E) else f"{value:X}h"
 

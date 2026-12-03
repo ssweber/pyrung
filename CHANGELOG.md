@@ -19,6 +19,8 @@
 
 ### Behaviour changes
 
+- pyrung now requires laddercodec 0.7.1 or later (it required 0.5.1).
+  Upgrade laddercodec if you pin it.
 - Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any hex constant from `0h` to `FFFFh`.
   Import the program again.
 - Importing a Copy of a hex constant into `TXT` now raises `ValueError` if the constant is above `FFFFh`.
