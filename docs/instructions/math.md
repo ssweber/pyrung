@@ -16,6 +16,15 @@ The expression comes first and the destination second, as in every pyrung instru
 
 `math()` also refuses a TXT, or text, anywhere in the formula. CLICK's Math reads only numbers. Copy the text into a number tag first, with `copy(Txt[1], DS[1], convert=to_value)`.
 
+A pointer may be the whole formula, as in `math(DS[Ptr], DS[3])`. It may not be an operand:
+
+```python
+copy(DS[Ptr], Element)
+math(Element * 2, DS[3])     # math(DS[Ptr] * 2, DS[3]) raises TypeError
+```
+
+pyrung refuses the pointer when you build the program. The same rule applies to [expressions outside `math()`](#math-outside-math).
+
 A `math()` into a `Word` refuses a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as `1.5`, a function such as `sqrt()`, or `**`. A Math into a `Word` computes only whole numbers. Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
 
 ## CLICK's order of operations

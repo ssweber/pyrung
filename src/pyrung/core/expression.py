@@ -518,6 +518,25 @@ def _is_indexed_element(value: Any) -> bool:
     return isinstance(value, (IndirectRef, IndirectExprRef))
 
 
+def _refuse_pointer(value: Any) -> None:
+    """Raise ``TypeError`` if *value* is a pointer, which an expression cannot compute with.
+
+    A ``LiteralExpr`` would hold the pointer as a constant and never read its element.
+    :func:`~pyrung.core.condition.refuse_text_operand` refuses a pointer into Char tags,
+    because that pointer needs other advice.
+    """
+    from pyrung.core.tag import TagType
+
+    if _is_indexed_element(value) and value.block.type is not TagType.CHAR:
+        from pyrung.core.instruction.operands import describe
+
+        raise TypeError(
+            f"An expression got {describe(value)} as an operand. pyrung cannot compute with "
+            "a pointer. copy() the pointer's element into a tag first, and use that tag in "
+            "the expression."
+        )
+
+
 def _wrap(value: Any) -> Expression:
     """Wrap a value as an Expression if it isn't already."""
     from pyrung.core.tag import Tag
@@ -581,6 +600,7 @@ class LiteralExpr(Expression):
     """
 
     def __init__(self, value: Numeric):
+        _refuse_pointer(value)
         self.value = value
 
     def evaluate(self, ctx: ScanContext | ConditionView) -> Numeric:

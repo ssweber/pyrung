@@ -1648,8 +1648,32 @@ def _check_range_bound(block: Block, bound: Any, which: str) -> None:
     )
 
 
+class _PointerOperators:
+    """Refuses each operator on a pointer except a comparison."""
+
+
+def _pointer_operator(name: str) -> Callable[..., Any]:
+    def method(self: _PointerOperators, *operands: Any) -> Any:
+        from pyrung.core.expression import Expression
+
+        # Expression wraps each operand, and wrapping the pointer raises the refusal.
+        return getattr(Expression, name)(self, *operands)
+
+    return method
+
+
+# A loop adds these methods so that a type checker still reports ``DS[Ptr] + 1``.
+for _name in (
+    "add sub mul truediv floordiv mod pow and or xor lshift rshift "
+    "radd rsub rmul rtruediv rfloordiv rmod rpow rand ror rxor rlshift rrshift "
+    "neg pos abs invert"
+).split():
+    setattr(_PointerOperators, f"__{_name}__", _pointer_operator(f"__{_name}__"))
+del _name
+
+
 @dataclass(frozen=True)
-class IndirectRef:
+class IndirectRef(_PointerOperators):
     """Tag with runtime-resolved address via pointer.
 
     IndirectRef wraps a Block and pointer Tag. The actual
@@ -1761,7 +1785,7 @@ class IndirectRef:
 
 
 @dataclass(frozen=True)
-class IndirectExprRef:
+class IndirectExprRef(_PointerOperators):
     """Tag with runtime-resolved address via expression.
 
     IndirectExprRef wraps a Block and an Expression. The actual

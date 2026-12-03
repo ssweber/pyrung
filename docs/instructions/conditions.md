@@ -101,6 +101,8 @@ with rung(Setpoint < DS[Step + 1]):
     out(NextIsHigher)
 ```
 
+A pointer may be a whole side of the comparison. `DS[Step] + 1 > 5` raises `TypeError` when you build the program. `copy()` the element into a tag first.
+
 An address outside the block, or in a gap of a sparse block, reads as its type's zero value. No fault flag is set. `copy()` and `math()` treat a source below the block differently. They set `system.fault.address_error` and write nothing (see [`copy`](copy.md)). A CLICK accepts a pointer only in Copy. The CLICK validator refuses a pointer in a contact (`pointer-outside-copy`).
 
 ## INT truthiness
