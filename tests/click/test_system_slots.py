@@ -89,6 +89,75 @@ def test_the_shared_system_tag_is_not_changed_by_a_bank(b):
     assert getattr(system.rtc.month, "_pyrung_block", None) is None
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"name": "Month"},
+        {"default": 5},
+        {"retentive": True},
+        {"retentive": False},
+        {"min": 1},
+        {"max": 12},
+        {"choices": {1: "Jan"}},
+        {"readonly": True},
+        {"external": True},
+    ],
+    ids=str,
+)
+def test_a_setting_on_a_system_slot_is_refused(b, setting):
+    with pytest.raises(ValueError, match=r"SD\[29\].*'system.rtc.new_year4'"):
+        b.sd.slot(29, comment="kept out", **setting)
+    assert b.sd.slot(29).comment == ""
+    b.sd.slot(2, **setting)
+
+
+def test_a_setting_on_a_range_with_a_system_slot_is_refused_whole(b):
+    with pytest.raises(ValueError, match=r"default on SC\[1\].*'system.sys.always_on'"):
+        b.sc.slot(1, 20, default=True)
+    with pytest.raises(ValueError, match=r"retentive on SD\[29\]"):
+        b.sd.slot(27, 30, retentive=True)
+    assert b.sd.slot(27).retentive is False
+    b.sc.slot(20, 30, retentive=True)
+
+
+def test_a_comment_on_a_system_slot_is_kept(b):
+    b.sd.slot(29, comment="Year to set")
+    assert (b.sd[29].name, b.sd[29].comment) == ("rtc.new_year4", "Year to set")
+
+
+def test_an_import_with_settings_on_system_rows_runs(tmp_path):
+    _write_csv(tmp_path / "main.csv", [("X001", "blockcopy(SD21..SD30,DS500..DS509)")])
+    rows = ["Address,Data Type,Nickname,Initial Value,Retentive,Address Comment"]
+    rows += [f"SD{n},INT,Nick{n},5,Yes,[min=1]" for n in (21, 27, 29)]
+    (tmp_path / "nick.csv").write_text("\n".join(rows) + "\n")
+    code = ladder_to_pyrung(tmp_path / "main.csv", nickname_csv=tmp_path / "nick.csv")
+    assert "sd.slot(27, " in code
+    exec(code, {})
+
+
+@pytest.mark.parametrize("read", ["tag", "range", "pointer"])
+def test_both_engines_read_the_shortest_scan_time(b, engine, read):
+    def body():
+        with rung():
+            if read == "tag":
+                copy(system.sys.scan_time_min_ms, b.ds[1])
+            elif read == "range":
+                blockcopy(b.sd.select(11, 11), b.ds.select(1, 1))
+            else:
+                copy(b.sd[b.ds[2]], b.ds[1])
+
+    plc = _start(engine, body, DS2=11)
+    seen = []
+    for _ in range(3):
+        plc.step()
+        seen.append(_ds(plc, 1, 1)[0])
+    assert seen == [0, 10, 10]
+    plc.stop()
+    plc.step()
+    plc.step()
+    assert _tags(plc, "sys.scan_time_min_ms") == [10]
+
+
 def _write_csv(path, rows):
     header = ["marker", *(chr(65 + i) if i < 26 else f"A{chr(39 + i)}" for i in range(31)), "AF"]
     lines = [header]

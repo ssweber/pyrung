@@ -8,7 +8,7 @@ BlockRange represents contiguous ranges for block operations.
 from __future__ import annotations
 
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Never, cast, overload
 
@@ -475,8 +475,7 @@ class Block:
     # A Copy whose source pointer is past the end writes nothing (CLICK's DS, DH, DF
     # and TXT).  Otherwise the read is the type's zero.  The dialect's banks set this.
     _past_end_keeps: bool = field(default=False, init=False, repr=False, compare=False)
-    # The slots that are system points, by address.  The dialect's banks set this, and the
-    # bank then makes such a slot with the system point's name.
+    # The addresses that are system points, with their tag names.  A CLICK bank sets this.
     _system_names: Mapping[int, str] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
@@ -934,6 +933,17 @@ class Block:
             or uom is not UNSET
         )
         if has_config:
+            self._refuse_system_slot_settings(
+                (addr,),
+                name=name,
+                retentive=UNSET if retentive is None else retentive,
+                default=default,
+                choices=choices,
+                readonly=readonly,
+                external=external,
+                min=min,
+                max=max,
+            )
             if name is not UNSET:
                 if not isinstance(name, str):
                     raise TypeError(f"name must be a string, got {type(name).__name__}.")
@@ -982,6 +992,20 @@ class Block:
 
         return SlotView(self, addr)
 
+    def _refuse_system_slot_settings(self, addresses: Iterable[int], **settings: object) -> None:
+        """Raise if a setting is given for a system point.  The runtime would ignore it."""
+        given = [field_name for field_name, value in settings.items() if value is not UNSET]
+        if not given or not self._system_names:
+            return
+        for addr in addresses:
+            system_name = self._system_names.get(addr)
+            if system_name is not None and addr not in self._mapped_tags:
+                raise ValueError(
+                    f"You cannot set {', '.join(given)} on {self.name}[{addr}]. "
+                    f"The slot is the system tag 'system.{system_name}'. "
+                    f"Use that tag without the setting."
+                )
+
     def _slot_range(
         self,
         start: int,
@@ -1000,6 +1024,11 @@ class Block:
         has_config = retentive is not None or default is not UNSET
         if has_config:
             addresses = self._window_addresses(start, end)
+            self._refuse_system_slot_settings(
+                addresses,
+                retentive=UNSET if retentive is None else retentive,
+                default=default,
+            )
             for addr in addresses:
                 if retentive is not None:
                     self._apply_slot_override(addr, "retentive", bool(retentive))

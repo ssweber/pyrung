@@ -27,19 +27,19 @@
 - A pointer such as `DS[Ptr]` as an operand in an expression now raises `TypeError` when you build the program, with a message that says what to do. 0.21.1 built `DS[1] + DS[Ptr]` outside `math()` and raised in the scan.
   `copy()` the pointer's element into a tag first, and use that tag in the expression.
 - An `sc` or `sd` slot that has a system tag is now named after that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`).
-  If you patch, force or read such a slot by the name `"SD21"`, use `sd[21]` or `system.rtc.month`.
-- A program that writes a read-only system register, such as `copy(1, sd[21])`, now raises `ValueError` in the scan that writes it. In 0.21.1 the write changed a tag named `SD21`.
+  A patch or a force by the name `"SD21"` is accepted, but it does not change `sd[21]`. Use `system.rtc.month` to read it.
+- `sd.slot()` and `sc.slot()` now raise `ValueError` when you set `name`, `default`, `retentive`, `min`, `max`, `choices`, `readonly` or `external` on a system address, or on a range that holds one. 0.21.1 accepted the setting.
+  Remove the setting, and use the system tag, such as `system.rtc.new_year4` for `sd[29]`. You can still set a comment.
+- In `PLC`, a program that writes a read-only system register, such as `copy(1, sd[21])`, now raises `ValueError` in the scan that writes it. In 0.21.1 the write changed a tag named `SD21`.
   Remove the write. A CLICK export already refuses it.
 - A write to a system address that you may write now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`).
-  Remove such a write if your program relied on it doing nothing.
+  Remove the write if you do not want its effect.
 
 ### Fixes
 
 - An `sc` or `sd` slot and its system tag are now one value, such as `sd[21]` and `system.rtc.month`. In 0.21.1, `blockcopy(sd.select(21, 26), ...)` and `sd[Ptr]` read 0.
-- A CLICK program that reads the clock both by address and as a range now exports again after an import (0.21.1 refused it with `CLK_ADDRESS_IDENTITY_CONFLICT`).
-
-### Fixes
-
+- You can now import a CLICK program that reads the clock both by address and as a range, and export it. 0.21.1 refused the export with `CLK_ADDRESS_IDENTITY_CONFLICT`.
+- `system.sys.scan_time_min_ms` now reads the shortest scan time in `CompiledPLC` (it read 0).
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 - You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).

@@ -30,6 +30,7 @@ from pyrung.core.system_points import (
     _DERIVED_TAG_NAMES,
     _MODE_RUN_KEY,
     _SCAN_START_MEMORY,
+    _SCAN_TIME_MIN_NAME,
     READ_ONLY_SYSTEM_TAG_NAMES,
     RTC_FIELD_TAG_NAMES,
     SCAN_DERIVED_TAG_NAMES,
@@ -617,6 +618,7 @@ class CompiledPLC:
         ctx.blocks_live = False
         self._flush_blocks_tracked(tracked)
 
+        self._drop_unset_scan_time_min()
         if not self._system_runtime.scan_end_is_quiet(self._kernel.tags, self._dt):
             self._system_runtime.on_scan_end(scan_ctx)
         self._discover_new_commit_tags()
@@ -680,6 +682,7 @@ class CompiledPLC:
         if not defer_flush or self._system_cells:
             self._flush_blocks_tracked(tracked)
 
+        self._drop_unset_scan_time_min()
         if not self._system_runtime.scan_end_is_quiet(self._kernel.tags, scan_dt):
             self._system_runtime.on_scan_end(scan_ctx)
         self._discover_new_commit_tags()
@@ -730,6 +733,7 @@ class CompiledPLC:
         }
         self._kernel = self._compiled.create_kernel()
         self._stored_system_tags_bound = False
+        self._scan_time_min_absent = _SCAN_TIME_MIN_NAME not in state.tags
         self._steady_system_key = None
         self._kernel.tags.update(snapshot_dict(state.tags))
         memory = self._kernel.memory
@@ -769,6 +773,16 @@ class CompiledPLC:
             if name not in self._block_element_names and name not in _DERIVED_TAG_NAMES
         }
         self._kernel_tag_count = len(self._kernel.tags)
+
+    def _drop_unset_scan_time_min(self) -> None:
+        """Remove the minimum scan time's default, so that the first scan's hook sets the time.
+
+        The kernel needs a value to read in that scan.  If its 0 stayed, the minimum would
+        stay 0.
+        """
+        if self._scan_time_min_absent:
+            self._scan_time_min_absent = False
+            self._kernel.tags.pop(_SCAN_TIME_MIN_NAME, None)
 
     def _discover_new_commit_tags(self) -> None:
         """Index scalar keys, but only when the monotonic kernel tag dict grows."""
