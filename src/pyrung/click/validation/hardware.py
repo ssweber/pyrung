@@ -245,7 +245,8 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     Real counts in the export's spelling.
     """
     from pyrung.click.ladder.instructions import hex_text_spelling
-    from pyrung.click.ladder.translator import _float32, click_real_literal
+    from pyrung.click.ladder.translator import click_real_literal
+    from pyrung.core.storage import float32
 
     if isinstance(value, str):
         return len(value)
@@ -257,7 +258,7 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
         text = click_real_literal(value)
         if text is None:
             return None
-        f32 = _float32(value)
+        f32 = float32(value)
         if f32 is not None and abs(f32) >= 1e7:
             text = f"{f32:.7G}"
         return len(text)
@@ -444,9 +445,9 @@ def _evaluate_fill_real_past_range(
 ) -> list[ClickFinding]:
     """Report CLK_FILL_REAL_PAST_RANGE, a Fill of a real into TXTs.
 
-    A CLICK writes the real's text past the end of the range (b42), and pyrung runs it the
-    same way. CLICK accepts the Fill, so the finding only warns. The message also says
-    which characters pyrung drops past the end of TXT1000 or of the block.
+    A CLICK was observed to write the real's text past the end of the range, and pyrung
+    runs it the same way. CLICK accepts the Fill, so the finding only warns. The message
+    also says which characters pyrung drops past the end of TXT1000 or of the block.
     """
     if type(instruction).__name__ != "FillInstruction":
         return []
@@ -465,25 +466,24 @@ def _evaluate_fill_real_past_range(
     past = len(text) - 1
     bank_end = BANKS["TXT"].max_addr
     location = _format_location(_instruction_location(base_location, "instruction.dest"))
-    fill = (
-        f"fill() of {instruction.value.value!r} into TXT{start.address}..TXT{end.address} at "
-        f"{location}"
-    )
+    fill = f"On a CLICK, this fill() of {instruction.value.value!r}"
+    range_text = f"TXT{start.address}..TXT{end.address}"
     if end.address + past <= bank_end:
         message = (
             f"{fill} writes TXT{start.address}..TXT{end.address + past}, {past} TXTs past the "
-            "end of its range, as a CLICK does."
+            f"end of {range_text}."
         )
     else:
         message = (
-            f"{fill} writes its text {past} TXTs past the end of its range, and past "
+            f"{fill} writes its text {past} TXTs past the end of {range_text}, and past "
             f"TXT{bank_end} at the end of the bank."
         )
     kept = len(real_writes) - len(tags) + 1
     if kept < len(text):
         last_kept = real_writes[-1][0].name
         message += (
-            f" pyrung writes up to {last_kept} and drops the last {len(text) - kept} characters."
+            f" pyrung's block ends at {last_kept}, so pyrung drops the last "
+            f"{len(text) - kept} characters."
         )
     return [
         ClickFinding(

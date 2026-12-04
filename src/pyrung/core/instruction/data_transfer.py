@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import struct
 from typing import TYPE_CHECKING, Any, assert_never
 
 from pyrung.core.copy_converters import CopyConverter
@@ -11,7 +10,14 @@ from pyrung.core.memory_block import (
     _element_name,
     _store_block,
 )
-from pyrung.core.storage import check_real_literal, check_real_value, computed_real, store_value
+from pyrung.core.storage import (
+    check_real_literal,
+    check_real_value,
+    computed_real,
+    float32,
+    saved_real,
+    store_value,
+)
 from pyrung.core.tag import Tag, TagType
 
 from .base import Instruction, OneShotMixin
@@ -905,10 +911,11 @@ def _refuse_hex_fill(value: Any, dest_type: Any) -> None:
 def fill_real_text(value: float) -> str:
     """Return the text that a CLICK's Fill writes for the real constant *value*.
 
-    A CLICK rounds the constant to a 32-bit float and writes 7 digits after the point, so
-    123.456 is "123.4560013" (b42).
+    A CLICK was observed to store the constant as a 32-bit float and write it with 7
+    digits after the point. So 123.456 is "123.4560013".
     """
-    single = struct.unpack("<f", struct.pack("<f", value))[0]
+    single = float32(value)
+    assert single is not None, "the builder refuses a real past the REAL range"
     return f"{single:.7f}"
 
 
@@ -927,9 +934,10 @@ def fill_real_writes(dest: list[Tag], text: str) -> tuple[tuple[Tag, str], ...]:
     )
 
 
-def _real_fill_text(value: Any, dest: Span, authored: Any) -> str:
-    """Return the text of a Fill of the real *value* into a TXT range, or raise ``ValueError``.
+def _saved_fill_real(value: Any, dest: Span, authored: Any) -> float:
+    """Return the real that a Fill of *value* into a TXT range holds, or raise ``ValueError``.
 
+    The result is the constant the export writes, so the run and the export agree.
     CLICK's Fill takes a fixed range of two or more TXTs. It refuses one TXT (OBJ-012),
     and it has no range set by a pointer. *authored* is the range as the author wrote it.
     """
@@ -944,7 +952,9 @@ def _real_fill_text(value: Any, dest: Span, authored: Any) -> str:
             "copy() the real into the TXT with convert=to_text()."
         )
     check_real_value(value, "fill() value")
-    return fill_real_text(value)
+    saved = saved_real(value)
+    assert saved is not None, "check_real_value() refuses a real that CLICK cannot hold"
+    return saved
 
 
 class FillInstruction(OneShotMixin, Instruction):
@@ -999,8 +1009,9 @@ class FillInstruction(OneShotMixin, Instruction):
         self.hex = bool(hex)
         self.real_text: str | None = None
         if dest_type is TagType.CHAR and isinstance(value, float) and not self.hex:
-            self.real_text = _real_fill_text(value, self.dest, dest)
-            self.value = _one_value(VALUE.parse("fill()", "value", value))
+            saved = _saved_fill_real(value, self.dest, dest)
+            self.real_text = fill_real_text(saved)
+            self.value = _one_value(VALUE.parse("fill()", "value", saved))
             self.convert = None
             return
         if self.hex:

@@ -136,6 +136,32 @@ def test_a_real_fill_exports_and_round_trips(value, dest, token):
     assert _round_trip(token) == token
 
 
+def _filled_text(program: Program) -> str:
+    plc = PLC(program)
+    plc.patch({"X001": True})
+    plc.step()
+    tags = plc.current_state.tags
+    return "".join(tags.get(f"TXT{i}", "") for i in range(1, 30))
+
+
+@pytest.mark.parametrize(
+    ("value", "token", "text"),
+    [
+        (-0.0, "fill(0.0,TXT1..TXT4)", "0000.0000000"),
+        (3.14159265, "fill(3.141593,TXT1..TXT4)", "3333.1415930"),
+        (1.2345678, "fill(1.234568,TXT1..TXT4)", "1111.2345680"),
+        (12345678.0, "fill(12345680.0,TXT1..TXT4)", "11112345680.0000000"),
+    ],
+)
+def test_pyrung_runs_the_constant_that_the_export_writes(value, token, text):
+    # The export keeps 7 significant digits, so the Fill runs the rounded constant.
+    program = _build(lambda: fill(value, txt.select(1, 4)))
+    assert _export(program) == token
+    namespace: dict = {}
+    exec(_import(token), namespace)
+    assert _filled_text(program) == _filled_text(namespace["logic"]) == text
+
+
 @pytest.mark.parametrize("token", ["fill(Eh,TXT1..TXT4)", "fill(eh,TXT1..TXT4)"])
 def test_the_import_reads_eh_as_the_real_zero(token):
     # CLICK's Fill dialog saved Eh as 0.0, and the CLICK filled "0000.0000000" (b42).
@@ -154,19 +180,30 @@ def test_the_import_reads_eh_as_the_real_zero(token):
 def test_the_warning_names_the_txts_past_the_range():
     program = _build(lambda: fill(1.5, txt.select(1, 4)))
     (message,) = _warnings(program)
-    assert message.startswith("fill() of 1.5 into TXT1..TXT4 at ")
-    assert message.endswith(
-        " writes TXT1..TXT12, 8 TXTs past the end of its range, as a CLICK does."
+    assert message == (
+        "On a CLICK, this fill() of 1.5 writes TXT1..TXT12, 8 TXTs past the end of TXT1..TXT4."
     )
-    assert message.isascii()
 
 
 def test_the_warning_says_what_pyrung_drops_past_txt1000():
     program = _build(lambda: fill(1.5, txt.select(997, 1000)))
     (message,) = _warnings(program)
-    assert message.endswith(
-        " writes its text 8 TXTs past the end of its range, and past TXT1000 at the end of "
-        "the bank. pyrung writes up to TXT1000 and drops the last 8 characters."
+    assert message == (
+        "On a CLICK, this fill() of 1.5 writes its text 8 TXTs past the end of "
+        "TXT997..TXT1000, and past TXT1000 at the end of the bank. pyrung's block ends at "
+        "TXT1000, so pyrung drops the last 8 characters."
+    )
+
+
+def test_the_warning_says_what_pyrung_drops_past_a_mapped_block():
+    name = Block("Name", TagType.CHAR, 1, 8)
+    program = _build(lambda: fill(1.5, name.select(1, 4)))
+    tag_map = TagMap([name.map_to(txt.select(1, 8))], include_system=False)
+    report = validate_click_program(program, tag_map)
+    (message,) = [f.message for f in report.warnings if f.code == CLK_FILL_REAL_PAST_RANGE]
+    assert message == (
+        "On a CLICK, this fill() of 1.5 writes TXT1..TXT12, 8 TXTs past the end of "
+        "TXT1..TXT4. pyrung's block ends at Name8, so pyrung drops the last 4 characters."
     )
 
 

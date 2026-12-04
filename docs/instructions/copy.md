@@ -68,7 +68,7 @@ fill(1.5, Txt.select(1, 4))   # Txt1..Txt12 = "1111.5000000"
 
 A Real constant into a TXT range writes its text with 7 digits after the point, as a CLICK does. The Fill writes the whole text at each TXT of the range in turn. Each write covers most of the one before. So each TXT but the last holds the first character, and the whole text starts at the last TXT.
 
-The text runs past the end of the range. Here it also changes Txt5..Txt12. `validate_click_program()` and the export warn about it. pyrung stops at the end of the block, and at TXT1000. The range needs two or more TXTs and cannot use a pointer. To write a number's text into TXTs, `copy()` it into the first TXT with `convert=to_text()` instead.
+The text runs past the end of the range. Here it also changes Txt5..Txt12. `validate_click_program()` and the export warn about it. pyrung drops the characters that run past the end of the block or past TXT1000. The constant keeps 7 significant digits, the same as the export writes it. The range needs two or more TXTs and cannot use a pointer. To write a number's text into TXTs, `copy()` it into the first TXT with `convert=to_text()` instead.
 
 ```python
 fill(0xF, Txt.select(1, 4), hex=True)   # Txt1..Txt4 = "F"

@@ -339,8 +339,8 @@ class CodegenContext:
         A text and its digits go into the elements after the target, by address.  So the
         block that holds the target keeps every address (``build_compact_block_maps``).
 
-        A Fill of a real into TXTs writes past the end of its range.  The walk does not
-        see those TXTs, so this adds them to the tags the code holds.
+        A Fill of a real into TXTs writes past the end of its range.  The Fill's operands
+        do not list those TXTs, so this method adds them to ``referenced_tags``.
         """
         real_writes = instr.real_writes() if isinstance(instr, FillInstruction) else None
         if real_writes is not None:

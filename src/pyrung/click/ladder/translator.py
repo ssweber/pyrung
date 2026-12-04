@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import re
-import struct
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -93,7 +92,13 @@ from pyrung.core.instruction.operands import (
     Value,
 )
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.storage import BLANK_CHAR, char_to_byte, holds_char
+from pyrung.core.storage import (
+    BLANK_CHAR,
+    char_to_byte,
+    float32,
+    holds_char,
+    real_constant_digits,
+)
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 from pyrung.core.time_mode import TimeUnit
 from pyrung.core.validation.render import operand_name
@@ -1082,18 +1087,6 @@ def _as_zero_minus(node: Formula) -> Formula:
     return node
 
 
-#: Significant digits CLICK keeps of a REAL constant.
-_CLICK_REAL_DIGITS = 7
-
-
-def _float32(value: float) -> float | None:
-    """Return *value* rounded to float32, or None when it overflows float32."""
-    try:
-        return struct.unpack("<f", struct.pack("<f", value))[0]
-    except OverflowError:
-        return None
-
-
 # A hex spelling with an E.  CLICK's Copy reads Eh and 1Eh as REALs.
 _COPY_HEX_AS_REAL = re.compile(r".*E")
 
@@ -1133,16 +1126,12 @@ def click_real_literal(value: float) -> str | None:
     """
     if not math.isfinite(value):
         return None
-    f32 = _float32(value)
+    f32 = float32(value)
     if f32 is None:
         return None
     if f32 == 0:
         return "0.0"
-    digits = repr(f32)
-    for precision in range(1, _CLICK_REAL_DIGITS + 1):
-        digits = f"{f32:.{precision - 1}e}"
-        if _float32(float(digits)) == f32:
-            break
+    digits = real_constant_digits(f32)
     mantissa, exponent_text = digits.split("e")
     exponent = int(exponent_text)
     if -4 <= exponent < 16:
