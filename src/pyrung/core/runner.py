@@ -521,11 +521,23 @@ def _apply_lifecycle_to_replay(replay: Any, event: LifecycleEvent) -> None:
 
 
 def _program_writes_read_only_system_tags(program: Any) -> bool:
+    from pyrung.core.analysis.write_sites import instruction_write_targets
+    from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
     from pyrung.core.program import Program
 
     if not isinstance(program, Program):
         return False
-    for site in _collect_write_sites(program, target_extractor=_any_write_targets):
+
+    def targets(instr: Any) -> list[tuple[str, str]]:
+        found = _any_write_targets(instr)
+        for target in instruction_write_targets(instr):
+            # A pointer can reach every system point in its block.
+            if isinstance(target, IndirectRef | IndirectExprRef | IndirectBlockRange):
+                names = target.block._system_names.values()
+                found += [(name, type(instr).__name__) for name in names]
+        return found
+
+    for site in _collect_write_sites(program, target_extractor=targets):
         if site.target_name in READ_ONLY_SYSTEM_TAG_NAMES:
             return True
     return False

@@ -201,7 +201,7 @@ def test_a_bit_rand_bound_is_the_rand_finding_only():
 
 @pytest.mark.parametrize(
     "dest",
-    [x[1], y[1], c[1], t[1], ct[1], sc[50], xd[1]],
+    [x[1], y[1], c[1], t[1], ct[1], sc[50], sc[52], xd[1]],
     ids=lambda dest: dest.name,
 )
 def test_a_math_result_outside_the_dialogs_banks_is_refused(dest):
@@ -210,7 +210,9 @@ def test_a_math_result_outside_the_dialogs_banks_is_refused(dest):
             math(ds[1] + 1, dest)
 
     (finding,) = _found(body, Code.BANK_NOT_ALLOWED)
-    assert f"{dest.name} is not allowed" in finding.message
+    # A system tag's name does not show its address, so the message adds the address.
+    shown = "sys.cmd_mode_stop (SC50)" if dest.name == "sys.cmd_mode_stop" else dest.name
+    assert f"{shown} is not allowed" in finding.message
     assert "This field takes DS, DD, DF, TD, CTD, SD." in finding.display.hint
     _export_refuses(body, Code.BANK_NOT_ALLOWED)
 

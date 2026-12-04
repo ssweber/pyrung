@@ -30,6 +30,7 @@ from pyrung.core.system_points import (
     _DERIVED_TAG_NAMES,
     _MODE_RUN_KEY,
     _SCAN_START_MEMORY,
+    _SCAN_TIME_MIN_NAME,
     READ_ONLY_SYSTEM_TAG_NAMES,
     RTC_FIELD_TAG_NAMES,
     SCAN_DERIVED_TAG_NAMES,
@@ -291,7 +292,10 @@ class CompiledPLC:
         self._steady_system_key: Any = None
         self._steady_system_values: dict[str, Any] = {}
         self._block_element_names: frozenset[str] = frozenset(
-            name for spec in self._compiled.block_specs.values() for name in spec.tag_names
+            name
+            for spec in self._compiled.block_specs.values()
+            for name in spec.tag_names
+            if name not in SYSTEM_TAGS_BY_NAME
         )
         # tag name -> (block symbol, array index): lets the input drain write a
         # block-element override straight into the live array during the bracket.
@@ -306,6 +310,11 @@ class CompiledPLC:
                 self._block_pos[name] = (spec.symbol, idx)
                 idx_names[idx] = name
             self._block_index_names[spec.symbol] = idx_names
+        # The system points in a block that a pointer indexes.  The runtime sets them in
+        # ``tags``, so each scan copies them into the arrays before the rungs run.
+        self._system_cells: tuple[tuple[str, str, int], ...] = tuple(
+            (name, *pos) for name, pos in self._block_pos.items() if name in SYSTEM_TAGS_BY_NAME
+        )
         self._materialized_block_tag_names: set[str] = {
             name
             for name in self._compiled.materialized_tag_names
@@ -609,6 +618,7 @@ class CompiledPLC:
         ctx.blocks_live = False
         self._flush_blocks_tracked(tracked)
 
+        self._drop_unset_scan_time_min()
         if not self._system_runtime.scan_end_is_quiet(self._kernel.tags, self._dt):
             self._system_runtime.on_scan_end(scan_ctx)
         self._discover_new_commit_tags()
@@ -668,9 +678,11 @@ class CompiledPLC:
         self._run_kernel_pass(self._compiled.step_fn)
         self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
-        if not defer_flush:
+        # The scan hooks read the system points from ``tags``, so a write to one must be there.
+        if not defer_flush or self._system_cells:
             self._flush_blocks_tracked(tracked)
 
+        self._drop_unset_scan_time_min()
         if not self._system_runtime.scan_end_is_quiet(self._kernel.tags, scan_dt):
             self._system_runtime.on_scan_end(scan_ctx)
         self._discover_new_commit_tags()
@@ -721,6 +733,7 @@ class CompiledPLC:
         }
         self._kernel = self._compiled.create_kernel()
         self._stored_system_tags_bound = False
+        self._scan_time_min_absent = _SCAN_TIME_MIN_NAME not in state.tags
         self._steady_system_key = None
         self._kernel.tags.update(snapshot_dict(state.tags))
         memory = self._kernel.memory
@@ -760,6 +773,16 @@ class CompiledPLC:
             if name not in self._block_element_names and name not in _DERIVED_TAG_NAMES
         }
         self._kernel_tag_count = len(self._kernel.tags)
+
+    def _drop_unset_scan_time_min(self) -> None:
+        """Remove the minimum scan time's default, so that the first scan's hook sets the time.
+
+        The kernel needs a value to read in that scan.  If its 0 stayed, the minimum would
+        stay 0.
+        """
+        if self._scan_time_min_absent:
+            self._scan_time_min_absent = False
+            self._kernel.tags.pop(_SCAN_TIME_MIN_NAME, None)
 
     def _discover_new_commit_tags(self) -> None:
         """Index scalar keys, but only when the monotonic kernel tag dict grows."""
@@ -803,6 +826,9 @@ class CompiledPLC:
             tags.update(self._steady_system_values)
         if self._rtc_field_tags:
             tags.update(self._rtc_fields_at(ctx)[0])
+        for name, symbol, index in self._system_cells:
+            # Not ``arr[index] =``, which would record a write by the rungs.
+            list.__setitem__(self._kernel.blocks[symbol], index, tags[name])
 
     def _rtc_fields_at(self, ctx: _KernelRuntimeContext) -> tuple[dict[str, Any], float, float]:
         """Return the RTC fields at ``ctx.timestamp`` and the times they hold from and until."""

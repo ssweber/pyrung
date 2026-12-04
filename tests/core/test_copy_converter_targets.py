@@ -243,7 +243,7 @@ _BOOL_SOURCES: dict[str, tuple[Callable[[], Any], str]] = {
     "Y1": (lambda: y[1], "the Bool tag Y001"),
     "T1": (lambda: t[1], "the Bool tag T1"),
     "CT1": (lambda: ct[1], "the Bool tag CT1"),
-    "SC1": (lambda: sc[1], "the Bool tag SC1"),
+    "SC20": (lambda: sc[20], "the Bool tag SC20"),
     "C[DS1]": (lambda: c[ds[1]], "the Bool pointer C[DS1]"),
     "Bool tag": (lambda: Bool("Flag"), "the Bool tag Flag"),
 }

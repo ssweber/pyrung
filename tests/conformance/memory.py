@@ -14,9 +14,8 @@ Banks are keyed by CLICK's prefix.  ``T`` is the timer number (``T<n>`` and
 System points (SC/SD) are not raw memory: read them through pyrung's
 ``system`` namespace (``system.fault.out_of_range`` is SC43,
 ``system.sys.mode_run`` SC11), which the runtime drives and the exporter maps
-to the CLICK address.  A raw ``sc[43]`` would be a plain tag nothing writes
-(it reads 0 in-process and on the sim), so this module does not export one
-and ``outside_owned`` reports a case that uses one.
+to the CLICK address.  This module does not export ``sc`` or ``sd``, because no
+group owns a system address.
 """
 
 from __future__ import annotations
