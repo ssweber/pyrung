@@ -187,6 +187,11 @@ def _compile_fill_instruction(
     ctx: CodegenContext,
     indent: int,
 ) -> list[str]:
+    real_writes = instr.real_writes()
+    if real_writes is not None:
+        # A real into TXTs writes a fixed text, past the end of the range.
+        writes = [f"{_compile_lvalue(tag, ctx)} = {char!r}" for tag, char in real_writes]
+        return _compile_guarded_instruction(instr, enabled_expr, ctx, indent, writes)
     stem = ctx.next_name("fill")
     dest = _copy_range(instr.dest)
     dest_type = _range_type_name(dest)

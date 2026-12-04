@@ -191,8 +191,13 @@ def _stored_literal(
     """Apply the instruction's concrete destination-storage semantics to *value*.
 
     *source* is the store's ``copy_source_kind``.  It is a constant, or the type of a
-    readonly tag.
+    readonly tag.  A Fill of a real into TXTs stores one character of its text in each
+    TXT, so the result is that character.
     """
+    real_writes = instr.real_writes() if isinstance(instr, FillInstruction) else None
+    if real_writes is not None:
+        chars = {tag.name: char for tag, char in real_writes}
+        return chars.get(dest_name, _NO_STORED_VALUE)
     dest = _dest_tag(instr, dest_name, ctx)
     if dest is None:
         return _NO_STORED_VALUE
@@ -260,6 +265,9 @@ class CopyCrossing(BaseCrossing):
     """Reverse for single-value copy / fill writers (and bijective conversions)."""
 
     def forward(self, instr: Any, target_tag: str, ctx: CrossingContext) -> Any:
+        if isinstance(instr, FillInstruction) and instr.real_text is not None:
+            stored = _stored_literal(instr, target_tag, instr.real_text, ctx)
+            return Literal(stored) if stored is not _NO_STORED_VALUE else UNKNOWN
         if getattr(instr, "convert", None) is not None:
             return UNKNOWN
         src = _source(instr)
@@ -298,6 +306,12 @@ class CopyCrossing(BaseCrossing):
         if single_target is None:
             return REVERSE_FALLTHROUGH  # multi-valued / non-Eq target -> defer
         dest_name, value = single_target
+        if isinstance(instr, FillInstruction) and instr.real_text is not None:
+            # A Fill of a real writes one fixed character into each TXT.
+            stored = _stored_literal(instr, dest_name, instr.real_text, ctx)
+            if stored is _NO_STORED_VALUE:
+                return REVERSE_FALLTHROUGH
+            return satisfied() if stored == value else unsatisfiable(dest_name)
 
         conv = getattr(instr, "convert", None)
         if conv is not None:

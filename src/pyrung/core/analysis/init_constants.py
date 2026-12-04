@@ -92,6 +92,10 @@ def _check_literal_write(
     if isinstance(instr, CopyInstruction):
         source: Value = instr.source
     elif isinstance(instr, FillInstruction):
+        real_writes = instr.real_writes()
+        if real_writes is not None:
+            # A real into TXTs writes one fixed character into each TXT.
+            return {tag.name: char for tag, char in real_writes}.get(tag_name)
         source = instr.value
     else:
         return None

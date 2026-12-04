@@ -435,6 +435,7 @@ Common findings:
 | Text compare on a `Char` (`Name == "AB"`) | Compares the Chars that follow it in its block | The Chars must map to consecutive TXT addresses, in order (`CLK_TEXT_WINDOW_NOT_CONTIGUOUS`) |
 | Text `copy()` that runs past the end of its bank | Drops what runs past | Start it low enough to keep every character. If a constant runs past TXT1000 as written, such as `1.5` into TXT999, CLICK's Copy rejects it (`text-past-bank`). The export rejects it too, even with `allow=`. Both also reject `10` into TXT1000 with `to_binary`. That copy writes one character, but CLICK counts one TXT for each character of `10`. If the constant runs past TXT1000 only after conversion, such as `1.5` into TXT995, validation warns (`CLK_TEXT_PAST_BANK`). A register source gets the same warning. CLICK's Copy accepts both |
 | Text `copy()` that runs past the end of its block | Drops what runs past | A CLICK keeps writing into the bank past the block. Map the block onto more of the bank (`CLK_TEXT_PAST_BLOCK`) |
+| Real `fill()` into a block mapped onto part of TXT (`fill(1.5, Name.select(1, 4))`) | Writes the text past the range, and drops what runs past the block | A CLICK writes the whole text past the range, on into the bank past the block. Validation warns and says what pyrung drops (`CLK_FILL_REAL_PAST_RANGE`) |
 
 ### Timer preset limits
 

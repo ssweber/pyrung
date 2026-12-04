@@ -9,7 +9,8 @@ must read both declarations the same way:
   its ``immediate()``;
 - a dynamic destination stays unresolved, for its own consumer to resolve.
 
-The one derived shape is a ``CopyInstruction`` that writes text over several
+Two shapes are derived.  A ``FillInstruction`` of a real into TXTs always writes its
+text past the end of its range.  A ``CopyInstruction`` can write text over several
 elements.  A literal source fixes how many it writes.  A ``to_text()`` copy of a
 tag writes as many characters as its value has, so the list holds every element
 that the longest text of the source's type reaches.  The elements past the first
@@ -32,7 +33,7 @@ from pyrung.core.instruction.conversions import (
     _INT_MIN,
     _render_text_from_numeric,
 )
-from pyrung.core.instruction.data_transfer import CopyInstruction
+from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 from pyrung.core.instruction.operands import (
     ConstArg,
     ExprArg,
@@ -219,7 +220,16 @@ def _copy_fanout(instr: Any) -> _Fanout:
     The result holds the ones it always writes, then the ones it may leave alone.  A
     pointer destination's targets are the same objects on every call, so a consumer
     that keys them by ``id`` finds them again.
+
+    A Fill of a real into TXTs always writes the TXTs after its range that its text
+    reaches.
     """
+    if isinstance(instr, FillInstruction):
+        real_writes = instr.real_writes()
+        if real_writes is None:
+            return (), ()
+        in_range = len(instr.dest.span.tags())
+        return tuple(tag for tag, _char in real_writes[in_range:]), ()
     if not isinstance(instr, CopyInstruction):
         return (), ()
     match instr.dest:
