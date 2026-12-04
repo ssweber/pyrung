@@ -418,6 +418,7 @@ BUILDS = {
         "Char pointer",
         "True",
         "5",
+        "1.5",  # A CLICK writes a real's text, past the end of the range.
         "'A'",
         "''",
         repr("\xe9"),
