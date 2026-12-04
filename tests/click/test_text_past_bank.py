@@ -16,12 +16,12 @@ from __future__ import annotations
 import warnings
 
 import pytest
-from laddercodec import Code
+from laddercodec import Code, Copy, FieldError
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import CLK_TEXT_PAST_BANK, CLK_TEXT_PAST_BLOCK, validate_click_program
-from pyrung.core import Block, Program, Real, TagType, rung, to_text
+from pyrung.core import Block, Program, Real, TagType, rung, to_binary, to_text
 from pyrung.core.program import copy
 
 _blocks = ClickBlocks()
@@ -196,6 +196,61 @@ def test_a_constant_counts_as_click_saves_it(store, refused):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             pyrung_to_ladder(prog, mapping)
+
+
+def _laddercodec_accepts(value, address):
+    try:
+        Copy(source=str(value), dest=f"TXT{address}", convert="to_binary")
+    except FieldError:
+        return False
+    return True
+
+
+# One positive and one negative constant of each length that a CLICK accepts.
+_BINARY_CONSTANTS = [
+    value for digits in range(1, 11) for value in (10 ** (digits - 1), -(10 ** (digits - 1)))
+]
+
+
+@pytest.mark.parametrize("value", [0, 14, 16, 255, 300, -32768, 2147483647, *_BINARY_CONSTANTS])
+def test_a_copy_binary_is_refused_where_laddercodec_refuses_it(value):
+    highest = 1001 - len(str(value))
+    for start in range(988, 1001):
+        prog, mapping, report = _report(
+            lambda level, start=start: copy(value, txt[start], convert=to_binary)
+        )
+        accepted = _laddercodec_accepts(value, start)
+        assert accepted is (start <= highest)
+        assert _found(report) == []
+        if accepted:
+            assert _refused(report) == []
+            bundle = pyrung_to_ladder(prog, mapping)
+            token = f"copy({value},TXT{start},convert=to_binary)"
+            assert any(token in cell for row in bundle.main_rows for cell in row)
+            continue
+        (finding,) = _refused(report)
+        assert finding.severity == "warning"
+        assert finding.suggestion == f"Start it at TXT{highest} or lower."
+        with pytest.raises(LadderExportError, match=Code.TEXT_PAST_BANK):
+            pyrung_to_ladder(prog, mapping)
+        with pytest.raises(LadderExportError, match=r"Copy Binary .* past TXT1000\. CLICK's Copy"):
+            pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+
+
+def test_a_copy_binary_of_a_register_into_txt1000_exports():
+    prog, mapping, report = _report(lambda level: copy(ds[1], txt[1000], convert=to_binary))
+    assert _refused(report) == []
+    pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+
+
+def test_a_copy_binary_past_txt1000_through_a_mapped_block_is_refused():
+    msg = Block("M", TagType.CHAR, 1, 4)
+    with Program(strict=False) as prog:
+        with rung():
+            copy(10, msg[4], convert=to_binary)
+    mapping = TagMap([msg.map_to(txt.select(997, 1000))], include_system=False)
+    with pytest.raises(LadderExportError, match="past TXT1000"):
+        pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
 
 
 def test_a_real_counts_as_click_saves_it():

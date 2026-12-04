@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 ConvertMode = Literal["value", "ascii", "text", "binary"]
@@ -29,9 +29,17 @@ class CopyConverter:
     written_termination_code: int | str | None = field(default=None, compare=False, repr=False)
 
     def __call__(self, **kwargs: object) -> CopyConverter:
-        """Allow ``to_binary()`` to work the same as ``to_binary``."""
+        """Allow ``to_binary()`` to work the same as ``to_binary``.
+
+        ``to_binary(hex=True)`` marks an integer constant that CLICK holds in hex, such as
+        ``1Eh``. It stores the same character as ``to_binary``.
+        """
         if not kwargs:
             return self
+        if self.mode == "binary" and set(kwargs) == {"hex"}:
+            return replace(self, hex=bool(kwargs["hex"]))
+        if self.mode == "binary":
+            raise TypeError("to_binary takes only hex=. Write to_binary or to_binary(hex=True).")
         raise TypeError(f"to_{self.mode} takes no arguments. Only to_text() takes options.")
 
 
@@ -156,6 +164,8 @@ Example::
 
     # DS1=123 → '{' (ASCII 123)
     copy(DS[1], Txt[1], convert=to_binary)
+    # A CLICK Copy Binary of the hex constant 1Eh
+    copy(0x1E, Txt[1], convert=to_binary(hex=True))
 """
 
 

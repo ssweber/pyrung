@@ -264,7 +264,7 @@ def _refuse_converter_into(
     if allowed is None or not isinstance(target_type, TagType) or target_type in allowed:
         _refuse_converter_from(convert, shown, source, authored_source, authored, target_type)
         if convert.hex:
-            _refuse_hex_source(source, authored_source)
+            _refuse_hex_source(convert, source, authored_source, authored, target_type)
         return
     names = [tag_type.name.capitalize() for tag_type in allowed]
     article = "an" if names[0][0] in "AEIOU" else "a"
@@ -317,18 +317,26 @@ def _refuse_converter_from(
     )
 
 
-def _refuse_hex_source(source: Value, authored_source: Any) -> None:
-    """Raise ``ValueError`` for a source that ``to_text(hex=True)`` cannot write.
+def _refuse_hex_source(
+    convert: CopyConverter, source: Value, authored_source: Any, authored: Any, target_type: Any
+) -> None:
+    """Raise ``ValueError`` for a Copy that ``hex=True`` cannot write.
 
-    ``hex=True`` writes the constant as a Word, which is 16 bits.  A register has no such
-    option, because its bank decides the text.
+    ``hex=True`` marks a CLICK hex constant into TXT, which is 16 bits.  A register has no
+    such option, because its bank decides the text.
     """
-    value = source.value if isinstance(source, ConstArg) else None
-    got = f"copy() got to_text(hex=True) with {describe(authored_source)} as the source."
-    if not isinstance(value, int) or isinstance(value, bool):
+    shown = f"to_{convert.mode}(hex=True)"
+    if target_type is not TagType.CHAR:
         raise ValueError(
-            f"{got} hex=True accepts only an integer constant, such as 0xF. Remove hex=True. "
-            "A Word tag is written in hex without it."
+            f"copy() got {shown} with {describe(authored)} as the target. hex=True stores "
+            "only into a Char tag. Remove hex=True."
+        )
+    value = source.value if isinstance(source, ConstArg) else None
+    got = f"copy() got {shown} with {describe(authored_source)} as the source."
+    if not isinstance(value, int) or isinstance(value, bool):
+        word = " A Word tag is written in hex without it." if convert.mode == "text" else ""
+        raise ValueError(
+            f"{got} hex=True accepts only an integer constant, such as 0xF. Remove hex=True.{word}"
         )
     if not 0 <= value <= 0xFFFF:
         raise ValueError(
@@ -873,6 +881,26 @@ class BlockCopyInstruction(OneShotMixin, Instruction):
         ctx.set_tags(updates)
 
 
+def _refuse_hex_fill(value: Any, dest_type: Any) -> None:
+    """Raise ``ValueError`` for a ``fill(..., hex=True)`` that CLICK has no Fill for.
+
+    CLICK's Fill into TXT takes a hex constant of one digit, such as ``Fh``.  It reads
+    ``Eh`` as the real 0.0.
+    """
+    got = f"fill() got hex=True with {describe(value)} as the value."
+    if dest_type is not TagType.CHAR:
+        raise ValueError(f"{got} hex=True fills only Char tags. Remove hex=True.")
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xF:
+        raise ValueError(
+            f"{got} hex=True accepts only one hex digit, an integer constant from 0 to 0xF. "
+            "To write more than one character, use copy()."
+        )
+    if value == 0xE:
+        raise ValueError(
+            f'{got} CLICK\'s Fill reads Eh as the real 0.0. Write fill("E", ...) to fill "E".'
+        )
+
+
 class FillInstruction(OneShotMixin, Instruction):
     """Fill instruction.
 
@@ -888,11 +916,15 @@ class FillInstruction(OneShotMixin, Instruction):
     Fill.  The builder stores True and False there as 1 and 0.  It refuses a Bool tag, a
     number register, an expression or a Real constant there.  Text of more than one
     character sets the out-of-range flag and writes nothing.
+
+    With ``hex=True``, the value is a CLICK hex constant of one digit, such as ``Fh``, and
+    each TXT gets that digit.  ``convert`` then holds ``to_text(hex=True)``.
     """
 
     _reads = ("value",)
     _writes = ("dest",)
     _call_operands = (("value", "value"), ("dest", "dest"))
+    _call_keywords = ("hex", "oneshot")
     _fault_writes = ("fault.address_error", "fault.out_of_range")
     _fault_follows = _fault_writes
     _conditions = ()
@@ -900,7 +932,7 @@ class FillInstruction(OneShotMixin, Instruction):
     _operands = {"value": VALUE}
     _operand_rules = (NumberInto(value="value", dest="dest"),)
 
-    def __init__(self, value: Any, dest: Any, *, oneshot: bool = False):
+    def __init__(self, value: Any, dest: Any, *, oneshot: bool = False, hex: bool = False):
         OneShotMixin.__init__(self, oneshot)
         if not _is_range(dest):
             raise TypeError(
@@ -913,6 +945,16 @@ class FillInstruction(OneShotMixin, Instruction):
         if _is_range(value):
             raise TypeError("fill() writes one value. Use blockcopy() to copy a range.")
         dest_type = _span_type(self.dest)
+        self.hex = bool(hex)
+        if self.hex:
+            # A hex digit such as 0xF writes one character, so the checks of a decimal
+            # number into TXT below do not apply.
+            from pyrung.core.copy_converters import to_text
+
+            _refuse_hex_fill(value, dest_type)
+            self.value = _one_value(VALUE.parse("fill()", "value", value))
+            self.convert = to_text(hex=True)
+            return
         if dest_type is TagType.CHAR and isinstance(value, bool):
             # The export writes True as 1, and a CLICK fills the digit "1".
             value = int(value)

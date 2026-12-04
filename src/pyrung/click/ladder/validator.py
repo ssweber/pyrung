@@ -229,8 +229,9 @@ class _RoundTripValidationMixin:
         """Fail loudly when emitted CSV rows lose rung semantics."""
         rows = [tuple(_HEADER), *rendered_rows]
         in_subroutine = subroutine_name is not None
+        # The export checks its own rows, so a raw() there is no news to the author.
         actual_rungs = _analyze_rungs(
-            _parse_rows(rows, typed_quotes=False), subroutine=in_subroutine
+            _parse_rows(rows, typed_quotes=False), subroutine=in_subroutine, warn_raw=False
         )
         # The importer rewrites a text that holds a quote before it analyzes the rows, so
         # the check analyzes the rewritten rows.
@@ -238,7 +239,7 @@ class _RoundTripValidationMixin:
         imported_rungs = (
             actual_rungs
             if imported == _parse_rows(rows, typed_quotes=False)
-            else _analyze_rungs(imported, subroutine=in_subroutine)
+            else _analyze_rungs(imported, subroutine=in_subroutine, warn_raw=False)
         )
         scope_path = f"subroutine[{subroutine_name}]" if scope == "subroutine" else "main"
 

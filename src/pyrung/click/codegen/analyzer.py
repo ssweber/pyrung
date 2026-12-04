@@ -27,6 +27,7 @@ Example rung grid (two parallel contacts A/B, then C in series):
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
@@ -75,20 +76,46 @@ def _warn_bypassed_contact(label: str) -> None:
     )
 
 
-def _warn_dropped_contact(label: str, row: int) -> None:
+_RAW_FIELD = re.compile(r",(6076|2223|1221)=([^,]*)")
+
+
+def _warn_raw(token: str, scope: str, rung_index: int) -> None:
+    """Warn when an imported rung holds a ``raw(...)`` instruction.
+
+    laddercodec keeps an instruction as ``raw(...)`` when pyrung has no form for it, and a
+    ``raw(...)`` does nothing when pyrung runs. The token names the instruction's class,
+    such as Copy or Email. A Fill with a termination code gets its own wording, because
+    pyrung runs a Fill with no code.
+    """
+    if not token.startswith("raw("):
+        return
+    class_name = re.split(r"[,)]", token[len("raw(") :], maxsplit=1)[0].strip()
+    place = f"{scope}, rung {rung_index + 1}"
+    # The decoded-fields form of a Copy shows its fields. The hex form shows none of them.
+    fields = dict(_RAW_FIELD.findall(token)) if class_name == "Copy" else {}
+    if fields.get("2223") == "2":
+        dest = fields.get("6076", "?")
+        if fields.get("1221") == "-1":
+            message = f"pyrung cannot run the Fill into {dest} with a termination code in {place}."
+        else:
+            message = f"pyrung cannot run the Fill into {dest} in {place}."
+    else:
+        message = f"pyrung cannot run the {class_name or 'instruction'} in {place}."
+    warnings.warn(f"{message} The simulation skips it.", stacklevel=3)
+
+
+def _warn_dropped_contact(label: str, row: int, place: str | None) -> None:
     """Warn when a source contact reaches no output and is omitted.
 
-    Unlike :func:`_warn_bypassed_contact` (a ``src == dst`` self-short), this
-    fires for a contact that is present in the source grid but connects to no
-    output — a dead-end edge pruned by the reachable-subgraph intersection in
-    :func:`_sp_reduce`. The detector only observes the drop; the cause is
-    either a malformed source ladder or a codec/wiring bug, so the message
-    names both and prescribes no fix.
+    *place* names the program and rung, such as ``main, rung 4``. *row* counts from 0, and
+    the message counts it from 1, as it does the rung. The cause is a malformed ladder or a
+    decoding bug, so the message names both and prescribes no fix.
     """
+    where = f"In {place}" if place else "In the imported rung"
     warnings.warn(
-        f"Contact {label!r} on row {row} of the imported rung connects to no output. The "
-        "generated code leaves it out. Either the ladder is malformed, or pyrung decoded "
-        "its wiring wrongly.",
+        f"{where}, contact {label!r} on row {row + 1} connects to no output. The generated "
+        "code leaves it out. Either the ladder is malformed, or pyrung decoded its wiring "
+        "wrongly.",
         stacklevel=2,
     )
 
@@ -771,6 +798,7 @@ def _analyze_rungs(
     source_name: str | None = None,
     file_name: str | None = None,
     subroutine: bool,
+    warn_raw: bool = True,
 ) -> list[_AnalyzedRung]:
     """Analyze topology of each rung.
 
@@ -779,7 +807,8 @@ def _analyze_rungs(
     When *source_name* is provided, analysis errors identify that source and
     the 1-indexed raw rung number. *file_name* names the CSV file in the errors about
     laddercodec's undecoded marker and an unpaired ``next()``. *subroutine* is True for
-    a subroutine's rungs, where a marker must say ``stop=return``.
+    a subroutine's rungs, where a marker must say ``stop=return``. With *warn_raw* False,
+    a ``raw(...)`` gets no warning. The export's own check passes False.
     """
     analyzed: list[_AnalyzedRung] = []
 
@@ -795,12 +824,21 @@ def _analyze_rungs(
     marker_at = 0
     lone_nexts: list[int] = []
 
+    # A warning names the scope as "main" or as 'subroutine "name"'.
+    if not subroutine:
+        scope = "main"
+    elif source_name:
+        scope = source_name[0].lower() + source_name[1:]
+    else:
+        scope = "a subroutine"
+
     def analyze_one(rung_index: int, *, role: RungRole = RungRole.NORMAL) -> _AnalyzedRung:
         try:
             return _analyze_single_rung(
                 raw_rungs[rung_index],
                 role=role,
                 validate=validate,
+                place=f"{scope}, rung {rung_index + 1}",
             )
         except ValueError as exc:
             if source_name is None:
@@ -812,6 +850,8 @@ def _analyze_rungs(
     for index, raw in enumerate(raw_rungs):
         for row in raw.rows:
             token = row[-1] if row else ""
+            if warn_raw:
+                _warn_raw(token, scope, index)
             if subroutine and token == "end()":
                 raise ValueError(
                     f"{where(index)}end() is in a subroutine. CLICK drops it there. "
@@ -1032,8 +1072,11 @@ def _analyze_single_rung(
     *,
     role: RungRole = RungRole.NORMAL,
     validate: bool = False,
+    place: str | None = None,
 ) -> _AnalyzedRung:
     """Analyze a single rung's topology via SP graph reduction.
+
+    *place* names the program and rung for a warning, such as ``main, rung 4``.
 
     Every content contact becomes an ``_Edge`` in :func:`_grid_to_graph`; a
     contact whose right side wires to nothing (e.g. a malformed OR-branch
@@ -1041,8 +1084,8 @@ def _analyze_single_rung(
     prunes via its reachable-subgraph intersection, so it silently vanishes
     from the generated logic. After building the trees we compare every
     content edge's Leaf position against the positions actually present in the
-    produced trees; any missing one is a dropped contact — always warned, and
-    raised as ``ValueError`` when *validate* is True.
+    produced trees; any missing one is a dropped contact. It raises ``ValueError`` when
+    *validate* is True, and warns otherwise.
     """
     # Strip trailing empty comment lines (Click IDE visual padding).
     cleaned = list(rung.comment_lines) if rung.comment_lines else []
@@ -1147,10 +1190,12 @@ def _analyze_single_rung(
         if isinstance(e.tree, Leaf) and (e.tree.row, e.tree.col) not in present
     ]
     if dropped:
-        for label, drow in dropped:
-            _warn_dropped_contact(label, drow)
+        if not validate:
+            # With validate, the ValueError below reports the same contacts.
+            for label, drow in dropped:
+                _warn_dropped_contact(label, drow, place)
         if validate:
-            detail = ", ".join(f"{label} (row {drow})" for label, drow in dropped)
+            detail = ", ".join(f"{label} (row {drow + 1})" for label, drow in dropped)
             raise ValueError(
                 f"The rung has contacts that connect to no output: {detail}. Either the "
                 "ladder is malformed, or pyrung decoded its wiring wrongly."

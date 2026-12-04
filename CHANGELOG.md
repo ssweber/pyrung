@@ -16,9 +16,18 @@
 ### What's new
 
 - `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does.
+- `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does.
+- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
+- The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
 
 ### Behaviour changes
 
+- pyrung now requires laddercodec 0.7.1 or later (it required 0.5.1).
+  If you pin laddercodec, pin 0.7.1 or later.
+- `pyrung_to_ladder()` now refuses `copy(10, txt[1000], convert=to_binary)`, even with `allow=` (0.21.1 exported it). CLICK counts one TXT for each digit of `10`, so the copy would end at TXT1001, and CLICK's Copy refuses it too.
+  Start the copy at a lower TXT, such as TXT999.
+- A CLICK Fill with a termination code now imports as `raw(...)`, with a warning (0.21.1 imported a Fill and lost the code). `raw(...)` does nothing when pyrung runs.
+  Replace it with a Fill that has no code.
 - Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any hex constant from `0h` to `FFFFh`.
   Import the program again.
 - Importing a Copy of a hex constant into `TXT` now raises `ValueError` if the constant is above `FFFFh`.
@@ -39,6 +48,9 @@
 - An `sc` or `sd` slot and its system tag are now one value, such as `sd[21]` and `system.rtc.month`. In 0.21.1, `blockcopy(sd.select(21, 26), ...)` and `sd[Ptr]` read 0.
 - You can now import a CLICK program that reads the clock both by address and as a range, and export it. 0.21.1 refused the export with `CLK_ADDRESS_IDENTITY_CONFLICT`.
 - `system.sys.scan_time_min_ms` now reads the shortest scan time in `CompiledPLC` (it read 0).
+- You can now export `fill("é", ...)` into TXT (0.21.1 refused it).
+- You can now import and run a CLICK Fill of `Fh` into TXT (the imported code raised `ValueError` in 0.21.1).
+- An imported CLICK Copy Binary of a constant into TXT, such as `16` or `1Eh`, now runs and exports unchanged (0.21.1 imported it as `raw(...)`, which did nothing when pyrung ran).
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 - You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).

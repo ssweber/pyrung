@@ -50,6 +50,7 @@ from pyrung.click.codegen.utils import (
     _CLICK_PI_RE,
     _EXPR_FUNC_IMPORT_NAMES,
     _check_to_text_source,
+    _hex_digit_fill,
     _hex_text_copy,
     _parse_af_args,
     _parse_operand_prefix,
@@ -1484,6 +1485,8 @@ def _render_af_token(
             rendered_parts.append(first_arg)
         else:
             rendered_parts.append(_sub_operand(arg, collection, nicknames, structured_map))
+    if func_name == "fill" and len(args) >= 2 and _hex_digit_fill(args[0], args[1]):
+        rendered_parts.append("hex=True")
     for key, value in kwargs:
         if key in _DROP_KWARGS:
             continue

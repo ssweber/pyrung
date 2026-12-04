@@ -620,11 +620,36 @@ class TestDroppedContactValidation:
         from pyrung.click.codegen.analyzer import _analyze_rungs
 
         rung = self._dropped_or_rung()
-        with pytest.raises(ValueError, match="X002"):
-            # warnings still fire before the raise; ignore them for this assertion
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
+        # The error reports the contact, so no warning comes before it.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match="X002"):
                 _analyze_rungs([rung], validate=True, subroutine=False)
+
+    @pytest.mark.parametrize(
+        ("subroutine", "source_name", "place"),
+        [
+            (False, None, "main, rung 2"),
+            (True, 'Subroutine "Worker"', 'subroutine "Worker", rung 2'),
+        ],
+    )
+    def test_dropped_contact_warning_names_program_and_rung(self, subroutine, source_name, place):
+        from pyrung.click.codegen.analyzer import _analyze_rungs
+        from pyrung.click.codegen.models import _RawRung
+
+        first = _RawRung(
+            comment_lines=[],
+            rows=[_make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="out(Y001)")],
+        )
+        with pytest.warns(UserWarning) as caught:
+            _analyze_rungs(
+                [first, self._dropped_or_rung()],
+                subroutine=subroutine,
+                source_name=source_name,
+            )
+        (message,) = [str(w.message) for w in caught]
+        assert message.startswith(f"In {place}, contact 'X002' on row 2 connects to no output.")
+        assert message.isascii()
 
     def test_wired_or_is_not_flagged(self):
         """A correctly tee-wired OR keeps both contacts and never warns/raises."""
@@ -722,7 +747,7 @@ class TestDroppedContactValidation:
 
         match = (
             r'^Subroutine "Worker", rung 2: The rung has contacts that connect to no '
-            r"output: X004 \(row 1\)\."
+            r"output: X004 \(row 2\)\."
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

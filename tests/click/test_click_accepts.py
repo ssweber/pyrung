@@ -23,7 +23,7 @@ from pyrung.click.validation import (
     CLK_COPY_WIDE_CONSTANT,
     validate_click_program,
 )
-from pyrung.core import Word, randint, to_ascii, to_text, to_value
+from pyrung.core import Word, randint, to_ascii, to_binary, to_text, to_value
 from pyrung.core.program import Program, blockcopy, copy, fill, math, out, rung
 from tests.click.helpers import exec_with_source, round_trip_logic
 
@@ -531,6 +531,7 @@ def test_a_copy_click_accepts_exports_and_imports(write, token):
     [
         (lambda: copy("a" * 10, txt[999]), "text-past-bank"),
         (lambda: copy(-5, txt[1000]), "text-past-bank"),
+        (lambda: copy(10, txt[1000], convert=to_binary), "text-past-bank"),
         (lambda: copy(70000, dh[1]), CLK_COPY_WIDE_CONSTANT),
         (lambda: fill(70000, dh.select(1, 1)), CLK_COPY_WIDE_CONSTANT),
         (lambda: math(dh[1] + 70000, dh[100]), Code.MATH_CONSTANT_OUT_OF_RANGE),
@@ -539,6 +540,7 @@ def test_a_copy_click_accepts_exports_and_imports(write, token):
     ids=[
         "text-past-bank",
         "number-past-bank",
+        "binary-past-bank",
         "copy-wide-constant",
         "fill-wide-constant",
         "math-wide-constant",

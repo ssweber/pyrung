@@ -199,15 +199,19 @@ def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) ->
         copy_refusals = None
     if copy_refusals:
         return copy_refusals
+    from pyrung.click.ladder.instructions import _hex_text_constant
+
+    fill_value = _hex_text_constant(instruction)
     try:
-        with exporter._hex_constants("word" if hex_dest(dest) else None):
-            value = render_arg(exporter, instruction.value, "value", instruction)
+        if fill_value is None:
+            with exporter._hex_constants("word" if hex_dest(dest) else None):
+                fill_value = render_arg(exporter, instruction.value, "value", instruction)
     except Unbuildable:
         if copy_refusals is None:
             raise
         return []
     refusals = refusals_of(
-        lambda: Fill(value=value, dest_start=dest, dest_end=dest, oneshot=oneshot)
+        lambda: Fill(value=fill_value, dest_start=dest, dest_end=dest, oneshot=oneshot)
     )
     # laddercodec refuses a Fill range of one address. The export writes a Copy in its
     # place, so CLICK never sees that range.
@@ -230,8 +234,12 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
         if tag is not None:
             return _single_register_fill_refusals(instruction, tag, exporter)
         dest_start, dest_end = split_range(render(instruction.dest, "dest"))
-        with exporter._hex_constants("word" if hex_dest(dest_start) else None):
-            value = render(instruction.value, "value")
+        hex_fill = _hex_text_constant(instruction)
+        if hex_fill is not None:
+            value = hex_fill
+        else:
+            with exporter._hex_constants("word" if hex_dest(dest_start) else None):
+                value = render(instruction.value, "value")
         return refusals_of(
             lambda: Fill(value=value, dest_start=dest_start, dest_end=dest_end, oneshot=oneshot)
         )

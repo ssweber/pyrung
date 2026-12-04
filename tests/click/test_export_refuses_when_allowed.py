@@ -12,7 +12,7 @@ import pytest
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import validate_click_program
-from pyrung.core import Block, Int, Program, TagType, rung
+from pyrung.core import Block, Int, Program, TagType, rung, to_binary
 from pyrung.core.expression import LiteralExpr
 from pyrung.core.program import blockcopy, copy, math, out
 
@@ -60,12 +60,20 @@ def _text_past_the_bank():
     return logic, TagMap()
 
 
+def _binary_past_the_bank():
+    with Program() as logic:
+        with rung():
+            copy(10, txt[1000], convert=to_binary)
+    return logic, TagMap()
+
+
 _FORMS = {
     "compare of two texts that reads two ways": _two_texts_read_two_ways,
     "block copy range with a gap": _copy_range_gap,
     "math range with a gap": _math_range_gap,
     "wide constant into a hex register": _wide_constant_into_a_hex_register,
     "copy text past TXT1000": _text_past_the_bank,
+    "copy binary past TXT1000": _binary_past_the_bank,
 }
 
 

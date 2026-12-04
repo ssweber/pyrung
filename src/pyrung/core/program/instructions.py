@@ -277,7 +277,7 @@ def blockcopy(
     )
 
 
-def fill(value: Any, dest: Any, *, oneshot: bool = False) -> None:
+def fill(value: Any, dest: Any, *, oneshot: bool = False, hex: bool = False) -> None:
     """Fill instruction.
 
     Writes a constant value to every element in a BlockRange.
@@ -285,13 +285,16 @@ def fill(value: Any, dest: Any, *, oneshot: bool = False) -> None:
     Example:
         with rung(ClearEnable):
             fill(0, DS.select(1, 100))
+        fill(0xF, Txt.select(1, 4), hex=True)   # "F" in each, as CLICK's fill(Fh, ...)
 
     Args:
         value: Value to write (literal, Tag, or Expression).
         dest: Dest BlockRange or IndirectBlockRange from .select().
         oneshot: If True, execute only once per rung activation.
+        hex: If True, the value is one hex digit (0 to 0xF, but not 0xE), and each
+            Char gets that digit.
     """
-    _add_instruction("fill", FillInstruction, value, dest, oneshot=oneshot)
+    _add_instruction("fill", FillInstruction, value, dest, oneshot=oneshot, hex=hex)
 
 
 def pack_bits(bit_block: Any, dest: Any, *, oneshot: bool = False) -> None:
