@@ -210,7 +210,14 @@ class TestProjectBasic:
             "If a save regenerates `src/plc/` after `rung apply` but before the engineer pastes"
             in normalized_guidance
         )
-        assert "1. Run `clicknick-cli restore`. 2. Rerun `rung apply`." in normalized_guidance
+        assert "1. Run `clicknick-cli restore`. 2. Run `clicknick-cli rung diff`" in (
+            normalized_guidance
+        )
+        assert "3. Rerun `rung apply`." in normalized_guidance
+        assert "Run `clicknick-cli rung verify`. Do not use `rung diff`" in normalized_guidance
+        assert "usually Copy, paste in CLICK, then Next." in normalized_guidance
+        assert "It opens no window and stages nothing" in normalized_guidance
+        assert "is one step. The engineer selects all the rungs" in normalized_guidance
         assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
         assert "clicknick-cli rung preview" not in guidance
         assert "clicknick-cli rung apply main --select r3" in guidance
@@ -239,7 +246,7 @@ class TestProjectBasic:
         assert "ends the pyrung live session" in normalized_guidance
         assert "Tools → Console" not in guidance
         assert "does not end `clicknick-cli`" in normalized_guidance
-        assert "No active ClickNick session found" in guidance
+        assert "Found no running ClickNick. Start ClickNick and try again." in guidance
         assert "verify that ClickNick is open and connected" in normalized_guidance
         assert "uv run pyrung live" in guidance
         assert "clicknick-cli check" in guidance
@@ -262,6 +269,9 @@ class TestProjectBasic:
         assert "`backup/src/plc/` holds the newest backup" in normalized_readme
         assert "5 backups are kept in all (the newest and up to 4 older)" in normalized_readme
         assert "`rung apply` does not touch the backups" in normalized_readme
+        assert "**Ladder > Compare with > Folder...**" in normalized_readme
+        assert "deletes `csv_output/`" in normalized_readme
+        assert "Guided Paste" not in readme + guidance
         assert "`clicknick-cli restore list`" in readme
         assert "`clicknick-cli restore <time>`" in readme
         assert "recovery snapshot" not in normalized_readme
@@ -302,8 +312,13 @@ class TestProjectBasic:
             workspace_kind="persistent",
         )
 
+        steps = " ".join(persistent["AGENTS.pyrung.md"].split())
+        assert "2. Run `clicknick-cli rung diff`, and read the list" in steps
+        assert "3. Rerun `rung apply`. A ClickNick restart" in steps
+
         for path in ("README.pyrung.md", "AGENTS.pyrung.md"):
             persistent_text = persistent[path]
+            assert "Guided Paste" not in persistent_text
             normalized = " ".join(persistent_text.split())
             assert "does not delete" in normalized
             assert "configured active workspace" in normalized
