@@ -24,23 +24,69 @@ class CopyConverter:
     suppress_zero: bool = True
     exponential: bool = False
     termination_code: int | None = None
-    hex: bool = False
+    # False, True, or the number of hex digits that the export writes (4 writes 000Fh).
+    hex: bool | int = False
     # The termination code as the author wrote it, such as "$0D", so a finding can quote it.
     written_termination_code: int | str | None = field(default=None, compare=False, repr=False)
+    # Python treats True as equal to 1, so without this field hex=True would equal hex=1.
+    # The two can export different digits. to_text exports 0xE as 0Eh with True, and as Eh
+    # with 1.
+    _hex_is_count: bool = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_hex_is_count", not isinstance(self.hex, bool))
 
     def __call__(self, **kwargs: object) -> CopyConverter:
         """Allow ``to_binary()`` to work the same as ``to_binary``.
 
         ``to_binary(hex=True)`` marks an integer constant that CLICK holds in hex, such as
-        ``1Eh``. It stores the same character as ``to_binary``.
+        ``1Eh``. It stores the same character as ``to_binary``. ``to_binary(hex=4)`` also
+        sets how many digits the export writes, such as ``000Fh``.
+        ``to_binary(termination_code="$0D")`` writes the code into the next TXT.
         """
         if not kwargs:
             return self
-        if self.mode == "binary" and set(kwargs) == {"hex"}:
-            return replace(self, hex=bool(kwargs["hex"]))
+        if self.mode == "binary" and set(kwargs) <= {"hex", "termination_code"}:
+            converter = self
+            if "hex" in kwargs:
+                converter = replace(converter, hex=_hex_option(kwargs["hex"], "to_binary()"))
+            if "termination_code" in kwargs:
+                code = kwargs["termination_code"]
+                if code is not None and not isinstance(code, (int, str)):
+                    raise TypeError("termination_code must be int, str, or None")
+                converter = replace(
+                    converter,
+                    termination_code=_normalize_termination_code(code),
+                    written_termination_code=code,
+                )
+            return converter
         if self.mode == "binary":
-            raise TypeError("to_binary takes only hex=. Write to_binary or to_binary(hex=True).")
+            raise TypeError(
+                "to_binary takes only hex= and termination_code=. Write to_binary, "
+                'to_binary(hex=True) or to_binary(termination_code="$0D").'
+            )
         raise TypeError(f"to_{self.mode} takes no arguments. Only to_text() takes options.")
+
+
+def _hex_option(value: object, caller: str) -> bool | int:
+    """Return the ``hex=`` value that *caller* stores: True, False or a digit count.
+
+    A count is an int of 1 or more. True and False are not counts, although Python
+    treats True as 1.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value < 1:
+            raise ValueError(
+                f"{caller} got hex={value}. hex= takes True, or the number of hex digits to "
+                "write, from 1 up. Write hex=True for the fewest digits."
+            )
+        return value
+    raise TypeError(
+        f"{caller} got hex={value!r}. hex= takes True, or the number of hex digits to write, "
+        "such as hex=4 for 000Fh."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +130,7 @@ def to_text(
     suppress_zero: bool = True,
     exponential: bool = False,
     termination_code: int | str | None = None,
-    hex: bool = False,
+    hex: bool | int = False,
 ) -> CopyConverter:
     """Numeric → Text conversion.
 
@@ -106,7 +152,9 @@ def to_text(
         hex: When True, an integer constant is written in hex, as a
             Word is. Corresponds to a hex constant in the CLICK Copy
             dialog, such as ``Fh``. Only an integer constant from 0 to
-            0xFFFF takes it.
+            0xFFFF takes it. A number such as 4 also sets how many
+            digits the CLICK export writes (``000Fh``). It does not
+            change the text that the Copy writes.
 
     Examples::
 
@@ -116,18 +164,20 @@ def to_text(
         copy(DS[1], Txt[1], convert=to_text(termination_code=0))
         copy(DS[1], Txt[1], convert=to_text(termination_code="$0D"))
         copy(0xAB, Txt[1], convert=to_text(hex=True))
+        copy(0xF, Txt[1], convert=to_text(hex=4))   # exports as 000Fh
     """
+    hex = _hex_option(hex, "to_text()")
     if hex and exponential:
         raise ValueError(
-            "to_text() got hex=True and exponential=True. hex=True writes an integer constant, "
-            "and exponential=True writes a Real. Remove one of them."
+            f"to_text() got hex={hex} and exponential=True. hex={hex} writes an integer "
+            "constant, and exponential=True writes a Real. Remove one of them."
         )
     return CopyConverter(
         mode="text",
         suppress_zero=bool(suppress_zero),
         exponential=bool(exponential),
         termination_code=_normalize_termination_code(termination_code),
-        hex=bool(hex),
+        hex=hex,
         written_termination_code=termination_code,
     )
 
@@ -166,6 +216,10 @@ Example::
     copy(DS[1], Txt[1], convert=to_binary)
     # A CLICK Copy Binary of the hex constant 1Eh
     copy(0x1E, Txt[1], convert=to_binary(hex=True))
+    # A CLICK Copy Binary of 001Eh. The export writes 3 digits.
+    copy(0x1E, Txt[1], convert=to_binary(hex=3))
+    # DS1=123 -> '{' in Txt1 and CR in Txt2 (Termination Code $0D)
+    copy(DS[1], Txt[1], convert=to_binary(termination_code="$0D"))
 """
 
 

@@ -191,7 +191,7 @@ def test_the_export_round_trips(value, options, token):
     [
         (
             "copy(000Fh,TXT1,convert=to_text(suppress_zero=0,termination_code=none))",
-            "to_text(suppress_zero=False, hex=True)",
+            "to_text(suppress_zero=False, hex=4)",
         ),
         ("copy(Fh,TXT1,convert=to_text())", "to_text(hex=True)"),
         (
@@ -220,7 +220,7 @@ def test_the_import_keeps_the_hex_text(token, generated):
     ],
 )
 def test_the_import_leaves_other_copies_alone(token):
-    assert "hex=True" not in _import(token)
+    assert "hex=" not in _import(token)
 
 
 @pytest.mark.parametrize("constant", ["Eh", "eh", "0Eh", "1E5h", "AEh", "CAFEh"])
@@ -231,15 +231,20 @@ def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
     )
     value = int(constant[:-1], 16)
     assert [int(v, 16) for v in re.findall(r"copy\((0x[0-9A-Fa-f]+), ", code)] == [value]
-    assert "convert=to_text(suppress_zero=True, hex=True))" in code
+    # hex=True exports 0xE as 0Eh, so a CLICK Eh gets hex=1 to export as Eh again.
+    keyword = "hex=1" if value == 0xE and len(constant) == 2 else "hex=True"
+    assert f"convert=to_text(suppress_zero=True, {keyword}))" in code
     exec(code, {})
 
 
 @pytest.mark.parametrize("target", ["TXT1", "TXT[DS1]"])
-@pytest.mark.parametrize("constant", ["Fh", "000Fh", "Eh", "FFFFh"])
-def test_the_import_reads_a_bare_copy_as_suppress_zero(constant, target):
+@pytest.mark.parametrize(
+    ("constant", "keyword"),
+    [("Fh", "hex=True"), ("000Fh", "hex=4"), ("Eh", "hex=1"), ("FFFFh", "hex=True")],
+)
+def test_the_import_reads_a_bare_copy_as_suppress_zero(constant, keyword, target):
     code = _import(f"copy({constant},{target},oneshot=1)")
-    assert "oneshot=True, convert=to_text(hex=True))" in code
+    assert f"oneshot=True, convert=to_text({keyword}))" in code
     exec(code, {})
 
 

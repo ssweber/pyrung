@@ -202,6 +202,9 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
         return _Written(len(constant), True) if isinstance(constant, str) and is_text else None
     if converter.mode in {"value", "ascii"}:
         return _Written(len(constant), True) if isinstance(constant, str) else None
+    if converter.mode == "binary":
+        # A termination code goes into the TXT after the byte.
+        return None if converter.termination_code is None else _Written(2, True)
     if converter.mode != "text":
         return None
     tail = 0 if converter.termination_code is None else 1
@@ -213,7 +216,7 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
                 source_tag=None,
                 suppress_zero=converter.suppress_zero,
                 exponential=converter.exponential,
-                as_word=converter.hex,
+                as_word=bool(converter.hex),
             )
         except (TypeError, ValueError, OverflowError):
             return None
@@ -227,11 +230,11 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
     return None if fixed is None else _Written(fixed[0] + tail, fixed[1])
 
 
-def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
+def _saved_constant_length(value: Any, *, as_hex: bool | int = False) -> int | None:
     """Return how many characters CLICK saves for a Copy's constant, without outer quotes.
 
-    With *as_hex* True, *value* is a hex constant, and its ``h`` counts (Fh into TXT1 ends
-    at TXT2).
+    If *as_hex* is True or a digit count, *value* is a hex constant in the export's
+    spelling, and its ``h`` counts (Fh into TXT1 ends at TXT2, 000Fh at TXT5).
 
     CLICK sets a text Copy's end address from this length, not from the text it writes
     (1.5 into TXT1 ends at TXT3). Text and a whole number count in the export's spelling,
@@ -253,7 +256,7 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     if isinstance(value, bool):
         return 1
     if isinstance(value, int):
-        return len(hex_text_spelling(value) if as_hex else str(value))
+        return len(hex_text_spelling(value, as_hex) if as_hex else str(value))
     if isinstance(value, float):
         text = click_real_literal(value)
         if text is None:
@@ -269,8 +272,8 @@ def _binary_copy_past_txt(constant: str, address: int) -> bool:
     """Return whether CLICK counts a Copy Binary of *constant* into TXT *address* past TXT1000.
 
     *constant* is the text the export writes, such as ``65`` or ``1Eh``. A Copy Binary
-    writes one TXT, but CLICK counts one TXT for each character of the constant. laddercodec
-    has that count, so this function asks laddercodec.
+    writes one TXT, or two with a termination code. CLICK counts one TXT for each character
+    of the constant. laddercodec has that count, so this function asks laddercodec.
     """
     refusals = refusals_of(lambda: Copy(source=constant, dest=f"TXT{address}", convert="to_binary"))
     return any(refusal.code == Code.TEXT_PAST_BANK for refusal in refusals)
@@ -318,8 +321,9 @@ def constant_text_past_bank_advice(instruction: Any, resolver: _ResolutionCache)
     """Return the advice for a Copy's constant that runs past TXT1000.
 
     For text, the advice names the highest TXT that keeps every character that CLICK saves
-    and every character that the Copy writes. For a Copy Binary, which writes one
-    character, it names the highest TXT that CLICK accepts.
+    and every character that the Copy writes. A Copy Binary is handled the same way. With
+    no termination code it writes one character, so the advice names the highest TXT that
+    CLICK accepts.
     """
     if type(instruction).__name__ != "CopyInstruction":
         return None

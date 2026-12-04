@@ -252,7 +252,9 @@ def _classify_value(
         if obj.mode == "text":
             metadata["suppress_zero"] = bool(obj.suppress_zero)
             metadata["exponential"] = bool(obj.exponential)
-            metadata["hex"] = bool(obj.hex)
+            metadata["hex"] = obj.hex
+            metadata["has_termination_code"] = obj.termination_code is not None
+        elif obj.mode == "binary":
             metadata["has_termination_code"] = obj.termination_code is not None
         return (
             "copy_converter",

@@ -15,9 +15,9 @@
 
 ### What's new
 
-- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does.
+- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does. `hex=4` exports it with 4 digits, as `000Fh`. The import uses the count to keep a constant's leading zeros.
 - `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does.
-- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
+- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`. `to_binary(hex=3)` exports `01Eh`.
 - `fill(1.5, txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
 - `ladder_to_pyrung_project(additional_guide=...)` adds your tool's own guidance to the end of the generated `AGENTS.pyrung.md`.
@@ -53,6 +53,7 @@
 - You can now export `fill("é", ...)` into TXT (0.21.1 refused it).
 - You can now import and run a CLICK Fill of `Fh` into TXT (the imported code raised `ValueError` in 0.21.1).
 - An imported CLICK Copy Binary of a constant into TXT, such as `16` or `1Eh`, now runs and exports unchanged (0.21.1 imported it as `raw(...)`, which did nothing when pyrung ran).
+- You can now import a CLICK Copy Binary with a termination code (0.21.1 raised `ValueError`). It imports as `to_binary(termination_code="$0D")`. That writes the byte, then the code into the next TXT. A CLICK does the same.
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 - You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).

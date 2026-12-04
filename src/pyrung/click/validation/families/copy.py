@@ -171,8 +171,8 @@ def _copy_kwargs(instruction: Any, source: Any) -> dict[str, Any]:
         else:
             kwargs["suppress_zero"] = bool(converter.suppress_zero)
         kwargs["exponential"] = bool(converter.exponential)
-        if converter.termination_code is not None:
-            kwargs["termination_code"] = f"${converter.termination_code:02X}"
+    if converter.mode in {"text", "binary"} and converter.termination_code is not None:
+        kwargs["termination_code"] = f"${converter.termination_code:02X}"
     return kwargs
 
 

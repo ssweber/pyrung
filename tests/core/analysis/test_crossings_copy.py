@@ -321,6 +321,19 @@ def test_to_binary_high_byte_target_inverts_to_code() -> None:
     assert _only(r) == (Eq("Byte", frozenset({200})),)
 
 
+def test_to_binary_termination_code_fixes_the_next_txt() -> None:
+    """With a termination code, the TXT after the start holds only the code, whatever the source."""
+    txt = Block("Txt", TagType.CHAR, 1, 5)
+    src = Int("Wide")
+    for source in (src, 65):
+        instr = CopyInstruction(source, txt[1], convert=to_binary(termination_code="$0D"))
+        ctx = _ctx(src, txt[1], txt[2])
+        hit = _COPY.reverse(instr, None, eq_target("Txt2", "\r"), ctx)
+        assert hit.exact is True and hit.branches == ((),)
+        miss = _COPY.reverse(instr, None, eq_target("Txt2", "A"), ctx)
+        assert _only(miss) == (Eq("Txt2", frozenset()),)
+
+
 def test_to_value_and_to_text_fall_through() -> None:
     src, dest = Char("C"), Int("Code")
     assert (

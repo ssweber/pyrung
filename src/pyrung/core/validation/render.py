@@ -291,20 +291,22 @@ ArgumentText = str | Sequence[str]
 
 def _converter_text(converter: Any) -> str:
     """Render a ``convert=`` value as source, such as ``to_value`` or ``to_text(exponential=True)``."""
-    if converter.mode != "text":
-        return f"to_{converter.mode}(hex=True)" if converter.hex else f"to_{converter.mode}"
+    if converter.mode not in {"text", "binary"}:
+        return f"to_{converter.mode}"
     options = []
-    if not converter.suppress_zero:
+    if converter.mode == "text" and not converter.suppress_zero:
         options.append("suppress_zero=False")
     if converter.exponential:
         options.append("exponential=True")
     if converter.hex:
-        options.append("hex=True")
+        options.append(f"hex={converter.hex}")
     if converter.termination_code is not None:
         written = converter.written_termination_code
         code = converter.termination_code if written is None else written
         options.append(f"termination_code={code!r}")
-    return f"to_text({', '.join(options)})"
+    if converter.mode == "binary" and not options:
+        return "to_binary"
+    return f"to_{converter.mode}({', '.join(options)})"
 
 
 # The instructions that render with every operand, and not as ``verb(target_name)``, besides
@@ -343,9 +345,11 @@ def _operand_text(instr: Any, name: str, attribute: str | tuple[str, ...]) -> Ar
         value = getattr(instr, f"authored_{attribute}", getattr(instr, attribute))
         hex_constant = getattr(getattr(instr, "convert", None), "hex", False)
         if attribute in ("source", "value") and hex_constant:
-            # hex=True accepts only an integer constant. A fill(..., hex=True) holds a
-            # converter with hex=True too.
-            return f"0x{operand_object(value):X}"
+            # hex= accepts only an integer constant. A fill(..., hex=True) holds a
+            # converter with the same hex= too. A digit count pads the constant, as the
+            # import writes it (0x000F).
+            digits = 0 if hex_constant is True else hex_constant
+            return f"0x{operand_object(value):0{digits}X}"
         return operand_name(value)
     compose = getattr(instr, "_call_argument", None)
     if compose is not None:

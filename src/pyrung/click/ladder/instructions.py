@@ -60,28 +60,32 @@ def _exported_converter(instruction: Any) -> CopyConverter | None:
 
 
 def _hex_text_constant(instruction: Any) -> str | None:
-    """Return the CLICK hex constant of an instruction with ``hex=True``, such as ``Fh``.
+    """Return the CLICK hex constant of an instruction with ``hex=``, such as ``Fh``.
 
-    The instruction is a Copy with ``to_text(hex=True)`` or ``to_binary(hex=True)``, or a
-    ``fill(..., hex=True)``. Return ``None`` for any other instruction.
+    The instruction is a Copy with ``to_text(hex=...)`` or ``to_binary(hex=...)``, or a
+    ``fill(..., hex=...)``. Return ``None`` for any other instruction.
     """
     converter = getattr(instruction, "convert", None)
     source = getattr(instruction, "source", None) or getattr(instruction, "value", None)
     if converter is None or not converter.hex or not isinstance(source, ConstArg):
         return None
-    if converter.mode == "binary":
-        # laddercodec accepts Eh and 1Eh in a Copy Binary. The plain spelling keeps an
-        # imported 1Eh as 1Eh.
-        return f"{source.value:X}h"
-    return hex_text_spelling(source.value)
+    return hex_text_spelling(source.value, converter.hex, binary=converter.mode == "binary")
 
 
-def hex_text_spelling(value: int) -> str:
-    """Return the hex constant that the export writes for *value* in a Copy into TXT.
+def hex_text_spelling(value: int, hex: bool | int = True, *, binary: bool = False) -> str:
+    """Return the hex constant that the export writes for *value* in a Copy or Fill into TXT.
 
-    CLICK's Copy can read Eh and 1Eh as reals, so 0xE and 0x1E get a leading zero.
+    *hex* is the instruction's ``hex=``. A count gives exactly that many digits, so an
+    imported ``000Fh`` exports as ``000Fh``. With True, the export writes the fewest digits,
+    with one exception. A Copy as text writes 0xE and 0x1E with a leading zero, because
+    CLICK's Copy can read ``Eh`` and ``1Eh`` as reals. A Copy Binary (*binary* True) writes
+    them as ``Eh`` and ``1Eh``, which laddercodec accepts there.
     """
-    return f"0{value:X}h" if value in (0xE, 0x1E) else f"{value:X}h"
+    if not isinstance(hex, bool):
+        return f"{value:0{hex}X}h"
+    if not binary and value in (0xE, 0x1E):
+        return f"0{value:X}h"
+    return f"{value:X}h"
 
 
 # ---- Instruction token mixin ----

@@ -694,6 +694,8 @@ class _TranslatorMixin:
                 if converter.termination_code is None
                 else f"${converter.termination_code:02X}",
             )
+        if converter.mode == "binary" and converter.termination_code is not None:
+            return self._fn("to_binary", termination_code=f"${converter.termination_code:02X}")
         return f"to_{converter.mode}"
 
     def _render_zero_minus(self, negation: UnaryExpr, *, path: str, source: Any) -> str:

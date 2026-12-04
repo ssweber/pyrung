@@ -277,7 +277,7 @@ def blockcopy(
     )
 
 
-def fill(value: Any, dest: Any, *, oneshot: bool = False, hex: bool = False) -> None:
+def fill(value: Any, dest: Any, *, oneshot: bool = False, hex: bool | int = False) -> None:
     """Fill instruction.
 
     Writes a constant value to every element in a BlockRange.
@@ -292,7 +292,8 @@ def fill(value: Any, dest: Any, *, oneshot: bool = False, hex: bool = False) -> 
         dest: Dest BlockRange or IndirectBlockRange from .select().
         oneshot: If True, execute only once per rung activation.
         hex: If True, the value is one hex digit (0 to 0xF, but not 0xE), and each
-            Char gets that digit.
+            Char gets that digit. ``hex=1`` does the same. A larger count is refused,
+            because CLICK's Fill takes one digit.
     """
     _add_instruction("fill", FillInstruction, value, dest, oneshot=oneshot, hex=hex)
 
