@@ -910,7 +910,7 @@ the program and writes CLICK ladder CSV files to `csv_output/`. The engineer
 decides what goes into CLICK and when to save.
 """
         start_session = (
-            " Ask the engineer before you start a session. In VS Code, **Debug PLC Logic**"
+            "\n\nAsk the engineer before you start a session. In VS Code, **Debug PLC Logic**"
             "\n(F5) starts one on `run.py`."
         )
 

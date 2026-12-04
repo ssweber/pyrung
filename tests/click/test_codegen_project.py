@@ -459,7 +459,7 @@ class TestGuidanceLineRefresh:
             "\n"
             "## My notes\r\n"
             "Line without a newline at the end"
-        ).encode("utf-8")
+        ).encode()
         (out_dir / "AGENTS.md").write_bytes(before)
 
         files = ladder_to_pyrung_project(
@@ -467,9 +467,7 @@ class TestGuidanceLineRefresh:
         )
 
         after = (out_dir / "AGENTS.md").read_bytes()
-        [new_line] = [
-            line for line in files["AGENTS.md"].splitlines() if "pyrung:guidance" in line
-        ]
+        [new_line] = [line for line in files["AGENTS.md"].splitlines() if "pyrung:guidance" in line]
         expected = before.replace(
             b"<!-- pyrung:guidance --> Read @AGENTS.pyrung.md first. Old text.",
             new_line.encode("utf-8"),
@@ -487,9 +485,7 @@ class TestGuidanceLineRefresh:
 
         files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir)
 
-        [new_line] = [
-            line for line in files["README.md"].splitlines() if "pyrung:guidance" in line
-        ]
+        [new_line] = [line for line in files["README.md"].splitlines() if "pyrung:guidance" in line]
         assert (out_dir / "README.md").read_bytes() == (
             b"# Title\n> Note: " + new_line.encode("utf-8") + b"\nmine\n"
         )
