@@ -20,6 +20,7 @@ from pyrung.click import (
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 from pyrung.core import (
+    PLC,
     Block,
     Bool,
     Counter,
@@ -324,6 +325,95 @@ class TestProjectBasic:
         assert (out_dir / "AGENTS.md").read_text(encoding="utf-8") == "# My notes\n"
         for name in ("AGENTS.pyrung.md", "click-cheatsheet.md"):
             assert (out_dir / name).read_text(encoding="utf-8") == files[name]
+
+    def test_guide_test_examples_pass_on_a_generated_project(self, tmp_path: Path):
+        """The guide's example tests pass on a project whose tags carry the Example names."""
+        ExampleInput = Bool("ExampleInput")
+        ExampleOutput = Bool("ExampleOutput")
+
+        with Program() as logic:
+            with rung(ExampleInput):
+                out(ExampleOutput)
+            with rung(ExampleInput):
+                on_delay(Timer[1], preset=5000, unit="Tms")
+
+        mapping = TagMap(
+            {
+                ExampleInput: x[1],
+                ExampleOutput: y[1],
+                Timer[1].Done: t[1],
+                Timer[1].Acc: td[1],
+            },
+            include_system=False,
+        )
+        nicknames = {
+            "X001": "ExampleInput",
+            "Y001": "ExampleOutput",
+            "T1": "ExampleTimer",
+            "TD1": "ExampleTimer_Acc",
+        }
+        files = _project_from_program(logic, mapping, tmp_path, nicknames=nicknames)
+        guidance = files["AGENTS.pyrung.md"]
+        normalized = " ".join(guidance.split())
+
+        start = guidance.index("### Write a test")
+        assert start < guidance.index("### Start from a PLC data file")
+        assert "The `plc` fixture in `tests/conftest.py`" in normalized
+        assert "because the fixture sets `dt=0.1`" in normalized
+        assert "def plc(pyrung_coverage):" in files["tests/conftest.py"]
+        assert "PLC(logic, dt=0.1)" in files["tests/conftest.py"]
+        assert "You can write and run these tests without the engineer." in normalized
+        assert "[testing guide](https://pyrung.com/pyrung/guides/testing/)" in normalized
+
+        # Run every indented example in the two test sections as one test module.
+        section = guidance[start : guidance.index("### Keep state labels in tags.py")]
+        examples: list[list[str]] = []
+        block: list[str] | None = None
+        for line in section.splitlines():
+            if line.startswith("    ") or (block is not None and line == ""):
+                if block is None:
+                    block = []
+                    examples.append(block)
+                block.append(line[4:])
+            else:
+                block = None
+        assert len(examples) == 3
+        source = "\n\n".join("\n".join(b) for b in examples)
+        assert "print(plc.why(ExampleOutput))" in guidance
+
+        project_dir = tmp_path / "project"
+        for rel_path, content in files.items():
+            fpath = project_dir / rel_path
+            fpath.parent.mkdir(parents=True, exist_ok=True)
+            fpath.write_text(content, encoding="utf-8")
+        data_dir = project_dir / "tests" / "data"
+        data_dir.mkdir()
+        (data_dir / "machinedata.csv").write_text(
+            "<DS=START>\nAddress,1,2,\nDS1,5,6,\n<DS=END>\n", encoding="utf-8"
+        )
+
+        old_path = sys.path[:]
+        sys.path.insert(0, str(project_dir / "src"))
+        try:
+            test_file = project_dir / "tests" / "test_guide.py"
+            namespace: dict = {"__file__": str(test_file), "__name__": "test_guide"}
+            exec(compile(source, str(test_file), "exec"), namespace)
+            plc_logic = importlib.import_module("plc.main").logic
+
+            fixture_tests = (
+                namespace["test_input_drives_output"],
+                namespace["test_timer_done_after_5_seconds"],
+            )
+            for test in fixture_tests:
+                plc = PLC(plc_logic, dt=0.1)
+                test(plc)
+            namespace["test_from_machine_data"]()
+            # The timer test leaves ExampleInput on, so the output is on too.
+            assert "ExampleOutput = True" in str(plc.why(namespace["ExampleOutput"]))
+        finally:
+            sys.path[:] = old_path
+            for key in [k for k in sys.modules if k == "plc" or k.startswith("plc.")]:
+                sys.modules.pop(key, None)
 
 
 def _guide_csv_dir(tmp_path: Path) -> Path:

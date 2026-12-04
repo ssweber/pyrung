@@ -1021,6 +1021,50 @@ Run `uv run pytest`. The smoke test checks that the program loads and runs one
 scan. Add a test in `tests/` for each behavior that you change. Interlocks,
 state changes, alarms and failure cases need tests most.
 
+### Write a test
+
+In the examples, a name that starts with `Example` stands for a tag. Use a real
+name from `src/plc/tags.py` instead.
+
+    from plc.tags import ExampleInput, ExampleOutput, ExampleTimer
+
+    def test_input_drives_output(plc):
+        with plc:
+            ExampleInput.value = True
+            plc.step()
+            assert ExampleOutput.value is True
+
+            ExampleInput.value = False
+            plc.step()
+            assert ExampleOutput.value is False
+
+The `plc` fixture in `tests/conftest.py` gives each test a new PLC. Inside
+`with plc:`, `.value` reads and writes tags in that PLC. `plc.step()` runs one
+scan.
+
+Each scan adds 0.1 s to the PLC's clock, because the fixture sets `dt=0.1`.
+The clock does not follow real time. `plc.run(cycles=50)` runs 50 scans in one
+call. This test checks a timer with a 5 s preset:
+
+    def test_timer_done_after_5_seconds(plc):
+        with plc:
+            ExampleInput.value = True
+            plc.run(cycles=49)  # 4.9 s
+            assert ExampleTimer.Done.value is False
+
+            plc.step()  # 5.0 s
+            assert ExampleTimer.Done.value is True
+
+You can write and run these tests without the engineer. You need a debug
+session only to look at a running program together.
+
+When a test fails, `print(plc.why(ExampleOutput))` prints how the tag got its
+value. It is the same text as the `why` command in "Inspect a running program".
+
+When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
+that no test fired. The [testing guide](https://pyrung.com/pyrung/guides/testing/)
+shows more, such as forces and `run_until`.
+
 ### Start from a PLC data file
 
 A PLC data file holds the values in the PLC's memory. The engineer saves one in
@@ -1036,14 +1080,20 @@ PLC data file. Copy it into `tests/data/`.
 
     from pyrung import PLC
     from plc.main import logic
-    from plc.tags import blocks, mapping
+    from plc.tags import ExampleInput, ExampleOutput, blocks, mapping
 
     DATA = Path(__file__).parent / "data"
 
-    state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
-    plc = PLC(logic, dt=0.1, initial_state=state)
+    def test_from_machine_data():
+        state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
+        with PLC(logic, dt=0.1, initial_state=state) as plc:
+            ExampleInput.value = True
+            plc.step()
+            assert ExampleOutput.value is True
 
-Don't type setpoints into the test by hand. A value that you miss stays at 0.
+This test does not use the `plc` fixture, because it starts the PLC from the
+data file. Don't type setpoints into the test by hand. A value that you miss
+stays at 0.
 
 ### Keep state labels in tags.py
 
