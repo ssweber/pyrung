@@ -13,11 +13,11 @@ import warnings
 
 import pytest
 
-from pyrung import Block, Bool, Int, Program, TagType, copy, rung
+from pyrung import Block, Bool, Char, Int, Program, TagType, copy, fill, rung
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import validate_click_program
-from pyrung.core import out, system, to_ascii, to_binary
+from pyrung.core import out, system, to_ascii, to_binary, to_text
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
@@ -123,6 +123,20 @@ def test_the_code_past_the_last_txt_is_dropped(monkeypatch):
             out(fault)
     results = _on_every_backend(program, monkeypatch, (*codes, fault), scans=1)
     assert results == {name: (ord("-"), 0x41, False) for name in results}
+
+
+def test_a_char_in_no_block_sets_the_flag_and_writes_nothing(monkeypatch):
+    """A Char that is in no block has no next TXT for the code."""
+    source = Int("Source", default=65)
+    msg = Char("Msg")
+    fault = Bool("Fault")
+    with Program(strict=False) as program:
+        with rung():
+            copy(source, msg, convert=to_binary(termination_code=13))
+        with rung(system.fault.out_of_range):
+            out(fault)
+    results = _on_every_backend(program, monkeypatch, (msg, fault), scans=1)
+    assert results == {name: (msg.default, True) for name in results}
 
 
 @pytest.mark.parametrize("saved", [row[0] for row in _B43_ROWS])
@@ -244,3 +258,22 @@ def test_to_binary_refuses_bad_options(options, error, match):
 
 def test_a_code_of_none_is_plain_to_binary():
     assert to_binary(termination_code=None) == to_binary
+
+
+@pytest.mark.parametrize(
+    ("make", "match"),
+    [
+        (
+            lambda: copy(40000, _blocks.df[1], convert=to_binary(hex=4)),
+            "hex=4 stores only into a Char",
+        ),
+        (lambda: copy(ds[1], txt[1], convert=to_binary(hex=4)), "Remove hex=4"),
+        (lambda: copy(0x10000, txt[1], convert=to_binary(hex=5)), "hex=5 accepts only"),
+        (lambda: copy(0xF, txt[1], convert=to_text(hex=4, exponential=True)), "got hex=4 and"),
+        (lambda: fill(0xF, ds.select(1, 4), hex=1), "hex=1 fills only Char tags"),
+        (lambda: fill(0x1F, txt.select(1, 4), hex=1), "hex=1 accepts only one hex digit"),
+    ],
+)
+def test_a_refusal_names_the_count_that_you_wrote(make, match):
+    with pytest.raises(ValueError, match=match):
+        _build(make)

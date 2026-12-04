@@ -169,8 +169,8 @@ def to_text(
     hex = _hex_option(hex, "to_text()")
     if hex and exponential:
         raise ValueError(
-            "to_text() got hex=True and exponential=True. hex=True writes an integer constant, "
-            "and exponential=True writes a Real. Remove one of them."
+            f"to_text() got hex={hex} and exponential=True. hex={hex} writes an integer "
+            "constant, and exponential=True writes a Real. Remove one of them."
         )
     return CopyConverter(
         mode="text",

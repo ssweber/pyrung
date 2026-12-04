@@ -343,22 +343,23 @@ def _refuse_hex_source(
     ``hex=True`` marks a CLICK hex constant into TXT, which is 16 bits.  A register has no
     such option, because its bank decides the text.
     """
-    shown = f"to_{convert.mode}(hex={convert.hex})"
+    option = f"hex={convert.hex}"
+    shown = f"to_{convert.mode}({option})"
     if target_type is not TagType.CHAR:
         raise ValueError(
-            f"copy() got {shown} with {describe(authored)} as the target. hex=True stores "
-            "only into a Char tag. Remove hex=True."
+            f"copy() got {shown} with {describe(authored)} as the target. {option} stores "
+            f"only into a Char tag. Remove {option}."
         )
     value = source.value if isinstance(source, ConstArg) else None
     got = f"copy() got {shown} with {describe(authored_source)} as the source."
     if not isinstance(value, int) or isinstance(value, bool):
         word = " A Word tag is written in hex without it." if convert.mode == "text" else ""
         raise ValueError(
-            f"{got} hex=True accepts only an integer constant, such as 0xF. Remove hex=True.{word}"
+            f"{got} {option} accepts only an integer constant, such as 0xF. Remove {option}.{word}"
         )
     if not 0 <= value <= 0xFFFF:
         raise ValueError(
-            f"{got} hex=True accepts only an integer constant from 0 to 65535 (0xFFFF)."
+            f"{got} {option} accepts only an integer constant from 0 to 65535 (0xFFFF)."
         )
     _refuse_short_hex_count(convert.hex, value, got)
 
@@ -775,7 +776,12 @@ class CopyInstruction(OneShotMixin, Instruction):
         # A CLICK was observed to write the low byte, then the code into the next TXT,
         # with no flag even when the value is past one byte.
         chars = [char, _termination_char(converter.termination_code)]
-        targets = _sequential_tags(resolved_target, len(chars))
+        try:
+            # A Char in no block has no next TXT. CompiledPLC and CircuitPython flag it too.
+            targets = _sequential_tags(resolved_target, len(chars))
+        except ValueError:
+            _set_fault_out_of_range(ctx)
+            return
         ctx.set_tags({target.name: c for target, c in zip(targets, chars, strict=False)})
 
 
@@ -934,10 +940,10 @@ def _refuse_hex_fill(value: Any, dest_type: Any, count: bool | int) -> None:
             "Write hex=True, or use copy() to write more digits."
         )
     if dest_type is not TagType.CHAR:
-        raise ValueError(f"{got} hex=True fills only Char tags. Remove hex=True.")
+        raise ValueError(f"{got} hex={count} fills only Char tags. Remove hex={count}.")
     if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xF:
         raise ValueError(
-            f"{got} hex=True accepts only one hex digit, an integer constant from 0 to 0xF. "
+            f"{got} hex={count} accepts only one hex digit, an integer constant from 0 to 0xF. "
             "To write more than one character, use copy()."
         )
     if value == 0xE:

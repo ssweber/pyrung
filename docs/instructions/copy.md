@@ -121,7 +121,7 @@ To export a set number of hex digits, pass that number instead of True:
 copy(0xF, Txt[1], convert=to_text(hex=4))   # "F", exported as 000Fh
 ```
 
-The number changes only what the export writes. The Copy still writes "F". The number must cover every digit of the constant, so `hex=1` refuses 0x1E. If a CLICK program you import has a constant with leading zeros, such as `000Fh`, the import gives it the number. The export then writes `000Fh` again.
+The number changes only what the export writes. The Copy still writes "F". The number must cover every digit of the constant, so `hex=1` refuses 0x1E. When you import a CLICK constant with leading zeros, such as `000Fh`, the import sets `hex=4`. The export then writes `000Fh` again.
 
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 
@@ -135,7 +135,7 @@ copy(0x41, Txt[1], convert=to_binary(hex=True))   # "A"
 copy(DS[1], Txt[1], convert=to_binary(termination_code="$0D"))   # 123 → '{' in Txt1, CR in Txt2
 ```
 
-With a termination code, `to_binary` writes the byte into the TXT and the code into the next TXT. It writes no other TXT. The code takes the same values as in `to_text()`. A value above 255 writes only its low byte. For example, 0x4142 writes "B" and sets no flag. A CLICK was observed to do the same. If the TXT is the last one in its block, the code is dropped. A termination code needs a TXT target, so `copy()` refuses it into a `Dint` or a `Real`.
+With a termination code, `to_binary` writes the byte into the TXT and the code into the next TXT. It writes no other TXT. The code takes the same values as in `to_text()`. A value above 255 writes only its low byte. For example, 0x4142 writes "B" and sets no flag. A CLICK does the same. A termination code needs a TXT target, so `copy()` refuses it into any tag that is not a `Char`.
 
 `exponential` applies to a `Real` source. `suppress_zero` applies to any other source. This matches CLICK's Copy dialog. A `Real` source ignores `suppress_zero`. The CLICK export rejects `exponential=True` from a source that is not a `Real`.
 

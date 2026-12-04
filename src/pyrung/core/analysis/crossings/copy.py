@@ -80,6 +80,7 @@ from pyrung.core.instruction.operands import (
     TagArg,
     Value,
 )
+from pyrung.core.instruction.resolvers import _termination_char
 from pyrung.core.storage import byte_to_char, char_to_byte, holds_char
 from pyrung.core.tag import Tag, TagType
 
@@ -438,6 +439,10 @@ class CopyCrossing(BaseCrossing):
     def _reverse_convert(
         self, instr: Any, conv: Any, dest_name: str, value: Any, ctx: CrossingContext
     ) -> ReverseResult:
+        code_target = _termination_code_target(instr, conv, dest_name)
+        if code_target is not None:
+            # The TXT after the start holds only the termination code, whatever the source.
+            return satisfied() if value == code_target else unsatisfiable(dest_name)
         # A fill has no source, so it falls through like a literal.
         named = _named_source(instr.source) if isinstance(instr, CopyInstruction) else None
         if named is None:  # literal / indirect convert source
@@ -458,6 +463,20 @@ class CopyCrossing(BaseCrossing):
                 return single(Eq(named.name, frozenset({code})), exact=True)
             return REVERSE_FALLTHROUGH  # & 0xFF aliasing -> superset
         return REVERSE_FALLTHROUGH  # "value" / "text" -> variable-width
+
+
+def _termination_code_target(instr: Any, conv: Any, dest_name: str) -> str | None:
+    """Return the code's character if *dest_name* is the TXT that holds a Copy Binary's code.
+
+    Return None for every other write. A pointer target gives no start TXT to compare with,
+    so it returns None too.
+    """
+    if conv.mode != "binary" or conv.termination_code is None:
+        return None
+    dest = getattr(instr, "dest", None)
+    if not isinstance(dest, TagArg) or dest.tag.name == dest_name:
+        return None
+    return _termination_char(conv.termination_code)
 
 
 def _source_fits_one_byte(src: Any, ctx: CrossingContext) -> bool:
