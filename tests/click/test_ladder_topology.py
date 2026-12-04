@@ -9,7 +9,7 @@ PLC, save, and compare the CSV ClickNick writes for the saved project (``ckp_che
 means the CLICK redraws that topology.  Then copy the saved project's ``main.csv`` over
 ``ladder_topology_golden/main.csv``, so the test pins what the CLICK keeps.
 
-Export the project for Guided Paste (``main.csv`` and ``nicknames.csv``) with::
+Export the project for ClickNick's Review Changes (``main.csv`` and ``nicknames.csv``) with::
 
     uv run python -m tests.click.test_ladder_topology [out_dir]    # default build/ladder-topology
 """

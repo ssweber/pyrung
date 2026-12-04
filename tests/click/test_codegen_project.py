@@ -182,6 +182,12 @@ class TestProjectBasic:
             "ExampleState"
         )
         assert "A PLC data file holds the values in the PLC's memory" in normalized_guidance
+        assert "starts every tag at its default, which is usually 0" in normalized_guidance
+        assert "A few instruction names differ from CLICK's:" in normalized_guidance
+        assert (
+            "it writes these again:\n\n- `src/plc/`\n- `run.py`\n- `project_to_csv.py`\n"
+            "- `click-cheatsheet.md`\n- `README.pyrung.md`\n- this file\n" in guidance
+        )
         assert "uv run pyrung live" in guidance
         assert "**Debug PLC Logic** (F5) starts one on `run.py`" in normalized_guidance
         assert "pyrung writes `run.py` again each time" in normalized_guidance
@@ -193,7 +199,8 @@ class TestProjectBasic:
         assert "`how` is experimental" in normalized_guidance
         assert "the target may still be reachable" in normalized_guidance
         assert normalized_guidance.count("still be reachable") == 1
-        assert normalized_guidance.count("click-cheatsheet.md") == 2
+        # The list of rewritten files, the reading order and the Math pointer.
+        assert normalized_guidance.count("click-cheatsheet.md") == 3
         assert "- Main program: 1 rung" in guidance
         assert "- Subroutines: none" in guidance
         assert "### Math formulas" not in guidance
@@ -551,21 +558,31 @@ class TestGuidanceLineRefresh:
             b"mine\r\n"
         )
 
-    @pytest.mark.parametrize("newline", ["\n", "\r\n"])
-    def test_old_claude_md_seed_gets_the_marked_line(self, tmp_path: Path, newline):
+    @pytest.mark.parametrize(
+        ("content", "bom", "newline"),
+        [
+            (b"@AGENTS.md\n", b"", "\n"),
+            (b"@AGENTS.md\r\n", b"", "\r\n"),
+            # An editor may save the seed again with a BOM, or drop the last newline.
+            (b"\xef\xbb\xbf@AGENTS.md\r\n", b"\xef\xbb\xbf", "\r\n"),
+            (b"@AGENTS.md", b"", "\n"),
+            (b"\xef\xbb\xbf@AGENTS.md \n\n", b"\xef\xbb\xbf", "\n"),
+        ],
+    )
+    def test_old_claude_md_seed_gets_the_marked_line(self, tmp_path: Path, content, bom, newline):
         """pyrung once wrote CLAUDE.md as "@AGENTS.md" alone, with no marker."""
         csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
         out_dir.mkdir()
-        (out_dir / "CLAUDE.md").write_bytes(f"@AGENTS.md{newline}".encode())
+        (out_dir / "CLAUDE.md").write_bytes(content)
 
         files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir)
 
-        expected = files["CLAUDE.md"].replace("\n", newline).encode()
+        expected = bom + files["CLAUDE.md"].replace("\n", newline).encode()
         assert (out_dir / "CLAUDE.md").read_bytes() == expected
         assert b"@AGENTS.pyrung.md <!-- pyrung:guidance -->" in expected
 
-    @pytest.mark.parametrize("content", [b"@AGENTS.md", b"@AGENTS.md\n\nmine\n"])
+    @pytest.mark.parametrize("content", [b"@AGENTS.md\n\nmine\n", b"@AGENTS.md @NOTES.md\n"])
     def test_other_claude_md_without_a_marker_is_left_alone(self, tmp_path: Path, content):
         csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
