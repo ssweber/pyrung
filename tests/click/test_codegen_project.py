@@ -246,7 +246,7 @@ class TestProjectBasic:
         assert "ends the pyrung live session" in normalized_guidance
         assert "Tools → Console" not in guidance
         assert "does not end `clicknick-cli`" in normalized_guidance
-        assert "No active ClickNick session found" in guidance
+        assert "Found no running ClickNick. Start ClickNick and try again." in guidance
         assert "verify that ClickNick is open and connected" in normalized_guidance
         assert "uv run pyrung live" in guidance
         assert "clicknick-cli check" in guidance

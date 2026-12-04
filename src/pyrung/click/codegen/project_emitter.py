@@ -990,7 +990,7 @@ analysis, ask the engineer to click **Simulate** in ClickNick. The simulation
 keeps running after the Simulator window closes. **Stop** beside the Test heading
 in ClickNick's main window ends the pyrung live session but does not end
 `clicknick-cli`. If a CLI command reports
-`No active ClickNick session found`, ask the engineer to verify that ClickNick is
+`Found no running ClickNick. Start ClickNick and try again.`, ask the engineer to verify that ClickNick is
 open and connected to the project, then retry the command.
 
 Chain commands with `;` to avoid repeated process launches.
