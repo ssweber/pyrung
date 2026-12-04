@@ -21,9 +21,9 @@
 
 - pyrung now requires laddercodec 0.7.1 or later (it required 0.5.1).
   If you pin laddercodec, pin 0.7.1 or later.
-- The export now refuses `copy(10, txt[1000], convert=to_binary)`, even with `allow=` (0.21.1 exported it). CLICK's Copy refuses it too, because CLICK counts one TXT for each character of the constant, and `10` would end at TXT1001.
+- `pyrung_to_ladder()` now refuses `copy(10, txt[1000], convert=to_binary)`, even with `allow=` (0.21.1 exported it). CLICK counts one TXT for each digit of `10`, so the copy would end at TXT1001, and CLICK's Copy refuses it too.
   Start the copy at a lower TXT, such as TXT999.
-- A CLICK Fill with a termination code now imports as `raw(...)`, which does nothing when pyrung runs (0.21.1 imported a Fill and lost the code).
+- A CLICK Fill with a termination code now imports as `raw(...)`, which does nothing when pyrung runs. The import warns about it (0.21.1 imported a Fill and lost the code).
   Replace it with a Fill that has no code.
 - Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any hex constant from `0h` to `FFFFh`.
   Import the program again.

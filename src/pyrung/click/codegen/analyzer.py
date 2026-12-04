@@ -27,6 +27,7 @@ Example rung grid (two parallel contacts A/B, then C in series):
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
@@ -71,6 +72,27 @@ def _warn_bypassed_contact(label: str) -> None:
     warnings.warn(
         f"In the imported ladder, a wire runs around contact {label!r}, so the contact "
         "has no effect. The generated code leaves the contact out.",
+        stacklevel=3,
+    )
+
+
+_RAW_FIELD = re.compile(r",(6076|2223|1221)=([^,]*)")
+
+
+def _warn_raw_fill(token: str, scope: str, rung_index: int) -> None:
+    """Warn when an imported rung holds a Fill with a termination code.
+
+    pyrung's fill() has no termination code, so laddercodec keeps that Fill as raw(), and a
+    raw() does nothing when pyrung runs.
+    """
+    if not token.startswith("raw(Copy,"):
+        return
+    fields = dict(_RAW_FIELD.findall(token))
+    if fields.get("2223") != "2" or fields.get("1221") != "-1":
+        return
+    warnings.warn(
+        f"pyrung cannot run the Fill into {fields.get('6076', '?')} with a termination code "
+        f"in {scope}, rung {rung_index + 1}. The simulation skips it.",
         stacklevel=3,
     )
 
@@ -809,9 +831,17 @@ def _analyze_rungs(
 
     # CLICK's paste drops return() from the main program and end() from a subroutine, with no
     # message. Refuse them here so the dropped rung is not a silent loss.
+    # A warning names the scope as "main" or as 'subroutine "name"'.
+    if not subroutine:
+        scope = "main"
+    elif source_name:
+        scope = source_name[0].lower() + source_name[1:]
+    else:
+        scope = "a subroutine"
     for index, raw in enumerate(raw_rungs):
         for row in raw.rows:
             token = row[-1] if row else ""
+            _warn_raw_fill(token, scope, index)
             if subroutine and token == "end()":
                 raise ValueError(
                     f"{where(index)}end() is in a subroutine. CLICK drops it there. "
