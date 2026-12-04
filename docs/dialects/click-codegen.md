@@ -176,41 +176,52 @@ files = ladder_to_pyrung_project("ladder_dir/", nickname_csv="Address.csv")
 files = ladder_to_pyrung_project("ladder_dir/", output_dir="pump_project_py/")
 ```
 
-Guidance comes in two pairs. `README.pyrung.md` and `AGENTS.pyrung.md` belong
-to pyrung. They hold setup, the ClickNick workflow and the program's shape, and
-pyrung rewrites them on every generation. `README.md` and `AGENTS.md` belong to
-the user. pyrung writes each once, as a line pointing at pyrung's file (starting
-`<!-- pyrung:guidance -->`) and an empty notes section. pyrung skips them after
-that unless `overwrite=True`.
+The project has two kinds of guide:
 
-The guidance describes a temporary CLICK workspace by default. When an
-integration stores the project in a durable location, pass
-`workspace_kind="persistent"`.
+- `README.pyrung.md`, `AGENTS.pyrung.md` and `click-cheatsheet.md` belong to
+  pyrung. They cover setup, running and testing, the export to CLICK, the
+  program's shape and pyrung's syntax. pyrung writes them again each time it
+  generates the project.
+- `README.md`, `AGENTS.md` and `CLAUDE.md` belong to the user. pyrung writes
+  each one only if it does not exist yet. After that, pyrung changes only the
+  line that holds `<!-- pyrung:guidance -->`. That line links the guides. In
+  `CLAUDE.md` it imports them with `@`, so Claude Code loads them.
+  With `overwrite=True`, pyrung writes these files again in full.
 
 ```python
 files = ladder_to_pyrung_project(
     "ladder_dir/",
     output_dir="pump_project_py/",
-    additional_guide="## My tool\n\nRun `mytool sync` before you apply.\n",
+    host_guides=["AGENTS.mytool.md", "README.mytool.md"],
 )
 ```
 
-A tool that builds the project can add its own guidance with `additional_guide`.
-pyrung puts the text at the end of `AGENTS.pyrung.md` and adds a line to
-`README.pyrung.md` that points to it. Start the text with your own heading,
-because pyrung adds none. pyrung drops blank lines at the start and end of the
-text and keeps the rest as given. A build without `additional_guide` writes neither,
-even if an earlier build did.
+A tool that builds the project can write its own guides beside pyrung's and
+list them in `host_guides`. pyrung then links them:
 
-The return value is a `dict[str, str]` mapping relative paths to content:
+- each `AGENTS.<name>.md` from `AGENTS.md`, `AGENTS.pyrung.md` and `CLAUDE.md`
+- each `README.<name>.md` from `README.md` and `README.pyrung.md`
+
+The tool's guides then replace some of pyrung's text:
+
+- With an `AGENTS.<name>.md`, `AGENTS.pyrung.md` leaves out how to start a
+  debug session and how to get changes into CLICK.
+- With a `README.<name>.md`, `README.pyrung.md` leaves out its link on how to
+  get changes into CLICK.
+
+pyrung never reads, writes or deletes the tool's files.
+
+The return value is a `dict[str, str]` mapping relative paths to content. These
+are the files that hold the program:
 
 ```
-tags.py                  # slot aliases, structures, TagMap
-main.py                  # Program context, main rungs, call() statements
-subroutines/
-  __init__.py
-  _sub_startup.py        # @subroutine("startup") decorated function
-  _sub_alarm_handler.py
+src/plc/
+  tags.py                  # slot aliases, structures, TagMap
+  main.py                  # Program context, main rungs, call() statements
+  subroutines/
+    __init__.py
+    _sub_startup.py        # @subroutine("startup") decorated function
+    _sub_alarm_handler.py
 ```
 
 ### How subroutines are represented

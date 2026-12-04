@@ -230,7 +230,6 @@ def ClickBlocks() -> ClickBlockSet:
 
 from pyrung.click.codegen import (
     CodegenIdentityError,
-    WorkspaceKind,
     ladder_to_pyrung,
     ladder_to_pyrung_project,
 )
@@ -327,7 +326,6 @@ __all__ = [
     "undecoded_notice",
     "undecoded_rungs",
     "CodegenIdentityError",
-    "WorkspaceKind",
     "ladder_to_pyrung",
     "ladder_to_pyrung_project",
     "parse_click_formula",

@@ -184,7 +184,6 @@ class ConformanceProgram:
                 nickname_csv=csv_dir / "nicknames.csv",
                 output_dir=project,
                 index=True,
-                workspace_kind="persistent",
             )
             if previous.exists():
                 shutil.rmtree(previous)

@@ -36,7 +36,7 @@ def _round_trip(program: Program, mapping: TagMap, tmp_path: Path) -> dict[str, 
     bundle = pyrung_to_ladder(program, mapping)
     csv_dir = tmp_path / "csv"
     bundle.write(csv_dir)
-    files = ladder_to_pyrung_project(csv_dir, workspace_kind="temporary")
+    files = ladder_to_pyrung_project(csv_dir)
     return _import_workspace(files, tmp_path)
 
 

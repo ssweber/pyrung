@@ -92,6 +92,6 @@ make test-conformance PLC=192.168.1.10   # against a real CLICK
 
 Each run prints one line per case, marked `confirmed` or `unconfirmed`, then the totals.
 
-The CLICK must already hold the suite's ladder. `make conformance-export OUT=dir` writes it as CLICK projects, and [ClickNick](https://pyrung.com/clicknick/)'s Guided Paste loads them. The suite is larger than the 8,000 steps one CLICK project holds, so it loads in parts.
+The CLICK must already hold the suite's ladder. `make conformance-export OUT=dir` writes it as CLICK projects. To put the rungs in `dir` into CLICK, use ClickNick's Review Changes. See [ClickNick's help](https://pyrung.com/clicknick/help/#review-changes). The suite is larger than the 8,000 steps one CLICK project holds, so it goes into CLICK in parts.
 
 Use a CLICK with nothing wired to it. The suite writes to the PLC's memory.

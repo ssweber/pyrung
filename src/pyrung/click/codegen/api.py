@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import pyclickplc
 from pyclickplc.addresses import format_address_display, parse_address
@@ -27,8 +27,6 @@ from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 from pyrung.core.storage import char_default
 from pyrung.core.structure import Counter, Timer, resolve_default
 from pyrung.core.tag import TagType
-
-WorkspaceKind = Literal["temporary", "persistent"]
 
 if TYPE_CHECKING:
     from pyrung.click.codegen.models import _AnalyzedRung, _OperandCollection, _SubroutineInfo
@@ -387,9 +385,8 @@ def ladder_to_pyrung_project(
     index: bool = False,
     overwrite: bool = False,
     machine_name: str = "PLC",
-    workspace_kind: WorkspaceKind = "temporary",
     validate: bool = True,
-    additional_guide: str | None = None,
+    host_guides: Sequence[str] = (),
 ) -> dict[str, str]:
     """Convert Click ladder data to a multi-file pyrung project.
 
@@ -409,35 +406,47 @@ def ladder_to_pyrung_project(
             If ``None``, files are returned as strings only.
         overwrite: When *False* (default), scaffolding files (pyproject.toml,
             README.md, .vscode/) are skipped if they already exist on disk.
-            Logic files under src/plc/ are always written.
+            In an existing ``README.md``, ``AGENTS.md`` or ``CLAUDE.md``,
+            pyrung rewrites only the line that holds
+            ``<!-- pyrung:guidance -->``.  A file without that marker stays
+            as it is, except a ``CLAUDE.md`` that holds only
+            ``@AGENTS.md``.  pyrung wrote that file before the marker
+            existed, so pyrung adds the marked line to it.  Logic files
+            under src/plc/ and ``click-cheatsheet.md`` are always written.
         machine_name: Human-readable machine name for AGENTS.md
             header (e.g. from the .ckp filename).
-        workspace_kind: Whether generated lifecycle guidance describes a
-            temporary CLICK project folder or a configured persistent workspace.
         validate: When *True* (default), run codegen self-checks (see
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
             dropped contacts only warn.
-        additional_guide: Markdown text from the tool that builds the
-            project.  pyrung adds it to the end of ``AGENTS.pyrung.md``,
-            after its own sections, and adds a line to ``README.pyrung.md``
-            that points to it.  pyrung adds no heading, so start the text
-            with your own.  pyrung keeps the text as given, with three
-            changes.  It drops blank lines at the start and the end, gives
-            the text the same line endings as the rest of the file, and
-            ends it with one newline.
-            With ``None`` (default) or blank text, pyrung adds neither, even
-            if an earlier build in *output_dir* added them.
+        host_guides: File names of the guides that the tool building the
+            project writes itself, such as ``["AGENTS.mytool.md",
+            "README.mytool.md"]``.  Each name is a bare file name in
+            *output_dir* of the form ``AGENTS.<name>.md`` or
+            ``README.<name>.md``.  pyrung links each ``AGENTS`` file from
+            ``AGENTS.md``, ``AGENTS.pyrung.md`` and ``CLAUDE.md``, and each
+            ``README`` file from ``README.md`` and ``README.pyrung.md``.  With
+            an ``AGENTS`` file, ``AGENTS.pyrung.md`` leaves out how to start
+            a session and how to get changes into CLICK.  With a ``README``
+            file, ``README.pyrung.md`` leaves out its link on how to get
+            changes into CLICK.  The tool's guides say that.  pyrung never
+            reads, writes or deletes these files, so they need not exist
+            yet.  Raises ``ValueError`` for a path, a name of another form,
+            a ``pyrung`` name, or a name listed twice.
 
     Returns:
         A dict mapping relative file paths to their content, e.g.
         ``{"src/plc/main.py": "...", "src/plc/tags.py": "..."}``.
     """
-    from pyrung.click.codegen.project_emitter import _SCAFFOLDING_FILES, _generate_project
+    from pyrung.click.codegen.project_emitter import (
+        _SCAFFOLDING_FILES,
+        _check_host_guides,
+        _generate_project,
+        _refresh_seed,
+    )
 
-    if workspace_kind not in {"temporary", "persistent"}:
-        raise ValueError("workspace_kind must be 'temporary' or 'persistent'")
+    hosts = _check_host_guides(host_guides)
 
     analyzed, collection, nick_map, subroutines, structured_map = _prepare_codegen(
         source,
@@ -459,8 +468,7 @@ def ladder_to_pyrung_project(
         structured_map=structured_map,
         index=index,
         machine_name=machine_name,
-        workspace_kind=workspace_kind,
-        additional_guide=additional_guide,
+        host_guides=hosts,
     )
 
     # Include nickname CSV in output for round-trip support
@@ -480,6 +488,11 @@ def ladder_to_pyrung_project(
         for rel_path, content in files.items():
             fpath = out_dir / rel_path
             if not overwrite and rel_path in _SCAFFOLDING_FILES and fpath.exists():
+                # The user owns the rest of the file. Only the marked line follows the
+                # guides that this build links.
+                refreshed = _refresh_seed(rel_path, fpath.read_bytes(), content)
+                if refreshed is not None:
+                    fpath.write_bytes(refreshed)
                 continue
             fpath.parent.mkdir(parents=True, exist_ok=True)
             if rel_path == "nicknames.csv" and nickname_records is not None:

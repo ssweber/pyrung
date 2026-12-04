@@ -1,6 +1,6 @@
 """The whole conformance suite: every group, on the checked-in manifest.
 
-Export the CLICK project (ladder CSVs and nicknames, for Guided Paste) with::
+Export the CLICK project (ladder CSVs and nicknames, for ClickNick's Review Changes) with::
 
     make conformance-export OUT=path/to/dir
 
