@@ -19,6 +19,7 @@
 - `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does.
 - `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
+- `ladder_to_pyrung_project(additional_guide=...)` adds your tool's own guidance to the end of the generated `AGENTS.pyrung.md`.
 
 ### Behaviour changes
 

@@ -388,6 +388,87 @@ class TestProjectBasic:
         written = (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
         assert written == files["AGENTS.pyrung.md"]
 
+
+_GUIDE = "## Tool guide\n\nRun `tool sync` before you apply.\n"
+_GUIDE_POINTER = "[AGENTS.pyrung.md](AGENTS.pyrung.md) ends with guidance"
+
+
+def _guide_csv_dir(tmp_path: Path) -> Path:
+    Button = Bool("Button")
+    Light = Bool("Light")
+
+    with Program() as logic:
+        with rung(Button):
+            out(Light)
+
+    bundle = pyrung_to_ladder(logic, TagMap({Button: x[1], Light: y[1]}, include_system=False))
+    csv_dir = tmp_path / "csv"
+    bundle.write(csv_dir)
+    return csv_dir
+
+
+class TestAdditionalGuide:
+    """The building tool's guide goes at the end of AGENTS.pyrung.md, and only when given."""
+
+    @pytest.mark.parametrize("workspace_kind", ["temporary", "persistent"])
+    def test_guide_ends_agents_and_readme_points_to_it(self, tmp_path: Path, workspace_kind):
+        csv_dir = _guide_csv_dir(tmp_path)
+        plain = ladder_to_pyrung_project(csv_dir, workspace_kind=workspace_kind)
+        files = ladder_to_pyrung_project(
+            csv_dir, workspace_kind=workspace_kind, additional_guide=_GUIDE
+        )
+
+        agents = files["AGENTS.pyrung.md"]
+        assert agents == plain["AGENTS.pyrung.md"] + "\n" + _GUIDE
+        assert agents.count("## Tool guide") == 1
+
+        readme = files["README.pyrung.md"]
+        assert readme.count(_GUIDE_POINTER) == 1
+        assert readme.index(_GUIDE_POINTER) < readme.index("# Setup")
+        # Nothing else in the project changes.
+        changed = {path for path in files if files[path] != plain[path]}
+        assert changed == {"AGENTS.pyrung.md", "README.pyrung.md"}
+
+    @pytest.mark.parametrize("guide", [None, "", "\n\n", "  \r\n"])
+    def test_no_guide_adds_no_section_and_no_line(self, tmp_path: Path, guide):
+        csv_dir = _guide_csv_dir(tmp_path)
+        plain = ladder_to_pyrung_project(csv_dir)
+        files = ladder_to_pyrung_project(csv_dir, additional_guide=guide)
+
+        assert files["AGENTS.pyrung.md"] == plain["AGENTS.pyrung.md"]
+        assert files["README.pyrung.md"] == plain["README.pyrung.md"]
+        assert _GUIDE_POINTER not in files["README.pyrung.md"]
+        assert "tool that built" not in files["README.pyrung.md"]
+
+    @pytest.mark.parametrize("workspace_kind", ["temporary", "persistent"])
+    def test_rebuild_without_guide_drops_the_earlier_one(self, tmp_path: Path, workspace_kind):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+
+        ladder_to_pyrung_project(
+            csv_dir, output_dir=out_dir, workspace_kind=workspace_kind, additional_guide=_GUIDE
+        )
+        assert "## Tool guide" in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
+        assert _GUIDE_POINTER in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
+
+        ladder_to_pyrung_project(csv_dir, output_dir=out_dir, workspace_kind=workspace_kind)
+        assert "## Tool guide" not in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
+        assert _GUIDE_POINTER not in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
+
+    def test_unicode_and_crlf_guide_is_kept_with_the_files_line_endings(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        guide = " \r\n\r\n## Température → réglage\r\n\r\nÉtape 1: `tool sync` ✓\r\n \r\n\r\n"
+
+        files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir, additional_guide=guide)
+
+        expected = "## Température → réglage\n\nÉtape 1: `tool sync` ✓\n"
+        assert files["AGENTS.pyrung.md"].endswith("\n" + expected)
+        assert "\r" not in files["AGENTS.pyrung.md"]
+        raw = (out_dir / "AGENTS.pyrung.md").read_bytes().decode("utf-8")
+        assert raw.replace("\r\n", "\n") == files["AGENTS.pyrung.md"]
+        assert "\r\r" not in raw
+
     def test_export_file_passes_blocks_to_nickname_file(self, tmp_path: Path):
         """project_to_csv.py must pass the ``blocks`` set to to_nickname_file.
 

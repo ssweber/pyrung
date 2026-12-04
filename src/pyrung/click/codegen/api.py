@@ -389,6 +389,7 @@ def ladder_to_pyrung_project(
     machine_name: str = "PLC",
     workspace_kind: WorkspaceKind = "temporary",
     validate: bool = True,
+    additional_guide: str | None = None,
 ) -> dict[str, str]:
     """Convert Click ladder data to a multi-file pyrung project.
 
@@ -418,6 +419,16 @@ def ladder_to_pyrung_project(
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
             dropped contacts only warn.
+        additional_guide: Markdown text from the tool that builds the
+            project.  pyrung adds it to the end of ``AGENTS.pyrung.md``,
+            after its own sections, and adds a line to ``README.pyrung.md``
+            that points to it.  pyrung adds no heading, so start the text
+            with your own.  pyrung keeps the text as given, with three
+            changes.  It drops blank lines at the start and the end, gives
+            the text the same line endings as the rest of the file, and
+            ends it with one newline.
+            With ``None`` (default) or blank text, pyrung adds neither, even
+            if an earlier build in *output_dir* added them.
 
     Returns:
         A dict mapping relative file paths to their content, e.g.
@@ -449,6 +460,7 @@ def ladder_to_pyrung_project(
         index=index,
         machine_name=machine_name,
         workspace_kind=workspace_kind,
+        additional_guide=additional_guide,
     )
 
     # Include nickname CSV in output for round-trip support
