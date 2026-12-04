@@ -195,6 +195,13 @@ def test_the_warning_says_what_pyrung_drops_past_txt1000():
     )
 
 
+def test_the_warning_spells_the_constant_as_the_export_does():
+    program = _build(lambda: fill(3.4e38, txt.select(1, 4)))
+    (message,) = _warnings(program)
+    assert message.startswith("On a CLICK, this fill() of 3.4E+38 writes ")
+    assert _export(program) == "fill(3.4E+38,TXT1..TXT4)"
+
+
 def test_the_warning_says_what_pyrung_drops_past_a_mapped_block():
     name = Block("Name", TagType.CHAR, 1, 8)
     program = _build(lambda: fill(1.5, name.select(1, 4)))

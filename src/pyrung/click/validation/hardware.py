@@ -466,7 +466,10 @@ def _evaluate_fill_real_past_range(
     past = len(text) - 1
     bank_end = BANKS["TXT"].max_addr
     location = _format_location(_instruction_location(base_location, "instruction.dest"))
-    fill = f"On a CLICK, this fill() of {instruction.value.value!r}"
+    from pyrung.click.ladder.translator import click_real_literal
+
+    # Show the constant as the export writes it, so 3.4e38 reads 3.4E+38.
+    fill = f"On a CLICK, this fill() of {click_real_literal(instruction.value.value)}"
     range_text = f"TXT{start.address}..TXT{end.address}"
     if end.address + past <= bank_end:
         message = (
