@@ -79,22 +79,29 @@ def _warn_bypassed_contact(label: str) -> None:
 _RAW_FIELD = re.compile(r",(6076|2223|1221)=([^,]*)")
 
 
-def _warn_raw_fill(token: str, scope: str, rung_index: int) -> None:
-    """Warn when an imported rung holds a Fill with a termination code.
+def _warn_raw(token: str, scope: str, rung_index: int) -> None:
+    """Warn when an imported rung holds a ``raw(...)`` instruction.
 
-    pyrung's fill() has no termination code, so laddercodec keeps that Fill as raw(), and a
-    raw() does nothing when pyrung runs.
+    laddercodec keeps an instruction as ``raw(...)`` when pyrung has no form for it, and a
+    ``raw(...)`` does nothing when pyrung runs. The token names the instruction's class,
+    such as Copy or Email. A Fill with a termination code gets its own wording, because
+    pyrung runs a Fill with no code.
     """
-    if not token.startswith("raw(Copy,"):
+    if not token.startswith("raw("):
         return
-    fields = dict(_RAW_FIELD.findall(token))
-    if fields.get("2223") != "2" or fields.get("1221") != "-1":
-        return
-    warnings.warn(
-        f"pyrung cannot run the Fill into {fields.get('6076', '?')} with a termination code "
-        f"in {scope}, rung {rung_index + 1}. The simulation skips it.",
-        stacklevel=3,
-    )
+    class_name = re.split(r"[,)]", token[len("raw(") :], maxsplit=1)[0].strip()
+    place = f"{scope}, rung {rung_index + 1}"
+    # The decoded-fields form of a Copy shows its fields. The hex form shows none of them.
+    fields = dict(_RAW_FIELD.findall(token)) if class_name == "Copy" else {}
+    if fields.get("2223") == "2":
+        dest = fields.get("6076", "?")
+        if fields.get("1221") == "-1":
+            message = f"pyrung cannot run the Fill into {dest} with a termination code in {place}."
+        else:
+            message = f"pyrung cannot run the Fill into {dest} in {place}."
+    else:
+        message = f"pyrung cannot run the {class_name or 'instruction'} in {place}."
+    warnings.warn(f"{message} The simulation skips it.", stacklevel=3)
 
 
 def _warn_dropped_contact(label: str, row: int, place: str | None) -> None:
@@ -791,6 +798,7 @@ def _analyze_rungs(
     source_name: str | None = None,
     file_name: str | None = None,
     subroutine: bool,
+    warn_raw: bool = True,
 ) -> list[_AnalyzedRung]:
     """Analyze topology of each rung.
 
@@ -799,7 +807,8 @@ def _analyze_rungs(
     When *source_name* is provided, analysis errors identify that source and
     the 1-indexed raw rung number. *file_name* names the CSV file in the errors about
     laddercodec's undecoded marker and an unpaired ``next()``. *subroutine* is True for
-    a subroutine's rungs, where a marker must say ``stop=return``.
+    a subroutine's rungs, where a marker must say ``stop=return``. With *warn_raw* False,
+    a ``raw(...)`` gets no warning. The export's own check passes False.
     """
     analyzed: list[_AnalyzedRung] = []
 
@@ -841,7 +850,8 @@ def _analyze_rungs(
     for index, raw in enumerate(raw_rungs):
         for row in raw.rows:
             token = row[-1] if row else ""
-            _warn_raw_fill(token, scope, index)
+            if warn_raw:
+                _warn_raw(token, scope, index)
             if subroutine and token == "end()":
                 raise ValueError(
                     f"{where(index)}end() is in a subroutine. CLICK drops it there. "
@@ -1185,7 +1195,7 @@ def _analyze_single_rung(
             for label, drow in dropped:
                 _warn_dropped_contact(label, drow, place)
         if validate:
-            detail = ", ".join(f"{label} (row {drow})" for label, drow in dropped)
+            detail = ", ".join(f"{label} (row {drow + 1})" for label, drow in dropped)
             raise ValueError(
                 f"The rung has contacts that connect to no output: {detail}. Either the "
                 "ladder is malformed, or pyrung decoded its wiring wrongly."

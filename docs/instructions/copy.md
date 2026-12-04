@@ -142,7 +142,7 @@ blockcopy(CH.select(1, 3), DS.select(1, 3), convert=to_value)
 blockcopy(CH.select(1, 3), DS.select(1, 3), convert=to_ascii)
 ```
 
-`fill()` does not support `convert=`. Its `hex=True` is covered under `fill` above.
+`fill()` does not support `convert=`.
 
 ### Converter reference
 

@@ -747,7 +747,7 @@ class TestDroppedContactValidation:
 
         match = (
             r'^Subroutine "Worker", rung 2: The rung has contacts that connect to no '
-            r"output: X004 \(row 1\)\."
+            r"output: X004 \(row 2\)\."
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
