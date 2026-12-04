@@ -259,11 +259,6 @@ def test_blockcopy_into_txt_refuses_what_laddercodec_refuses() -> None:
     assert differ == []
 
 
-#: The values of a Fill into TXT that only pyrung refuses.  A CLICK writes a Real
-#: constant's text past the end of the range.
-ONLY_PYRUNG_REFUSES_FILL = frozenset({"1.5"})
-
-
 def test_fill_into_txt_refuses_what_laddercodec_refuses() -> None:
     values: list[tuple[str, Any]] = [
         (first, lambda block=block, start=start: block[start])
@@ -287,7 +282,7 @@ def test_fill_into_txt_refuses_what_laddercodec_refuses() -> None:
             only_laddercodec.add(text)
         elif ours and not theirs:
             only_pyrung.add(text)
-    assert only_pyrung == ONLY_PYRUNG_REFUSES_FILL
+    assert only_pyrung == set()
     assert only_laddercodec == set()
 
 

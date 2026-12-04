@@ -10,7 +10,14 @@ from pyrung.core.memory_block import (
     _element_name,
     _store_block,
 )
-from pyrung.core.storage import check_real_literal, computed_real, store_value
+from pyrung.core.storage import (
+    check_real_literal,
+    check_real_value,
+    computed_real,
+    float32,
+    saved_real,
+    store_value,
+)
 from pyrung.core.tag import Tag, TagType
 
 from .base import Instruction, OneShotMixin
@@ -901,6 +908,55 @@ def _refuse_hex_fill(value: Any, dest_type: Any) -> None:
         )
 
 
+def fill_real_text(value: float) -> str:
+    """Return the text that a CLICK's Fill writes for the real constant *value*.
+
+    A CLICK was observed to store the constant as a 32-bit float and write it with 7
+    digits after the point. So 123.456 is "123.4560013".
+    """
+    single = float32(value)
+    assert single is not None, "the builder refuses a real past the REAL range"
+    return f"{single:.7f}"
+
+
+def fill_real_writes(dest: list[Tag], text: str) -> tuple[tuple[Tag, str], ...]:
+    """Return each TXT that a Fill of a real's *text* into the TXTs *dest* changes, with its character.
+
+    A CLICK writes the whole text at each TXT of the range in turn, first to last. Each
+    write covers part of the one before. So each TXT but the last keeps the text's first
+    character, and the whole text starts at the last TXT. pyrung drops the characters
+    past the end of the block.
+    """
+    tail = _sequential_tags(dest[-1], len(text))
+    return (
+        *((tag, text[0]) for tag in dest[:-1]),
+        *zip(tail, text, strict=False),
+    )
+
+
+def _saved_fill_real(value: Any, dest: Span, authored: Any) -> float:
+    """Return the real that a Fill of *value* into a TXT range holds, or raise ``ValueError``.
+
+    The result is the constant the export writes, so the run and the export agree.
+    CLICK's Fill takes a fixed range of two or more TXTs. It refuses one TXT (OBJ-012),
+    and it has no range set by a pointer. *authored* is the range as the author wrote it.
+    """
+    got = f"fill() got the real {value!r} and {describe(authored)} as the target."
+    if not isinstance(dest, RangeArg):
+        raise ValueError(
+            f"{got} A Fill of a real into Char tags needs a fixed range, such as txt.select(1, 4)."
+        )
+    if len(dest.span.tags()) < 2:
+        raise ValueError(
+            f"{got} CLICK's Fill refuses a range of one TXT (OBJ-012). Fill two or more, or "
+            "copy() the real into the TXT with convert=to_text()."
+        )
+    check_real_value(value, "fill() value")
+    saved = saved_real(value)
+    assert saved is not None, "check_real_value() refuses a real that CLICK cannot hold"
+    return saved
+
+
 class FillInstruction(OneShotMixin, Instruction):
     """Fill instruction.
 
@@ -914,11 +970,16 @@ class FillInstruction(OneShotMixin, Instruction):
     An integer constant into a TXT range writes its text, as a plain ``copy()`` into one TXT
     does.  ``convert`` holds that ``to_text()`` converter, and is ``None`` for any other
     Fill.  The builder stores True and False there as 1 and 0.  It refuses a Bool tag, a
-    number register, an expression or a Real constant there.  Text of more than one
-    character sets the out-of-range flag and writes nothing.
+    number register or an expression there.  Text of more than one character sets the
+    out-of-range flag and writes nothing.
 
     With ``hex=True``, the value is a CLICK hex constant of one digit, such as ``Fh``, and
     each TXT gets that digit.  ``convert`` then holds ``to_text(hex=True)``.
+
+    A real constant into a TXT range runs as a CLICK runs it.  ``real_text`` holds the
+    text it writes, such as "1.5000000", and is ``None`` for any other Fill.
+    :meth:`real_writes` gives each TXT it changes, and those TXTs run past the end of the
+    range.
     """
 
     _reads = ("value",)
@@ -946,6 +1007,13 @@ class FillInstruction(OneShotMixin, Instruction):
             raise TypeError("fill() writes one value. Use blockcopy() to copy a range.")
         dest_type = _span_type(self.dest)
         self.hex = bool(hex)
+        self.real_text: str | None = None
+        if dest_type is TagType.CHAR and isinstance(value, float) and not self.hex:
+            saved = _saved_fill_real(value, self.dest, dest)
+            self.real_text = fill_real_text(saved)
+            self.value = _one_value(VALUE.parse("fill()", "value", saved))
+            self.convert = None
+            return
         if self.hex:
             # A hex digit such as 0xF writes one character, so the checks of a decimal
             # number into TXT below do not apply.
@@ -971,8 +1039,22 @@ class FillInstruction(OneShotMixin, Instruction):
         check_rules(self._operands, self._operand_rules, "fill()", {"value": value, "dest": dest})
         self.convert = _plain_text_converter(value, dest)
 
+    def real_writes(self) -> tuple[tuple[Tag, str], ...] | None:
+        """Return each TXT that a Fill of a real changes, with its character, or ``None``.
+
+        The tags come from the blocks each time, because a later ``map_to`` can change
+        which tag holds an address past the range.
+        """
+        if self.real_text is None or not isinstance(self.dest, RangeArg):
+            return None
+        return fill_real_writes(self.dest.span.tags(), self.real_text)
+
     @guard_oneshot_execution
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
+        real_writes = self.real_writes()
+        if real_writes is not None:
+            ctx.set_tags({tag.name: char for tag, char in real_writes})
+            return
         try:
             dst_tags = _span_tags(self.dest, ctx)
             value = _read(self.value, ctx)

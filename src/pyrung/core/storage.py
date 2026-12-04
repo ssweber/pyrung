@@ -31,6 +31,48 @@ REAL_MAX = 3.4028235e38
 CLICK_NAN: float = struct.unpack("<f", struct.pack("<I", 0xFFFFFFFF))[0]
 
 
+#: How many significant digits CLICK keeps of a REAL constant.
+REAL_CONSTANT_DIGITS = 7
+
+
+def float32(value: float) -> float | None:
+    """Return *value* rounded to a 32-bit float, or None when it is too large for one."""
+    try:
+        return struct.unpack("<f", struct.pack("<f", value))[0]
+    except OverflowError:
+        return None
+
+
+def real_constant_digits(single: float) -> str:
+    """Return the digits CLICK keeps of the 32-bit float *single*, such as ``"1.234568e+07"``.
+
+    These are the fewest digits that read back as *single*, but never more than 7.
+    So a value that needs 8 or 9 digits, such as 1 / 3, loses its last digits.
+    """
+    digits = repr(single)
+    for precision in range(1, REAL_CONSTANT_DIGITS + 1):
+        digits = f"{single:.{precision - 1}e}"
+        if float32(float(digits)) == single:
+            break
+    return digits
+
+
+def saved_real(value: float) -> float | None:
+    """Return the REAL constant a CLICK holds for *value*, or None when it holds none.
+
+    The export writes the constant with at most 7 significant digits, and CLICK stores
+    it as a 32-bit float. So 3.14159265 comes back as 3.141593, and -0.0 as 0.0.
+    """
+    if not math.isfinite(value):
+        return None
+    single = float32(value)
+    if single is None:
+        return None
+    if single == 0:
+        return 0.0
+    return float32(float(real_constant_digits(single)))
+
+
 def computed_real(value: Any) -> Any:
     """Return *value*, with a NaN replaced by :data:`CLICK_NAN`.
 
@@ -276,6 +318,7 @@ __all__ = [
     "CHAR_HOLDS",
     "CLICK_NAN",
     "IDENTITY_STORE",
+    "REAL_CONSTANT_DIGITS",
     "REAL_MAX",
     "StoreTransform",
     "TXT_CHARS",
@@ -287,8 +330,11 @@ __all__ = [
     "check_real_value",
     "code_point",
     "computed_real",
+    "float32",
     "holds_char",
+    "real_constant_digits",
     "real_in_range",
+    "saved_real",
     "store_char",
     "store_real",
     "store_value",

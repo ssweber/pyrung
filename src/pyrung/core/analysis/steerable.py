@@ -46,6 +46,13 @@ def _literal_write(ro: Any, tag: str) -> Any | None:
     from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 
     for instr in ro._instructions:
+        real_writes = instr.real_writes() if isinstance(instr, FillInstruction) else None
+        if real_writes is not None:
+            # A real into TXTs writes one fixed character into each TXT, past its range too.
+            chars = {member.name: char for member, char in real_writes}
+            if tag in chars:
+                return chars[tag]
+            continue
         target = getattr(instr, "target", None)
         if target is None:
             target = getattr(instr, "dest", None)

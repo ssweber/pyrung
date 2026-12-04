@@ -28,7 +28,7 @@ from pyrung.circuitpy.hardware import P1AM
 from pyrung.circuitpy.modbus import ModbusClientConfig, ModbusServerConfig
 from pyrung.circuitpy.p1am import RunStopConfig
 from pyrung.core.function_source import _names_in, embedded_source, is_the_function
-from pyrung.core.instruction.data_transfer import CopyInstruction
+from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 from pyrung.core.instruction.operands import ConstArg, TagArg
 from pyrung.core.instruction.resolvers import _fn_name
 from pyrung.core.memory_block import (
@@ -338,7 +338,15 @@ class CodegenContext:
 
         A text and its digits go into the elements after the target, by address.  So the
         block that holds the target keeps every address (``build_compact_block_maps``).
+
+        A Fill of a real into TXTs writes past the end of its range.  The Fill's operands
+        do not list those TXTs, so this method adds them to ``referenced_tags``.
         """
+        real_writes = instr.real_writes() if isinstance(instr, FillInstruction) else None
+        if real_writes is not None:
+            for tag, _char in real_writes:
+                self.referenced_tags.setdefault(tag.name, tag)
+            return
         if not isinstance(instr, CopyInstruction) or not isinstance(instr.dest, TagArg):
             return
         source = instr.source
