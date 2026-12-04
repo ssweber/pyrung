@@ -100,12 +100,13 @@ def _warn_raw_fill(token: str, scope: str, rung_index: int) -> None:
 def _warn_dropped_contact(label: str, row: int, place: str | None) -> None:
     """Warn when a source contact reaches no output and is omitted.
 
-    *place* names the program and rung, such as ``main, rung 4``. The cause is a malformed
-    ladder or a decoding bug, so the message names both and prescribes no fix.
+    *place* names the program and rung, such as ``main, rung 4``. *row* counts from 0, and
+    the message counts it from 1, as it does the rung. The cause is a malformed ladder or a
+    decoding bug, so the message names both and prescribes no fix.
     """
     where = f"In {place}" if place else "In the imported rung"
     warnings.warn(
-        f"{where}, contact {label!r} on row {row} connects to no output. The generated "
+        f"{where}, contact {label!r} on row {row + 1} connects to no output. The generated "
         "code leaves it out. Either the ladder is malformed, or pyrung decoded its wiring "
         "wrongly.",
         stacklevel=2,

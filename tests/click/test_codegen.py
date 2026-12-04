@@ -648,7 +648,7 @@ class TestDroppedContactValidation:
                 source_name=source_name,
             )
         (message,) = [str(w.message) for w in caught]
-        assert message.startswith(f"In {place}, contact 'X002' on row 1 connects to no output.")
+        assert message.startswith(f"In {place}, contact 'X002' on row 2 connects to no output.")
         assert message.isascii()
 
     def test_wired_or_is_not_flagged(self):
