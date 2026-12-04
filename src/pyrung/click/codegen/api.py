@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import pyclickplc
 from pyclickplc.addresses import format_address_display, parse_address
@@ -27,8 +27,6 @@ from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 from pyrung.core.storage import char_default
 from pyrung.core.structure import Counter, Timer, resolve_default
 from pyrung.core.tag import TagType
-
-WorkspaceKind = Literal["temporary", "persistent"]
 
 if TYPE_CHECKING:
     from pyrung.click.codegen.models import _AnalyzedRung, _OperandCollection, _SubroutineInfo
@@ -387,7 +385,6 @@ def ladder_to_pyrung_project(
     index: bool = False,
     overwrite: bool = False,
     machine_name: str = "PLC",
-    workspace_kind: WorkspaceKind = "temporary",
     validate: bool = True,
     additional_guide: str | None = None,
 ) -> dict[str, str]:
@@ -412,8 +409,6 @@ def ladder_to_pyrung_project(
             Logic files under src/plc/ are always written.
         machine_name: Human-readable machine name for AGENTS.md
             header (e.g. from the .ckp filename).
-        workspace_kind: Whether generated lifecycle guidance describes a
-            temporary CLICK project folder or a configured persistent workspace.
         validate: When *True* (default), run codegen self-checks (see
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
@@ -436,9 +431,6 @@ def ladder_to_pyrung_project(
     """
     from pyrung.click.codegen.project_emitter import _SCAFFOLDING_FILES, _generate_project
 
-    if workspace_kind not in {"temporary", "persistent"}:
-        raise ValueError("workspace_kind must be 'temporary' or 'persistent'")
-
     analyzed, collection, nick_map, subroutines, structured_map = _prepare_codegen(
         source,
         nickname_csv=nickname_csv,
@@ -459,7 +451,6 @@ def ladder_to_pyrung_project(
         structured_map=structured_map,
         index=index,
         machine_name=machine_name,
-        workspace_kind=workspace_kind,
         additional_guide=additional_guide,
     )
 

@@ -20,7 +20,7 @@ Generates a Python project layout::
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from pyrung.click.codegen._syntax import _string_literal
 from pyrung.click.codegen.collector import _scan_file_refs
@@ -57,77 +57,6 @@ _PLC_PACKAGE_DIR = "src/plc"
 #: points at pyrung's own guidance file. Integrations add the line back when it is missing.
 _GUIDANCE_MARKER = "<!-- pyrung:guidance -->"
 
-WorkspaceKind = Literal["temporary", "persistent"]
-
-_TEMPORARY_README_WORKSPACE_LIFECYCLE = """\
-> **Temporary workspace:** This folder exists inside CLICK's temporary project
-> directory. It survives CLICK saves, but closing the CLICK application deletes
-> the entire folder. Copy the whole folder elsewhere before closing CLICK if you
-> want to keep your tests, backup, environment, or other work.
-
-`backup/src/plc/` holds the newest backup of `src/plc/`. Older backups go in
-`backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
-up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
-`clicknick-cli backup` does the same by hand. `rung apply` does not touch the
-backups.
-
-`clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
-lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
-restore replaces `src/plc/`, it backs up any edits there that no backup holds.
-
-The backups are temporary too and disappear when CLICK closes.
-
-The copied folder is useful offline: `uv run pytest`, `uv run python run.py`,
-VS Code debugging, and `uv run python project_to_csv.py` continue to work.
-`clicknick-cli` is different: every command targets ClickNick's active temporary
-workspace, not whichever directory your terminal is in. To use `tag apply` or
-`rung apply` on copied work, first copy those source edits back into the active
-temporary folder. You can always export the copied project and load its
-`csv_output/` through **Ladder > Compare with > Folder...** in ClickNick
-instead."""
-
-_TEMPORARY_AGENTS_WORKSPACE_LIFECYCLE = """\
-A CLICK save regenerates this folder from the accepted project, like refreshing
-the working branch from the repository. Propose work you want accepted before
-the engineer saves.
-
-`backup/`, `tests/`, `pyproject.toml`, `uv.lock`, and `.venv/` survive
-regeneration while this CLICK project remains open. This workspace still lives
-in CLICK's temporary project folder: closing the CLICK application deletes the
-entire folder, including those preserved files. Copy the whole folder elsewhere
-before closing CLICK if you want to keep it.
-
-`backup/src/plc/` holds the newest backup of `src/plc/`. Older backups go in
-`backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
-up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
-`clicknick-cli backup` does the same by hand. `rung apply` validates and exports
-the proposed ladder CSVs and opens Review Changes without touching the backups.
-
-`clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
-lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
-restore replaces `src/plc/`, it backs up any edits there that no backup holds.
-Keep editing and applying from `src/plc/`, not from `backup/`.
-
-If a save regenerates `src/plc/` after `rung apply` but before the engineer
-pastes, do this:
-
-1. Run `clicknick-cli restore`.
-2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung
-   that you did not edit may be the engineer's own change. Do not overwrite it.
-   Put CLICK's version of that rung in `src/plc/` before you apply.
-3. Rerun `rung apply`.
-
-A ClickNick restart alone does not replace `src/plc/`. If CLICK Programming
-Software itself was closed, the temporary backup is gone unless the project
-folder was copied or exported elsewhere.
-
-A copied folder is an offline project, not the active ClickNick workspace. Its
-tests, `run.py`, VS Code debugger, and `project_to_csv.py` continue to work.
-Every `clicknick-cli` command is routed to ClickNick's active temporary folder,
-regardless of the terminal's current directory. Copy offline source edits back
-into the active folder before `tag apply` or `rung apply`, or export locally and
-load `csv_output/` through **Ladder > Compare with > Folder...** in ClickNick."""
-
 _SCAFFOLDING_FILES = frozenset(
     {
         "pyproject.toml",
@@ -159,7 +88,6 @@ def _generate_project(
     structured_map: TagMap | None = None,
     index: bool = False,
     machine_name: str = "PLC",
-    workspace_kind: WorkspaceKind = "temporary",
     additional_guide: str | None = None,
 ) -> dict[str, str]:
     """Generate a multi-file pyrung project.
@@ -226,7 +154,7 @@ def _generate_project(
 
     # The user's README points at pyrung's README, which is rewritten every time.
     files["README.md"] = _generate_readme_seed(machine_name)
-    files["README.pyrung.md"] = _generate_readme(workspace_kind, has_guide=guide is not None)
+    files["README.pyrung.md"] = _generate_readme(has_guide=guide is not None)
 
     files[".gitignore"] = _generate_gitignore()
 
@@ -240,7 +168,6 @@ def _generate_project(
         collection,
         subroutines,
         machine_name,
-        workspace_kind,
         guide,
     )
     files["CLAUDE.md"] = "@AGENTS.md\n"
@@ -328,7 +255,7 @@ def _generate_readme_seed(machine_name: str) -> str:
     return f"""\
 # {machine_name}
 
-{_GUIDANCE_MARKER} Setup, loading changes into Click, and how this workspace is kept are in [README.pyrung.md](README.pyrung.md). ClickNick rewrites that file on every CLICK save; keep your own notes in this one.
+{_GUIDANCE_MARKER} Setup, running and exporting to Click are in [README.pyrung.md](README.pyrung.md). That file is rewritten on every build. Keep your own notes in this one.
 
 ## Notes
 """
@@ -339,7 +266,7 @@ def _generate_agents_seed(machine_name: str) -> str:
     return f"""\
 # Machine: {machine_name}
 
-{_GUIDANCE_MARKER} Read @AGENTS.pyrung.md first. ClickNick rewrites it on every CLICK save with this program's shape and the current workflow; keep your own notes in this file.
+{_GUIDANCE_MARKER} Read @AGENTS.pyrung.md first. It holds this program's shape and how to work on it. That file is rewritten on every build. Keep your own notes in this one.
 
 ## Notes for this machine
 
@@ -348,77 +275,8 @@ how the engineer wants changes proposed. -->
 """
 
 
-def _readme_workspace_lifecycle(workspace_kind: WorkspaceKind) -> str:
-    if workspace_kind == "temporary":
-        return _TEMPORARY_README_WORKSPACE_LIFECYCLE
-    return """\
-> **Persistent workspace:** ClickNick stores this folder outside CLICK's
-> temporary project directory. Closing CLICK ends the active connection but
-> does not delete this workspace, its tests, or its backups.
-
-`backup/src/plc/` holds the newest backup of `src/plc/`. Older backups go in
-`backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
-up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
-`clicknick-cli backup` does the same by hand. `rung apply` does not touch the
-backups.
-
-`clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
-lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
-restore replaces `src/plc/`, it backs up any edits there that no backup holds.
-
-The backups stay in this workspace after CLICK closes.
-
-Offline tools such as `uv run pytest`, `uv run python run.py`, VS Code debugging,
-and `uv run python project_to_csv.py` work directly from this folder.
-`clicknick-cli` commands target ClickNick's configured active workspace,
-regardless of the terminal's current directory, and require ClickNick to be open
-and connected to the matching CLICK project."""
-
-
-def _agents_workspace_lifecycle(workspace_kind: WorkspaceKind) -> str:
-    if workspace_kind == "temporary":
-        return _TEMPORARY_AGENTS_WORKSPACE_LIFECYCLE
-    return """\
-A CLICK save regenerates `src/plc/` from the accepted project, like refreshing
-the working branch from the repository. Propose work you want accepted before
-the engineer saves.
-
-`backup/`, `tests/`, `pyproject.toml`, `uv.lock`, and `.venv/` survive
-regeneration and remain on disk after CLICK closes. Closing CLICK ends the live
-connection; it does not delete this configured workspace.
-
-`backup/src/plc/` holds the newest backup of `src/plc/`. Older backups go in
-`backup/older/<time>/src/plc/`, and 5 backups are kept in all (the newest and
-up to 4 older). A CLICK save backs up `src/plc/` when it holds edits, and
-`clicknick-cli backup` does the same by hand. `rung apply` validates and exports
-the proposed ladder CSVs and opens Review Changes without touching the backups.
-
-`clicknick-cli restore` puts back the newest backup. `clicknick-cli restore list`
-lists the older ones, and `clicknick-cli restore <time>` puts one back. Before
-restore replaces `src/plc/`, it backs up any edits there that no backup holds.
-Keep editing and applying from `src/plc/`, not from `backup/`.
-
-If a save regenerates `src/plc/` after `rung apply` but before the engineer
-pastes, do this:
-
-1. Run `clicknick-cli restore`.
-2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung
-   that you did not edit may be the engineer's own change. Do not overwrite it.
-   Put CLICK's version of that rung in `src/plc/` before you apply.
-3. Rerun `rung apply`.
-
-A ClickNick restart alone does not replace `src/plc/`. If CLICK closes, the
-workspace and its backups remain on disk.
-
-Every `clicknick-cli` command is routed to ClickNick's configured active
-workspace, regardless of the terminal's current directory. The files remain
-available offline, but CLI commands require ClickNick to be open and connected
-to the matching CLICK project."""
-
-
-def _generate_readme(workspace_kind: WorkspaceKind, *, has_guide: bool = False) -> str:
-    """Generate README.pyrung.md: setup, Review Changes, and how the workspace is kept."""
-    lifecycle = _readme_workspace_lifecycle(workspace_kind)
+def _generate_readme(*, has_guide: bool = False) -> str:
+    """Generate README.pyrung.md: setup, running and testing, and the export to Click."""
     guide_pointer = (
         "[AGENTS.pyrung.md](AGENTS.pyrung.md) ends with guidance from the tool that built"
         " this project.\n\n"
@@ -426,12 +284,10 @@ def _generate_readme(workspace_kind: WorkspaceKind, *, has_guide: bool = False) 
         else ""
     )
     return f"""\
-> Generated by pyrung. ClickNick rewrites this file on every CLICK save; keep
-> your own notes in `README.md`.
+> Generated by pyrung. This file is rewritten on every build. Keep your own
+> notes in `README.md`.
 
 {guide_pointer}# Setup
-
-{lifecycle}
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you haven't already:
 
@@ -450,44 +306,20 @@ def _generate_readme(workspace_kind: WorkspaceKind, *, has_guide: bool = False) 
 
 4. Open this folder in VS Code, press F5 to debug.
 
-# Loading into Click Programming Software
+# Run and test
 
-`csv/` is the regenerated snapshot of the ladder currently accepted in CLICK.
-Treat it as reference input. `csv_output/` is the proposed ladder export created
-from edits in `src/plc/`; this is the folder you load through Review Changes.
+    uv run python run.py
+    uv run pytest
 
-If you have never saved the CLICK project, save it before you edit `src/plc/`. A
-later save replaces `src/plc/` and deletes `csv_output/`.
+`run.py` loads the program and runs one scan. `pytest` runs the tests in
+`tests/`.
 
-1. Re-export the project to Click ladder CSV (picks up any edits you've made):
+# Export to Click ladder CSV
 
-       uv run python project_to_csv.py
+    uv run python project_to_csv.py
 
-2. Install [ClickNick](https://github.com/ssweber/clicknick):
-
-       uv tool install clicknick --python 3.14
-
-3. With CLICK and ClickNick open, confirm that ClickNick sees this project:
-
-       clicknick-cli rung list
-
-   ClickNick itself provides the `clicknick-cli` session. The simulation is
-   not required for those commands. For simulation and analysis through
-   `uv run pyrung live`, ask the engineer to click **Simulate** in ClickNick.
-   The simulation keeps running after the Simulator window closes; **Stop**
-   beside the Test heading in ClickNick's main window ends that pyrung live
-   session.
-
-   This lists `main` and the available subroutine files. Use
-   `clicknick-cli rung list main` to list the main program's rung numbers and
-   comments.
-
-4. In ClickNick, connect to the CLICK project and go to
-   **Ladder > Compare with > Folder...**. Choose the `csv_output` folder.
-
-   Review Changes opens. If it offers **Stage nicknames**, click that first, then
-   **Sync and Close** in the Address Editor. Then follow the steps to copy each
-   program from ClickNick and paste it into CLICK. Save in CLICK last.
+The export reads your edits in `src/plc/`. It writes the ladder CSVs and
+`nicknames.csv` to `csv_output/`.
 """
 
 
@@ -940,7 +772,6 @@ def _generate_agents_md(
     collection: _OperandCollection,
     subroutines: list[_SubroutineInfo],
     machine_name: str,
-    workspace_kind: WorkspaceKind,
     additional_guide: str | None = None,
 ) -> str:
     """Generate AGENTS.pyrung.md: the workflow plus this program's shape.
@@ -953,30 +784,19 @@ def _generate_agents_md(
     sections.append(f"""\
 # Machine: {machine_name} (pyrung guidance)
 
-> Generated by pyrung. ClickNick rewrites this file on every CLICK save, so the
-> program shape and workflow below stay current. Keep your own notes in
-> `AGENTS.md`.
+> Generated by pyrung. This file is rewritten on every build, so the program
+> shape below stays current. Keep your own notes in `AGENTS.md`.
 """)
 
     # --- Workspace model ---
-    sections.append(f"""\
+    sections.append("""\
 ## Workspace model
 
 Think of the Click project as the repository and this generated folder as its
 editable working branch. Read, test, and change the Python files here.
 
-Use the apply workflows to propose finished changes to the engineer.
-`clicknick-cli tag apply` stages tag changes and opens the Address Editor.
-`clicknick-cli rung apply` validates and exports the proposed ladder CSVs, then
-opens Review Changes for Copy/paste. The engineer accepts the proposal by
-Syncing or pasting it, then decides when to save in Click.
-
-The CLI reports only state it can know. Tags move from `staged` to `synced`
-before the engineer saves. Rungs remain `staged` while they differ from the
-last saved CLICK project; copying to the clipboard is not treated as proof that
-the engineer pasted them.
-
-{_agents_workspace_lifecycle(workspace_kind)}
+`uv run python project_to_csv.py` exports your changes to Click ladder CSV in
+`csv_output/`. The engineer decides what goes into CLICK and when to save.
 """)
 
     # --- Project orientation ---
@@ -1009,42 +829,19 @@ A conditional End in the main program is `end_early()`.
     sections.append("""\
 ## Run and inspect
 
-Run `uv sync` once to install the project, pyrung, and pytest. ClickNick provides
-the live connection used by these commands:
+Run `uv sync` once to install the project, pyrung, and pytest.
 
-- **`uv run pyrung live`** — simulate and analyze with patch, force, step, why, and how
-- **`clicknick-cli`** — inspect Click and propose tag or rung changes
-- **`clicknick-cli check`** — lint the editable proposal with the same rules as Tools → Check Program
-
-ClickNick itself provides the live `clicknick-cli` session while the application
-is open and connected to the CLICK project. Starting the simulation is the
-engineer's active consent gate for `pyrung live`: before starting simulation or
-analysis, ask the engineer to click **Simulate** in ClickNick. The simulation
-keeps running after the Simulator window closes. **Stop** beside the Test heading
-in ClickNick's main window ends the pyrung live session but does not end
-`clicknick-cli`. If a CLI command reports
-`Found no running ClickNick. Start ClickNick and try again.`, ask the engineer to verify that ClickNick is
-open and connected to the project, then retry the command.
+`uv run pyrung live` simulates and analyzes the program with patch, force, step,
+why, and how. It sends each command to a running debug session. Ask the
+engineer before you start one. In VS Code, **Debug PLC Logic** (F5) starts a
+session on `run.py`.
 
 Chain commands with `;` to avoid repeated process launches.
 
-First confirm that ClickNick can see the generated program:
-
-    clicknick-cli rung list
-    clicknick-cli rung list main
-
-The first command lists the available program files. The second lists the main
-program's rung numbers and comments.
-
-Run `clicknick-cli check` after meaningful logic edits. It reports lint-style
-program findings from the editable `src/plc` proposal; it does not replace
-`rung apply`, whose validation catches failures that prevent Click export.
-
 Structural commands such as `upstream` and `simplified` work without a snapshot.
-To diagnose the machine's actual state, start from a tag snapshot. If `why()`
-shows everything at defaults, ask the engineer to load one: PLC > Read Data
-from PLC > All > Save in Click, then **PLC Data...** in ClickNick's Simulator.
-The simulation restarts from that file, and again whenever it is saved.
+A session on `run.py` starts every tag at its default, so `why()` explains the
+defaults, not the machine. To check the machine's actual state, load a PLC data
+file in `run.py`, the same way as the test under "Test changes".
 
 Start with a few scans and a focused set of tags:
 
@@ -1066,7 +863,8 @@ machine keeps in a DS register is then 0 too, and the test runs a different
 machine without saying so. Start from a PLC data file instead. Before you
 write such a test, ask the engineer whether they have read the PLC's data and
 where the file is. If not, ask them to save one in Click with PLC > Read Data
-from PLC > All > Save. Copy it into `tests/data/`, which survives a CLICK save.
+from PLC > All > Save. Copy it into `tests/data/`. A build leaves that folder
+alone.
 
     from pathlib import Path
 
@@ -1081,10 +879,10 @@ from PLC > All > Save. Copy it into `tests/data/`, which survives a CLICK save.
 
 Don't patch setpoints in by hand. Any value you miss stays at 0.
 
-`src/plc/main.py` and subroutine files are reconstructed from CLICK, so arbitrary
-Python-only constants in them do not survive a save. For discrete states, keep
-the durable labels in tag `choices=` metadata and use the explicit value form in
-logic and tests:
+Each build writes `src/plc/main.py` and the subroutine files again from CLICK's
+ladder, so Python-only constants in them do not survive a build. For discrete
+states, keep the durable labels in tag `choices=` metadata and use the explicit
+value form in logic and tests:
 
     copy(State.choice("RUNNING"), State)
     assert State.value == State.choice("RUNNING")
@@ -1152,51 +950,16 @@ target is unreachable. It means only that this bounded search did not find one
 for the current snapshot. When its result is not useful, continue with `why()`,
 focused patch/step experiments, and direct ladder review.
 
-## Add & annotate tags (edit `src/plc/tags.py`, then `tag apply`)
+## Add & annotate tags (edit `src/plc/tags.py`)
 
-Two ways to change a tag, same landing spot — both stage unsaved edits in the
-Address Editor for the engineer to review and Sync.
-
-**Edit `src/plc/tags.py`** (default, same as you edit rungs) — add a nickname
-on an unused address, or annotate a slot with kwargs, then apply the whole diff:
+Add a nickname on an unused address, or annotate a slot with kwargs:
 
     ds.slot(568, name='Heat_Limit_Ts', uom='degF')
     ds.slot(30, name='ExampleState', choices={0:'IDLE', 1:'FILLING', 3:'FAULTED'})
 
-    clicknick-cli tag apply     # diff tags.py -> Address Editor, "Changed" filter
+The export writes your tags to `csv_output/nicknames.csv`.
 
-`tag apply` lands only the changed rows and opens the Address Editor on them —
-the tag counterpart of the rung Copy/paste step.
-
-**One-off `tag set-*`** — a single change without touching the file:
-
-    clicknick-cli "tag set-choices ExampleState IDLE:0 FILLING:1 FAULTED:3"
-
-### Save order
-
-A save in Click regenerates pyrung_project/ and discards anything not yet
-applied — un-pasted rungs, un-Synced tags. **So never save while edits are still
-pending.** When a change touches both tags and rungs, ask the engineer which
-order they want:
-
-- **Together** — apply tags + rungs, then one save.
-- **Tags first** — apply + Sync + save *before* you write any rung code (nothing
-  pending to lose).
-
-## Edit and apply logic changes
-
-New logic usually needs a spare address. `unused` returns the next free
-address(es) — not used in the program and carrying no content — so you never
-collide with an existing tag:
-
-    clicknick-cli unused C            # next free C bit -> C5
-    clicknick-cli unused C1031 C1414  # one free bit near each neighbor (distinct)
-    clicknick-cli unused DS 3         # 3 consecutive free DS
-
-Browse existing rungs:
-
-    clicknick-cli rung list
-    clicknick-cli rung list main
+## Edit logic
 
 ### Add a new subroutine
 
@@ -1206,66 +969,19 @@ choose **Add New Subroutine Program** (`Ctrl+U`), enter that title, and save the
 empty subroutine before editing Python. An empty subroutine is enough for CLICK
 to persist it.
 
-Wait for ClickNick to regenerate this folder, then find the new file under
-`src/plc/subroutines/` by its `@subroutine("Exact Title")` decorator. Do not
-predict its Python filename. Edit that materialized file, then import and call
-its generated function from `main.py` where appropriate. Click export appends
-the terminal `return()` automatically; use `return_early()` only for an earlier
-exit path.
+After the next build from CLICK, find the new file under `src/plc/subroutines/`
+by its `@subroutine("Exact Title")` decorator. Do not predict its Python
+filename. Edit that file, then import and call its generated function from
+`main.py` where appropriate. Click export appends the terminal `return()`
+automatically. Use `return_early()` only for an earlier exit path.
 
-Edit `src/plc/main.py` or an existing `src/plc/subroutines/*.py` directly. Then:
-
-1. `clicknick-cli check` — review lint-style program findings
-2. `clicknick-cli rung diff` — show the rungs that your edits to `src/plc`
-   change, and why each one differs. It opens no window and stages nothing
-3. `clicknick-cli rung apply <file>` — validate and export proposed ladder CSVs
-   to `csv_output/`, then open Review Changes
-4. Engineer follows each step in Review Changes, usually Copy, paste in CLICK,
-   then Next. Then the engineer saves in CLICK
-5. ScrWatcher detects the save and regenerates `pyrung_project/`, backing up
-   a modified `src/plc/` to `backup/src/plc/` first
-6. `clicknick-cli rung verify` — check the rungs after the save
-
-Under **Changed rungs**, a difference that replaces several rungs is one step. The
-engineer selects all the rungs that the step names and pastes over them. That step
-needs no delete.
-
-Use `--select` for a focused proposal, for example
-`clicknick-cli rung apply main --select r3`. Rerun `rung apply` whenever the
-proposal window needs to be refreshed or reopened.
+Edit `src/plc/main.py` or an existing `src/plc/subroutines/*.py` directly. Then
+export with `uv run python project_to_csv.py`. The export checks the program and
+refuses one that CLICK cannot take.
 
 Verify every logic change with focused tests and direct patch/step scenarios,
 including the failure case. `how()` can provide additional evidence when it
 finds a path, but its failure to find one is not a failed verification.
-
-### Check the rungs after the save
-
-Run `clicknick-cli rung verify`. Do not use `rung diff` for this check.
-`rung verify` says how many of the staged rungs are in CLICK and lists the missing
-ones. It exits with code 1 if a rung is missing, if CLICK has extra rungs in an
-exported program, or if it cannot tell.
-
-`rung verify` checks all your edits, even after `--select` or `rung apply <file>`.
-Its list includes rungs that the engineer skipped. Ask the engineer before you
-propose a skipped rung again.
-
-- If `rung verify` says `CLICK just saved. Try again in a few seconds.`, wait and
-  run it again.
-- If `rung verify` says that ClickNick cannot read CLICK's saved files, ask the
-  engineer to save in CLICK, then run it again.
-- If CLICK has extra rungs, ask the engineer. They may be the engineer's own change,
-  or a delete step that was not done.
-- If rungs are missing that the engineer did not skip, do this:
-  1. Run `clicknick-cli restore`. If a later save also held edits, use
-     `clicknick-cli restore list` and `clicknick-cli restore <time>`.
-  2. Run `clicknick-cli rung diff`, and read the list before you apply. A rung that
-     you did not edit may be the engineer's own change. Do not overwrite it. Put
-     CLICK's version of that rung in `src/plc/` before you apply.
-  3. Rerun `rung apply`.
-
-The count can be too low, for example if the engineer edited another rung of that
-program. `rung verify` does not check that a whole subroutine was deleted.
-ClickNick forgets the staged rungs when it closes or connects to another project.
 
 ### Math formulas
 
@@ -1297,10 +1013,7 @@ the formula.
 ## Reference
 
 - `src/plc/` — importable pyrung model of this machine's logic
-- `backup/src/plc/` — newest backup of `src/plc/`, from a CLICK save or
-  `clicknick-cli backup`. Older ones are in `backup/older/`
 - `tests/` — smoke test and focused behavioral tests
-- `csv/` — regenerated reference snapshot of the ladder accepted in CLICK
 - `csv_output/` — proposed ladder export produced from edits in `src/plc/`
 - `click-cheatsheet.md` — pyrung DSL quick reference (read first)
 - `uv run pyrung live help` — full command list
@@ -1375,7 +1088,6 @@ def _generate_claude_settings() -> str:
     config = {
         "permissions": {
             "allow": [
-                "Bash(clicknick-cli *)",
                 "Bash(uv run pyrung live *)",
             ]
         }

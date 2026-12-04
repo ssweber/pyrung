@@ -14,7 +14,6 @@ from pyclickplc.addresses import get_addr_key
 from pyrung.click import (
     ClickBlocks,
     TagMap,
-    WorkspaceKind,
     ladder_to_pyrung_project,
     pyrung_to_ladder,
 )
@@ -57,17 +56,12 @@ def _project_from_program(
     tmp_path: Path,
     *,
     nicknames: dict[str, str] | None = None,
-    workspace_kind: WorkspaceKind = "temporary",
 ) -> dict[str, str]:
     """Program -> CSV -> ladder_to_pyrung_project -> files dict."""
     bundle = pyrung_to_ladder(program, tag_map)
     csv_dir = tmp_path / "csv"
     bundle.write(csv_dir)
-    return ladder_to_pyrung_project(
-        csv_dir,
-        nicknames=nicknames,
-        workspace_kind=workspace_kind,
-    )
+    return ladder_to_pyrung_project(csv_dir, nicknames=nicknames)
 
 
 def _exec_project(files: dict[str, str], tmp_path: Path) -> dict:
@@ -180,123 +174,34 @@ class TestProjectBasic:
         normalized_guidance = " ".join(guidance.split())
         assert "Click project as the repository" in normalized_guidance
         assert "generated folder as its editable working branch" in normalized_guidance
-        assert "propose finished changes to the engineer" in normalized_guidance
-        assert "tag apply` stages tag changes and opens the Address Editor" in normalized_guidance
-        assert "rung apply` validates and exports the proposed ladder CSVs" in normalized_guidance
-        assert "then opens Review Changes" in normalized_guidance
-        assert "Rungs remain `staged`" in normalized_guidance
-        assert "copying to the clipboard is not treated as proof" in normalized_guidance
-        assert "engineer accepts the proposal" in normalized_guidance
-        assert "Python-only constants in them do not survive a save" in normalized_guidance
+        assert "exports your changes to Click ladder CSV" in normalized_guidance
+        assert "Python-only constants in them do not survive a build" in normalized_guidance
         assert 'copy(State.choice("RUNNING"), State)' in guidance
         assert "Import `State` from `plc.tags`, not constants from `plc.main`" in guidance
-        assert (
-            "`backup/`, `tests/`, `pyproject.toml`, `uv.lock`, and `.venv/` survive regeneration"
-            in normalized_guidance
-        )
-        assert "`backup/src/plc/` holds the newest backup" in normalized_guidance
-        assert "5 backups are kept in all (the newest and up to 4 older)" in normalized_guidance
-        assert "A CLICK save backs up `src/plc/` when it holds edits" in normalized_guidance
-        assert "opens Review Changes without touching the backups" in normalized_guidance
-        assert "`clicknick-cli restore list`" in guidance
-        assert "`clicknick-cli restore <time>`" in guidance
-        assert "it backs up any edits there that no backup holds" in normalized_guidance
-        assert "`clicknick-cli backup`" in guidance
-        assert "`clicknick-cli restore`" in guidance
-        assert (
-            "Keep editing and applying from `src/plc/`, not from `backup/`" in normalized_guidance
-        )
-        assert (
-            "If a save regenerates `src/plc/` after `rung apply` but before the engineer pastes"
-            in normalized_guidance
-        )
-        assert "1. Run `clicknick-cli restore`. 2. Run `clicknick-cli rung diff`" in (
-            normalized_guidance
-        )
-        assert "3. Rerun `rung apply`." in normalized_guidance
-        assert "Run `clicknick-cli rung verify`. Do not use `rung diff`" in normalized_guidance
-        assert "usually Copy, paste in CLICK, then Next." in normalized_guidance
-        assert "It opens no window and stages nothing" in normalized_guidance
-        assert "is one step. The engineer selects all the rungs" in normalized_guidance
-        assert "A ClickNick restart alone does not replace `src/plc/`" in normalized_guidance
-        assert "clicknick-cli rung preview" not in guidance
-        assert "clicknick-cli rung apply main --select r3" in guidance
-        assert "Rerun `rung apply`" in normalized_guidance
-        assert "If CLICK Programming Software itself was closed" in normalized_guidance
-        assert "temporary backup is gone" in normalized_guidance
-        assert "newest backup of `src/plc/`, from a CLICK save or" in normalized_guidance
-        assert "recovery snapshot" not in normalized_guidance
-        assert "automatically snapshots" not in normalized_guidance
-        assert "back up `src/plc/`" not in normalized_guidance
-        assert "closing the CLICK application deletes the entire folder" in normalized_guidance
-        assert "Copy the whole folder elsewhere before closing CLICK" in normalized_guidance
-        assert "A copied folder is an offline project" in normalized_guidance
-        assert (
-            "Every `clicknick-cli` command is routed to ClickNick's active temporary folder"
-            in normalized_guidance
-        )
-        assert "Copy offline source edits back into the active folder" in normalized_guidance
         assert "Names beginning with `Example` below are placeholders" in normalized_guidance
-        assert "ClickNick itself provides the live `clicknick-cli` session" in normalized_guidance
-        assert (
-            "Starting the simulation is the engineer's active consent gate for `pyrung live`"
-            in normalized_guidance
-        )
-        assert "click **Simulate** in ClickNick" in normalized_guidance
-        assert "ends the pyrung live session" in normalized_guidance
-        assert "Tools → Console" not in guidance
-        assert "does not end `clicknick-cli`" in normalized_guidance
-        assert "Found no running ClickNick. Start ClickNick and try again." in guidance
-        assert "verify that ClickNick is open and connected" in normalized_guidance
         assert "uv run pyrung live" in guidance
-        assert "clicknick-cli check" in guidance
-        assert "same rules as Tools → Check Program" in guidance
-        assert "lint-style program findings" in normalized_guidance
-        assert "does not replace `rung apply`" in normalized_guidance
-        assert "clicknick-cli rung list main" in guidance
+        assert "**Debug PLC Logic** (F5) starts a session" in normalized_guidance
         assert "save the empty subroutine before editing Python" in normalized_guidance
         assert "Add New Subroutine Program" in guidance
         assert "(`Ctrl+U`)" in guidance
-        assert "Wait for ClickNick to regenerate this folder" in normalized_guidance
         assert "Do not predict its Python filename" in normalized_guidance
         assert "appends the terminal `return()` automatically" in normalized_guidance
-        assert "`csv/` — regenerated reference snapshot" in guidance
         assert "`csv_output/` — proposed ladder export" in guidance
-        readme = files["README.pyrung.md"]
-        normalized_readme = " ".join(readme.split())
-        assert "closing the CLICK application deletes" in normalized_readme
-        assert "pyrung-debug-<version>.vsix" in readme
-        assert "`backup/src/plc/` holds the newest backup" in normalized_readme
-        assert "5 backups are kept in all (the newest and up to 4 older)" in normalized_readme
-        assert "`rung apply` does not touch the backups" in normalized_readme
-        assert "**Ladder > Compare with > Folder...**" in normalized_readme
-        assert "deletes `csv_output/`" in normalized_readme
-        assert "Guided Paste" not in readme + guidance
-        assert "`clicknick-cli restore list`" in readme
-        assert "`clicknick-cli restore <time>`" in readme
-        assert "recovery snapshot" not in normalized_readme
-        assert "`clicknick-cli backup`" in readme
-        assert "`clicknick-cli restore`" in readme
-        assert "most recent `rung apply` source snapshot" not in normalized_readme
-        assert "backups are temporary too and disappear when CLICK closes" in normalized_readme
-        assert "The copied folder is useful offline" in normalized_readme
-        assert "every command targets ClickNick's active temporary workspace" in normalized_readme
-        assert "copy those source edits back into the active temporary folder" in normalized_readme
-        assert "ClickNick itself provides the `clicknick-cli` session" in normalized_readme
-        assert "click **Simulate** in ClickNick" in normalized_readme
-        assert "ends that pyrung live session" in normalized_readme
-        assert "Tools → Console" not in readme
-        assert "`csv/` is the regenerated snapshot" in normalized_readme
-        assert "`csv_output/` is the proposed ladder export" in normalized_readme
-        assert "clicknick-cli rung list main" in normalized_readme
         assert "`how()` is an experimental steering aid" in normalized_guidance
         assert (
             "does not mean the program is broken or the target is unreachable"
             in normalized_guidance
         )
+        readme = files["README.pyrung.md"]
+        normalized_readme = " ".join(readme.split())
+        assert "pyrung-debug-<version>.vsix" in readme
+        assert "uv run pytest" in readme
+        assert "uv run python run.py" in readme
+        assert "uv run python project_to_csv.py" in readme
+        assert "`nicknames.csv` to `csv_output/`" in normalized_readme
 
-    def test_persistent_workspace_guidance(self, tmp_path: Path):
-        """The guidance of a persistent project describes a workspace that survives CLICK."""
+    def test_guides_name_no_other_tool(self, tmp_path: Path):
+        """Without ``additional_guide``, no generated file describes ClickNick."""
         Button = Bool("Button")
         Light = Bool("Light")
 
@@ -305,35 +210,15 @@ class TestProjectBasic:
                 out(Light)
 
         mapping = TagMap({Button: x[1], Light: y[1]}, include_system=False)
-        persistent = _project_from_program(
-            logic,
-            mapping,
-            tmp_path / "persistent",
-            workspace_kind="persistent",
-        )
+        files = _project_from_program(logic, mapping, tmp_path)
 
-        steps = " ".join(persistent["AGENTS.pyrung.md"].split())
-        assert "2. Run `clicknick-cli rung diff`, and read the list" in steps
-        assert "3. Rerun `rung apply`. A ClickNick restart" in steps
-
-        for path in ("README.pyrung.md", "AGENTS.pyrung.md"):
-            persistent_text = persistent[path]
-            assert "Guided Paste" not in persistent_text
-            normalized = " ".join(persistent_text.split())
-            assert "does not delete" in normalized
-            assert "configured active workspace" in normalized
-            assert "closing the CLICK application deletes" not in normalized
-            assert "temporary backup is gone" not in normalized
-            assert "`backup/src/plc/` holds the newest backup" in normalized
-            assert "5 backups are kept in all (the newest and up to 4 older)" in normalized
-            assert "recovery snapshot" not in normalized
-            assert "`clicknick-cli backup`" in persistent_text
-            assert "`clicknick-cli restore`" in persistent_text
-            assert "`clicknick-cli restore list`" in persistent_text
-            assert "`clicknick-cli restore <time>`" in persistent_text
-            assert "it backs up any edits there that no backup holds" in normalized
-            assert "automatically snapshots" not in normalized
-            assert "most recent `rung apply` source snapshot" not in normalized
+        for path, content in files.items():
+            lowered = content.lower()
+            assert "clicknick" not in lowered, path
+            assert "review changes" not in lowered, path
+            assert "rung apply" not in lowered, path
+            assert "rung diff" not in lowered, path
+            assert "backup/" not in lowered, path
 
     def test_user_guidance_files_point_at_pyrungs(self, tmp_path: Path):
         """README.md and AGENTS.md belong to the user.  Each holds one pointer line, then notes."""
@@ -357,7 +242,7 @@ class TestProjectBasic:
                 if line.startswith("<!-- pyrung:guidance -->")
             ]
             assert generated in pointer
-            assert "ClickNick rewrites" in pointer
+            assert "rewritten on every build" in pointer
             assert "Generated by pyrung" in files[generated]
             assert "pyrung:workspace-lifecycle" not in files[generated]
         assert "@AGENTS.pyrung.md" in files["AGENTS.md"]
@@ -410,13 +295,10 @@ def _guide_csv_dir(tmp_path: Path) -> Path:
 class TestAdditionalGuide:
     """The building tool's guide goes at the end of AGENTS.pyrung.md, and only when given."""
 
-    @pytest.mark.parametrize("workspace_kind", ["temporary", "persistent"])
-    def test_guide_ends_agents_and_readme_points_to_it(self, tmp_path: Path, workspace_kind):
+    def test_guide_ends_agents_and_readme_points_to_it(self, tmp_path: Path):
         csv_dir = _guide_csv_dir(tmp_path)
-        plain = ladder_to_pyrung_project(csv_dir, workspace_kind=workspace_kind)
-        files = ladder_to_pyrung_project(
-            csv_dir, workspace_kind=workspace_kind, additional_guide=_GUIDE
-        )
+        plain = ladder_to_pyrung_project(csv_dir)
+        files = ladder_to_pyrung_project(csv_dir, additional_guide=_GUIDE)
 
         agents = files["AGENTS.pyrung.md"]
         assert agents == plain["AGENTS.pyrung.md"] + "\n" + _GUIDE
@@ -440,18 +322,15 @@ class TestAdditionalGuide:
         assert _GUIDE_POINTER not in files["README.pyrung.md"]
         assert "tool that built" not in files["README.pyrung.md"]
 
-    @pytest.mark.parametrize("workspace_kind", ["temporary", "persistent"])
-    def test_rebuild_without_guide_drops_the_earlier_one(self, tmp_path: Path, workspace_kind):
+    def test_rebuild_without_guide_drops_the_earlier_one(self, tmp_path: Path):
         csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
 
-        ladder_to_pyrung_project(
-            csv_dir, output_dir=out_dir, workspace_kind=workspace_kind, additional_guide=_GUIDE
-        )
+        ladder_to_pyrung_project(csv_dir, output_dir=out_dir, additional_guide=_GUIDE)
         assert "## Tool guide" in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
         assert _GUIDE_POINTER in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
 
-        ladder_to_pyrung_project(csv_dir, output_dir=out_dir, workspace_kind=workspace_kind)
+        ladder_to_pyrung_project(csv_dir, output_dir=out_dir)
         assert "## Tool guide" not in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
         assert _GUIDE_POINTER not in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
 

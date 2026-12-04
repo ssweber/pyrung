@@ -61,7 +61,6 @@ CLICK_HELPER_SYMBOLS: tuple[str, ...] = (
     "pyrung.click.ModbusTcpTarget",
     "pyrung.click.RegisterType",
     "pyrung.click.WordOrder",
-    "pyrung.click.WorkspaceKind",
     "pyrung.click.ladder_to_pyrung",
     "pyrung.click.ladder_to_pyrung_project",
     "pyrung.click.parse_click_formula",

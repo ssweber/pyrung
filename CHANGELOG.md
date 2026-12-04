@@ -44,6 +44,10 @@
   Remove the write. A CLICK export already refuses it.
 - A write to a system address that you may write now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`).
   Remove the write if you do not want its effect.
+- `ladder_to_pyrung_project()` no longer takes `workspace_kind`, and `WorkspaceKind` is gone.
+  Drop the argument.
+- The generated `README.pyrung.md` and `AGENTS.pyrung.md` no longer describe ClickNick. They cover setup, running, testing and the export to CLICK.
+  A tool that builds the project adds its own steps with `additional_guide`.
 
 ### Fixes
 

@@ -177,15 +177,11 @@ files = ladder_to_pyrung_project("ladder_dir/", output_dir="pump_project_py/")
 ```
 
 Guidance comes in two pairs. `README.pyrung.md` and `AGENTS.pyrung.md` belong
-to pyrung. They hold setup, the ClickNick workflow and the program's shape, and
-pyrung rewrites them on every generation. `README.md` and `AGENTS.md` belong to
-the user. pyrung writes each once, as a line pointing at pyrung's file (starting
-`<!-- pyrung:guidance -->`) and an empty notes section. pyrung skips them after
-that unless `overwrite=True`.
-
-The guidance describes a temporary CLICK workspace by default. When an
-integration stores the project in a durable location, pass
-`workspace_kind="persistent"`.
+to pyrung. They hold setup, running and testing, the export to CLICK and the
+program's shape. pyrung rewrites them on every generation. `README.md` and
+`AGENTS.md` belong to the user. pyrung writes each once, as a line pointing at
+pyrung's file (starting `<!-- pyrung:guidance -->`) and an empty notes section.
+pyrung skips them after that unless `overwrite=True`.
 
 ```python
 files = ladder_to_pyrung_project(

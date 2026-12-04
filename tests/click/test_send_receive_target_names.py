@@ -37,7 +37,7 @@ def test_a_target_name_reads_back_as_written(name, rtu, tmp_path):
     line = _exported(name, rtu, tmp_path)
     token = next(csv_cell for csv_cell in _cells(line) if csv_cell.startswith("send("))
     assert Send.from_csv_token(token).target.name == name
-    files = ladder_to_pyrung_project(tmp_path, workspace_kind="temporary")
+    files = ladder_to_pyrung_project(tmp_path)
     imported = files["src/plc/main.py"]
     assert f"name={_python_text(name)}" in imported
 
