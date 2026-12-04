@@ -62,13 +62,19 @@ An integer constant filled into a TXT range writes its text, the same as a plain
 
 `fill(True, ...)` and `fill(False, ...)` write "1" and "0" into a TXT range. `copy()` and `fill()` refuse a Bool tag into TXT, as CLICK's editor does. `copy()` also refuses True or False into a TXT. Copy the text "1" or "0" instead.
 
-`fill()` also refuses a Real constant, such as `fill(1.5, Txt.select(1, 3))`. A CLICK accepts it, but it writes the real's text ("1.5000000") at each address of the range in turn. Each write overlaps the one before, and the last one runs past the end of the range. Copy the constant into one TXT with `copy()` instead.
+```python
+fill(1.5, Txt.select(1, 4))   # Txt1..Txt12 = "1111.5000000"
+```
+
+A Real constant into a TXT range writes its text with 7 digits after the point, as a CLICK does. The Fill writes the whole text at each TXT of the range in turn. Each write covers most of the one before. So each TXT but the last holds the first character, and the whole text starts at the last TXT.
+
+The text runs past the end of the range. Here it also changes Txt5..Txt12. `validate_click_program()` and the export warn about it. pyrung stops at the end of the block, and at TXT1000. The range needs two or more TXTs and cannot use a pointer. To write a number's text into TXTs, `copy()` it into the first TXT with `convert=to_text()` instead.
 
 ```python
 fill(0xF, Txt.select(1, 4), hex=True)   # Txt1..Txt4 = "F"
 ```
 
-This is CLICK's Fill of the hex constant `Fh`. Only CLICK 4.00 or later accepts it. `hex=True` takes one hex digit from 0 to 0xF, and only into a TXT range. It refuses 0xE, because CLICK's Fill reads `Eh` as the real 0.0. Write `fill("E", ...)` to fill "E".
+This is CLICK's Fill of the hex constant `Fh`. Only CLICK 4.00 or later accepts it. `hex=True` takes one hex digit from 0 to 0xF, and only into a TXT range. It refuses 0xE, because CLICK's Fill reads `Eh` as the real 0.0. Write `fill("E", ...)` to fill "E". A CLICK Fill of `Eh` imports as `fill(0.0, ...)`.
 
 ## Type conversion (copy converters)
 

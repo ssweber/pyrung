@@ -295,6 +295,15 @@ def _hex_digit_fill(value: str, dest_start: str) -> bool:
     return match is not None and int(match.group(1), 16) <= 0xF and int(match.group(1), 16) != 0xE
 
 
+def _real_zero_fill(value: str, dest_start: str) -> bool:
+    """Return True if a Fill of *value* into TXT is ``Eh``, which CLICK's Fill reads as 0.0.
+
+    CLICK's Fill dialog saves ``Eh`` as ``0.0`` (b42), so only a hand-made CSV holds it.
+    """
+    match = _hex_into_txt(value, dest_start)
+    return match is not None and int(match.group(1), 16) == 0xE
+
+
 def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
     """Return True if a Copy of *source* into *dest* converts a hex constant into TXT.
 

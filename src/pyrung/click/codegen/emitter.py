@@ -54,6 +54,7 @@ from pyrung.click.codegen.utils import (
     _hex_text_copy,
     _parse_af_args,
     _parse_operand_prefix,
+    _real_zero_fill,
     _render_math_formula,
     _sub_operand,
     _sub_operand_kwarg,
@@ -1480,6 +1481,8 @@ def _render_af_token(
             nicknames=nicknames,
             structured_map=structured_map,
         )
+    if func_name == "fill" and len(args) >= 2 and _real_zero_fill(args[0], args[1]):
+        first_arg = "0.0"
     for index, arg in enumerate(args):
         if index == 0 and first_arg is not None:
             rendered_parts.append(first_arg)

@@ -69,6 +69,10 @@ def _literal_copy_targets(instr: Any) -> list[tuple[Tag, str, Any]]:
     slot's own choices count."""
     from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 
+    real_writes = instr.real_writes() if isinstance(instr, FillInstruction) else None
+    if real_writes is not None:
+        # A Fill of a real stores one character of its text in each TXT.
+        return [(tag, type(instr).__name__, char) for tag, char in real_writes]
     match instr:
         case (
             CopyInstruction(source=ConstArg(value=int() | float() | str() as value), dest=dest)

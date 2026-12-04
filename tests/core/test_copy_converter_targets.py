@@ -4,9 +4,9 @@ The refused pairs are the ones that the CLICK export refuses for every source.  
 refuses a to_binary into a Dint or a Real from a source that CLICK's Copy dialog was read
 offering no Copy Binary for.  It refuses every other source that CLICK's Copy dialog offers
 the converter no option for.  fill() refuses a number register into Char tags, which
-CLICK's Fill dialog was read refusing with OBJ-024.  fill() also refuses a Real constant
-into Char tags, which a CLICK was read writing past the end of the range.  copy() and fill()
-refuse a Bool tag into Char tags, which CLICK's editor refuses.  copy() also refuses a Bool
+CLICK's Fill dialog was read refusing with OBJ-024.  fill() takes a Real constant into Char
+tags (tests/click/test_fill_real.py).  copy() and fill() refuse a Bool tag into Char tags,
+which CLICK's editor refuses.  copy() also refuses a Bool
 constant there.
 """
 
@@ -208,14 +208,10 @@ def test_a_text_to_number_converter_into_a_txt_is_refused_before_check(
         (lambda: dh[1], "the Word tag DH1"),
         (lambda: df[1], "the Real tag DF1"),
         (lambda: Int("Count"), "the Int tag Count"),
-        (lambda: 1.5, "the constant 1.5"),
-        (lambda: 5.0, "the constant 5.0"),
         (lambda: ds[1] + 1, "the expression (DS1 + 1)"),
     ],
 )
-def test_fill_of_a_number_register_or_a_real_constant_into_char_tags_is_refused(
-    value, shown
-) -> None:
+def test_fill_of_a_number_register_into_char_tags_is_refused(value, shown) -> None:
     with pytest.raises(ValueError) as refused:
         with Program(strict=False):
             with rung(x[1]):
@@ -228,7 +224,9 @@ def test_fill_of_a_number_register_or_a_real_constant_into_char_tags_is_refused(
 
 
 @pytest.mark.parametrize(
-    "value", [5, "A", txt[10], True, False], ids=["5", "'A'", "TXT10", "True", "False"]
+    "value",
+    [5, "A", txt[10], True, False, 1.5, 5.0],
+    ids=["5", "'A'", "TXT10", "True", "False", "1.5", "5.0"],
 )
 def test_fill_of_a_constant_or_a_char_into_char_tags_builds(value) -> None:
     with Program(strict=False):

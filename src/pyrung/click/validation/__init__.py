@@ -31,6 +31,7 @@ from .findings import (
     _route_severity,
 )
 from .hardware import (
+    _evaluate_fill_real_past_range,
     _evaluate_text_past_bank,
     _evaluate_timer_pairs,
     _evaluate_wide_copy_constant,
@@ -340,6 +341,11 @@ _CHECKS = (
         "instruction",
         100,
         lambda i, loc, c: _evaluate_text_past_bank(i, loc, c.mode, c.resolver),
+    ),
+    Check(
+        "instruction",
+        105,
+        lambda i, loc, c: _evaluate_fill_real_past_range(i, loc, c.mode, c.resolver),
     ),
     Check(
         "instruction",

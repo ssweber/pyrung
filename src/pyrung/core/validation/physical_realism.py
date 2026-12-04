@@ -70,6 +70,8 @@ def _is_numeric_literal(value: object) -> bool:
 def _literal_range_targets(instr: Any) -> list[tuple[Tag, str, int | float]]:
     from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 
+    if isinstance(instr, FillInstruction) and instr.real_text is not None:
+        return []  # A Fill of a real into TXTs stores text, which has no min or max.
     match instr:
         case (
             CopyInstruction(source=ConstArg(value=value), dest=dest)

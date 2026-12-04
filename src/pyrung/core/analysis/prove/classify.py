@@ -606,6 +606,10 @@ def _literal_write_values(
             return None
         source = instr.source
     elif isinstance(instr, FillInstruction):
+        real_writes = instr.real_writes()
+        if real_writes is not None:
+            # A real into TXTs writes one character of its text into each TXT.
+            return {tag.name: char for tag, char in real_writes}
         if instr.convert is not None:
             return None
         source = instr.value
@@ -1616,6 +1620,11 @@ def _domain_from_write_instruction(
         )
 
     if isinstance(instr, FillInstruction):
+        real_writes = instr.real_writes()
+        if real_writes is not None:
+            # A real into TXTs writes one fixed character into each TXT.
+            chars = {tag.name: char for tag, char in real_writes}
+            return (chars[target_name],) if target_name in chars else None
         if instr.convert is not None:
             return _domain_from_copy_convert(instr)
         return _domain_from_copy_like_value(

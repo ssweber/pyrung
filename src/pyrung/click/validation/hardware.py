@@ -26,6 +26,7 @@ from pyrung.core.validation.walker import ProgramLocation
 from .fields import refusals_of
 from .findings import (
     CLK_COPY_WIDE_CONSTANT,
+    CLK_FILL_REAL_PAST_RANGE,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
     CLK_TIMER_PAIR_MISMATCH,
@@ -430,6 +431,69 @@ def _evaluate_text_past_bank(
                 f"Start it at {memory_type}{lowest} or lower to keep {written.kept()}."
                 if lowest >= bank.min_addr
                 else None
+            ),
+        )
+    ]
+
+
+def _evaluate_fill_real_past_range(
+    instruction: Any,
+    base_location: ProgramLocation,
+    mode: ValidationMode,
+    resolver: _ResolutionCache,
+) -> list[ClickFinding]:
+    """Report CLK_FILL_REAL_PAST_RANGE, a Fill of a real into TXTs.
+
+    A CLICK writes the real's text past the end of the range (b42), and pyrung runs it the
+    same way. CLICK accepts the Fill, so the finding only warns. The message also says
+    which characters pyrung drops past the end of TXT1000 or of the block.
+    """
+    if type(instruction).__name__ != "FillInstruction":
+        return []
+    text = instruction.real_text
+    real_writes = instruction.real_writes()
+    if real_writes is None or text is None:
+        return []
+    tags = instruction.dest.span.tags()
+    first = resolver.resolve_operand_slots(tags[0])
+    last = resolver.resolve_operand_slots(tags[-1])
+    if first.unresolved or last.unresolved or len(first.slots) != 1 or len(last.slots) != 1:
+        return []
+    start, end = first.slots[0], last.slots[0]
+    if start.memory_type != "TXT" or start.address is None or end.address is None:
+        return []
+    past = len(text) - 1
+    bank_end = BANKS["TXT"].max_addr
+    location = _format_location(_instruction_location(base_location, "instruction.dest"))
+    fill = (
+        f"fill() of {instruction.value.value!r} into TXT{start.address}..TXT{end.address} at "
+        f"{location}"
+    )
+    if end.address + past <= bank_end:
+        message = (
+            f"{fill} writes TXT{start.address}..TXT{end.address + past}, {past} TXTs past the "
+            "end of its range, as a CLICK does."
+        )
+    else:
+        message = (
+            f"{fill} writes its text {past} TXTs past the end of its range, and past "
+            f"TXT{bank_end} at the end of the bank."
+        )
+    kept = len(real_writes) - len(tags) + 1
+    if kept < len(text):
+        last_kept = real_writes[-1][0].name
+        message += (
+            f" pyrung writes up to {last_kept} and drops the last {len(text) - kept} characters."
+        )
+    return [
+        ClickFinding(
+            code=CLK_FILL_REAL_PAST_RANGE,
+            severity="error" if mode == "strict" else "warning",
+            message=message,
+            location=location,
+            suggestion=(
+                "Leave the TXTs after the range free for this text, or copy() the real into "
+                "one TXT with convert=to_text()."
             ),
         )
     ]

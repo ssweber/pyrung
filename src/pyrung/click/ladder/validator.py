@@ -13,6 +13,7 @@ from pyrung.click.codegen.models import _AnalyzedRung, _PinInfo
 from pyrung.click.codegen.parser import _parse_rows
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.click.validation.findings import (
+    CLK_FILL_REAL_PAST_RANGE,
     CLK_NESTED_CALL,
     CLK_NOP_NO_COIL,
     CLK_PTR_PAST_BANK,
@@ -78,7 +79,9 @@ class _ValidationMixin:
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
         # - A TXT initial value that a CLICK loads as a different character.  The nickname
         #   file keeps the character that the program shows.
+        # - A Fill of a real into TXTs, which a CLICK accepts and writes past its range.
         warn_only = (
+            CLK_FILL_REAL_PAST_RANGE,
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,
             CLK_TEXT_PAST_BLOCK,

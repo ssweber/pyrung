@@ -1067,8 +1067,8 @@ class TextInto:
             return None
         if self.writes == "fill" and kind in ("real", "number", "expression"):
             # CLICK's editor refuses a number register here (OBJ-024), and an expression is
-            # a number from registers.  A CLICK was read writing a Real constant's text at
-            # each address in turn, past the range's end.
+            # a number from registers.  FillInstruction takes a Real constant before this
+            # rule runs.
             return ValueError(
                 f"{got} {call} writes only an integer or a text constant into Char tags. "
                 "Fill one of those, or copy() the value into one Char tag."
