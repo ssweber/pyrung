@@ -246,8 +246,8 @@ def _refresh_guidance_line(existing: bytes, generated: str) -> bytes | None:
 
     In README.md and AGENTS.md the marker starts the text, and pyrung replaces the text
     from the marker to the end of the line. In CLAUDE.md the marker ends the line,
-    because Claude reads an @ import before a comment. There pyrung replaces the text
-    from the start of the line to the marker. Return None to leave the file alone. That
+    because Claude Code strips a comment that starts a line. There pyrung replaces the
+    text from the start of the line to the marker. Return None to leave the file alone. That
     happens when either text has no marker, when the file is not UTF-8, or when the line
     is already current. Every other byte stays as it was, line endings included.
     """
