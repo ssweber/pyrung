@@ -20,6 +20,7 @@
 - `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
 - `fill(1.5, txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
+- `ladder_to_pyrung_project(additional_guide=...)` adds your tool's own guidance to the end of the generated `AGENTS.pyrung.md`.
 
 ### Behaviour changes
 

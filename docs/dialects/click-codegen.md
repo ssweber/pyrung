@@ -187,6 +187,21 @@ The guidance describes a temporary CLICK workspace by default. When an
 integration stores the project in a durable location, pass
 `workspace_kind="persistent"`.
 
+```python
+files = ladder_to_pyrung_project(
+    "ladder_dir/",
+    output_dir="pump_project_py/",
+    additional_guide="## My tool\n\nRun `mytool sync` before you apply.\n",
+)
+```
+
+A tool that builds the project can add its own guidance with `additional_guide`.
+pyrung puts the text at the end of `AGENTS.pyrung.md` and adds a line to
+`README.pyrung.md` that points to it. Start the text with your own heading,
+because pyrung adds none. pyrung drops blank lines at the start and end of the
+text and keeps the rest as given. A build without `additional_guide` writes neither,
+even if an earlier build did.
+
 The return value is a `dict[str, str]` mapping relative paths to content:
 
 ```
