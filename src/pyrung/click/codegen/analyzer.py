@@ -97,20 +97,17 @@ def _warn_raw_fill(token: str, scope: str, rung_index: int) -> None:
     )
 
 
-def _warn_dropped_contact(label: str, row: int) -> None:
+def _warn_dropped_contact(label: str, row: int, place: str | None) -> None:
     """Warn when a source contact reaches no output and is omitted.
 
-    Unlike :func:`_warn_bypassed_contact` (a ``src == dst`` self-short), this
-    fires for a contact that is present in the source grid but connects to no
-    output — a dead-end edge pruned by the reachable-subgraph intersection in
-    :func:`_sp_reduce`. The detector only observes the drop; the cause is
-    either a malformed source ladder or a codec/wiring bug, so the message
-    names both and prescribes no fix.
+    *place* names the program and rung, such as ``main, rung 4``. The cause is a malformed
+    ladder or a decoding bug, so the message names both and prescribes no fix.
     """
+    where = f"In {place}" if place else "In the imported rung"
     warnings.warn(
-        f"Contact {label!r} on row {row} of the imported rung connects to no output. The "
-        "generated code leaves it out. Either the ladder is malformed, or pyrung decoded "
-        "its wiring wrongly.",
+        f"{where}, contact {label!r} on row {row} connects to no output. The generated "
+        "code leaves it out. Either the ladder is malformed, or pyrung decoded its wiring "
+        "wrongly.",
         stacklevel=2,
     )
 
@@ -817,12 +814,21 @@ def _analyze_rungs(
     marker_at = 0
     lone_nexts: list[int] = []
 
+    # A warning names the scope as "main" or as 'subroutine "name"'.
+    if not subroutine:
+        scope = "main"
+    elif source_name:
+        scope = source_name[0].lower() + source_name[1:]
+    else:
+        scope = "a subroutine"
+
     def analyze_one(rung_index: int, *, role: RungRole = RungRole.NORMAL) -> _AnalyzedRung:
         try:
             return _analyze_single_rung(
                 raw_rungs[rung_index],
                 role=role,
                 validate=validate,
+                place=f"{scope}, rung {rung_index + 1}",
             )
         except ValueError as exc:
             if source_name is None:
@@ -831,13 +837,6 @@ def _analyze_rungs(
 
     # CLICK's paste drops return() from the main program and end() from a subroutine, with no
     # message. Refuse them here so the dropped rung is not a silent loss.
-    # A warning names the scope as "main" or as 'subroutine "name"'.
-    if not subroutine:
-        scope = "main"
-    elif source_name:
-        scope = source_name[0].lower() + source_name[1:]
-    else:
-        scope = "a subroutine"
     for index, raw in enumerate(raw_rungs):
         for row in raw.rows:
             token = row[-1] if row else ""
@@ -1062,8 +1061,11 @@ def _analyze_single_rung(
     *,
     role: RungRole = RungRole.NORMAL,
     validate: bool = False,
+    place: str | None = None,
 ) -> _AnalyzedRung:
     """Analyze a single rung's topology via SP graph reduction.
+
+    *place* names the program and rung for a warning, such as ``main, rung 4``.
 
     Every content contact becomes an ``_Edge`` in :func:`_grid_to_graph`; a
     contact whose right side wires to nothing (e.g. a malformed OR-branch
@@ -1071,8 +1073,8 @@ def _analyze_single_rung(
     prunes via its reachable-subgraph intersection, so it silently vanishes
     from the generated logic. After building the trees we compare every
     content edge's Leaf position against the positions actually present in the
-    produced trees; any missing one is a dropped contact — always warned, and
-    raised as ``ValueError`` when *validate* is True.
+    produced trees; any missing one is a dropped contact. It raises ``ValueError`` when
+    *validate* is True, and warns otherwise.
     """
     # Strip trailing empty comment lines (Click IDE visual padding).
     cleaned = list(rung.comment_lines) if rung.comment_lines else []
@@ -1177,8 +1179,10 @@ def _analyze_single_rung(
         if isinstance(e.tree, Leaf) and (e.tree.row, e.tree.col) not in present
     ]
     if dropped:
-        for label, drow in dropped:
-            _warn_dropped_contact(label, drow)
+        if not validate:
+            # With validate, the ValueError below reports the same contacts.
+            for label, drow in dropped:
+                _warn_dropped_contact(label, drow, place)
         if validate:
             detail = ", ".join(f"{label} (row {drow})" for label, drow in dropped)
             raise ValueError(
