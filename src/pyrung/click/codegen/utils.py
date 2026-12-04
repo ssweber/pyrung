@@ -216,11 +216,11 @@ def _classify_arg(
     args.append(token)
 
 
-def _render_to_text(args_str: str, *, hex_text: bool = False) -> str:
+def _render_to_text(args_str: str, *, hex_text: str | None = None) -> str:
     """Render CSV ``to_text(suppress_zero=1,exponential=0,termination_code=$0D)`` as Python.
 
-    CLICK writes ``termination_code=none`` when the option is off.  With *hex_text* True, the
-    source is a hex constant, and the text gets ``hex=True``.
+    CLICK writes ``termination_code=none`` when the option is off.  If the source is a hex
+    constant, *hex_text* is its ``hex=`` value, such as ``True`` or ``4``.
     """
     args, kwargs = _parse_af_args(args_str)
     fields = dict(kwargs)
@@ -238,7 +238,7 @@ def _render_to_text(args_str: str, *, hex_text: bool = False) -> str:
     if not valid:
         raise ValueError(f"Unsupported CSV operand expression: 'to_text({args_str})'")
     if hex_text:
-        rendered.append("hex=True")
+        rendered.append(f"hex={hex_text}")
     return f"to_text({', '.join(rendered)})"
 
 
@@ -285,14 +285,31 @@ def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
     return _CLICK_HEX_RE.fullmatch(source) if re.match(r"TXT[\d\[]", dest) else None
 
 
-def _hex_digit_fill(value: str, dest_start: str) -> bool:
-    """Return True if a Fill of *value* into TXT stores a hex digit, such as ``Fh``.
+def _hex_keyword(digits: str, *, binary: bool = False) -> str:
+    """Return the ``hex=`` value that keeps the hex constant *digits* (without its ``h``).
 
-    A CLICK fills each TXT with the digit's character. ``Eh`` is left out, because CLICK's
-    Fill reads it as the real 0.0.
+    The value is ``True`` when ``hex=True`` exports the same digits. Otherwise it is the
+    digit count, such as ``4`` for ``000F``, so the export writes back what CLICK has.
+    *binary* is True for a Copy Binary.
+    """
+    from pyrung.click.ladder.instructions import hex_text_spelling
+
+    fewest = hex_text_spelling(int(digits, 16), True, binary=binary)
+    return "True" if len(fewest) - 1 == len(digits) else str(len(digits))
+
+
+def _hex_digit_fill(value: str, dest_start: str) -> str | None:
+    """Return the ``hex=`` value of a Fill of *value* into TXT that stores a hex digit.
+
+    Return None for any other Fill. A CLICK fills each TXT with the digit's character, such
+    as ``Fh``. ``Eh`` is left out, because CLICK's Fill reads it as the real 0.0. A digit with
+    leading zeros, such as ``0Fh``, gets a count, and the build then refuses it. CLICK's Fill
+    takes one digit.
     """
     match = _hex_into_txt(value, dest_start)
-    return match is not None and int(match.group(1), 16) <= 0xF and int(match.group(1), 16) != 0xE
+    if match is None or int(match.group(1), 16) > 0xF or int(match.group(1), 16) == 0xE:
+        return None
+    return _hex_keyword(match.group(1))
 
 
 def _real_zero_fill(value: str, dest_start: str) -> bool:
@@ -305,24 +322,25 @@ def _real_zero_fill(value: str, dest_start: str) -> bool:
     return match is not None and int(match.group(1), 16) == 0xE
 
 
-def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
-    """Return True if a Copy of *source* into *dest* converts a hex constant into TXT.
+def _hex_text_copy(source: str, dest: str, convert: str | None) -> str | None:
+    """Return the ``hex=`` value of a Copy of a hex constant *source* into TXT *dest*.
 
-    The converter is ``to_text`` or ``to_binary``, and the import gives it ``hex=True``.
+    Return None unless the converter is ``to_text`` or ``to_binary``. The value is ``True``,
+    or a digit count that keeps CLICK's leading zeros (see :func:`_hex_keyword`).
     Raise ``ValueError`` for a constant above FFFFh, which is past 16 bits.
 
     A constant with an E is hex too. A CLICK runs a saved ``AEh`` as hex.
     """
     match = _hex_into_txt(source, dest)
     if match is None or convert is None:
-        return False
+        return None
     if _TO_TEXT_RE.fullmatch(convert) is None and convert != "to_binary":
-        return False
+        return None
     if int(match.group(1), 16) > 0xFFFF:
         raise ValueError(
             f"pyrung cannot import the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
         )
-    return True
+    return _hex_keyword(match.group(1), binary=convert == "to_binary")
 
 
 def _sub_operand_kwarg(
@@ -332,9 +350,12 @@ def _sub_operand_kwarg(
     nicknames: dict[str, str] | None,
     structured_map: TagMap | None = None,
     *,
-    hex_text: bool = False,
+    hex_text: str | None = None,
 ) -> str:
-    """Substitute a kwarg value, quoting string enum values."""
+    """Substitute a kwarg value, quoting string enum values.
+
+    *hex_text* is the ``hex=`` value that a converter gets, such as ``True`` or ``4``.
+    """
     if key in _STRING_KWARGS:
         return _string_literal(value)
     # oneshot=1 → oneshot=True
@@ -349,7 +370,7 @@ def _sub_operand_kwarg(
         if to_text:
             return _render_to_text(to_text.group(1), hex_text=hex_text)
         if value == "to_binary" and hex_text:
-            return "to_binary(hex=True)"
+            return f"to_binary(hex={hex_text})"
         _validate_operand(value)
         return _pythonize_csv_strings(value)
     return _sub_operand(value, collection, nicknames, structured_map)

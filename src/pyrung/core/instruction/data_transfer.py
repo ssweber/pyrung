@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.copy_converters import CopyConverter
+from pyrung.core.copy_converters import CopyConverter, _hex_option, to_text
 from pyrung.core.memory_block import (
     PastBankError,
     _element_name,
@@ -170,7 +170,7 @@ def _number_text(value: Any, source_tag: Tag | None, converter: CopyConverter) -
         suppress_zero=converter.suppress_zero,
         pad=None,
         exponential=converter.exponential,
-        as_word=converter.hex,
+        as_word=bool(converter.hex),
     )
     return rendered + _termination_char(converter.termination_code)
 
@@ -332,7 +332,7 @@ def _refuse_hex_source(
     ``hex=True`` marks a CLICK hex constant into TXT, which is 16 bits.  A register has no
     such option, because its bank decides the text.
     """
-    shown = f"to_{convert.mode}(hex=True)"
+    shown = f"to_{convert.mode}(hex={convert.hex})"
     if target_type is not TagType.CHAR:
         raise ValueError(
             f"copy() got {shown} with {describe(authored)} as the target. hex=True stores "
@@ -348,6 +348,20 @@ def _refuse_hex_source(
     if not 0 <= value <= 0xFFFF:
         raise ValueError(
             f"{got} hex=True accepts only an integer constant from 0 to 65535 (0xFFFF)."
+        )
+    _refuse_short_hex_count(convert.hex, value, got)
+
+
+def _refuse_short_hex_count(count: bool | int, value: int, got: str) -> None:
+    """Raise ``ValueError`` if the digit count *count* is too small for *value*.
+
+    The count is how many hex digits the CLICK export writes, so it must fit every digit.
+    """
+    needed = len(f"{value:X}")
+    if not isinstance(count, bool) and count < needed:
+        raise ValueError(
+            f"{got} 0x{value:X} has {needed} hex digits, and hex={count} writes only {count}. "
+            f"Write hex={needed} or more, or hex=True for the fewest digits."
         )
 
 
@@ -888,13 +902,19 @@ class BlockCopyInstruction(OneShotMixin, Instruction):
         ctx.set_tags(updates)
 
 
-def _refuse_hex_fill(value: Any, dest_type: Any) -> None:
+def _refuse_hex_fill(value: Any, dest_type: Any, count: bool | int) -> None:
     """Raise ``ValueError`` for a ``fill(..., hex=True)`` that CLICK has no Fill for.
 
     CLICK's Fill into TXT takes a hex constant of one digit, such as ``Fh``.  It reads
-    ``Eh`` as the real 0.0.
+    ``Eh`` as the real 0.0.  laddercodec refuses ``0Fh`` there, so a count above 1 is
+    refused too.
     """
-    got = f"fill() got hex=True with {describe(value)} as the value."
+    got = f"fill() got hex={count} with {describe(value)} as the value."
+    if not isinstance(count, bool) and count > 1:
+        raise ValueError(
+            f"{got} CLICK's Fill into TXT takes one hex digit, such as Fh. "
+            "Write hex=True, or use copy() to write more digits."
+        )
     if dest_type is not TagType.CHAR:
         raise ValueError(f"{got} hex=True fills only Char tags. Remove hex=True.")
     if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xF:
@@ -974,7 +994,8 @@ class FillInstruction(OneShotMixin, Instruction):
     out-of-range flag and writes nothing.
 
     With ``hex=True``, the value is a CLICK hex constant of one digit, such as ``Fh``, and
-    each TXT gets that digit.  ``convert`` then holds ``to_text(hex=True)``.
+    each TXT gets that digit.  ``convert`` then holds ``to_text()`` with the same ``hex``.
+    ``hex=1`` is the same as ``hex=True`` here.
 
     A real constant into a TXT range runs as a CLICK runs it.  ``real_text`` holds the
     text it writes, such as "1.5000000", and is ``None`` for any other Fill.
@@ -993,7 +1014,7 @@ class FillInstruction(OneShotMixin, Instruction):
     _operands = {"value": VALUE}
     _operand_rules = (NumberInto(value="value", dest="dest"),)
 
-    def __init__(self, value: Any, dest: Any, *, oneshot: bool = False, hex: bool = False):
+    def __init__(self, value: Any, dest: Any, *, oneshot: bool = False, hex: bool | int = False):
         OneShotMixin.__init__(self, oneshot)
         if not _is_range(dest):
             raise TypeError(
@@ -1006,7 +1027,7 @@ class FillInstruction(OneShotMixin, Instruction):
         if _is_range(value):
             raise TypeError("fill() writes one value. Use blockcopy() to copy a range.")
         dest_type = _span_type(self.dest)
-        self.hex = bool(hex)
+        self.hex = _hex_option(hex, "fill()")
         self.real_text: str | None = None
         if dest_type is TagType.CHAR and isinstance(value, float) and not self.hex:
             saved = _saved_fill_real(value, self.dest, dest)
@@ -1017,11 +1038,9 @@ class FillInstruction(OneShotMixin, Instruction):
         if self.hex:
             # A hex digit such as 0xF writes one character, so the checks of a decimal
             # number into TXT below do not apply.
-            from pyrung.core.copy_converters import to_text
-
-            _refuse_hex_fill(value, dest_type)
+            _refuse_hex_fill(value, dest_type, self.hex)
             self.value = _one_value(VALUE.parse("fill()", "value", value))
-            self.convert = to_text(hex=True)
+            self.convert = to_text(hex=self.hex)
             return
         if dest_type is TagType.CHAR and isinstance(value, bool):
             # The export writes True as 1, and a CLICK fills the digit "1".

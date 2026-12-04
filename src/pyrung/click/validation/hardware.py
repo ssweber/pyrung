@@ -213,7 +213,7 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
                 source_tag=None,
                 suppress_zero=converter.suppress_zero,
                 exponential=converter.exponential,
-                as_word=converter.hex,
+                as_word=bool(converter.hex),
             )
         except (TypeError, ValueError, OverflowError):
             return None
@@ -227,11 +227,11 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
     return None if fixed is None else _Written(fixed[0] + tail, fixed[1])
 
 
-def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
+def _saved_constant_length(value: Any, *, as_hex: bool | int = False) -> int | None:
     """Return how many characters CLICK saves for a Copy's constant, without outer quotes.
 
-    With *as_hex* True, *value* is a hex constant, and its ``h`` counts (Fh into TXT1 ends
-    at TXT2).
+    If *as_hex* is True or a digit count, *value* is a hex constant in the export's
+    spelling, and its ``h`` counts (Fh into TXT1 ends at TXT2, 000Fh at TXT5).
 
     CLICK sets a text Copy's end address from this length, not from the text it writes
     (1.5 into TXT1 ends at TXT3). Text and a whole number count in the export's spelling,
@@ -253,7 +253,7 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     if isinstance(value, bool):
         return 1
     if isinstance(value, int):
-        return len(hex_text_spelling(value) if as_hex else str(value))
+        return len(hex_text_spelling(value, as_hex) if as_hex else str(value))
     if isinstance(value, float):
         text = click_real_literal(value)
         if text is None:

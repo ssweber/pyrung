@@ -74,7 +74,7 @@ Here the text also changes Txt5..Txt12. `validate_click_program()` and the expor
 fill(0xF, Txt.select(1, 4), hex=True)   # Txt1..Txt4 = "F"
 ```
 
-This is CLICK's Fill of the hex constant `Fh`. Only CLICK 4.00 or later accepts it. `hex=True` takes one hex digit from 0 to 0xF, and only into a TXT range. It refuses 0xE, because CLICK's Fill reads `Eh` as the real 0.0. Write `fill("E", ...)` to fill "E". A CLICK Fill of `Eh` imports as `fill(0.0, ...)`.
+This is CLICK's Fill of the hex constant `Fh`. Only CLICK 4.00 or later accepts it. `hex=True` takes one hex digit from 0 to 0xF, and only into a TXT range. `hex=1` does the same. A larger number is refused, because CLICK's Fill takes one digit. `hex=True` refuses 0xE, because CLICK's Fill reads `Eh` as the real 0.0. Write `fill("E", ...)` to fill "E". A CLICK Fill of `Eh` imports as `fill(0.0, ...)`.
 
 ## Type conversion (copy converters)
 
@@ -115,13 +115,21 @@ In CLICK this is a Copy of the constant `ABh`. `hex=True` accepts only an intege
 
 You can export a constant with an E in its hex digits, such as 0xAE. The export writes 0xE as `0Eh` and 0x1E as `01Eh`. If you import a CLICK program that has such a constant, pyrung runs it as hex.
 
+To export a set number of hex digits, pass that number instead of True:
+
+```python
+copy(0xF, Txt[1], convert=to_text(hex=4))   # "F", exported as 000Fh
+```
+
+The number changes only what the export writes. The Copy still writes "F". The number must cover every digit of the constant, so `hex=1` refuses 0x1E. If a CLICK program you import has a constant with leading zeros, such as `000Fh`, the import gives it the number. The export then writes `000Fh` again.
+
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 
 ```python
 copy(0x41, Txt[1], convert=to_binary(hex=True))   # "A"
 ```
 
-`to_binary(hex=True)` stores the same character as `to_binary`. The CLICK export writes the constant in hex, as `41h`. An imported Copy Binary of a hex constant gets `hex=True`, so it exports unchanged. CLICK counts one TXT for each character of the constant, so `FFFFh` (5 characters) can start no higher than TXT996.
+`to_binary(hex=True)` stores the same character as `to_binary`. The CLICK export writes the constant in hex, as `41h`. `to_binary(hex=4)` exports 0x41 as `0041h`. An imported Copy Binary of a hex constant gets `hex=True` or a number of digits, so it exports unchanged. CLICK counts one TXT for each character of the constant, so `FFFFh` (5 characters) can start no higher than TXT996.
 
 `exponential` applies to a `Real` source. `suppress_zero` applies to any other source. This matches CLICK's Copy dialog. A `Real` source ignores `suppress_zero`. The CLICK export rejects `exponential=True` from a source that is not a `Real`.
 
@@ -181,7 +189,7 @@ On the P1AM-200, a NaN copied from a `Real` into a `Dint` stores -1 (0xFFFFFFFF)
 - `to_text()` or `to_binary` from a TXT or a text constant
 - `to_binary` from a `Real` register or a Real constant into a TXT. Use `to_text()` instead.
 
-`to_value` and `to_ascii` accept no arguments. Pass them bare, with no parentheses. `to_binary` accepts only `hex=True`, and `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
+`to_value` and `to_ascii` accept no arguments. Pass them bare, with no parentheses. `to_binary` accepts only `hex=`, and `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
 
 ## Pack / unpack
 

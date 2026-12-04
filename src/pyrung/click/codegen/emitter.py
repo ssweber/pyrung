@@ -1440,9 +1440,9 @@ def _render_af_token(
                 _check_to_text_source(args[0], value)
 
     hex_text = (
-        func_name == "copy"
-        and len(args) >= 2
-        and _hex_text_copy(args[0], args[1], dict(kwargs).get("convert"))
+        _hex_text_copy(args[0], args[1], dict(kwargs).get("convert"))
+        if func_name == "copy" and len(args) >= 2
+        else None
     )
 
     # search("cond",value=V,search_range=R,...) → search(R <op> V, ...)
@@ -1488,8 +1488,9 @@ def _render_af_token(
             rendered_parts.append(first_arg)
         else:
             rendered_parts.append(_sub_operand(arg, collection, nicknames, structured_map))
-    if func_name == "fill" and len(args) >= 2 and _hex_digit_fill(args[0], args[1]):
-        rendered_parts.append("hex=True")
+    hex_fill = _hex_digit_fill(args[0], args[1]) if func_name == "fill" and len(args) >= 2 else None
+    if hex_fill is not None:
+        rendered_parts.append(f"hex={hex_fill}")
     for key, value in kwargs:
         if key in _DROP_KWARGS:
             continue
