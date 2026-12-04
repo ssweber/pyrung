@@ -131,6 +131,12 @@ copy(0x41, Txt[1], convert=to_binary(hex=True))   # "A"
 
 `to_binary(hex=True)` stores the same character as `to_binary`. The CLICK export writes the constant in hex, as `41h`. `to_binary(hex=4)` exports 0x41 as `0041h`. An imported Copy Binary of a hex constant gets `hex=True` or a number of digits, so it exports unchanged. CLICK counts one TXT for each character of the constant, so `FFFFh` (5 characters) can start no higher than TXT996.
 
+```python
+copy(DS[1], Txt[1], convert=to_binary(termination_code="$0D"))   # 123 → '{' in Txt1, CR in Txt2
+```
+
+With a termination code, `to_binary` writes the byte into the TXT and the code into the next TXT. It writes no other TXT. The code takes the same values as in `to_text()`. A value above 255 writes only its low byte. For example, 0x4142 writes "B" and sets no flag. A CLICK was observed to do the same. If the TXT is the last one in its block, the code is dropped. A termination code needs a TXT target, so `copy()` refuses it into a `Dint` or a `Real`.
+
 `exponential` applies to a `Real` source. `suppress_zero` applies to any other source. This matches CLICK's Copy dialog. A `Real` source ignores `suppress_zero`. The CLICK export rejects `exponential=True` from a source that is not a `Real`.
 
 `copy()` refuses an expression into a TXT, such as `copy(DS[1] + 1, Txt[1])`, with or without `convert=`. CLICK takes an expression only in Math. Store the result in a number tag with `math()`, then copy that tag into the TXT.
@@ -189,7 +195,7 @@ On the P1AM-200, a NaN copied from a `Real` into a `Dint` stores -1 (0xFFFFFFFF)
 - `to_text()` or `to_binary` from a TXT or a text constant
 - `to_binary` from a `Real` register or a Real constant into a TXT. Use `to_text()` instead.
 
-`to_value` and `to_ascii` accept no arguments. Pass them bare, with no parentheses. `to_binary` accepts only `hex=`, and `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
+`to_value` and `to_ascii` accept no arguments. Pass them bare, with no parentheses. `to_binary` accepts only `hex=` and `termination_code=`, and `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
 
 ## Pack / unpack
 

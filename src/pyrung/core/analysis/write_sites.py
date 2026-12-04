@@ -164,6 +164,9 @@ def _fanout_count(instr: CopyInstruction, dest_type: TagType) -> tuple[int | Non
     if converter.mode == "text" and dest_type is TagType.CHAR:
         literal = isinstance(constant, (bool, int, float, str))
         return _to_text_length(instr), literal
+    if converter.mode == "binary" and dest_type is TagType.CHAR:
+        # A termination code goes into the TXT after the byte.
+        return (1 if converter.termination_code is None else 2), True
     return 1, True
 
 

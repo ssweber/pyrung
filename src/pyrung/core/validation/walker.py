@@ -254,6 +254,8 @@ def _classify_value(
             metadata["exponential"] = bool(obj.exponential)
             metadata["hex"] = obj.hex
             metadata["has_termination_code"] = obj.termination_code is not None
+        elif obj.mode == "binary":
+            metadata["has_termination_code"] = obj.termination_code is not None
         return (
             "copy_converter",
             type(obj).__name__,

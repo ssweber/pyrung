@@ -202,6 +202,9 @@ def _fewest_elements_written(instruction: Any) -> _Written | None:
         return _Written(len(constant), True) if isinstance(constant, str) and is_text else None
     if converter.mode in {"value", "ascii"}:
         return _Written(len(constant), True) if isinstance(constant, str) else None
+    if converter.mode == "binary":
+        # A termination code goes into the TXT after the byte.
+        return None if converter.termination_code is None else _Written(2, True)
     if converter.mode != "text":
         return None
     tail = 0 if converter.termination_code is None else 1
@@ -269,8 +272,8 @@ def _binary_copy_past_txt(constant: str, address: int) -> bool:
     """Return whether CLICK counts a Copy Binary of *constant* into TXT *address* past TXT1000.
 
     *constant* is the text the export writes, such as ``65`` or ``1Eh``. A Copy Binary
-    writes one TXT, but CLICK counts one TXT for each character of the constant. laddercodec
-    has that count, so this function asks laddercodec.
+    writes one TXT, or two with a termination code. CLICK counts one TXT for each character
+    of the constant. laddercodec has that count, so this function asks laddercodec.
     """
     refusals = refusals_of(lambda: Copy(source=constant, dest=f"TXT{address}", convert="to_binary"))
     return any(refusal.code == Code.TEXT_PAST_BANK for refusal in refusals)
@@ -318,8 +321,9 @@ def constant_text_past_bank_advice(instruction: Any, resolver: _ResolutionCache)
     """Return the advice for a Copy's constant that runs past TXT1000.
 
     For text, the advice names the highest TXT that keeps every character that CLICK saves
-    and every character that the Copy writes. For a Copy Binary, which writes one
-    character, it names the highest TXT that CLICK accepts.
+    and every character that the Copy writes. A Copy Binary is handled the same way. With
+    no termination code it writes one character, so the advice names the highest TXT that
+    CLICK accepts.
     """
     if type(instruction).__name__ != "CopyInstruction":
         return None

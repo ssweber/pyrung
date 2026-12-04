@@ -76,6 +76,7 @@ _MODBUS_984_RE = re.compile(r"\d+")
 _MODBUS_HEX_RE = re.compile(r"[0-9A-Fa-f]+[hH]")
 _MODBUS_984_COIL_MAX = 65536
 _TO_TEXT_RE = re.compile(r"to_text\(([^()]*)\)")
+_TO_BINARY_RE = re.compile(r"to_binary(?:\(([^()]*)\))?")
 _TO_TEXT_FLAGS = {"0": "False", "1": "True"}
 _TERMINATION_CODE_RE = re.compile(r"\$[0-9A-Fa-f]{1,2}")
 # CLICK's ASCII-code text constant: ``$0D`` is one CR, ``$00`` the TXT blank.
@@ -242,6 +243,24 @@ def _render_to_text(args_str: str, *, hex_text: str | None = None) -> str:
     return f"to_text({', '.join(rendered)})"
 
 
+def _render_to_binary(args_str: str | None, *, hex_text: str | None = None) -> str:
+    """Render CSV ``to_binary`` or ``to_binary(termination_code=$0D)`` as Python.
+
+    If the source is a hex constant, *hex_text* is its ``hex=`` value, such as ``True``.
+    """
+    rendered: list[str] = []
+    if hex_text:
+        rendered.append(f"hex={hex_text}")
+    if args_str is not None:
+        args, kwargs = _parse_af_args(args_str)
+        fields = dict(kwargs)
+        code = fields.get("termination_code", "")
+        if args or set(fields) != {"termination_code"} or not _TERMINATION_CODE_RE.fullmatch(code):
+            raise ValueError(f"Unsupported CSV operand expression: 'to_binary({args_str})'")
+        rendered.append(f'termination_code="{code}"')
+    return f"to_binary({', '.join(rendered)})" if rendered else "to_binary"
+
+
 def _check_to_text_source(source: str, convert: str) -> None:
     """Refuse ``to_text(exponential=1)`` from an integer source, as export does.
 
@@ -334,13 +353,14 @@ def _hex_text_copy(source: str, dest: str, convert: str | None) -> str | None:
     match = _hex_into_txt(source, dest)
     if match is None or convert is None:
         return None
-    if _TO_TEXT_RE.fullmatch(convert) is None and convert != "to_binary":
+    binary = _TO_BINARY_RE.fullmatch(convert) is not None
+    if _TO_TEXT_RE.fullmatch(convert) is None and not binary:
         return None
     if int(match.group(1), 16) > 0xFFFF:
         raise ValueError(
             f"pyrung cannot import the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
         )
-    return _hex_keyword(match.group(1), binary=convert == "to_binary")
+    return _hex_keyword(match.group(1), binary=binary)
 
 
 def _sub_operand_kwarg(
@@ -369,8 +389,9 @@ def _sub_operand_kwarg(
         to_text = _TO_TEXT_RE.fullmatch(value)
         if to_text:
             return _render_to_text(to_text.group(1), hex_text=hex_text)
-        if value == "to_binary" and hex_text:
-            return f"to_binary(hex={hex_text})"
+        to_binary = _TO_BINARY_RE.fullmatch(value)
+        if to_binary:
+            return _render_to_binary(to_binary.group(1), hex_text=hex_text)
         _validate_operand(value)
         return _pythonize_csv_strings(value)
     return _sub_operand(value, collection, nicknames, structured_map)

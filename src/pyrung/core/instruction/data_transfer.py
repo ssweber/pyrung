@@ -258,6 +258,17 @@ def _refuse_converter_into(
     target_type = copy_source_kind(dest)
     if (
         convert.mode == "binary"
+        and convert.termination_code is not None
+        and isinstance(target_type, TagType)
+        and target_type is not TagType.CHAR
+    ):
+        raise ValueError(
+            f"copy() got convert=to_binary(termination_code=...) with {describe(authored)} as "
+            "the target. A termination code goes into the next TXT, so it needs a Char "
+            "target. Leave termination_code out."
+        )
+    if (
+        convert.mode == "binary"
         and target_type in (TagType.DINT, TagType.REAL)
         and copy_binary_store(source, target_type) is None
     ):
@@ -758,7 +769,14 @@ class CopyInstruction(OneShotMixin, Instruction):
             _set_fault_out_of_range(ctx)
             return
 
-        ctx.set_tag(resolved_target.name, char)
+        if converter.termination_code is None:
+            ctx.set_tag(resolved_target.name, char)
+            return
+        # A CLICK was observed to write the low byte, then the code into the next TXT,
+        # with no flag even when the value is past one byte.
+        chars = [char, _termination_char(converter.termination_code)]
+        targets = _sequential_tags(resolved_target, len(chars))
+        ctx.set_tags({target.name: c for target, c in zip(targets, chars, strict=False)})
 
 
 class BlockCopyInstruction(OneShotMixin, Instruction):

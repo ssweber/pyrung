@@ -291,12 +291,10 @@ ArgumentText = str | Sequence[str]
 
 def _converter_text(converter: Any) -> str:
     """Render a ``convert=`` value as source, such as ``to_value`` or ``to_text(exponential=True)``."""
-    if converter.mode != "text":
-        return (
-            f"to_{converter.mode}(hex={converter.hex})" if converter.hex else f"to_{converter.mode}"
-        )
+    if converter.mode not in {"text", "binary"}:
+        return f"to_{converter.mode}"
     options = []
-    if not converter.suppress_zero:
+    if converter.mode == "text" and not converter.suppress_zero:
         options.append("suppress_zero=False")
     if converter.exponential:
         options.append("exponential=True")
@@ -306,7 +304,9 @@ def _converter_text(converter: Any) -> str:
         written = converter.written_termination_code
         code = converter.termination_code if written is None else written
         options.append(f"termination_code={code!r}")
-    return f"to_text({', '.join(options)})"
+    if converter.mode == "binary" and not options:
+        return "to_binary"
+    return f"to_{converter.mode}({', '.join(options)})"
 
 
 # The instructions that render with every operand, and not as ``verb(target_name)``, besides

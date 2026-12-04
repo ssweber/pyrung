@@ -42,13 +42,29 @@ class CopyConverter:
         ``to_binary(hex=True)`` marks an integer constant that CLICK holds in hex, such as
         ``1Eh``. It stores the same character as ``to_binary``. ``to_binary(hex=4)`` also
         sets how many digits the export writes, such as ``000Fh``.
+        ``to_binary(termination_code="$0D")`` writes the code into the next TXT.
         """
         if not kwargs:
             return self
-        if self.mode == "binary" and set(kwargs) == {"hex"}:
-            return replace(self, hex=_hex_option(kwargs["hex"], "to_binary()"))
+        if self.mode == "binary" and set(kwargs) <= {"hex", "termination_code"}:
+            converter = self
+            if "hex" in kwargs:
+                converter = replace(converter, hex=_hex_option(kwargs["hex"], "to_binary()"))
+            if "termination_code" in kwargs:
+                code = kwargs["termination_code"]
+                if code is not None and not isinstance(code, (int, str)):
+                    raise TypeError("termination_code must be int, str, or None")
+                converter = replace(
+                    converter,
+                    termination_code=_normalize_termination_code(code),
+                    written_termination_code=code,
+                )
+            return converter
         if self.mode == "binary":
-            raise TypeError("to_binary takes only hex=. Write to_binary or to_binary(hex=True).")
+            raise TypeError(
+                "to_binary takes only hex= and termination_code=. Write to_binary, "
+                'to_binary(hex=True) or to_binary(termination_code="$0D").'
+            )
         raise TypeError(f"to_{self.mode} takes no arguments. Only to_text() takes options.")
 
 
@@ -202,6 +218,8 @@ Example::
     copy(0x1E, Txt[1], convert=to_binary(hex=True))
     # A CLICK Copy Binary of 001Eh. The export writes 3 digits.
     copy(0x1E, Txt[1], convert=to_binary(hex=3))
+    # DS1=123 -> '{' in Txt1 and CR in Txt2 (Termination Code $0D)
+    copy(DS[1], Txt[1], convert=to_binary(termination_code="$0D"))
 """
 
 

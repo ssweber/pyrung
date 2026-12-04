@@ -643,11 +643,16 @@ def _compile_copy_converter_instruction(
         )
     elif mode == "binary":
         ctx.mark_helper("_ascii_char_from_code")
+        # A termination code goes into the TXT after the byte, as stepping writes it.
+        chars = "[_copy_char]"
+        if converter.termination_code is not None:
+            ctx.mark_helper("_termination_char")
+            chars = f"[_copy_char, _termination_char({converter.termination_code!r})]"
         enabled_body.extend(
             [
                 "try:",
                 f"    _copy_char = _ascii_char_from_code(int({source_expr}) & 0xFF)",
-                f"    {values_var} = [{_store_coerce_expr('_copy_char', target_type, ctx)}]",
+                f"    {values_var} = [{_store_coerce_expr('_ch', target_type, ctx)} for _ch in {chars}]",
                 *_indent_body(write_lines, 4),
                 "except IndexError:",
                 *_indent_body(address_fault_body, 4),
