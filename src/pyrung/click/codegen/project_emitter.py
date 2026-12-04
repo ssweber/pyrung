@@ -1038,13 +1038,13 @@ name from `src/plc/tags.py` instead.
             plc.step()
             assert ExampleOutput.value is False
 
-The `plc` fixture in `tests/conftest.py` gives each test a new PLC. Inside
-`with plc:`, `.value` reads and writes tags in that PLC. `plc.step()` runs one
-scan.
+The `plc` fixture in `tests/conftest.py` creates a new PLC for each test.
+Inside `with plc:`, `.value` reads and writes tags in that PLC. `plc.step()`
+runs one scan.
 
 Each scan adds 0.1 s to the PLC's clock, because the fixture sets `dt=0.1`.
-The clock does not follow real time. `plc.run(cycles=50)` runs 50 scans in one
-call. This test checks a timer with a 5 s preset:
+The clock does not follow real time. `plc.run(cycles=49)` runs 49 scans in one
+call. Add this test to the same file. It checks a timer with a 5 s preset:
 
     def test_timer_done_after_5_seconds(plc):
         with plc:
@@ -1055,14 +1055,20 @@ call. This test checks a timer with a 5 s preset:
             plc.step()  # 5.0 s
             assert ExampleTimer.Done.value is True
 
+If the preset is a tag, set it before the timer runs, for example
+`ExampleSetpoint.value = 5000`. A preset that you don't set stays 0, and the
+timer is done at once.
+
+`plc.force(ExampleInput, True)` holds a value that a rung would overwrite.
+
 You can write and run these tests without the engineer. You need a debug
 session only to look at a running program together.
 
 When a test fails, `print(plc.why(ExampleOutput))` prints how the tag got its
-value. It is the same text as the `why` command in "Inspect a running program".
+value. The `why` command in "Inspect a running program" prints the same text.
 
 When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
-that no test fired. The [testing guide](https://pyrung.com/pyrung/guides/testing/)
+that no test with the `plc` fixture fired. The [testing guide](https://pyrung.com/pyrung/guides/testing/)
 shows more, such as forces and `run_until`.
 
 ### Start from a PLC data file
@@ -1092,8 +1098,7 @@ PLC data file. Copy it into `tests/data/`.
             assert ExampleOutput.value is True
 
 This test does not use the `plc` fixture, because it starts the PLC from the
-data file. Don't type setpoints into the test by hand. A value that you miss
-stays at 0.
+data file. Ask for a PLC data file before you set many setpoints by hand.
 
 ### Keep state labels in tags.py
 

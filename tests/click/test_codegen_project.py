@@ -330,27 +330,37 @@ class TestProjectBasic:
         """The guide's example tests pass on a project whose tags carry the Example names."""
         ExampleInput = Bool("ExampleInput")
         ExampleOutput = Bool("ExampleOutput")
+        ExampleSetpoint = Int("ExampleSetpoint")
+        TagTimer = Timer.clone("TagTimer")
 
         with Program() as logic:
             with rung(ExampleInput):
                 out(ExampleOutput)
             with rung(ExampleInput):
                 on_delay(Timer[1], preset=5000, unit="Tms")
+            with rung(ExampleInput):
+                on_delay(TagTimer, preset=ExampleSetpoint, unit="Tms")
 
         mapping = TagMap(
             {
                 ExampleInput: x[1],
                 ExampleOutput: y[1],
+                ExampleSetpoint: ds[1],
                 Timer[1].Done: t[1],
                 Timer[1].Acc: td[1],
+                TagTimer.Done: t[2],
+                TagTimer.Acc: td[2],
             },
             include_system=False,
         )
         nicknames = {
             "X001": "ExampleInput",
             "Y001": "ExampleOutput",
+            "DS1": "ExampleSetpoint",
             "T1": "ExampleTimer",
             "TD1": "ExampleTimer_Acc",
+            "T2": "ExampleTagTimer",
+            "TD2": "ExampleTagTimer_Acc",
         }
         files = _project_from_program(logic, mapping, tmp_path, nicknames=nicknames)
         guidance = files["AGENTS.pyrung.md"]
@@ -410,6 +420,36 @@ class TestProjectBasic:
             namespace["test_from_machine_data"]()
             # The timer test leaves ExampleInput on, so the output is on too.
             assert "ExampleOutput = True" in str(plc.why(namespace["ExampleOutput"]))
+
+            # The inline examples about a preset tag and a force.
+            tags = vars(importlib.import_module("plc.tags"))
+            set_preset = "ExampleSetpoint.value = 5000"
+            force_input = "plc.force(ExampleInput, True)"
+            assert f"`{set_preset}`" in normalized
+            assert f"`{force_input}`" in normalized
+            done = tags["ExampleTagTimer"].Done
+
+            with PLC(plc_logic, dt=0.1) as plc:
+                tags["ExampleInput"].value = True
+                plc.step()
+                assert done.value is True  # an unset preset stays 0
+
+            with PLC(plc_logic, dt=0.1) as plc:
+                exec(set_preset, tags)
+                tags["ExampleInput"].value = True
+                plc.run(cycles=49)
+                assert done.value is False
+                plc.step()
+                assert done.value is True
+
+            with PLC(plc_logic, dt=0.1) as plc:
+                exec(force_input, {**tags, "plc": plc})
+                tags["ExampleInput"].value = False
+                plc.step()
+                assert tags["ExampleInput"].value is True
+                plc.force(tags["ExampleOutput"], False)
+                plc.step()
+                assert tags["ExampleOutput"].value is False
         finally:
             sys.path[:] = old_path
             for key in [k for k in sys.modules if k == "plc" or k.startswith("plc.")]:
