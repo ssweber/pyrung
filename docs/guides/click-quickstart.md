@@ -1,6 +1,6 @@
 # Your First CLICK PLC Program
 
-Write a motor start/stop circuit, test it, map it to CLICK hardware addresses, export ladder CSV, and load it into CLICK via [ClickNick](https://github.com/ssweber/clicknick).
+Write a motor start/stop circuit, test it, map it to CLICK hardware addresses, export ladder CSV, and put it into CLICK with [ClickNick](https://github.com/ssweber/clicknick).
 
 ## The program
 
@@ -103,15 +103,9 @@ bundle.write("./output")  # writes main.csv + subroutines/*.csv
 
 This produces deterministic CLICK ladder CSV files ready for import.
 
-## Load into CLICK via ClickNick
+## Put the rungs into CLICK
 
-[ClickNick](https://github.com/ssweber/clicknick) loads the exported CSV into CLICK Programming Software via the clipboard. In the GUI, use **Ladder → Open in Guided Paste...** and point it at the output folder. Or from the command line:
-
-```
-clicknick-rung program load ./output
-```
-
-Either way, ClickNick walks you through pasting each rung and subroutine into CLICK. The addresses, nicknames, and logic are all wired up.
+To put the rungs in `./output` into CLICK, use ClickNick's Review Changes. See [ClickNick's help](https://pyrung.com/clicknick/help/#review-changes).
 
 ## Next steps
 

@@ -148,13 +148,13 @@ class TestProjectBasic:
         assert files[f"{_PLC_DIR}/__init__.py"] == ""
         assert files["CLAUDE.md"] == "@AGENTS.md\n"
         assert "# Machine: PLC" in files["AGENTS.md"]
-        assert "# Machine: PLC (pyrung guidance)" in files["AGENTS.pyrung.md"]
+        assert "# Machine: PLC (pyrung guide)" in files["AGENTS.pyrung.md"]
         assert "assert plc.state.scan_id == 1" in files["tests/test_smoke.py"]
         assert "current_state" not in files["tests/test_smoke.py"]
         assert f"{_SUBROUTINES_DIR}/__init__.py" not in files
 
     def test_release_scaffolding_and_experimental_how_guidance(self, tmp_path: Path):
-        """A generated project requires this release and describes ``how()`` failures narrowly."""
+        """A generated project requires this release and describes ``how`` failures narrowly."""
         Button = Bool("Button")
         Light = Bool("Light")
 
@@ -172,36 +172,54 @@ class TestProjectBasic:
         assert files["CLAUDE.md"] == "@AGENTS.md\n"
         guidance = files["AGENTS.pyrung.md"]
         normalized_guidance = " ".join(guidance.split())
-        assert "Click project as the repository" in normalized_guidance
-        assert "generated folder as its editable working branch" in normalized_guidance
-        assert "exports your changes to Click ladder CSV" in normalized_guidance
-        assert "Python-only constants in them do not survive a build" in normalized_guidance
+        assert "working branch" not in normalized_guidance
+        assert "run `uv run python project_to_csv.py`" in normalized_guidance
+        assert "The engineer decides what goes into CLICK" in normalized_guidance
+        assert "A constant that exists only in that Python is lost" in normalized_guidance
         assert 'copy(State.choice("RUNNING"), State)' in guidance
-        assert "Import `State` from `plc.tags`, not constants from `plc.main`" in guidance
-        assert "Names beginning with `Example` below are placeholders" in normalized_guidance
-        assert "uv run pyrung live" in guidance
-        assert "**Debug PLC Logic** (F5) starts a session" in normalized_guidance
-        assert "save the empty subroutine before editing Python" in normalized_guidance
-        assert "Add New Subroutine Program" in guidance
-        assert "(`Ctrl+U`)" in guidance
-        assert "Do not predict its Python filename" in normalized_guidance
-        assert "appends the terminal `return()` automatically" in normalized_guidance
-        assert "`csv_output/` — proposed ladder export" in guidance
-        assert "`how()` is an experimental steering aid" in normalized_guidance
-        assert (
-            "does not mean the program is broken or the target is unreachable"
-            in normalized_guidance
+        assert "Import `State` from `plc.tags`." in guidance
+        assert "a name that starts with `Example` stands for a tag" in normalized_guidance
+        assert normalized_guidance.index("stands for a tag") < normalized_guidance.index(
+            "ExampleState"
         )
+        assert "A PLC data file holds the values in the PLC's memory" in normalized_guidance
+        assert "uv run pyrung live" in guidance
+        assert "**Debug PLC Logic** (F5) starts one on `run.py`" in normalized_guidance
+        assert "pyrung writes `run.py` again each time" in normalized_guidance
+        assert "save the empty subroutine" in normalized_guidance
+        assert "Add New Subroutine Program" in normalized_guidance
+        assert "(`Ctrl+U`)" in guidance
+        assert "Its file name may differ from the title" in normalized_guidance
+        assert "The export adds the final `return()` itself" in normalized_guidance
+        assert "`how` is experimental" in normalized_guidance
+        assert "the target may still be reachable" in normalized_guidance
+        assert normalized_guidance.count("still be reachable") == 1
+        assert normalized_guidance.count("click-cheatsheet.md") == 2
+        assert "- Main program: 1 rung" in guidance
+        assert "- Subroutines: none" in guidance
+        assert "### Math formulas" not in guidance
+        prose = guidance.replace("; step 1; why", "").replace("with `;`", "")
+        assert ";" not in prose
+        assert " — " not in guidance
+        assert "Click " not in guidance
+        assert "Copy a CLICK formula by hand" in files["click-cheatsheet.md"]
         readme = files["README.pyrung.md"]
         normalized_readme = " ".join(readme.split())
+        assert readme.startswith("# PLC (pyrung guide)\n")
+        assert "\n# " not in readme
+        assert "This folder holds a CLICK program as Python" in normalized_readme
         assert "pyrung-debug-<version>.vsix" in readme
         assert "uv run pytest" in readme
         assert "uv run python run.py" in readme
         assert "uv run python project_to_csv.py" in readme
         assert "`nicknames.csv` to `csv_output/`" in normalized_readme
+        assert "click-quickstart/#put-the-rungs-into-click" in readme
+        settings = files[".claude/settings.json"]
+        assert "Bash(uv run pyrung live *)" in settings
+        assert "Bash(uv run pytest *)" in settings
 
     def test_guides_name_no_other_tool(self, tmp_path: Path):
-        """Without ``additional_guide``, no generated file describes ClickNick."""
+        """Without ``host_guides``, no generated file describes ClickNick."""
         Button = Bool("Button")
         Light = Bool("Light")
 
@@ -212,13 +230,46 @@ class TestProjectBasic:
         mapping = TagMap({Button: x[1], Light: y[1]}, include_system=False)
         files = _project_from_program(logic, mapping, tmp_path)
 
+        words = (
+            "clicknick",
+            "review changes",
+            "rung apply",
+            "rung diff",
+            "rung verify",
+            "tag apply",
+            "address editor",
+            "compare with",
+            "restore",
+            "backup/",
+        )
         for path, content in files.items():
             lowered = content.lower()
-            assert "clicknick" not in lowered, path
-            assert "review changes" not in lowered, path
-            assert "rung apply" not in lowered, path
-            assert "rung diff" not in lowered, path
-            assert "backup/" not in lowered, path
+            for word in words:
+                assert word not in lowered, (path, word)
+
+    def test_subroutines_are_counted_and_described_once(self, tmp_path: Path):
+        """A subroutine without a comment shows its name once, and counts are plural."""
+        Button = Bool("Button")
+        Light = Bool("Light")
+        Horn = Bool("Horn")
+
+        with Program() as logic:
+            with rung(Button):
+                call("Alarm Handler")
+            with subroutine("Alarm Handler"):
+                with rung(Button):
+                    out(Light)
+                with rung(Light):
+                    out(Horn)
+
+        mapping = TagMap({Button: x[1], Light: y[1], Horn: y[2]}, include_system=False)
+        guidance = _project_from_program(logic, mapping, tmp_path)["AGENTS.pyrung.md"]
+
+        assert "- Main program: 1 rung\n" in guidance
+        assert "- Subroutines: 1\n" in guidance
+        [line] = [line for line in guidance.splitlines() if "`Alarm Handler`" in line]
+        # CLICK's count includes the Return rung that ends every subroutine.
+        assert line == "  - `Alarm Handler` (3 rungs)"
 
     def test_user_guidance_files_point_at_pyrungs(self, tmp_path: Path):
         """README.md and AGENTS.md belong to the user.  Each holds one pointer line, then notes."""
@@ -241,27 +292,17 @@ class TestProjectBasic:
                 for line in files[user].splitlines()
                 if line.startswith("<!-- pyrung:guidance -->")
             ]
-            assert generated in pointer
-            assert "rewritten on every build" in pointer
+            assert f"[{generated}]({generated})" in pointer
+            assert "written again each time this project is generated" in pointer
+            assert "your notes win" in pointer
             assert "Generated by pyrung" in files[generated]
-            assert "pyrung:workspace-lifecycle" not in files[generated]
-        assert "@AGENTS.pyrung.md" in files["AGENTS.md"]
+        assert "@AGENTS.pyrung.md" not in files["AGENTS.md"]
         assert "## Notes for this machine" in files["AGENTS.md"]
-        assert "## Workspace model" not in files["AGENTS.md"]
+        assert "## This folder" not in files["AGENTS.md"]
 
     def test_existing_user_guidance_survives_regeneration(self, tmp_path: Path):
         """Without overwrite, the user's files stay and pyrung's files are rewritten."""
-        Button = Bool("Button")
-        Light = Bool("Light")
-
-        with Program() as logic:
-            with rung(Button):
-                out(Light)
-
-        mapping = TagMap({Button: x[1], Light: y[1]}, include_system=False)
-        bundle = pyrung_to_ladder(logic, mapping)
-        csv_dir = tmp_path / "csv"
-        bundle.write(csv_dir)
+        csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
         out_dir.mkdir()
         (out_dir / "AGENTS.md").write_text("# My notes\n", encoding="utf-8")
@@ -272,10 +313,6 @@ class TestProjectBasic:
         assert (out_dir / "AGENTS.md").read_text(encoding="utf-8") == "# My notes\n"
         written = (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
         assert written == files["AGENTS.pyrung.md"]
-
-
-_GUIDE = "## Tool guide\n\nRun `tool sync` before you apply.\n"
-_GUIDE_POINTER = "[AGENTS.pyrung.md](AGENTS.pyrung.md) ends with guidance"
 
 
 def _guide_csv_dir(tmp_path: Path) -> Path:
@@ -292,61 +329,216 @@ def _guide_csv_dir(tmp_path: Path) -> Path:
     return csv_dir
 
 
-class TestAdditionalGuide:
-    """The building tool's guide goes at the end of AGENTS.pyrung.md, and only when given."""
+_HOST_POINTER = "This folder also has"
 
-    def test_guide_ends_agents_and_readme_points_to_it(self, tmp_path: Path):
+
+class TestHostGuides:
+    """A building tool's own guide files are linked, never read or written."""
+
+    def test_no_hosts_gives_the_plain_guides(self, tmp_path: Path):
         csv_dir = _guide_csv_dir(tmp_path)
         plain = ladder_to_pyrung_project(csv_dir)
-        files = ladder_to_pyrung_project(csv_dir, additional_guide=_GUIDE)
+        files = ladder_to_pyrung_project(csv_dir, host_guides=[])
+
+        assert files == plain
+        assert _HOST_POINTER not in files["AGENTS.pyrung.md"]
+        assert _HOST_POINTER not in files["README.pyrung.md"]
+
+    def test_hosts_are_linked_and_replace_the_session_and_route_text(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        plain = ladder_to_pyrung_project(csv_dir)
+        files = ladder_to_pyrung_project(
+            csv_dir, host_guides=["AGENTS.mytool.md", "README.mytool.md"]
+        )
 
         agents = files["AGENTS.pyrung.md"]
-        assert agents == plain["AGENTS.pyrung.md"] + "\n" + _GUIDE
-        assert agents.count("## Tool guide") == 1
+        pointer = (
+            "This folder also has [AGENTS.mytool.md](AGENTS.mytool.md), from the tool that "
+            "built it. Where it differs from this guide on how to start a session or how to "
+            "get changes into CLICK, follow it."
+        )
+        assert pointer in agents
+        assert agents.index(pointer) < agents.index("## This folder")
+        assert "Debug PLC Logic" not in agents
+        assert "To get your changes into CLICK" not in agents
+        assert "Debug PLC Logic" in plain["AGENTS.pyrung.md"]
+        assert "To get your changes into CLICK" in plain["AGENTS.pyrung.md"]
+        # Everything else stays.
+        assert "## Inspect a running program" in agents
+        assert "### Start a session from a PLC data file" in agents
 
         readme = files["README.pyrung.md"]
-        assert readme.count(_GUIDE_POINTER) == 1
-        assert readme.index(_GUIDE_POINTER) < readme.index("# Setup")
-        # Nothing else in the project changes.
-        changed = {path for path in files if files[path] != plain[path]}
-        assert changed == {"AGENTS.pyrung.md", "README.pyrung.md"}
+        assert "[README.mytool.md](README.mytool.md)" in readme
+        assert "AGENTS.mytool.md" not in readme
+        assert "put-the-rungs-into-click" not in readme
+        assert "uv run python project_to_csv.py" in readme
 
-    @pytest.mark.parametrize("guide", [None, "", "\n\n", "  \r\n"])
-    def test_no_guide_adds_no_section_and_no_line(self, tmp_path: Path, guide):
+        [agents_line] = [
+            line for line in files["AGENTS.md"].splitlines() if "pyrung:guidance" in line
+        ]
+        assert (
+            "Read [AGENTS.mytool.md](AGENTS.mytool.md) and "
+            "[AGENTS.pyrung.md](AGENTS.pyrung.md) before" in agents_line
+        )
+        assert "those guides, your notes win" in agents_line
+        [readme_line] = [
+            line for line in files["README.md"].splitlines() if "pyrung:guidance" in line
+        ]
+        assert "[README.mytool.md](README.mytool.md) and [README.pyrung.md]" in readme_line
+        assert "AGENTS.mytool.md" not in readme_line
+        assert files["CLAUDE.md"] == "@AGENTS.md\n"
+
+    def test_several_agents_files_are_all_listed(self, tmp_path: Path):
         csv_dir = _guide_csv_dir(tmp_path)
-        plain = ladder_to_pyrung_project(csv_dir)
-        files = ladder_to_pyrung_project(csv_dir, additional_guide=guide)
+        files = ladder_to_pyrung_project(
+            csv_dir, host_guides=["AGENTS.one.md", "AGENTS.two.md", "AGENTS.three.md"]
+        )
 
-        assert files["AGENTS.pyrung.md"] == plain["AGENTS.pyrung.md"]
-        assert files["README.pyrung.md"] == plain["README.pyrung.md"]
-        assert _GUIDE_POINTER not in files["README.pyrung.md"]
-        assert "tool that built" not in files["README.pyrung.md"]
+        assert (
+            "This folder also has [AGENTS.one.md](AGENTS.one.md), "
+            "[AGENTS.two.md](AGENTS.two.md) and [AGENTS.three.md](AGENTS.three.md), "
+            "from the tool that built it. Where they differ" in files["AGENTS.pyrung.md"]
+        )
+        assert _HOST_POINTER not in files["README.pyrung.md"]
+        # An AGENTS file alone still hands the route into CLICK to the tool.
+        assert "put-the-rungs-into-click" not in files["README.pyrung.md"]
 
-    def test_rebuild_without_guide_drops_the_earlier_one(self, tmp_path: Path):
+    def test_host_files_are_never_written_or_read(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        out_dir.mkdir()
+        host = out_dir / "AGENTS.mytool.md"
+        host.write_bytes(b"\xff not utf-8 \r\n")
+
+        files = ladder_to_pyrung_project(
+            csv_dir, output_dir=out_dir, host_guides=["AGENTS.mytool.md", "README.mytool.md"]
+        )
+
+        assert host.read_bytes() == b"\xff not utf-8 \r\n"
+        assert not (out_dir / "README.mytool.md").exists()
+        assert "AGENTS.mytool.md" not in files
+        assert "README.mytool.md" not in files
+
+    @pytest.mark.parametrize(
+        ("host_guides", "message"),
+        [
+            ("AGENTS.mytool.md", "not one string"),
+            (["docs/AGENTS.mytool.md"], "is a path"),
+            (["..\\AGENTS.mytool.md"], "is a path"),
+            (["AGENTS.md"], "does not match"),
+            (["NOTES.mytool.md"], "does not match"),
+            (["AGENTS.my.tool.md"], "does not match"),
+            (["agents.mytool.md"], "does not match"),
+            (["AGENTS.pyrung.md"], "pyrung's own guide"),
+            (["README.PyRung.md"], "pyrung's own guide"),
+            (["AGENTS.mytool.md", "AGENTS.MyTool.md"], "twice"),
+            ([3], "not a file name"),
+        ],
+    )
+    def test_bad_names_are_refused(self, tmp_path: Path, host_guides, message):
         csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
 
-        ladder_to_pyrung_project(csv_dir, output_dir=out_dir, additional_guide=_GUIDE)
-        assert "## Tool guide" in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
-        assert _GUIDE_POINTER in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            ladder_to_pyrung_project(csv_dir, output_dir=out_dir, host_guides=host_guides)
+        assert not out_dir.exists()
+
+
+class TestGuidanceLineRefresh:
+    """An existing seed keeps every line except the one with the guidance marker."""
+
+    def test_only_the_marked_line_changes(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        out_dir.mkdir()
+        before = (
+            "﻿# My machine\r\n"
+            "\r\n"
+            "Intro, kept as is é\r\n"
+            "<!-- pyrung:guidance --> Read @AGENTS.pyrung.md first. Old text.\r\n"
+            "\n"
+            "## My notes\r\n"
+            "Line without a newline at the end"
+        ).encode("utf-8")
+        (out_dir / "AGENTS.md").write_bytes(before)
+
+        files = ladder_to_pyrung_project(
+            csv_dir, output_dir=out_dir, host_guides=["AGENTS.mytool.md"]
+        )
+
+        after = (out_dir / "AGENTS.md").read_bytes()
+        [new_line] = [
+            line for line in files["AGENTS.md"].splitlines() if "pyrung:guidance" in line
+        ]
+        expected = before.replace(
+            b"<!-- pyrung:guidance --> Read @AGENTS.pyrung.md first. Old text.",
+            new_line.encode("utf-8"),
+        )
+        assert after == expected
+        assert b"[AGENTS.mytool.md](AGENTS.mytool.md)" in after
+
+    def test_marker_in_the_middle_of_a_line_keeps_the_text_before_it(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        out_dir.mkdir()
+        (out_dir / "README.md").write_bytes(
+            b"# Title\n> Note: <!-- pyrung:guidance --> old pointer\nmine\n"
+        )
+
+        files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir)
+
+        [new_line] = [
+            line for line in files["README.md"].splitlines() if "pyrung:guidance" in line
+        ]
+        assert (out_dir / "README.md").read_bytes() == (
+            b"# Title\n> Note: " + new_line.encode("utf-8") + b"\nmine\n"
+        )
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"# My notes, no marker\r\n",
+            b"\xff\xfe not utf-8 <!-- pyrung:guidance --> x\n",
+        ],
+    )
+    def test_file_without_a_usable_marker_is_left_alone(self, tmp_path: Path, content):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        out_dir.mkdir()
+        for name in ("README.md", "AGENTS.md", "CLAUDE.md"):
+            (out_dir / name).write_bytes(content)
+
+        ladder_to_pyrung_project(csv_dir, output_dir=out_dir, host_guides=["AGENTS.t.md"])
+
+        for name in ("README.md", "AGENTS.md", "CLAUDE.md"):
+            assert (out_dir / name).read_bytes() == content
+
+    def test_claude_md_with_a_marker_is_left_alone(self, tmp_path: Path):
+        csv_dir = _guide_csv_dir(tmp_path)
+        out_dir = tmp_path / "output"
+        out_dir.mkdir()
+        content = b"@AGENTS.md\n<!-- pyrung:guidance --> mine\n"
+        (out_dir / "CLAUDE.md").write_bytes(content)
 
         ladder_to_pyrung_project(csv_dir, output_dir=out_dir)
-        assert "## Tool guide" not in (out_dir / "AGENTS.pyrung.md").read_text(encoding="utf-8")
-        assert _GUIDE_POINTER not in (out_dir / "README.pyrung.md").read_text(encoding="utf-8")
 
-    def test_unicode_and_crlf_guide_is_kept_with_the_files_line_endings(self, tmp_path: Path):
+        assert (out_dir / "CLAUDE.md").read_bytes() == content
+
+    def test_overwrite_writes_the_seeds_in_full(self, tmp_path: Path):
         csv_dir = _guide_csv_dir(tmp_path)
         out_dir = tmp_path / "output"
-        guide = " \r\n\r\n## Température → réglage\r\n\r\nÉtape 1: `tool sync` ✓\r\n \r\n\r\n"
+        out_dir.mkdir()
+        (out_dir / "AGENTS.md").write_text("<!-- pyrung:guidance --> x\nmine\n", encoding="utf-8")
 
-        files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir, additional_guide=guide)
+        files = ladder_to_pyrung_project(csv_dir, output_dir=out_dir, overwrite=True)
 
-        expected = "## Température → réglage\n\nÉtape 1: `tool sync` ✓\n"
-        assert files["AGENTS.pyrung.md"].endswith("\n" + expected)
-        assert "\r" not in files["AGENTS.pyrung.md"]
-        raw = (out_dir / "AGENTS.pyrung.md").read_bytes().decode("utf-8")
-        assert raw.replace("\r\n", "\n") == files["AGENTS.pyrung.md"]
-        assert "\r\r" not in raw
+        written = (out_dir / "AGENTS.md").read_text(encoding="utf-8")
+        assert written == files["AGENTS.md"]
+        assert "mine" not in written
+
+
+class TestProjectFiles:
+    """The files that hold the program and its export."""
 
     def test_export_file_passes_blocks_to_nickname_file(self, tmp_path: Path):
         """project_to_csv.py must pass the ``blocks`` set to to_nickname_file.

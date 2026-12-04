@@ -20,7 +20,7 @@
 - `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`. `to_binary(hex=3)` exports `01Eh`.
 - `fill(1.5, txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
-- `ladder_to_pyrung_project(additional_guide=...)` adds your tool's own guidance to the end of the generated `AGENTS.pyrung.md`.
+- `ladder_to_pyrung_project(host_guides=[...])` links a tool's own guide files from pyrung's guides.
 
 ### Behaviour changes
 
@@ -45,9 +45,11 @@
 - A write to a system address that you may write now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`).
   Remove the write if you do not want its effect.
 - `ladder_to_pyrung_project()` no longer takes `workspace_kind`, and `WorkspaceKind` is gone.
-  Drop the argument.
-- The generated `README.pyrung.md` and `AGENTS.pyrung.md` no longer describe ClickNick. They cover setup, running, testing and the export to CLICK.
-  A tool that builds the project adds its own steps with `additional_guide`.
+  Drop the argument and any import of `WorkspaceKind`.
+- The generated `README.pyrung.md`, `AGENTS.pyrung.md` and `.claude/settings.json` no longer mention ClickNick.
+  If your tool builds the project, write your own guide files and list them in `host_guides`.
+- When you generate a project again, pyrung now rewrites the line that starts with `<!-- pyrung:guidance -->` in your `README.md` and `AGENTS.md`. It does not change the rest of each file.
+  Keep your own text off that line.
 
 ### Fixes
 

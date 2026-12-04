@@ -20,6 +20,8 @@ Generates a Python project layout::
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from pyrung.click.codegen._syntax import _string_literal
@@ -88,13 +90,16 @@ def _generate_project(
     structured_map: TagMap | None = None,
     index: bool = False,
     machine_name: str = "PLC",
-    additional_guide: str | None = None,
+    host_guides: tuple[str, ...] = (),
 ) -> dict[str, str]:
     """Generate a multi-file pyrung project.
 
     Returns ``{relative_path: content}`` — ready to write to disk or inspect.
+    *host_guides* must already have passed :func:`_check_host_guides`.
     """
-    guide = _normalize_additional_guide(additional_guide)
+    agents_hosts = [name for name in host_guides if name.startswith("AGENTS.")]
+    readme_hosts = [name for name in host_guides if name.startswith("README.")]
+    has_host = bool(host_guides)
     # Pre-scan expression functions so imports are complete.
     _prescan_expr_funcs(rungs, collection, subroutines or None)
 
@@ -153,8 +158,10 @@ def _generate_project(
     files["pyproject.toml"] = _generate_pyproject()
 
     # The user's README points at pyrung's README, which is rewritten every time.
-    files["README.md"] = _generate_readme_seed(machine_name)
-    files["README.pyrung.md"] = _generate_readme(has_guide=guide is not None)
+    files["README.md"] = _generate_readme_seed(machine_name, readme_hosts)
+    files["README.pyrung.md"] = _generate_readme(
+        machine_name, readme_hosts=readme_hosts, has_host=has_host
+    )
 
     files[".gitignore"] = _generate_gitignore()
 
@@ -162,13 +169,14 @@ def _generate_project(
 
     files["click-cheatsheet.md"] = _generate_cheatsheet()
 
-    files["AGENTS.md"] = _generate_agents_seed(machine_name)
+    files["AGENTS.md"] = _generate_agents_seed(machine_name, agents_hosts)
     files["AGENTS.pyrung.md"] = _generate_agents_md(
         rungs,
         collection,
         subroutines,
         machine_name,
-        guide,
+        agents_hosts=agents_hosts,
+        has_host=has_host,
     )
     files["CLAUDE.md"] = "@AGENTS.md\n"
 
@@ -180,24 +188,97 @@ def _generate_project(
     return files
 
 
-def _normalize_additional_guide(text: str | None) -> str | None:
-    """Return the caller's guide with LF line endings and one final newline, or None.
+_HOST_GUIDE_NAME = re.compile(r"(AGENTS|README)\.([A-Za-z0-9_-]+)\.md")
 
-    Blank lines at the start and the end are dropped, so the guide sits one blank line
-    below pyrung's sections. The generated files use LF, and the writer turns every LF
-    into the platform's line ending. A CRLF left in the text would come out as CR CR LF
-    on Windows.
+
+def _check_host_guides(host_guides: Iterable[str]) -> tuple[str, ...]:
+    """Return the host guide file names in order, or raise ``ValueError`` for a bad one.
+
+    pyrung only links these files. It never reads, writes or deletes them, so they need
+    not exist yet.
     """
-    if text is None:
+    if isinstance(host_guides, str):
+        raise ValueError(
+            f"host_guides takes a list of file names, not one string. "
+            f"Write host_guides=[{host_guides!r}]."
+        )
+    names: list[str] = []
+    seen: set[str] = set()
+    for name in host_guides:
+        if not isinstance(name, str):
+            raise ValueError(f"host_guides entry {name!r} is not a file name. Give a str.")
+        if "/" in name or "\\" in name:
+            raise ValueError(
+                f"host_guides entry {name!r} is a path. Give a bare file name in the "
+                f"project folder, such as 'AGENTS.mytool.md'."
+            )
+        match = _HOST_GUIDE_NAME.fullmatch(name)
+        if match is None:
+            raise ValueError(
+                f"host_guides entry {name!r} does not match AGENTS.<name>.md or "
+                f"README.<name>.md. Name it like 'AGENTS.mytool.md'."
+            )
+        if match.group(2).lower() == "pyrung":
+            raise ValueError(
+                f"host_guides entry {name!r} is pyrung's own guide. List only your "
+                f"tool's files, such as 'AGENTS.mytool.md'."
+            )
+        if name.lower() in seen:
+            raise ValueError(f"host_guides lists {name!r} twice. List each file once.")
+        seen.add(name.lower())
+        names.append(name)
+    return tuple(names)
+
+
+def _refresh_guidance_line(existing: bytes, generated: str) -> bytes | None:
+    """Return *existing* with its marked line replaced by the one in *generated*.
+
+    Return None to leave the file alone. That happens when either text has no marker,
+    when the file is not UTF-8, or when the line is already current. Every byte outside
+    the marked line stays as it was, line endings included.
+    """
+    start_new = generated.find(_GUIDANCE_MARKER)
+    if start_new < 0:
         return None
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if not lines:
+    new_line = generated[start_new:].split("\n", 1)[0]
+    try:
+        text = existing.decode("utf-8")
+    except UnicodeDecodeError:
         return None
-    return "\n".join(lines) + "\n"
+    start = text.find(_GUIDANCE_MARKER)
+    if start < 0:
+        return None
+    end = start
+    while end < len(text) and text[end] not in "\r\n":
+        end += 1
+    if text[start:end] == new_line:
+        return None
+    return (text[:start] + new_line + text[end:]).encode("utf-8")
+
+
+def _link_list(names: list[str]) -> str:
+    """Return *names* as Markdown links joined with commas and "and"."""
+    links = [f"[{name}]({name})" for name in names]
+    if len(links) <= 1:
+        return "".join(links)
+    return ", ".join(links[:-1]) + " and " + links[-1]
+
+
+def _host_pointer(hosts: list[str]) -> str:
+    """Return the paragraph that sends a reader to the host tool's guides, or ""."""
+    if not hosts:
+        return ""
+    if len(hosts) == 1:
+        return (
+            f"This folder also has {_link_list(hosts)}, from the tool that built it. "
+            "Where it differs from this guide on how to start a session or how to get "
+            "changes into CLICK, follow it.\n\n"
+        )
+    return (
+        f"This folder also has {_link_list(hosts)}, from the tool that built it. "
+        "Where they differ from this guide on how to start a session or how to get "
+        "changes into CLICK, follow them.\n\n"
+    )
 
 
 def _tag_module_symbol_names(collection: _OperandCollection) -> set[str]:
@@ -250,23 +331,46 @@ packages = ["src/plc"]
 """
 
 
-def _generate_readme_seed(machine_name: str) -> str:
-    """Generate the user's README.md: a pointer to pyrung's README, then their notes."""
+def _guidance_line(kind: str, hosts: list[str]) -> str:
+    """Return the marked line of the user's README.md or AGENTS.md.
+
+    This line is the only one that pyrung rewrites in an existing file, so it links
+    every guide that the folder has.
+    """
+    guides = [*hosts, f"{kind}.pyrung.md"]
+    links = _link_list(guides)
+    if len(guides) == 1:
+        says, rewritten, guide = "says", "That file is", "that guide"
+    else:
+        says, rewritten, guide = "say", "Those files are", "those guides"
+    if kind == "README":
+        first = f"{links} {says} how to set up, run and test this project."
+    else:
+        first = f"Read {links} before you work on this program."
+    return (
+        f"{_GUIDANCE_MARKER} {first} {rewritten} written again each time this project is "
+        f"generated. Keep your own notes in this file. Where your notes differ from {guide}, "
+        "your notes win."
+    )
+
+
+def _generate_readme_seed(machine_name: str, hosts: list[str]) -> str:
+    """Generate the user's README.md: a pointer to the generated READMEs, then their notes."""
     return f"""\
 # {machine_name}
 
-{_GUIDANCE_MARKER} Setup, running and exporting to Click are in [README.pyrung.md](README.pyrung.md). That file is rewritten on every build. Keep your own notes in this one.
+{_guidance_line("README", hosts)}
 
 ## Notes
 """
 
 
-def _generate_agents_seed(machine_name: str) -> str:
-    """Generate the user's AGENTS.md: a pointer to pyrung's guidance, then their notes."""
+def _generate_agents_seed(machine_name: str, hosts: list[str]) -> str:
+    """Generate the user's AGENTS.md: a pointer to the generated guides, then their notes."""
     return f"""\
 # Machine: {machine_name}
 
-{_GUIDANCE_MARKER} Read @AGENTS.pyrung.md first. It holds this program's shape and how to work on it. That file is rewritten on every build. Keep your own notes in this one.
+{_guidance_line("AGENTS", hosts)}
 
 ## Notes for this machine
 
@@ -275,19 +379,34 @@ how the engineer wants changes proposed. -->
 """
 
 
-def _generate_readme(*, has_guide: bool = False) -> str:
-    """Generate README.pyrung.md: setup, running and testing, and the export to Click."""
-    guide_pointer = (
-        "[AGENTS.pyrung.md](AGENTS.pyrung.md) ends with guidance from the tool that built"
-        " this project.\n\n"
-        if has_guide
-        else ""
+_QUICKSTART_INTO_CLICK = (
+    "https://pyrung.com/pyrung/guides/click-quickstart/#put-the-rungs-into-click"
+)
+
+
+def _generate_readme(machine_name: str, *, readme_hosts: list[str], has_host: bool) -> str:
+    """Generate README.pyrung.md: setup, running and testing, and the export to CLICK.
+
+    With a host guide, the host's own steps replace pyrung's route into CLICK.
+    """
+    into_click = (
+        ""
+        if has_host
+        else (
+            "\nTo get these files into CLICK, see "
+            f"[Put the rungs into CLICK]({_QUICKSTART_INTO_CLICK}) in the pyrung docs.\n"
+        )
     )
     return f"""\
-> Generated by pyrung. This file is rewritten on every build. Keep your own
-> notes in `README.md`.
+# {machine_name} (pyrung guide)
 
-{guide_pointer}# Setup
+> Generated by pyrung. pyrung writes this file again each time it generates this
+> project from the CLICK ladder. Keep your own notes in `README.md`.
+
+{_host_pointer(readme_hosts)}This folder holds a CLICK program as Python. You can run, test and debug the
+program on your computer.
+
+## Setup
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you haven't already:
 
@@ -304,9 +423,9 @@ def _generate_readme(*, has_guide: bool = False) -> str:
 
        code --install-extension pyrung-debug-<version>.vsix
 
-4. Open this folder in VS Code, press F5 to debug.
+4. Open this folder in VS Code, and press F5 to debug.
 
-# Run and test
+## Run and test
 
     uv run python run.py
     uv run pytest
@@ -314,13 +433,13 @@ def _generate_readme(*, has_guide: bool = False) -> str:
 `run.py` loads the program and runs one scan. `pytest` runs the tests in
 `tests/`.
 
-# Export to Click ladder CSV
+## Export to CLICK ladder CSV
 
     uv run python project_to_csv.py
 
-The export reads your edits in `src/plc/`. It writes the ladder CSVs and
+The export reads your edits in `src/plc/`. It writes the ladder CSV files and
 `nicknames.csv` to `csv_output/`.
-"""
+{into_click}"""
 
 
 def _generate_gitignore() -> str:
@@ -772,99 +891,91 @@ def _generate_agents_md(
     collection: _OperandCollection,
     subroutines: list[_SubroutineInfo],
     machine_name: str,
-    additional_guide: str | None = None,
+    *,
+    agents_hosts: list[str],
+    has_host: bool,
 ) -> str:
-    """Generate AGENTS.pyrung.md: the workflow plus this program's shape.
+    """Generate AGENTS.pyrung.md: how to work on this program, and its shape.
 
-    The caller's guide goes last, so an agent reads pyrung's rules before it.
+    With a host guide, the host says how to start a session and how to get changes into
+    CLICK, so pyrung leaves out its own text on both.
     """
-    shape = _build_program_shape(rungs, collection, subroutines)
+    if has_host:
+        route = ""
+        start_session = ""
+    else:
+        route = """
+To get your changes into CLICK, run `uv run python project_to_csv.py`. It checks
+the program and writes CLICK ladder CSV files to `csv_output/`. The engineer
+decides what goes into CLICK and when to save.
+"""
+        start_session = (
+            " Ask the engineer before you start a session. In VS Code, **Debug PLC Logic**"
+            "\n(F5) starts one on `run.py`."
+        )
 
     sections: list[str] = []
     sections.append(f"""\
-# Machine: {machine_name} (pyrung guidance)
+# Machine: {machine_name} (pyrung guide)
 
-> Generated by pyrung. This file is rewritten on every build, so the program
-> shape below stays current. Keep your own notes in `AGENTS.md`.
-""")
+> Generated by pyrung. pyrung writes this file again each time it generates
+> this project from the CLICK ladder, so the program shape below stays current.
+> Keep your own notes in `AGENTS.md`.
 
-    # --- Workspace model ---
-    sections.append("""\
-## Workspace model
+{_host_pointer(agents_hosts)}## This folder
 
-Think of the Click project as the repository and this generated folder as its
-editable working branch. Read, test, and change the Python files here.
+This folder holds the CLICK program as Python. Read, test and change the Python
+files here. Each time pyrung generates the project, it writes `src/plc/`,
+`run.py` and this file again. It does not change files that already exist in
+`tests/`.
+{route}""")
 
-`uv run python project_to_csv.py` exports your changes to Click ladder CSV in
-`csv_output/`. The engineer decides what goes into CLICK and when to save.
-""")
-
-    # --- Project orientation ---
-    shape_lines = [
+    sections.append(
         """\
 ## Read the project
 
-The program is ladder logic represented as Python. Read it in this order:
+Read these files in order:
 
-1. `click-cheatsheet.md` — pyrung syntax and Click terminology
-2. `src/plc/tags.py` — tag declarations, types, metadata, and TagMap
-3. `src/plc/main.py` — scan order, main rungs, and subroutine calls
-4. Relevant files in `src/plc/subroutines/` — each machine function's logic
+1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
+2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
+   `TagMap` that ties each tag to a CLICK address
+3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
+4. `src/plc/subroutines/`: one file for each subroutine
 
-The Python mirrors what the engineer sees in the Click GUI editor. A few names
-differ where Python claims CLICK's: Set → `latch`, For → `forloop`,
-Return → `return_early`, Break → `break_loop`, Continue → `continue_loop`.
-A conditional End in the main program is `end_early()`.
+The Python follows CLICK's ladder editor. A few instruction names differ,
+because Python already uses CLICK's word:
 
-### Program shape
-""",
-        f"- Main: {shape['main_rungs']} rungs, {shape['sub_count']} subroutines",
-    ]
-    for s in shape["subs"]:
-        shape_lines.append(f"- `{s['name']}`: {s['rungs']} rungs — {s['desc']}")
-    shape_lines.append(f"- Tags: {shape['tag_summary']}")
-    sections.append("\n".join(shape_lines) + "\n")
+| CLICK | pyrung |
+|---|---|
+| Set | `latch()` |
+| For | `forloop()` |
+| Return | `return_early()` |
+| Break | `break_loop()` |
+| Continue | `continue_loop()` |
+| End with a condition, in the main program | `end_early()` |
 
-    # --- Run and inspect ---
+"""
+        + _program_shape_text(rungs, collection, subroutines)
+    )
+
     sections.append("""\
-## Run and inspect
+## Run and test
 
-Run `uv sync` once to install the project, pyrung, and pytest.
+Run `uv sync` once. It installs this project, pyrung and pytest.
 
-`uv run pyrung live` simulates and analyzes the program with patch, force, step,
-why, and how. It sends each command to a running debug session. Ask the
-engineer before you start one. In VS Code, **Debug PLC Logic** (F5) starts a
-session on `run.py`.
+Run `uv run pytest`. The smoke test checks that the program loads and runs one
+scan. Add a test in `tests/` for each behavior that you change. Interlocks,
+state changes, alarms and failure cases need tests most.
 
-Chain commands with `;` to avoid repeated process launches.
+### Start from a PLC data file
 
-Structural commands such as `upstream` and `simplified` work without a snapshot.
-A session on `run.py` starts every tag at its default, so `why()` explains the
-defaults, not the machine. To check the machine's actual state, load a PLC data
-file in `run.py`, the same way as the test under "Test changes".
+A PLC data file holds the values in the PLC's memory. The engineer saves one in
+CLICK with PLC > Read Data from PLC > All > Save.
 
-Start with a few scans and a focused set of tags:
-
-    uv run pyrung live "step 5"
-    uv run pyrung live "get ExampleState ExampleOutput ExampleFault"
-
-`step` runs scans. `get` reads tag values. Chain with `;` to patch-step-observe
-in one command. Names beginning with `Example` below are placeholders: replace
-them with relevant names from `src/plc/tags.py` before running the command.
-
-## Test changes
-
-Run `uv run pytest`. The generated smoke test checks that the whole program
-loads and completes a scan. Add focused tests under `tests/` for behavior you
-change, especially interlocks, state transitions, alarms, and failure cases.
-
-Plain `PLC(logic)` starts every register at 0. A setpoint or timeout the
+Plain `PLC(logic)` starts every register at 0. A setpoint or timeout that the
 machine keeps in a DS register is then 0 too, and the test runs a different
-machine without saying so. Start from a PLC data file instead. Before you
-write such a test, ask the engineer whether they have read the PLC's data and
-where the file is. If not, ask them to save one in Click with PLC > Read Data
-from PLC > All > Save. Copy it into `tests/data/`. A build leaves that folder
-alone.
+machine without saying so. Before you write such a test, ask the engineer for a
+PLC data file. Copy it into `tests/data/`.
 
     from pathlib import Path
 
@@ -877,186 +988,150 @@ alone.
     state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
     plc = PLC(logic, dt=0.1, initial_state=state)
 
-Don't patch setpoints in by hand. Any value you miss stays at 0.
+Don't type setpoints into the test by hand. A value that you miss stays at 0.
 
-Each build writes `src/plc/main.py` and the subroutine files again from CLICK's
-ladder, so Python-only constants in them do not survive a build. For discrete
-states, keep the durable labels in tag `choices=` metadata and use the explicit
-value form in logic and tests:
+### Keep state labels in tags.py
+
+Each time pyrung generates the project, it writes `src/plc/main.py` and the
+subroutine files again. A constant that exists only in that Python is lost
+then. For a state number, keep its label in the tag's `choices=` in
+`src/plc/tags.py`, and use the label in logic and tests:
 
     copy(State.choice("RUNNING"), State)
     assert State.value == State.choice("RUNNING")
 
-Import `State` from `plc.tags`, not constants from `plc.main`. Comparisons also
-allow the shorthand `State == "RUNNING"`; reverse codegen emits the explicit
-`State.choice("RUNNING")` form when CLICK stores the underlying number.
+Import `State` from `plc.tags`. A comparison can also use the short form
+`State == "RUNNING"`. Where CLICK stores the number, pyrung writes the long
+form `State.choice("RUNNING")` when it generates the project.
+""")
 
-## Choose an analysis tool
+    sections.append(f"""\
+## Inspect a running program
 
-### Explore program structure
+`uv run pyrung live "<command>"` sends a command to a running debug session.{start_session}
 
-    uv run pyrung live "dataview i:"
-    uv run pyrung live "upstream ExampleOutput"
-    uv run pyrung live "simplified ExampleOutput"
+In the table, a name that starts with `Example` stands for a tag. Use a real
+name from `src/plc/tags.py` instead.
 
-`dataview` discovers what exists (`i:` inputs, `t:` terminals, or search by
-name). `upstream`/`downstream` trace dependencies. `simplified` resolves
-intermediate tags to a Boolean expression over root inputs.
+| Command | What it does |
+|---|---|
+| `step 5` | Runs 5 scans. |
+| `get ExampleState ExampleOutput` | Reads tag values. |
+| `patch ExampleInput true` | Sets a value once. The program runs normally after that. |
+| `force ExampleInput false` | Holds a value across scans, like a stuck sensor. |
+| `why ExampleFault` | Explains how a tag got its value. Each rung shows its contacts, and `*` marks a blocked path. Name several tags to explain them together. |
+| `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
+| `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
+| `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
+| `cause ExampleOutput to=false` | Finds what would have to change for the tag to reach that value. |
+| `effect ExampleInput from=false` | Shows what a change to the tag would reach. |
+| `recovers ExampleLatch` | Checks whether a latched bit has a path that clears it. |
+| `how ExampleState == 6` | Looks for input changes that reach the target. Add `avoid ExampleState == 3` to keep the path out of a state. |
 
-### Explain the current state
-
-    uv run pyrung live "why ExampleFault"
-    uv run pyrung live "why ExampleFault ExampleOutput"
-
-`why()` walks backward from a tag and explains how it reached its current value.
-Each rung shows its contacts; `*` marks blocked paths. Multiple tags merge into
-one explanation.
-
-### Test behavior
-
-`patch` sets a value once. The program runs normally from there.
+Separate commands with `;` to run them in order in one call:
 
     uv run pyrung live "patch ExampleInput true; step 1; why ExampleOutput"
 
-`force` pins the value across scans — simulates a stuck sensor or failed
-component:
+`dataview`, `upstream`, `downstream`, `simplified`, `cause`, `effect` and
+`recovers` read the program without running scans.
 
-    uv run pyrung live "force ExampleInput false; step 10; why ExampleFault"
+`how` is experimental. It tries changes on a copy of the session and reports a
+path that you can replay. Treat the path as a lead. If `how` finds no path, the
+target may still be reachable. Go on with `why`, `patch`, `step` and the ladder
+itself.
 
-Use `get` or `why()` after stepping to inspect the result.
+`uv run pyrung live help` lists every command.
 
-### Ask structural what-if questions
+### Start a session from a PLC data file
 
-    uv run pyrung live "cause ExampleOutput to=false"
-    uv run pyrung live "effect ExampleInput from=false"
-    uv run pyrung live "recovers ExampleLatch"
+A session on `run.py` starts every tag at its default, so `why` explains the
+defaults and not the machine. To start from a PLC data file, replace
+`runner = PLC(logic)` in `run.py` with these lines:
 
-`cause` finds what would need to change to reach a value. `effect` traces what
-a change would propagate to. `recovers` checks whether a latched bit has a
-clear path. No scans needed — these are structural.
+    from pathlib import Path
 
-### Explore a route to a target
+    from plc.tags import blocks, mapping
 
-    uv run pyrung live "how ExampleState == 6"
-    uv run pyrung live "how ExampleState == 6 avoid ExampleState == 3"
+    DATA = Path(__file__).parent / "tests" / "data"
+    state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
+    runner = PLC(logic, initial_state=state)
 
-`how()` is an experimental steering aid. It reads the program backward, tries
-changes on a fork, and reports a replayable path when it finds one. Use `avoid`
-to exclude states from the path. Treat its route as a lead, not a verdict; if
-the route looks irrelevant or implausible, set it aside.
+pyrung writes `run.py` again each time it generates the project. Make this
+change again after that.
+""")
 
-If `how()` does not find a path, that does not mean the program is broken or the
-target is unreachable. It means only that this bounded search did not find one
-for the current snapshot. When its result is not useful, continue with `why()`,
-focused patch/step experiments, and direct ladder review.
+    sections.append("""\
+## Change the program
 
-## Add & annotate tags (edit `src/plc/tags.py`)
+### Tags
 
-Add a nickname on an unused address, or annotate a slot with kwargs:
+To name an unused address, or to change a tag's settings, edit
+`src/plc/tags.py`:
 
     ds.slot(568, name='Heat_Limit_Ts', uom='degF')
     ds.slot(30, name='ExampleState', choices={0:'IDLE', 1:'FILLING', 3:'FAULTED'})
 
-The export writes your tags to `csv_output/nicknames.csv`.
+### Logic
 
-## Edit logic
+Edit `src/plc/main.py` or a file in `src/plc/subroutines/`. Check each change
+with focused tests, and with `patch` and `step`. Include the failure case.
 
-### Add a new subroutine
+CLICK reads a Math formula in a different order from Python. "Math" in
+`click-cheatsheet.md` says how to copy a formula by hand.
 
-A Python file cannot create the destination program inside CLICK. When a change
-needs a new subroutine, tell the engineer the exact CLICK title and ask them to
-choose **Add New Subroutine Program** (`Ctrl+U`), enter that title, and save the
-empty subroutine before editing Python. An empty subroutine is enough for CLICK
-to persist it.
+### Add a subroutine
 
-After the next build from CLICK, find the new file under `src/plc/subroutines/`
-by its `@subroutine("Exact Title")` decorator. Do not predict its Python
-filename. Edit that file, then import and call its generated function from
-`main.py` where appropriate. Click export appends the terminal `return()`
-automatically. Use `return_early()` only for an earlier exit path.
+A Python file cannot add a program to CLICK. When a change needs a new
+subroutine, give the engineer its exact title. Ask them to choose **Add New
+Subroutine Program** (`Ctrl+U`) in CLICK, enter the title, and save the empty
+subroutine. CLICK keeps a subroutine even when it is empty.
 
-Edit `src/plc/main.py` or an existing `src/plc/subroutines/*.py` directly. Then
-export with `uv run python project_to_csv.py`. The export checks the program and
-refuses one that CLICK cannot take.
-
-Verify every logic change with focused tests and direct patch/step scenarios,
-including the failure case. `how()` can provide additional evidence when it
-finds a path, but its failure to find one is not a failed verification.
-
-### Math formulas
-
-    math((dh[1] | dh[2]) & 0x8, dh[3])   # CLICK's DH1 OR DH2 AND 8h
-    math((-ds[1]) ** 2, df[1])           # CLICK's - DS1 ^ 2, which is 4 for DS1 = 2
-
-Python reads a formula in Python's order. CLICK reads a Math formula in its own
-order, tightest first:
-
-1. a minus sign before a constant, an address, a bracket or a function
-2. `^`
-3. `*`, `/`, MOD, AND, OR and XOR, all at one level
-4. `+` and `-`
-
-CLICK works from the left within each level. The importer writes the brackets
-that keep CLICK's grouping, and the export to CLICK brackets every operation.
-Add the brackets yourself when you copy a CLICK formula by hand.
-`DH1 OR DH2 AND 8h` is `(dh[1] | dh[2]) & 0x8`, not `dh[1] | dh[2] & 0x8`.
-`^` is power in CLICK and XOR in Python, so write CLICK's `^` as `**`. CLICK
-applies `^` from the left as well, so `2 ^ 3 ^ 2` is 64, which Python writes
-`(2**3)**2`.
-
-Python computes an operation between two plain numbers when it loads the file,
-in Python's arithmetic. `LiteralExpr(5) / 0` leaves the division for `math()`
-to run at scan time, so it stores 0 and sets the division-error flag. The
-importer writes such a constant this way. Keep the `LiteralExpr` when you edit
-the formula.
-
-## Reference
-
-- `src/plc/` — importable pyrung model of this machine's logic
-- `tests/` — smoke test and focused behavioral tests
-- `csv_output/` — proposed ladder export produced from edits in `src/plc/`
-- `click-cheatsheet.md` — pyrung DSL quick reference (read first)
-- `uv run pyrung live help` — full command list
+The next time pyrung generates the project, find the new file in
+`src/plc/subroutines/` by its `@subroutine("Exact Title")` line. Its file name
+may differ from the title. Import and call its function from `main.py` where
+needed. The export adds the final `return()` itself. Use `return_early()` only
+to leave the subroutine early.
 """)
-
-    if additional_guide is not None:
-        sections.append(additional_guide)
 
     return "\n".join(sections)
 
 
-def _build_program_shape(
+def _plural(count: int, noun: str) -> str:
+    """Return "1 rung" or "3 rungs"."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _program_shape_text(
     rungs: list[_AnalyzedRung],
     collection: _OperandCollection,
     subroutines: list[_SubroutineInfo],
-) -> dict:
-    """Return the program shape metadata for AGENTS.pyrung.md."""
+) -> str:
+    """Return the "Program shape" part of AGENTS.pyrung.md."""
     # Tag type distribution (exclude system tags)
     type_counts: dict[str, int] = {}
     for decl in collection.tags.values():
         if decl.block_var in _SYSTEM_BLOCK_VARS:
             continue
         type_counts[decl.tag_type] = type_counts.get(decl.tag_type, 0) + 1
-
     tag_parts = [f"{count} {typ}" for typ, count in sorted(type_counts.items())]
-    tag_summary = ", ".join(tag_parts) if tag_parts else "none"
 
-    subs = []
-    for sub in subroutines:
-        subs.append(
-            {
-                "name": sub.name,
-                "rungs": len(sub.analyzed),
-                "desc": _describe_subroutine(sub),
-            }
-        )
-
-    return {
-        "main_rungs": len(rungs),
-        "sub_count": len(subroutines),
-        "subs": subs,
-        "tag_summary": tag_summary,
-    }
+    lines = [
+        "### Program shape",
+        "",
+        f"- Main program: {_plural(len(rungs), 'rung')}",
+    ]
+    if subroutines:
+        lines.append(f"- Subroutines: {len(subroutines)}")
+        for sub in subroutines:
+            line = f"  - `{sub.name}` ({_plural(len(sub.analyzed), 'rung')})"
+            desc = _describe_subroutine(sub)
+            if desc != sub.name:
+                line += f": {desc}"
+            lines.append(line)
+    else:
+        lines.append("- Subroutines: none")
+    lines.append(f"- Tags: {', '.join(tag_parts) if tag_parts else 'none'}")
+    return "\n".join(lines) + "\n"
 
 
 def _describe_subroutine(sub: _SubroutineInfo) -> str:
@@ -1089,6 +1164,7 @@ def _generate_claude_settings() -> str:
         "permissions": {
             "allow": [
                 "Bash(uv run pyrung live *)",
+                "Bash(uv run pytest *)",
             ]
         }
     }
