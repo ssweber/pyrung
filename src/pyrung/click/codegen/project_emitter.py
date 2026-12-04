@@ -68,7 +68,6 @@ _SCAFFOLDING_FILES = frozenset(
         ".vscode/extensions.json",
         "AGENTS.md",
         "CLAUDE.md",
-        "click-cheatsheet.md",
         ".claude/settings.json",
         "tests/conftest.py",
         "tests/test_smoke.py",
@@ -99,7 +98,6 @@ def _generate_project(
     """
     agents_hosts = [name for name in host_guides if name.startswith("AGENTS.")]
     readme_hosts = [name for name in host_guides if name.startswith("README.")]
-    has_host = bool(host_guides)
     # Pre-scan expression functions so imports are complete.
     _prescan_expr_funcs(rungs, collection, subroutines or None)
 
@@ -159,9 +157,7 @@ def _generate_project(
 
     # The user's README points at pyrung's README, which is rewritten every time.
     files["README.md"] = _generate_readme_seed(machine_name, readme_hosts)
-    files["README.pyrung.md"] = _generate_readme(
-        machine_name, readme_hosts=readme_hosts, has_host=has_host
-    )
+    files["README.pyrung.md"] = _generate_readme(machine_name, readme_hosts)
 
     files[".gitignore"] = _generate_gitignore()
 
@@ -176,9 +172,8 @@ def _generate_project(
         subroutines,
         machine_name,
         agents_hosts=agents_hosts,
-        has_host=has_host,
     )
-    files["CLAUDE.md"] = "@AGENTS.md\n"
+    files["CLAUDE.md"] = _generate_claude_seed(agents_hosts)
 
     files[".claude/settings.json"] = _generate_claude_settings()
 
@@ -230,17 +225,37 @@ def _check_host_guides(host_guides: Iterable[str]) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _refresh_guidance_line(existing: bytes, generated: str) -> bytes | None:
-    """Return *existing* with its marked line replaced by the one in *generated*.
+#: CLAUDE.md as pyrung wrote it before the file had a marked line.
+_OLD_CLAUDE_SEEDS = (b"@AGENTS.md\n", b"@AGENTS.md\r\n")
 
-    Return None to leave the file alone. That happens when either text has no marker,
-    when the file is not UTF-8, or when the line is already current. Every byte outside
-    the marked line stays as it was, line endings included.
+
+def _refresh_seed(rel_path: str, existing: bytes, generated: str) -> bytes | None:
+    """Return the new bytes for the user's existing seed file, or None to leave it alone.
+
+    An old CLAUDE.md seed gets the whole new seed, because the old AGENTS.md line that
+    imported AGENTS.pyrung.md is replaced. Any other file changes only on its marked line.
+    """
+    if rel_path == "CLAUDE.md" and existing in _OLD_CLAUDE_SEEDS:
+        newline = existing.decode("utf-8")[len("@AGENTS.md") :]
+        return generated.replace("\n", newline).encode("utf-8")
+    return _refresh_guidance_line(existing, generated)
+
+
+def _refresh_guidance_line(existing: bytes, generated: str) -> bytes | None:
+    """Return *existing* with its marked line updated from the one in *generated*.
+
+    In README.md and AGENTS.md the marker starts the text, and pyrung replaces the text
+    from the marker to the end of the line. In CLAUDE.md the marker ends the line,
+    because Claude reads an @ import before a comment. There pyrung replaces the text
+    from the start of the line to the marker. Return None to leave the file alone. That
+    happens when either text has no marker, when the file is not UTF-8, or when the line
+    is already current. Every other byte stays as it was, line endings included.
     """
     start_new = generated.find(_GUIDANCE_MARKER)
     if start_new < 0:
         return None
-    new_line = generated[start_new:].split("\n", 1)[0]
+    line_start_new = generated.rfind("\n", 0, start_new) + 1
+    before_new = generated[line_start_new:start_new]
     try:
         text = existing.decode("utf-8")
     except UnicodeDecodeError:
@@ -248,12 +263,18 @@ def _refresh_guidance_line(existing: bytes, generated: str) -> bytes | None:
     start = text.find(_GUIDANCE_MARKER)
     if start < 0:
         return None
-    end = start
-    while end < len(text) and text[end] not in "\r\n":
-        end += 1
-    if text[start:end] == new_line:
+    if before_new:
+        line_start = max(text.rfind("\n", 0, start), text.rfind("\r", 0, start)) + 1
+        new_text = text[:line_start] + before_new + text[start:]
+    else:
+        new_line = generated[start_new:].split("\n", 1)[0]
+        end = start
+        while end < len(text) and text[end] not in "\r\n":
+            end += 1
+        new_text = text[:start] + new_line + text[end:]
+    if new_text == text:
         return None
-    return (text[:start] + new_line + text[end:]).encode("utf-8")
+    return new_text.encode("utf-8")
 
 
 def _link_list(names: list[str]) -> str:
@@ -264,20 +285,23 @@ def _link_list(names: list[str]) -> str:
     return ", ".join(links[:-1]) + " and " + links[-1]
 
 
-def _host_pointer(hosts: list[str]) -> str:
-    """Return the paragraph that sends a reader to the host tool's guides, or ""."""
+def _host_pointer(hosts: list[str], topic: str) -> str:
+    """Return the paragraph that sends a reader to the host tool's guides, or "".
+
+    *topic* names what the host's guide decides, such as "how to start a session".
+    """
     if not hosts:
         return ""
     if len(hosts) == 1:
         return (
             f"This folder also has {_link_list(hosts)}, from the tool that built it. "
-            "Where it differs from this guide on how to start a session or how to get "
-            "changes into CLICK, follow it.\n\n"
+            f"Where it differs from this guide on {topic} or how to get changes into "
+            "CLICK, follow it.\n\n"
         )
     return (
         f"This folder also has {_link_list(hosts)}, from the tool that built it. "
-        "Where they differ from this guide on how to start a session or how to get "
-        "changes into CLICK, follow them.\n\n"
+        f"Where they differ from this guide on {topic} or how to get changes into "
+        "CLICK, follow them.\n\n"
     )
 
 
@@ -379,19 +403,29 @@ how the engineer wants changes proposed. -->
 """
 
 
+def _generate_claude_seed(hosts: list[str]) -> str:
+    """Generate the user's CLAUDE.md, which imports every guide for Claude Code.
+
+    The marker ends the line. Claude Code strips a comment that starts a line, and
+    that could take the imports after it too.
+    """
+    imports = " ".join(f"@{name}" for name in [*hosts, "AGENTS.pyrung.md"])
+    return f"@AGENTS.md\n{imports} {_GUIDANCE_MARKER}\n"
+
+
 _QUICKSTART_INTO_CLICK = (
     "https://pyrung.com/pyrung/guides/click-quickstart/#put-the-rungs-into-click"
 )
 
 
-def _generate_readme(machine_name: str, *, readme_hosts: list[str], has_host: bool) -> str:
+def _generate_readme(machine_name: str, readme_hosts: list[str]) -> str:
     """Generate README.pyrung.md: setup, running and testing, and the export to CLICK.
 
-    With a host guide, the host's own steps replace pyrung's route into CLICK.
+    With a host README, the host's own steps replace pyrung's route into CLICK.
     """
     into_click = (
         ""
-        if has_host
+        if readme_hosts
         else (
             "\nTo get these files into CLICK, see "
             f"[Put the rungs into CLICK]({_QUICKSTART_INTO_CLICK}) in the pyrung docs.\n"
@@ -403,7 +437,7 @@ def _generate_readme(machine_name: str, *, readme_hosts: list[str], has_host: bo
 > Generated by pyrung. pyrung writes this file again each time it generates this
 > project from the CLICK ladder. Keep your own notes in `README.md`.
 
-{_host_pointer(readme_hosts)}This folder holds a CLICK program as Python. You can run, test and debug the
+{_host_pointer(readme_hosts, "how to run the program")}This folder holds a CLICK program as Python. You can run, test and debug the
 program on your computer.
 
 ## Setup
@@ -876,14 +910,23 @@ _SYSTEM_BLOCK_VARS = frozenset({"sc", "sd"})
 
 
 def _generate_cheatsheet() -> str:
-    """Load the bundled click-cheatsheet.md from package data."""
+    """Return the bundled click-cheatsheet.md, with a note under its title.
+
+    The docs site shows the same file, so the note is added here, not in the file.
+    """
     from importlib.resources import files
 
-    return (
+    text = (
         files("pyrung.click.codegen")
         .joinpath("data/click-cheatsheet.md")
         .read_text(encoding="utf-8")
     )
+    title, rest = text.split("\n", 1)
+    note = (
+        "\n> Generated by pyrung. pyrung writes this file again each time it generates this\n"
+        "> project from the CLICK ladder. Keep your own notes in `AGENTS.md`.\n"
+    )
+    return f"{title}\n{note}{rest}"
 
 
 def _generate_agents_md(
@@ -893,14 +936,13 @@ def _generate_agents_md(
     machine_name: str,
     *,
     agents_hosts: list[str],
-    has_host: bool,
 ) -> str:
     """Generate AGENTS.pyrung.md: how to work on this program, and its shape.
 
-    With a host guide, the host says how to start a session and how to get changes into
-    CLICK, so pyrung leaves out its own text on both.
+    With a host AGENTS file, the host says how to start a session and how to get
+    changes into CLICK, so pyrung leaves out its own text on both.
     """
-    if has_host:
+    if agents_hosts:
         route = ""
         start_session = ""
     else:
@@ -922,7 +964,7 @@ decides what goes into CLICK and when to save.
 > this project from the CLICK ladder, so the program shape below stays current.
 > Keep your own notes in `AGENTS.md`.
 
-{_host_pointer(agents_hosts)}## This folder
+{_host_pointer(agents_hosts, "how to start a session")}## This folder
 
 This folder holds the CLICK program as Python. Read, test and change the Python
 files here. Each time pyrung generates the project, it writes `src/plc/`,

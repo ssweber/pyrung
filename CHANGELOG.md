@@ -48,8 +48,10 @@
   Drop the argument and any import of `WorkspaceKind`.
 - The generated `README.pyrung.md`, `AGENTS.pyrung.md` and `.claude/settings.json` no longer mention ClickNick.
   If your tool builds the project, write your own guide files and list them in `host_guides`.
-- When you generate a project again, pyrung now rewrites the line that starts with `<!-- pyrung:guidance -->` in your `README.md` and `AGENTS.md`. It does not change the rest of each file.
+- When you generate a project again, pyrung now rewrites the line that holds `<!-- pyrung:guidance -->` in your `README.md`, `AGENTS.md` and `CLAUDE.md`. It does not change the rest of each file. A `CLAUDE.md` that holds only `@AGENTS.md` gets that line added.
   Keep your own text off that line.
+- pyrung now rewrites `click-cheatsheet.md` each time it generates the project.
+  Keep your own notes in AGENTS.md.
 
 ### Fixes
 

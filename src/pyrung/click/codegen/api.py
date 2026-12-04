@@ -407,9 +407,12 @@ def ladder_to_pyrung_project(
         overwrite: When *False* (default), scaffolding files (pyproject.toml,
             README.md, .vscode/) are skipped if they already exist on disk.
             In an existing ``README.md``, ``AGENTS.md`` or ``CLAUDE.md``,
-            pyrung rewrites only the line that starts with
+            pyrung rewrites only the line that holds
             ``<!-- pyrung:guidance -->``.  A file without that marker stays
-            as it is.  Logic files under src/plc/ are always written.
+            as it is, except a ``CLAUDE.md`` that holds only
+            ``@AGENTS.md``.  pyrung wrote that file before the marker
+            existed, so pyrung adds the marked line to it.  Logic files
+            under src/plc/ and ``click-cheatsheet.md`` are always written.
         machine_name: Human-readable machine name for AGENTS.md
             header (e.g. from the .ckp filename).
         validate: When *True* (default), run codegen self-checks (see
@@ -422,10 +425,12 @@ def ladder_to_pyrung_project(
             "README.mytool.md"]``.  Each name is a bare file name in
             *output_dir* of the form ``AGENTS.<name>.md`` or
             ``README.<name>.md``.  pyrung links each ``AGENTS`` file from
-            ``AGENTS.md`` and ``AGENTS.pyrung.md``, and each ``README`` file
-            from ``README.md`` and ``README.pyrung.md``.  pyrung's guides
-            then leave out how to start a session and how to get changes
-            into CLICK, because the tool's guides say that.  pyrung never
+            ``AGENTS.md``, ``AGENTS.pyrung.md`` and ``CLAUDE.md``, and each
+            ``README`` file from ``README.md`` and ``README.pyrung.md``.  With
+            an ``AGENTS`` file, ``AGENTS.pyrung.md`` leaves out how to start
+            a session and how to get changes into CLICK.  With a ``README``
+            file, ``README.pyrung.md`` leaves out its link on how to get
+            changes into CLICK.  The tool's guides say that.  pyrung never
             reads, writes or deletes these files, so they need not exist
             yet.  Raises ``ValueError`` for a path, a name of another form,
             a ``pyrung`` name, or a name listed twice.
@@ -438,7 +443,7 @@ def ladder_to_pyrung_project(
         _SCAFFOLDING_FILES,
         _check_host_guides,
         _generate_project,
-        _refresh_guidance_line,
+        _refresh_seed,
     )
 
     hosts = _check_host_guides(host_guides)
@@ -485,7 +490,7 @@ def ladder_to_pyrung_project(
             if not overwrite and rel_path in _SCAFFOLDING_FILES and fpath.exists():
                 # The user owns the rest of the file. Only the marked line follows the
                 # guides that this build links.
-                refreshed = _refresh_guidance_line(fpath.read_bytes(), content)
+                refreshed = _refresh_seed(rel_path, fpath.read_bytes(), content)
                 if refreshed is not None:
                     fpath.write_bytes(refreshed)
                 continue

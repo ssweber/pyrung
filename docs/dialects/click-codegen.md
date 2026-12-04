@@ -178,12 +178,14 @@ files = ladder_to_pyrung_project("ladder_dir/", output_dir="pump_project_py/")
 
 The project has two kinds of guide:
 
-- `README.pyrung.md` and `AGENTS.pyrung.md` belong to pyrung. They cover setup,
-  running and testing, the export to CLICK and the program's shape. pyrung
-  writes them again each time it generates the project.
+- `README.pyrung.md`, `AGENTS.pyrung.md` and `click-cheatsheet.md` belong to
+  pyrung. They cover setup, running and testing, the export to CLICK, the
+  program's shape and pyrung's syntax. pyrung writes them again each time it
+  generates the project.
 - `README.md`, `AGENTS.md` and `CLAUDE.md` belong to the user. pyrung writes
   each one only if it does not exist yet. After that, pyrung changes only the
-  line that starts with `<!-- pyrung:guidance -->`. That line links the guides.
+  line that holds `<!-- pyrung:guidance -->`. That line links the guides. In
+  `CLAUDE.md` it imports them with `@`, so Claude Code loads them.
   With `overwrite=True`, pyrung writes these files again in full.
 
 ```python
@@ -195,11 +197,19 @@ files = ladder_to_pyrung_project(
 ```
 
 A tool that builds the project can write its own guides beside pyrung's and
-list them in `host_guides`. pyrung then links each `AGENTS.<name>.md` from
-`AGENTS.md` and `AGENTS.pyrung.md`, and each `README.<name>.md` from `README.md`
-and `README.pyrung.md`. pyrung's guides leave out how to start a debug session
-and how to get changes into CLICK, because the tool's guides say that. pyrung
-never reads, writes or deletes the tool's files.
+list them in `host_guides`. pyrung then links them:
+
+- each `AGENTS.<name>.md` from `AGENTS.md`, `AGENTS.pyrung.md` and `CLAUDE.md`
+- each `README.<name>.md` from `README.md` and `README.pyrung.md`
+
+The tool's guides then replace some of pyrung's text:
+
+- With an `AGENTS.<name>.md`, `AGENTS.pyrung.md` leaves out how to start a
+  debug session and how to get changes into CLICK.
+- With a `README.<name>.md`, `README.pyrung.md` leaves out its link on how to
+  get changes into CLICK.
+
+pyrung never reads, writes or deletes the tool's files.
 
 The return value is a `dict[str, str]` mapping relative paths to content. These
 are the files that hold the program:
