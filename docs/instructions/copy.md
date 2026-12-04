@@ -64,6 +64,12 @@ An integer constant filled into a TXT range writes its text, the same as a plain
 
 `fill()` also refuses a Real constant, such as `fill(1.5, Txt.select(1, 3))`. A CLICK accepts it, but it writes the real's text ("1.5000000") at each address of the range in turn. Each write overlaps the one before, and the last one runs past the end of the range. Copy the constant into one TXT with `copy()` instead.
 
+```python
+fill(0xF, Txt.select(1, 4), hex=True)   # Txt1..Txt4 = "F"
+```
+
+This is CLICK's Fill of the hex constant `Fh`. Only CLICK 4.00 or later accepts it. `hex=True` takes one hex digit from 0 to 0xF, and only into a TXT range. It refuses 0xE, because CLICK's Fill reads `Eh` as the real 0.0. Write `fill("E", ...)` to fill "E".
+
 ## Type conversion (copy converters)
 
 Copy converters convert between numeric and text registers, and `to_binary` also moves bits between a `Real` and a `Dint`. They offer the same options as the CLICK PLC Copy Single dialog. Pass them as the `convert` argument to `copy()`.
@@ -105,6 +111,12 @@ You can export a constant with an E in its hex digits, such as 0xAE. The export 
 
 A `Word` is written in hex, so `to_text()` of 0x00AB is "AB", and "00AB" with `suppress_zero=False`.
 
+```python
+copy(0x41, Txt[1], convert=to_binary(hex=True))   # "A"
+```
+
+`to_binary(hex=True)` stores the same character as `to_binary`. The CLICK export writes the constant in hex, as `41h`. An imported Copy Binary of a hex constant gets `hex=True`, so it exports unchanged. CLICK counts one TXT for each character of the constant, so `FFFFh` (5 characters) can start no higher than TXT996.
+
 `exponential` applies to a `Real` source. `suppress_zero` applies to any other source. This matches CLICK's Copy dialog. A `Real` source ignores `suppress_zero`. The CLICK export rejects `exponential=True` from a source that is not a `Real`.
 
 `copy()` refuses an expression into a TXT, such as `copy(DS[1] + 1, Txt[1])`, with or without `convert=`. CLICK takes an expression only in Math. Store the result in a number tag with `math()`, then copy that tag into the TXT.
@@ -130,7 +142,7 @@ blockcopy(CH.select(1, 3), DS.select(1, 3), convert=to_value)
 blockcopy(CH.select(1, 3), DS.select(1, 3), convert=to_ascii)
 ```
 
-`fill()` does not support `convert=`.
+`fill()` does not support `convert=`. Its `hex=True` is covered under `fill` above.
 
 ### Converter reference
 
@@ -163,7 +175,7 @@ On the P1AM-200, a NaN copied from a `Real` into a `Dint` stores -1 (0xFFFFFFFF)
 - `to_text()` or `to_binary` from a TXT or a text constant
 - `to_binary` from a `Real` register or a Real constant into a TXT. Use `to_text()` instead.
 
-`to_value`, `to_ascii`, and `to_binary` accept no arguments. Pass them bare, with no parentheses. `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
+`to_value` and `to_ascii` accept no arguments. Pass them bare, with no parentheses. `to_binary` accepts only `hex=True`, and `to_binary()` also works. `to_text()` accepts keyword arguments for formatting options.
 
 ## Pack / unpack
 

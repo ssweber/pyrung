@@ -16,6 +16,8 @@
 ### What's new
 
 - `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does.
+- `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does.
+- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
 
 ### Behaviour changes
 
@@ -46,6 +48,8 @@
 - You can now import a CLICK program that reads the clock both by address and as a range, and export it. 0.21.1 refused the export with `CLK_ADDRESS_IDENTITY_CONFLICT`.
 - `system.sys.scan_time_min_ms` now reads the shortest scan time in `CompiledPLC` (it read 0).
 - You can now export `fill("é", ...)` into TXT (0.21.1 refused it).
+- You can now import and run a CLICK Fill of `Fh` into TXT (0.21.1 raised `ValueError` when it ran).
+- An imported CLICK Copy Binary of a hex constant, such as `1Eh`, now exports unchanged (0.21.1 exported `30`).
 - You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 - You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).

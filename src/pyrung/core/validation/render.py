@@ -292,7 +292,7 @@ ArgumentText = str | Sequence[str]
 def _converter_text(converter: Any) -> str:
     """Render a ``convert=`` value as source, such as ``to_value`` or ``to_text(exponential=True)``."""
     if converter.mode != "text":
-        return f"to_{converter.mode}"
+        return f"to_{converter.mode}(hex=True)" if converter.hex else f"to_{converter.mode}"
     options = []
     if not converter.suppress_zero:
         options.append("suppress_zero=False")
@@ -341,8 +341,10 @@ def _operand_text(instr: Any, name: str, attribute: str | tuple[str, ...]) -> Ar
         # example, blockcopy() holds a dest tag as the range it writes. The call shows
         # what the author wrote.
         value = getattr(instr, f"authored_{attribute}", getattr(instr, attribute))
-        if attribute == "source" and getattr(getattr(instr, "convert", None), "hex", False):
-            # hex=True accepts only an integer constant.
+        hex_constant = getattr(getattr(instr, "convert", None), "hex", False)
+        if attribute in ("source", "value") and hex_constant:
+            # hex=True accepts only an integer constant. A fill(..., hex=True) holds a
+            # converter with hex=True too.
             return f"0x{operand_object(value):X}"
         return operand_name(value)
     compose = getattr(instr, "_call_argument", None)

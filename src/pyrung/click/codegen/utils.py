@@ -285,9 +285,20 @@ def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
     return _CLICK_HEX_RE.fullmatch(source) if re.match(r"TXT[\d\[]", dest) else None
 
 
-def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
-    """Return True if a Copy of *source* into *dest* writes a hex constant's text.
+def _hex_digit_fill(value: str, dest_start: str) -> bool:
+    """Return True if a Fill of *value* into TXT stores a hex digit, such as ``Fh``.
 
+    A CLICK fills each TXT with the digit's character. ``Eh`` is left out, because CLICK's
+    Fill reads it as the real 0.0.
+    """
+    match = _hex_into_txt(value, dest_start)
+    return match is not None and int(match.group(1), 16) <= 0xF and int(match.group(1), 16) != 0xE
+
+
+def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
+    """Return True if a Copy of *source* into *dest* converts a hex constant into TXT.
+
+    The converter is ``to_text`` or ``to_binary``, and the import gives it ``hex=True``.
     Raise ``ValueError`` for a constant above FFFFh, which is past 16 bits.
 
     A constant with an E is hex too. A CLICK runs a saved ``AEh`` as hex.
@@ -295,7 +306,7 @@ def _hex_text_copy(source: str, dest: str, convert: str | None) -> bool:
     match = _hex_into_txt(source, dest)
     if match is None or convert is None:
         return False
-    if _TO_TEXT_RE.fullmatch(convert) is None:
+    if _TO_TEXT_RE.fullmatch(convert) is None and convert != "to_binary":
         return False
     if int(match.group(1), 16) > 0xFFFF:
         raise ValueError(
@@ -327,6 +338,8 @@ def _sub_operand_kwarg(
         to_text = _TO_TEXT_RE.fullmatch(value)
         if to_text:
             return _render_to_text(to_text.group(1), hex_text=hex_text)
+        if value == "to_binary" and hex_text:
+            return "to_binary(hex=True)"
         _validate_operand(value)
         return _pythonize_csv_strings(value)
     return _sub_operand(value, collection, nicknames, structured_map)

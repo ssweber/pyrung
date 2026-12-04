@@ -60,14 +60,19 @@ def _exported_converter(instruction: Any) -> CopyConverter | None:
 
 
 def _hex_text_constant(instruction: Any) -> str | None:
-    """Return the CLICK hex constant of a Copy with ``to_text(hex=True)``, such as ``Fh``.
+    """Return the CLICK hex constant of an instruction with ``hex=True``, such as ``Fh``.
 
-    Return ``None`` for any other Copy.
+    The instruction is a Copy with ``to_text(hex=True)`` or ``to_binary(hex=True)``, or a
+    ``fill(..., hex=True)``. Return ``None`` for any other instruction.
     """
-    converter = instruction.convert
-    source = instruction.source
+    converter = getattr(instruction, "convert", None)
+    source = getattr(instruction, "source", None) or getattr(instruction, "value", None)
     if converter is None or not converter.hex or not isinstance(source, ConstArg):
         return None
+    if converter.mode == "binary":
+        # laddercodec accepts Eh and 1Eh in a Copy Binary. The plain spelling keeps an
+        # imported 1Eh as 1Eh.
+        return f"{source.value:X}h"
     return hex_text_spelling(source.value)
 
 
@@ -340,6 +345,16 @@ class _InstructionMixin:
                 ),
                 source=instruction,
             )
+        if getattr(instruction, "hex", False):
+            digit = f"{operand_object(value):X}"
+            self._raise_issue(
+                path=f"{path}.value",
+                message=(
+                    "fill(..., hex=True) of one register exports as a CLICK Copy, and a Copy "
+                    f'of {digit}h into TXT needs a converter. Write copy("{digit}", ...) instead.'
+                ),
+                source=instruction,
+            )
         if _plain_text_converter(operand_object(value), tag) is not None:
             self._raise_issue(
                 path=f"{path}.value",
@@ -553,6 +568,9 @@ class _InstructionMixin:
                     instruction, single, path=path, oneshot_kw=oneshot_kw
                 )
             dest = self._render_run(instruction.dest, path=f"{path}.dest", instruction=instruction)
+            hex_fill = _hex_text_constant(instruction)
+            if hex_fill is not None:
+                return self._fn("fill", hex_fill, dest, **oneshot_kw)
             with self._hex_constants("word" if self._is_hex_bank_operand(dest) else None):
                 fill_value = self._render_arg(
                     instruction.value, path=f"{path}.value", source=instruction

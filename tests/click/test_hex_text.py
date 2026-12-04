@@ -214,8 +214,7 @@ def test_the_import_keeps_the_hex_text(token, generated):
     "token",
     [
         "copy(15,TXT1,convert=to_text(suppress_zero=1,termination_code=none))",
-        "copy(Fh,TXT1,convert=to_binary)",
-        "copy(Eh,TXT1,convert=to_binary)",
+        "copy(15,TXT1,convert=to_binary)",
         "copy(Fh,DH1)",
         "copy(Eh,DH1)",
     ],

@@ -263,25 +263,24 @@ def _saved_constant_length(value: Any, *, as_hex: bool = False) -> int | None:
     return None
 
 
-def _binary_copy_past_txt(value: int, address: int) -> bool:
-    """Return whether CLICK counts a Copy Binary of *value* into TXT *address* past TXT1000.
+def _binary_copy_past_txt(constant: str, address: int) -> bool:
+    """Return whether CLICK counts a Copy Binary of *constant* into TXT *address* past TXT1000.
 
-    A Copy Binary writes one TXT, but CLICK counts one TXT for each character of the
-    constant. laddercodec has that count, so this function asks laddercodec.
+    *constant* is the text the export writes, such as ``65`` or ``1Eh``. A Copy Binary
+    writes one TXT, but CLICK counts one TXT for each character of the constant. laddercodec
+    has that count, so this function asks laddercodec.
     """
-    refusals = refusals_of(
-        lambda: Copy(source=str(value), dest=f"TXT{address}", convert="to_binary")
-    )
+    refusals = refusals_of(lambda: Copy(source=constant, dest=f"TXT{address}", convert="to_binary"))
     return any(refusal.code == Code.TEXT_PAST_BANK for refusal in refusals)
 
 
-def _highest_binary_start(value: int) -> int:
-    """Return the highest TXT that laddercodec accepts for a Copy Binary of *value*."""
+def _highest_binary_start(constant: str) -> int:
+    """Return the highest TXT that laddercodec accepts for a Copy Binary of *constant*."""
     bank = BANKS["TXT"]
     return next(
         address
         for address in range(bank.max_addr, bank.min_addr - 1, -1)
-        if not _binary_copy_past_txt(value, address)
+        if not _binary_copy_past_txt(constant, address)
     )
 
 
@@ -298,9 +297,12 @@ def constant_text_past_txt(instruction: Any, address: int) -> int | None:
         return None
     converter = instruction.convert
     if converter is not None and converter.mode == "binary":
-        if not _binary_copy_past_txt(source.value, address):
+        from pyrung.click.ladder.instructions import _hex_text_constant
+
+        constant = _hex_text_constant(instruction) or str(source.value)
+        if not _binary_copy_past_txt(constant, address):
             return None
-        return BANKS["TXT"].max_addr - _highest_binary_start(source.value) + 1
+        return BANKS["TXT"].max_addr - _highest_binary_start(constant) + 1
     if _fewest_elements_written(instruction) is None:
         return None
     as_hex = converter is not None and converter.hex
