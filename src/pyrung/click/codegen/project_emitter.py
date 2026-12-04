@@ -1043,23 +1043,52 @@ Inside `with plc:`, `.value` reads and writes tags in that PLC. `plc.step()`
 runs one scan.
 
 Each scan adds 0.1 s to the PLC's clock, because the fixture sets `dt=0.1`.
-The clock does not follow real time. `plc.run(cycles=49)` runs 49 scans in one
-call. Add this test to the same file. It checks a timer with a 5 s preset:
+The clock does not follow real time. Add this test to the same file. It checks
+a timer with a 5 s preset:
 
     def test_timer_done_after_5_seconds(plc):
         with plc:
             ExampleInput.value = True
-            plc.run(cycles=49)  # 4.9 s
+            plc.run_for(4.5)
             assert ExampleTimer.Done.value is False
 
-            plc.step()  # 5.0 s
+            plc.run_for(1)
             assert ExampleTimer.Done.value is True
+
+`plc.run_for(4.5)` runs scans until the clock has moved at least 4.5 s. Adding
+0.1 s many times leaves a tiny rounding error, so `run_for` can run one scan
+more than you expect. Check a timer a little before and after its preset. To
+stop on an exact scan, count scans with `plc.run(cycles=49)`.
 
 If the preset is a tag, set it before the timer runs, for example
 `ExampleSetpoint.value = 5000`. A preset that you don't set stays 0, and the
 timer is done at once.
 
-`plc.force(ExampleInput, True)` holds a value that a rung would overwrite.
+To wait for something that happens later, use `plc.run_until`. It takes the
+same conditions as `rung()`. Inside a test, it looks like this:
+
+    ExampleInput.value = True
+    plc.run_until(ExampleTimer.Acc >= 3000, max_cycles=100)  # 3 s
+    assert ExampleTimer.Acc.value >= 3000
+
+`run_until` stops at `max_cycles` without an error, so check the result.
+
+To hold a value, force it inside a `with` block:
+
+    with plc.forced({ExampleInput: True}):
+        plc.run_for(1)
+        assert ExampleOutput.value is True
+
+Inside the block, `ExampleInput` stays True even if a rung or the test writes
+it. After the block, the force ends. The tag keeps its last value until
+something writes it.
+
+`plc.patch({ExampleInput: True})` writes a value once, at the start of the
+next scan. It does not turn the value off again. To release a button, patch it
+back to False.
+
+`plc.fork()` returns a copy of the PLC at its current scan. Use it to test two
+paths from the same point. Use `with` on the copy to read and write its tags.
 
 You can write and run these tests without the engineer. You need a debug
 session only to look at a running program together.
@@ -1068,8 +1097,9 @@ When a test fails, `print(plc.why(ExampleOutput))` prints how the tag got its
 value. The `why` command in "Inspect a running program" prints the same text.
 
 When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
-that no test with the `plc` fixture fired. The [testing guide](https://pyrung.com/pyrung/guides/testing/)
-shows more, such as forces and `run_until`.
+that no test with the `plc` fixture fired.
+
+The [testing guide](https://pyrung.com/pyrung/guides/testing/) shows more.
 
 ### Start from a PLC data file
 
