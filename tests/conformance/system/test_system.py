@@ -3,9 +3,7 @@
 Fault flags, the scan clock and scan counter, the free-running clocks, the
 mode bits and the real-time clock.  The ladder reads them as pyrung's system
 points (``system.fault.division_error`` and so on), which the TagMap exports
-as their SC/SD addresses.  A raw ``sc[40]`` or ``sd[9]`` is a plain tag in
-pyrung that nothing drives, so it would read 0 in-process and on the local
-sim, and the real flag only on a CLICK.
+as their SC/SD addresses.
 
 The cases use C901.., timers T101.. and DD901.. of the group's memory
 (``memory.OWNED``), ten per case.

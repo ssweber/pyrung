@@ -13,7 +13,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pyrung.core.storage import BLANK_CHAR
-from pyrung.core.system_points import _DERIVED_TAG_NAMES, HOOK_BOUND_TAG_NAMES
+from pyrung.core.system_points import (
+    _DERIVED_TAG_NAMES,
+    HOOK_BOUND_TAG_NAMES,
+    SYSTEM_TAGS_BY_NAME,
+)
 from pyrung.core.tag import Tag, TagType
 
 _TYPE_DEFAULTS: dict[TagType, bool | int | float | str] = {
@@ -202,7 +206,12 @@ class CompiledKernel:
             for name in spec.tag_names:
                 tag_template.setdefault(name, spec.default)
         object.__setattr__(self, "_tag_template", tag_template)
-        cells = {name for spec in self.block_specs.values() for name in spec.tag_names}
+        cells = {
+            name
+            for spec in self.block_specs.values()
+            for name in spec.tag_names
+            if name not in SYSTEM_TAGS_BY_NAME
+        }
         scalar_defaults = tuple(
             (name, default)
             for name, default in tag_template.items()

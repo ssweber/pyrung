@@ -117,7 +117,7 @@ def _normalize_choices(
 
 
 def refuse_system_point_in_block(name: str, block_name: str, addr: int) -> None:
-    """Raise if *name* is a system point: the runtime owns it, and no block holds one."""
+    """Raise if *name* is a system point.  Only a dialect's own bank makes a slot for one."""
     from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 
     if name in SYSTEM_TAGS_BY_NAME:

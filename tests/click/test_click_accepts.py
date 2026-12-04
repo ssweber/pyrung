@@ -86,11 +86,11 @@ def test_a_block_copy_into_yd_is_refused():
 # --- Math into SD and YD ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("dest", [sd[29], sd[61], sd[147]], ids=lambda dest: dest.name)
-def test_a_decimal_math_into_a_writable_sd_exports(dest):
+@pytest.mark.parametrize("address", [29, 61, 147])
+def test_a_decimal_math_into_a_writable_sd_exports(address):
     # editor-answers A9 (SD29) and pickcheck.answers.json (SD61, SD147).
     _exports_and_imports_as(
-        lambda: math(ds[1] + 1, dest), f"math(DS1 + 1,{dest.name},mode=decimal)"
+        lambda: math(ds[1] + 1, sd[address]), f"math(DS1 + 1,SD{address},mode=decimal)"
     )
 
 

@@ -94,6 +94,14 @@ SYSTEM_CLICK_SLOTS = (
 SYSTEM_TAG_NAMES_BY_HARDWARE = {
     slot.hardware.name: slot.logical.name for slot in SYSTEM_CLICK_SLOTS
 }
+SYSTEM_TAG_NAMES_BY_BANK: dict[str, dict[int, str]] = {
+    bank: {
+        int(slot.hardware.name[2:]): slot.logical.name
+        for slot in SYSTEM_CLICK_SLOTS
+        if slot.hardware.name.startswith(bank)
+    }
+    for bank in ("SC", "SD")
+}
 
 # Hardware operand → Python expression for codegen (e.g. "SC5" → "system.sys.clock_100ms")
 SYSTEM_OPERAND_PATHS: dict[str, str] = {
