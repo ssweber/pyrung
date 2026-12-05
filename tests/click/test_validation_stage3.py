@@ -245,6 +245,10 @@ def test_unmapped_target_emits_bank_unresolved():
 
     report = validate_click_program(prog, tag_map, mode="warn")
     assert CLK_BANK_UNRESOLVED in _codes(report)
+    # The export refuses the tag even when the code is allowed, so warn mode reports a
+    # warning, not a hint.
+    assert [f.code for f in report.warnings] == [CLK_BANK_UNRESOLVED]
+    assert CLK_BANK_UNRESOLVED not in [f.code for f in report.hints]
 
 
 def test_profile_unavailable_still_reports_stage2_findings(monkeypatch):

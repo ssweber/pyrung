@@ -188,6 +188,7 @@ _REFUSED_WHEN_ALLOWED = frozenset(
         CLK_MATH_RANGE_MIXED_BANKS,
         CLK_COPY_WIDE_CONSTANT,
         "undecoded-rung",
+        CLK_BANK_UNRESOLVED,
     }
 )
 
@@ -197,7 +198,7 @@ def _route_severity(code: str, mode: ValidationMode) -> FindingSeverity:
         return "error"
     # The export refuses a Copy whose text runs past TXT1000 in every mode, so warn mode
     # reports it as a warning, not a hint. A range that CLICK cannot hold, and a constant that
-    # a hex bank cannot hold, are refused the same way.
+    # a hex bank cannot hold, are refused the same way. So is a tag with no CLICK address.
     if code in _REFUSED_WHEN_ALLOWED:
         return "warning"
     return "hint"

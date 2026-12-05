@@ -340,11 +340,6 @@ class _TranslatorMixin:
             return built.cell.to_csv()
         if self._rough:
             return built.rough()
-        for refusal in built.refusals:
-            if str(refusal.code) == Code.NOT_AN_ADDRESS.value:
-                # The refused field holds the name that the export wrote for the tag.
-                name = getattr(refusal.obj, refusal.field.rpartition(".")[2])
-                self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
         message = f"Could not write {built.rough()}: {built.error}"
         self._raise_issue(path=path, message=message, source=source)
 
@@ -1036,20 +1031,25 @@ class _TranslatorMixin:
         return self._require_tag(value, path=path, source=source, message=message)
 
     def _resolve_tag(self, tag: Tag, *, path: str, source: Any) -> str:
+        """Return the CLICK address of *tag*.
+
+        CLICK cannot paste a cell that names a tag with no address, so a checked export
+        refuses such a tag even under allow=. Validation reads the rows of an export that
+        skips the checks, so that export writes the name of a block's slot, such as Valves2.
+        """
         try:
             return self._tag_map.resolve(tag)
         except Exception:
+            name = tag.name
             block = getattr(tag, "_pyrung_block", None)
             if block is not None:
                 addr: int = tag._pyrung_block_addr  # ty: ignore[unresolved-attribute]
-                return block._format_tag_name(addr)
-            if _parse_display_address(tag.name) is not None:
-                return tag.name
-            self._raise_issue(
-                path=path,
-                message=unmapped_tag_text(tag.name),
-                source=source,
-            )
+                name = block._format_tag_name(addr)
+                if self._rough:
+                    return name
+            if _parse_display_address(name) is not None:
+                return name
+            self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
 
 
 # ---- String/render utilities ----
