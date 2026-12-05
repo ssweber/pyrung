@@ -859,17 +859,6 @@ class _TranslatorMixin:
             )
         return _formula_call(_RANGE_AGGREGATE_CLICK_NAME[kind], f"{addresses[0]} : {addresses[-1]}")
 
-    def _render_condition_sequence(self, values: tuple[Any, ...], *, path: str, source: Any) -> str:
-        rendered: list[str] = []
-        for index, value in enumerate(values):
-            if value is None:
-                rendered.append("None")
-                continue
-            rendered.append(
-                self._render_condition_inline(value, path=f"{path}[{index}]", source=source)
-            )
-        return f"[{','.join(rendered)}]"
-
     def _render_condition_inline(self, value: Any, *, path: str, source: Any) -> str:
         if isinstance(value, Condition):
             value = text_window_of(value)
@@ -898,12 +887,6 @@ class _TranslatorMixin:
             message=f"Expected condition, got {type(value).__name__}.",
             source=source,
         )
-
-    def _render_pattern(self, pattern: tuple[tuple[bool, ...], ...]) -> str:
-        rows: list[str] = []
-        for row in pattern:
-            rows.append(f"[{','.join(_bool_bit(cell) for cell in row)}]")
-        return f"[{','.join(rows)}]"
 
     def _render_sequence(self, values: Any, *, path: str, source: Any) -> str:
         rendered: list[str] = []

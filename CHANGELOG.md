@@ -31,6 +31,14 @@
   Move the operand to a bank that the finding's hint lists.
 - Validation in warn mode now reports that `send()` finding as a warning (0.22.0 reported a hint).
   If a test looks for it in `report.hints`, look in `report.warnings`.
+- An export now refuses a drum event built with `And()` or `Or()`, even when you allow `not-an-address` (0.22.0 wrote the cell).
+  Copy the condition into a C bit and use that bit as the event.
+- An export now refuses a `time_event_drum()` whose accumulator is not a TD address, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
+  Map the accumulator to a TD address.
+- An export now refuses a `time_drum()` that has a tag preset and an accumulator that is not a TD address, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
+  Map the accumulator to a TD address.
+- Validation in warn mode now reports every finding on these drums as a warning (0.22.0 reported hints).
+  If a test looks for one in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 

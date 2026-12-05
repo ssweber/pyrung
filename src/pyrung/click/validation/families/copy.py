@@ -6,10 +6,9 @@ laddercodec's Copy, BlockCopy, Fill, Pack and Unpack check them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
-from laddercodec import BlockCopy, Copy, CsvWriteError, Fill, Pack, Unpack
+from laddercodec import BlockCopy, Copy, Fill, Pack, Unpack
 from pyclickplc.addresses import format_address_display, parse_address
 
 from pyrung.click.capabilities import single_register_fill_dest
@@ -20,6 +19,8 @@ from ..fields import (
     Built,
     Family,
     Unbuildable,
+    _not_a_range,
+    _NotARange,
     build_cell,
     memory_types,
     refusals_of,
@@ -202,20 +203,6 @@ def _converter_text(kwargs: dict[str, Any]) -> str:
 
 def _oneshot_keywords(instruction: Any) -> dict[str, str]:
     return {"oneshot": "1"} if getattr(instruction, "oneshot", False) else {}
-
-
-class _NotARange(CsvWriteError):
-    """The error of an operand that is not a range of CLICK addresses.
-
-    Only :func:`_not_a_range` makes one. Validation can then tell it apart from any
-    CsvWriteError that laddercodec raises.
-    """
-
-
-def _not_a_range(text: str, rough: Callable[[], str]) -> Built:
-    """Return a cell with no object, for an operand *text* that is not a range of addresses."""
-    error = _NotARange(f"{text} is not a range of CLICK addresses, such as DS1..DS5.")
-    return Built(None, [], error, rough)
 
 
 def copy_cell(instruction: Any, *, source: str, dest: str) -> Built:

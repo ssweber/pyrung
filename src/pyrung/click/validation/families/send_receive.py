@@ -32,12 +32,15 @@ from ..fields import (
     Operand,
     Unbuildable,
     _address_text,
+    _not_a_range,
+    _NotARange,
     build_cell,
+    export_refuses,
+    marked_refusals,
     render_arg,
     render_operand,
 )
 from ..resolve import _ResolutionCache
-from .copy import _not_a_range, _NotARange
 
 _STATUS_BITS = ("success", "error", "exception_response")
 
@@ -82,27 +85,22 @@ def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache)
     return _ADVICE.get((code, field))
 
 
-class _SendRefusal:
-    """A laddercodec refusal of a Send or Receive, as validation reports it.
+class _RemoteStart:
+    """A refusal of the remote start, worded without the names of local tags.
 
     The remote start is an address on the remote device. A local tag that is mapped to the
-    same CLICK address must not name it, so a refusal of the remote start leaves out that
-    name. *export_refuses* is True when laddercodec won't build the cell even with the
-    codes allowed.
+    same CLICK address must not name it.
     """
 
-    def __init__(self, refusal: Any, *, remote: str | None, export_refuses: bool) -> None:
+    def __init__(self, refusal: Any, address: str) -> None:
         self._refusal = refusal
-        self._remote = remote
-        self.export_refuses = export_refuses
+        self._address = address
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._refusal, name)
 
     def _bare(self, names: Any) -> dict[str, str]:
-        if self._remote is None:
-            return dict(names)
-        return {key: value for key, value in names.items() if key != self._remote}
+        return {key: value for key, value in names.items() if key != self._address}
 
     def message(self, names: Any) -> str:
         return self._refusal.message(self._bare(names))
@@ -394,27 +392,14 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     if isinstance(built.error, _NotARange):
         # An operand that is not a range of addresses has a finding of its own.
         raise Unbuildable
-    refusals = built.checked_refusals()
     remote = _remote_parts(instruction)
     address = _address_text(remote) if isinstance(remote, str) else None
     return [
-        _SendRefusal(
-            refusal,
-            remote=address if str(refusal.field).endswith(".remote_start") else None,
-            export_refuses=built.cell is None,
-        )
-        for refusal in refusals
+        _RemoteStart(refusal, address)
+        if address is not None and str(refusal.field).endswith(".remote_start")
+        else refusal
+        for refusal in marked_refusals(built)
     ]
-
-
-def _export_ignores_allow(refusal: Any, instruction: Any) -> bool:
-    """Return True if laddercodec won't build the cell of *refusal* even when its code is
-    allowed.
-
-    laddercodec refuses some forms under ``allow=``, such as a Send from X005 to a remote
-    DS1. The export then has nothing to write.
-    """
-    return bool(getattr(refusal, "export_refuses", False))
 
 
 FAMILY = Family(
@@ -443,5 +428,5 @@ FAMILY = Family(
     ranges={"ModbusSendInstruction": ("source",), "ModbusReceiveInstruction": ("dest",)},
     operands=_operands,
     call_text=_call,
-    export_ignores_allow=_export_ignores_allow,
+    export_ignores_allow=export_refuses,
 )

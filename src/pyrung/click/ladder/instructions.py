@@ -6,10 +6,16 @@ import re
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 
+from laddercodec import Next
+
 from pyrung.click.capabilities import single_register_fill_dest
 from pyrung.click.validation.families import copy as copy_family
+from pyrung.click.validation.families import drums as drums_family
+from pyrung.click.validation.families import forloop as forloop_family
 from pyrung.click.validation.families import math as math_family
+from pyrung.click.validation.families import search as search_family
 from pyrung.click.validation.families import send_receive as send_receive_family
+from pyrung.click.validation.families import shift as shift_family
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     RangeFault,
@@ -123,21 +129,13 @@ class _InstructionMixin:
             source: Any,
             first_marker: str,
         ) -> list[tuple[str, ...]]: ...
-        def _render_sequence(self, values: Any, *, path: str, source: Any) -> str: ...
         def _render_shift_range(self, bit_range: Span, *, path: str, source: Any) -> str: ...
         def _hex_constants(
             self, mode: Literal["word", "copy", "math", "exact"] | None
         ) -> AbstractContextManager[None]: ...
         @staticmethod
         def _is_hex_bank_operand(rendered: str) -> bool: ...
-        def _render_condition_sequence(
-            self,
-            values: tuple[Any, ...],
-            *,
-            path: str,
-            source: Any,
-        ) -> str: ...
-        def _render_pattern(self, pattern: tuple[tuple[bool, ...], ...]) -> str: ...
+        def _render_condition_inline(self, value: Any, *, path: str, source: Any) -> str: ...
         def _render_source_rung(self, rung: Any, *, path: str) -> list[tuple[str, ...]]: ...
 
     def _render_forloop_instruction(
@@ -154,15 +152,12 @@ class _InstructionMixin:
                 source=instruction,
             )
 
-        for_kw: dict[str, str] = {}
-        if getattr(instruction, "oneshot", False):
-            for_kw["oneshot"] = "1"
         # forloop() lowers to: for(...) + child instructions + next().
-        for_token = self._fn(
-            "for",
-            self._render_arg(instruction.count, path=f"{path}.count", source=instruction),
-            **for_kw,
+        built = forloop_family.for_cell(
+            instruction,
+            count=self._render_arg(instruction.count, path=f"{path}.count", source=instruction),
         )
+        for_token = self._cell_text(built, path=path, source=instruction)
         rows = self._render_network(
             conditions, [for_token], path=path, source=instruction, first_marker=self._next_marker()
         )
@@ -188,7 +183,7 @@ class _InstructionMixin:
         rows.extend(
             self._render_network(
                 [],
-                [self._fn("next")],
+                [Next().to_csv()],
                 path=f"{path}.next",
                 source=instruction,
                 first_marker=self._next_marker(),
@@ -314,16 +309,6 @@ class _InstructionMixin:
                 return self._render_operand(value, path=path, source=source)
             case _:
                 assert_never(preset)
-
-    def _render_presets(self, presets: tuple[Preset | None, ...], *, path: str, source: Any) -> str:
-        """Return a drum's presets as a list, with ``None`` for a step that has none."""
-        rendered = [
-            "None"
-            if preset is None
-            else self._render_preset(preset, path=f"{path}[{index}]", source=source)
-            for index, preset in enumerate(presets)
-        ]
-        return f"[{','.join(rendered)}]"
 
     def _single_register_fill_operands(
         self, instruction: Any, tag: Any, *, path: str
@@ -580,8 +565,6 @@ class _InstructionMixin:
     def _instruction_token(self, instruction: Any, *, path: str) -> str:
         # Dispatch by runtime type name to avoid importing all instruction classes.
         instruction_type = type(instruction).__name__
-        oneshot = getattr(instruction, "oneshot", False)
-        oneshot_kw: dict[str, str] = {"oneshot": "1"} if oneshot else {}
 
         if instruction_type in {"OutInstruction", "LatchInstruction", "ResetInstruction"}:
             from pyrung.click.validation.families.coils import coil_cell
@@ -608,31 +591,27 @@ class _InstructionMixin:
             )
             return self._cell_text(built, path=path, source=instruction)
         if instruction_type == "SearchInstruction":
-            kw: dict[str, str] = {}
-            if instruction.continuous:
-                kw["continuous"] = "1"
-            kw.update(oneshot_kw)
-            range_str = self._render_run(
-                instruction.search_range,
-                path=f"{path}.search_range",
-                instruction=instruction,
+            table = self._render_run(
+                instruction.search_range, path=f"{path}.search_range", instruction=instruction
             )
-            with self._hex_constants("exact" if self._is_hex_bank_operand(range_str) else None):
-                value_str = self._render_arg(
-                    instruction.value, path=f"{path}.value", source=instruction
-                )
-            comparison = f"{range_str} {instruction.condition} {value_str}"
-            return self._fn(
-                "search",
-                comparison,
+            built = search_family.search_cell(
+                instruction,
+                table=table,
+                value=search_family.render_value(
+                    self,
+                    table,
+                    lambda: self._render_arg(
+                        instruction.value, path=f"{path}.value", source=instruction
+                    ),
+                ),
                 result=self._render_operand(
                     instruction.result.tag, path=f"{path}.result", source=instruction
                 ),
                 found=self._render_operand(
                     instruction.found.tag, path=f"{path}.found", source=instruction
                 ),
-                **kw,
             )
+            return self._cell_text(built, path=path, source=instruction)
         if instruction_type in {
             "OnDelayInstruction",
             "OffDelayInstruction",
@@ -662,111 +641,23 @@ class _InstructionMixin:
                 built = timer_cell(instruction, **operands, unit=unit)
             return self._cell_text(built, path=path, source=instruction)
         if instruction_type == "ShiftInstruction":
-            return self._fn(
-                "shift",
+            built = shift_family.shift_cell(
                 self._render_shift_range(
-                    instruction.bit_range,
-                    path=f"{path}.bit_range",
-                    source=instruction,
+                    instruction.bit_range, path=f"{path}.bit_range", source=instruction
+                )
+            )
+            return self._cell_text(built, path=path, source=instruction)
+        if instruction_type in drums_family.FAMILY.classes:
+            built = drums_family.drum_cell(
+                instruction,
+                lambda value, attribute: self._render_operand(
+                    value, path=f"{path}.{attribute}", source=instruction
+                ),
+                lambda event, attribute: self._render_condition_inline(
+                    event, path=f"{path}.{attribute}", source=instruction
                 ),
             )
-        if instruction_type == "EventDrumInstruction":
-            return self._fn(
-                "event_drum",
-                outputs=self._render_sequence(
-                    instruction.output_tags,
-                    path=f"{path}.outputs",
-                    source=instruction,
-                ),
-                events=self._render_condition_sequence(
-                    instruction.events,
-                    path=f"{path}.events",
-                    source=instruction,
-                ),
-                pattern=self._render_pattern(instruction.pattern),
-                current_step=self._render_operand(
-                    instruction.current_step.tag,
-                    path=f"{path}.current_step",
-                    source=instruction,
-                ),
-                completion_flag=self._render_operand(
-                    instruction.completion_flag.tag,
-                    path=f"{path}.completion_flag",
-                    source=instruction,
-                ),
-            )
-        if instruction_type == "TimeDrumInstruction":
-            return self._fn(
-                "time_drum",
-                outputs=self._render_sequence(
-                    instruction.output_tags,
-                    path=f"{path}.outputs",
-                    source=instruction,
-                ),
-                presets=self._render_presets(
-                    instruction.presets,
-                    path=f"{path}.presets",
-                    source=instruction,
-                ),
-                unit=self._render_operand(
-                    instruction.unit, path=f"{path}.unit", source=instruction
-                ),
-                pattern=self._render_pattern(instruction.pattern),
-                current_step=self._render_operand(
-                    instruction.current_step.tag,
-                    path=f"{path}.current_step",
-                    source=instruction,
-                ),
-                accumulator=self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
-                ),
-                completion_flag=self._render_operand(
-                    instruction.completion_flag.tag,
-                    path=f"{path}.completion_flag",
-                    source=instruction,
-                ),
-            )
-        if instruction_type == "TimeEventDrumInstruction":
-            # A step's blank preset or event renders as None.
-            return self._fn(
-                "time_event_drum",
-                outputs=self._render_sequence(
-                    instruction.output_tags,
-                    path=f"{path}.outputs",
-                    source=instruction,
-                ),
-                presets=self._render_presets(
-                    instruction.presets,
-                    path=f"{path}.presets",
-                    source=instruction,
-                ),
-                events=self._render_condition_sequence(
-                    instruction.events,
-                    path=f"{path}.events",
-                    source=instruction,
-                ),
-                unit=self._render_operand(
-                    instruction.unit, path=f"{path}.unit", source=instruction
-                ),
-                pattern=self._render_pattern(instruction.pattern),
-                current_step=self._render_operand(
-                    instruction.current_step.tag,
-                    path=f"{path}.current_step",
-                    source=instruction,
-                ),
-                accumulator=self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
-                ),
-                completion_flag=self._render_operand(
-                    instruction.completion_flag.tag,
-                    path=f"{path}.completion_flag",
-                    source=instruction,
-                ),
-            )
+            return self._cell_text(built, path=path, source=instruction)
         if instruction_type in ("ModbusSendInstruction", "ModbusReceiveInstruction"):
             return self._send_receive_token(instruction, path)
         if instruction_type == "CallInstruction":

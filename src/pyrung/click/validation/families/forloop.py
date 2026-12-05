@@ -9,7 +9,7 @@ from typing import Any
 
 from laddercodec import ForLoop
 
-from ..fields import Family, refusals_of, render_arg
+from ..fields import Built, Family, build_cell, export_refuses, marked_refusals, render_arg
 from ..resolve import _ResolutionCache
 
 # The argument of the pyrung call that holds each field of laddercodec's ForLoop.
@@ -28,11 +28,20 @@ def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache)
     return _ADVICE.get(code)
 
 
+def for_cell(instruction: Any, *, count: str) -> Built:
+    """Build laddercodec's ForLoop for *instruction* from the count that the export wrote."""
+    oneshot = bool(instruction.oneshot)
+
+    def rough() -> str:
+        return f"for({count},oneshot=1)" if oneshot else f"for({count})"
+
+    return build_cell(lambda **allow: ForLoop(count=count, oneshot=oneshot, **allow), rough)
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the For that the export writes."""
     count = render_arg(exporter, instruction.count, "count", instruction)
-    oneshot = bool(instruction.oneshot)
-    return refusals_of(lambda: ForLoop(count=count, oneshot=oneshot))
+    return marked_refusals(for_cell(instruction, count=count))
 
 
 FAMILY = Family(
@@ -42,4 +51,5 @@ FAMILY = Family(
     arguments=_FIELD_ARGUMENTS,
     advice=_advice,
     replaced_codes={"CLK_FORLOOP_COUNT_BANK": "for-count-bank"},
+    export_ignores_allow=export_refuses,
 )
