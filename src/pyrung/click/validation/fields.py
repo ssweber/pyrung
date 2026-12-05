@@ -114,9 +114,9 @@ class Family:
     # reads the refusal's field through :func:`default_place`.
     place: Callable[[Any], Place | None] | None = None
     # Return True if the export refuses a laddercodec refusal even when its code is allowed,
-    # from ``export_ignores_allow(code, instruction)``. Warn mode then reports the refusal
-    # as a warning. None means the export lets every refusal of the family through.
-    export_ignores_allow: Callable[[str, Any], bool] | None = None
+    # from ``export_ignores_allow(refusal, instruction)``. Warn mode then reports the
+    # refusal as a warning. None means the export lets every refusal of the family through.
+    export_ignores_allow: Callable[[Any, Any], bool] | None = None
 
     def operands_of(self, instruction: Any) -> tuple[Operand, ...]:
         """Return each argument of the call of *instruction* that holds tags."""
@@ -679,7 +679,7 @@ def _refusal(
     if (
         severity == "hint"
         and family.export_ignores_allow is not None
-        and family.export_ignores_allow(code, instruction)
+        and family.export_ignores_allow(refusal, instruction)
     ):
         severity = "warning"
     return _Refusal(

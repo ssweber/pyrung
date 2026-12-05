@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 from pyrung.click.capabilities import single_register_fill_dest
 from pyrung.click.validation.families import copy as copy_family
 from pyrung.click.validation.families import math as math_family
+from pyrung.click.validation.families import send_receive as send_receive_family
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     RangeFault,
@@ -766,34 +767,8 @@ class _InstructionMixin:
                     source=instruction,
                 ),
             )
-        if instruction_type == "ModbusSendInstruction":
-            remote_start_expr = _render_remote_start(instruction)
-            target_expr = self._render_modbus_target(instruction, path)
-            kwargs: dict[str, str] = dict(
-                target=target_expr,
-                remote_start=remote_start_expr,
-                source=self._render_run(
-                    instruction.source, path=f"{path}.source", instruction=instruction
-                ),
-            )
-            kwargs.update(self._render_status_bits(instruction, "sending", path))
-            if instruction.word_swap:
-                kwargs["word_swap"] = "1"
-            return self._fn("send", **kwargs)
-        if instruction_type == "ModbusReceiveInstruction":
-            remote_start_expr = _render_remote_start(instruction)
-            target_expr = self._render_modbus_target(instruction, path)
-            kwargs = dict(
-                target=target_expr,
-                remote_start=remote_start_expr,
-                dest=self._render_run(
-                    instruction.dest, path=f"{path}.dest", instruction=instruction
-                ),
-            )
-            kwargs.update(self._render_status_bits(instruction, "receiving", path))
-            if instruction.word_swap:
-                kwargs["word_swap"] = "1"
-            return self._fn("receive", **kwargs)
+        if instruction_type in ("ModbusSendInstruction", "ModbusReceiveInstruction"):
+            return self._send_receive_token(instruction, path)
         if instruction_type == "CallInstruction":
             return self._fn("call", _quote(str(instruction.subroutine_name)))
         if instruction_type == "ReturnInstruction":
@@ -827,61 +802,43 @@ class _InstructionMixin:
             source=instruction,
         )
 
-    def _render_status_bits(self, instruction: Any, busy_name: str, path: str) -> dict[str, str]:
-        """Return the status keyword arguments of a Send or Receive.
+    def _send_receive_token(self, instruction: Any, path: str) -> str:
+        """Return the cell of a Send or Receive.
 
-        If the caller did not pass a status bit, pyrung gave it a hidden tag.  The export
+        If the caller did not pass a status bit, pyrung gave it a hidden tag. The export
         leaves that bit out.
         """
-        rendered: dict[str, str] = {}
-        for name in (busy_name, "success", "error", "exception_response"):
-            tag = getattr(instruction, name).tag
-            if not is_modbus_status_tag(tag.name):
-                rendered[name] = self._render_operand(
-                    tag, path=f"{path}.{name}", source=instruction
-                )
-        return rendered
-
-    def _render_modbus_target(self, instruction: Any, path: str) -> str:
-        """Return the target constructor, with a DS device ID written as its address."""
-        from pyrung.core.instruction.send_receive import ModbusRtuTarget, ModbusTcpTarget
-
-        match instruction.device_id:
-            case TagArg(tag=tag):
-                device_id_text = self._render_operand(
-                    tag, path=f"{path}.device_id", source=instruction
-                )
-            case ConstArg(value=value):
-                device_id_text = str(value)
-        raw_target = instruction.raw_target
-        if isinstance(raw_target, ModbusRtuTarget):
-            parts = [
-                f"name={_quote(raw_target.name)}",
-                f"com_port={_quote(raw_target.com_port)}",
-                f"device_id={device_id_text}",
-            ]
-            return f"ModbusRtuTarget({','.join(parts)})"
-        if instruction.host is None:
-            verb = "send" if type(instruction).__name__ == "ModbusSendInstruction" else "receive"
+        is_send = type(instruction).__name__ == "ModbusSendInstruction"
+        local, busy = ("source", "sending") if is_send else ("dest", "receiving")
+        if instruction.raw_target is None:
             self._raise_issue(
                 path=f"{path}.target",
                 message=(
-                    f"target={instruction.target_name!r} is only a name. A CLICK {verb}() "
-                    "needs the address of its target. Give the address with ModbusTcpTarget "
-                    "or ModbusRtuTarget."
+                    f"target={instruction.target_name!r} is only a name. A CLICK "
+                    f"{'send' if is_send else 'receive'}() needs the address of its target. "
+                    "Give the address with ModbusTcpTarget or ModbusRtuTarget."
                 ),
                 source=instruction,
             )
-        parts = [
-            f"name={_quote(instruction.target_name)}",
-            f"ip={_quote(instruction.host)}",
-            f"port={instruction.port}",
-            f"device_id={device_id_text}",
-        ]
-        # Ethernet is CLICK's default port, so only WLAN is written.
-        if isinstance(raw_target, ModbusTcpTarget) and raw_target.com_port != "ethernet":
-            parts.append(f"com_port={_quote(raw_target.com_port)}")
-        return f"ModbusTcpTarget({','.join(parts)})"
+        match instruction.device_id:
+            case TagArg(tag=tag):
+                device_id: int | str = self._render_operand(
+                    tag, path=f"{path}.device_id", source=instruction
+                )
+            case ConstArg(value=value):
+                device_id = value
+        local_text = self._render_run(
+            getattr(instruction, local), path=f"{path}.{local}", instruction=instruction
+        )
+        bits = {
+            name: self._render_operand(tag, path=f"{path}.{name}", source=instruction)
+            for name in (busy, "success", "error", "exception_response")
+            if not is_modbus_status_tag((tag := getattr(instruction, name).tag).name)
+        }
+        built = send_receive_family.send_receive_cell(
+            instruction, device_id=device_id, local=local_text, bits=bits
+        )
+        return self._cell_text(built, path=path, source=instruction)
 
     def _fn(self, name: str, *args: str, **kwargs: str) -> str:
         parts = list(args)
@@ -889,38 +846,6 @@ class _InstructionMixin:
         if not parts:
             return f"{name}()"
         return f"{name}({','.join(parts)})"
-
-
-# ---- External target / remote-start helpers ----
-
-
-_984_BASES = {
-    "holding": 400001,
-    "input": 300001,
-    "discrete_input": 100001,
-    "coil": 1,
-}
-
-
-def _render_remote_start(instruction: object) -> str:
-    """Render remote_start as a Click address string or ``ModbusAddress(...)``.
-
-    A hex-written address stays hex. Any other address is MODBUS 984, written as CLICK
-    writes it (a coil is ``17``, not ``000017``).
-    """
-    remote_address = getattr(instruction, "remote_address", None)
-    if remote_address is not None:
-        register_type = remote_address.register_type.value
-        if remote_address.notation == "hex":
-            return (
-                f"ModbusAddress(address={remote_address.address:X}h,register_type={register_type})"
-            )
-        addr_984 = _984_BASES[register_type] + remote_address.address
-        return f"ModbusAddress(address={addr_984})"
-
-    bank = getattr(instruction, "bank", "")
-    start = getattr(instruction, "start", 0)
-    return _quote(f"{bank}{start}")
 
 
 __all__ = ["_InstructionMixin"]

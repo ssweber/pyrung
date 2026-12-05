@@ -449,12 +449,13 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     return built.checked_refusals()
 
 
-def _export_ignores_allow(code: str, instruction: Any) -> bool:
-    """Return True if the export refuses the fault of *code* even when the code is allowed.
+def _export_ignores_allow(refusal: Any, instruction: Any) -> bool:
+    """Return True if the export refuses *refusal* even when its code is allowed.
 
     The export refuses a Fill of text with a quote among other characters, and a Fill of
     one register with text of several characters. It has no form of either to write.
     """
+    code = str(refusal.code)
     if type(instruction).__name__ != "FillInstruction":
         return False
     parsed = instruction.value
