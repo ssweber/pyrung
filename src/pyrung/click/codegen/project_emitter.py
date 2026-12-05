@@ -1056,8 +1056,8 @@ a timer with a 5 s preset:
             assert ExampleTimer.Done.value is True
 
 `plc.run_for(4.5)` runs scans until the clock has moved at least 4.5 s. Adding
-0.1 s many times leaves a tiny rounding error, so `run_for` can run one scan
-more than you expect. Check a timer a little before and after its preset. To
+0.1 s many times leaves a tiny rounding error. Because of it, `run_for` can
+run one scan more than you expect. Check a timer a little before and after its preset. To
 stop on an exact scan, count scans with `plc.run(cycles=49)`.
 
 If the preset is a tag, set it before the timer runs, for example
@@ -1071,7 +1071,8 @@ same conditions as `rung()`. Inside a test, it looks like this:
     plc.run_until(ExampleTimer.Acc >= 3000, max_cycles=100)  # 3 s
     assert ExampleTimer.Acc.value >= 3000
 
-`run_until` stops at `max_cycles` without an error, so check the result.
+`run_until` stops at `max_cycles` without an error. Check the result after
+it returns.
 
 To hold a value, force it inside a `with` block:
 
