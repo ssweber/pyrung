@@ -343,7 +343,20 @@ def test_how_runs_a_program_that_reads_system_bits(b, source):
     assert plc.how(b.c[2]).reachable
 
 
-@pytest.mark.parametrize("run", ["step", "run"])
+@pytest.mark.parametrize(
+    "run",
+    [
+        "step",
+        "run",
+        "run_for",
+        pytest.param(
+            "compiled",
+            marks=pytest.mark.xfail(
+                strict=True, reason="the kernel writes a read-only register without a check"
+            ),
+        ),
+    ],
+)
 @pytest.mark.parametrize("write", ["tag", "range", "pointer"])
 def test_a_write_to_a_read_only_register_is_refused(b, write, run):
     target = {
@@ -352,18 +365,23 @@ def test_a_write_to_a_read_only_register_is_refused(b, write, run):
         "pointer": lambda: copy(b.ds[1], b.sd[b.ds[2]]),
     }[write]
 
+    # DS3 counts scans, so the write starts in scan 60, partway through a long run.
     def body():
-        with rung(b.x[1]):
+        with rung():
+            math(b.ds[3] + 1, b.ds[3])
+        with rung(b.ds[3] >= 60):
             target()
 
-    plc = _start(PLC, body, DS2=21)
-    plc.run(50)
-    plc.patch({"X001": True})
+    plc = _start(CompiledPLC if run == "compiled" else PLC, body, DS2=21)
     with pytest.raises(ValueError, match="read-only system point"):
         if run == "step":
-            plc.step()
+            for _ in range(60):
+                plc.step()
+        elif run == "run":
+            plc.run(100)
         else:
-            plc.run(50)
+            plc.run_for(1.0)
+    assert plc.current_state.scan_id == 59
 
 
 def test_the_export_refuses_a_write_to_a_read_only_range(b):
