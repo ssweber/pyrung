@@ -330,12 +330,12 @@ _FORMULA_CODES = frozenset(
 )
 
 
-def _export_ignores_allow(code: str, instruction: Any) -> bool:
-    """Return True if the export refuses the fault of *code* even when the code is allowed.
+def _export_ignores_allow(refusal: Any, instruction: Any) -> bool:
+    """Return True if the export refuses *refusal* even when its code is allowed.
 
     laddercodec won't build a formula that it refuses, so the export has nothing to write.
     """
-    return code in _FORMULA_CODES
+    return str(refusal.code) in _FORMULA_CODES
 
 
 FAMILY = Family(

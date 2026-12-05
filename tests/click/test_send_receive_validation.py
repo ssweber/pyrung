@@ -8,7 +8,7 @@ refusal of the target marks the whole target.
 from __future__ import annotations
 
 import pytest
-from laddercodec import Code, CsvReadError, Receive, Send
+from laddercodec import Code, CsvReadError
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
@@ -16,6 +16,7 @@ from pyrung.click.validation import (
     CLK_BANK_UNRESOLVED,
     validate_click_program,
 )
+from pyrung.click.validation.families import send_receive as send_receive_family
 from pyrung.core import Block, Bool, Dint, Int, TagType
 from pyrung.core.instruction.send_receive import (
     ModbusAddress,
@@ -309,8 +310,105 @@ def test_the_export_refuses_a_call_that_click_refuses():
 
 
 def test_allow_names_the_code_that_laddercodec_reports():
-    write = _send(source=x[5])
-    pyrung_to_ladder(_program(write), TagMap(), allow=(Code.BANK_NOT_ALLOWED,))
+    write = _receive(dest=x[5])
+    rows = pyrung_to_ladder(_program(write), TagMap(), allow=(Code.BANK_NOT_ALLOWED,)).main_rows
+    assert any("dest=X005" in cell for row in rows for cell in row)
+
+
+# laddercodec won't build these cells even when their code is allowed.
+_REFUSED_UNDER_ALLOW = {
+    "bit-source": _send(source=x[5]),
+    "register-source-to-bit": _send(remote_start="C1", source=ds[5]),
+    "remote-sc": _send(remote_start="SC1", source=c[1]),
+}
+
+
+@pytest.mark.parametrize("write", _REFUSED_UNDER_ALLOW.values(), ids=_REFUSED_UNDER_ALLOW.keys())
+def test_the_export_refuses_a_send_that_laddercodec_cannot_build_under_allow(write):
+    with pytest.raises(LadderExportError, match="Could not write send"):
+        pyrung_to_ladder(_program(write), TagMap(), allow=(Code.BANK_NOT_ALLOWED,))
+
+
+@pytest.mark.parametrize("write", _REFUSED_UNDER_ALLOW.values(), ids=_REFUSED_UNDER_ALLOW.keys())
+def test_warn_mode_reports_a_send_refused_under_allow_as_a_warning(write):
+    report = validate_click_program(_program(write), TagMap(), mode="warn")
+    assert [f.code for f in report.warnings] == [Code.BANK_NOT_ALLOWED]
+    assert not report.hints
+
+
+def test_warn_mode_reports_a_refusal_that_allow_lifts_as_a_hint():
+    report = validate_click_program(_program(_receive(dest=x[5])), TagMap(), mode="warn")
+    assert [f.code for f in report.hints] == [Code.BANK_NOT_ALLOWED]
+    assert not report.warnings
+
+
+def _cell(write) -> str:
+    rows = pyrung_to_ladder(_program(write), TagMap(include_system=False)).main_rows
+    (cell,) = [cell for row in rows for cell in row if cell.startswith(("send(", "receive("))]
+    return cell
+
+
+def test_the_export_writes_an_x_remote_start_as_click_shows_it():
+    cell = _cell(_receive(remote_start="X1", dest=c[1]))
+    assert 'remote_start="X001"' in cell
+
+
+def test_the_export_writes_an_ip_without_leading_zeros():
+    target = ModbusTcpTarget("plc2", "010.000.000.005")
+    cell = _cell(_send(target=target))
+    assert 'ip="10.0.0.5"' in cell
+
+
+def test_the_export_writes_a_range_of_one_address_as_the_address():
+    cell = _cell(_send(source=ds.select(5, 5)))
+    assert cell.endswith(",source=DS5)")
+
+
+def _allowed_cell(write) -> str:
+    """Return the cell that the export writes when every finding of *write* is allowed."""
+    tag_map = TagMap(include_system=False)
+    codes = [f.code for f in validate_click_program(_program(write), tag_map, mode="warn").hints]
+    rows = pyrung_to_ladder(_program(write), tag_map, allow=codes).main_rows
+    (cell,) = [cell for row in rows for cell in row if cell.startswith(("send(", "receive("))]
+    return cell
+
+
+# CLICK numbers XD and YD by the number it shows. pyclickplc's index for XD1 is 2.
+@pytest.mark.parametrize(
+    ("write", "text"),
+    [
+        (_receive(dest=xd.select(1, 3)), ",dest=XD1..XD3"),
+        (_receive(dest=yd.select(1, 4)), ",dest=YD1..YD4"),
+        (_receive(dest=xd.select(0, 2)), ",dest=XD0..XD2"),
+        (_receive(remote_start="XD1", dest=ds[1]), 'remote_start="XD1"'),
+        (_send(remote_start="YD3", source=ds[1]), 'remote_start="YD3"'),
+    ],
+    ids=["xd-range", "yd-range", "xd0-range", "remote-xd1", "remote-yd3"],
+)
+def test_the_export_writes_an_xd_or_yd_address_as_click_shows_it(write, text):
+    assert text in _allowed_cell(write)
+
+
+@pytest.mark.parametrize(
+    ("text", "span"),
+    [
+        ("X001..X021", ("X001", 17)),
+        ("Y001..Y116", ("Y001", 48)),
+        ("XD0..XD2", ("XD0", 3)),
+        ("YD1..YD4", ("YD1", 4)),
+        ("DS5", ("DS5", 1)),
+    ],
+)
+def test_a_range_counts_the_addresses_that_click_shows(text, span):
+    # The export refuses an X or Y range that skips addresses, so only _span() sees one.
+    assert send_receive_family._span(text) == span
+
+
+def test_validate_false_writes_pyrungs_own_text_for_a_refused_send():
+    rows = pyrung_to_ladder(_program(_send(source=x[5])), TagMap(), validate=False).main_rows
+    assert any(
+        cell.startswith("send(") and cell.endswith("source=X005)") for row in rows for cell in row
+    )
 
 
 def test_allow_with_the_old_bank_code_names_what_replaced_it():
@@ -374,12 +472,12 @@ def test_a_receive_destination_in_a_read_only_bank_is_refused(bank):
 
 
 @pytest.mark.parametrize("write", [_send, _receive], ids=["send", "receive"])
-def test_a_token_that_laddercodec_cannot_read_is_a_finding(write, monkeypatch):
-    def refuse(token):
-        raise CsvReadError(f"Could not read {token!r} as written.")
+def test_a_call_that_laddercodec_cannot_build_is_a_finding(write, monkeypatch):
+    def refuse(**fields):
+        raise CsvReadError(f"Could not read {fields['target']!r} as written.")
 
-    monkeypatch.setattr(Send, "from_csv_token", refuse)
-    monkeypatch.setattr(Receive, "from_csv_token", refuse)
+    monkeypatch.setattr(send_receive_family, "Send", refuse)
+    monkeypatch.setattr(send_receive_family, "Receive", refuse)
     (finding,) = _errors(write())
     assert finding.code == str(Code.INVALID_TOKEN)
     assert "CLICK cannot read" in finding.message

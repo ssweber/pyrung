@@ -27,6 +27,10 @@
   Rewrite the formula as the finding's hint says.
 - Validation in warn mode now reports a refused `math()` formula as a warning (0.22.0 reported a hint).
   If a test looks for it in `report.hints`, look in `report.warnings`.
+- An export now refuses a `send()` whose `source` or `remote_start` CLICK's Send dialog refuses, such as bits sent to a register, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
+  Move the operand to a bank that the finding's hint lists.
+- Validation in warn mode now reports that `send()` finding as a warning (0.22.0 reported a hint).
+  If a test looks for it in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 
@@ -37,6 +41,9 @@
 - The export now writes a real constant in a Copy as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
 - The export now writes a real constant in a Math formula as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
 - The export now writes a Math constant such as `1/3` as `3.333333E-01`, so CLICK keeps all 7 digits (0.22.0 refused it).
+- The export now writes a Send or Receive remote start such as `X1` as `X001` (0.22.0 wrote `X1`). A CLICK runs both the same.
+- The export now writes a Modbus TCP IP without leading zeros, such as `10.0.0.5`, as CLICK's IP box saves it (0.22.0 wrote `010.000.000.005`).
+- A Send or Receive remote start of `XD1` or `YD1` now exports as written (0.22.0 wrote `XD2`, another register). `XD8` and `YD8` now export (0.22.0 raised `ValueError`).
 
 ## v0.22.0 (2026-12-04)
 
