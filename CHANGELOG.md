@@ -13,10 +13,6 @@
 
 ## Unreleased
 
-### What's new
-
-- The export now writes an immediate contact as `X001.immediate`, as CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
-
 ### Behaviour changes
 
 - `run_for(5)` at `dt=0.1` now runs 50 scans (0.22.0 ran 51).
@@ -28,6 +24,7 @@
 
 - `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
 - `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
+- The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
 
 ## v0.22.0 (2026-12-04)
 

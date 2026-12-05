@@ -91,19 +91,24 @@ def contact_cell(leaf: Any, exporter: Any, *, path: str) -> Built:
     Raise ``_RenderError`` for a leaf that the export refuses.
     """
     values = exporter._condition_leaf_fields(leaf, path=path)
+    cls = CompareContact if "op" in values else Contact
+    return build_cell(lambda **allow: cls(**values, **allow), lambda: pyrung_text(values))
+
+
+def pyrung_text(values: dict[str, Any]) -> str:
+    """Return pyrung's own text for a contact or compare whose fields are *values*.
+
+    An immediate contact is ``immediate(X001)``. The export writes this text in a drum's
+    or a search's box, because laddercodec has no immediate form for those conditions.
+    """
     if "op" in values:
-        return build_cell(
-            lambda **allow: CompareContact(**values, **allow),
-            lambda: f"{values['left']}{values['op']}{values['right']}",
-        )
-
-    def rough() -> str:
-        operand, kind = values["operand"], values["kind"]
-        text = f"{kind}({operand})" if kind in ("rise", "fall") else operand
-        text = f"~{text}" if kind == "nc" else text
-        return f"{text}.immediate" if values.get("immediate") else text
-
-    return build_cell(lambda **allow: Contact(**values, **allow), rough)
+        return f"{values['left']}{values['op']}{values['right']}"
+    operand, kind = values["operand"], values["kind"]
+    if values.get("immediate"):
+        operand = f"immediate({operand})"
+    if kind in ("rise", "fall"):
+        return f"{kind}({operand})"
+    return f"~{operand}" if kind == "nc" else operand
 
 
 def _build(leaf: Any, exporter: Any) -> list[Any]:

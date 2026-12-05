@@ -104,6 +104,7 @@ class _LadderExporter(
 
     def export(self, *, validate: bool = True, allow: Collection[str] = ()) -> LadderBundle:
         self._rough = not validate
+        self._allow = frozenset(allow)
         try:
             pending = self._run_precheck(allow) if validate else []
 

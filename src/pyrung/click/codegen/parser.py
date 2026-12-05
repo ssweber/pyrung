@@ -14,7 +14,9 @@ from pyrung.click.codegen.utils import _slugify
 _RUNG_MARKER = re.compile(r"^R\d*$")
 
 # A whole immediate contact cell, such as X001.immediate, ~X001.immediate or T:X001.immediate.
-_IMMEDIATE_SUFFIX = re.compile(r"((?:T:)?~?)(X\d{1,3})\.immediate")
+# Any bank matches. An export can write C1.immediate when the caller allows
+# immediate-contact-not-x.
+_IMMEDIATE_SUFFIX = re.compile(r"((?:T:)?~?)([A-Z]+\d+)\.immediate")
 
 
 def _immediate_wrapper(cell: str) -> str:

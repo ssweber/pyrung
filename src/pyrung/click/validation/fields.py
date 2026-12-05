@@ -354,8 +354,8 @@ class Built:
     refusals: list[Any]
     # The error that stopped the build when *cell* is None.
     error: LaddercodecError | None
-    # Return pyrung's own text for the cell. Only an export without validation writes it,
-    # and only when *cell* is None.
+    # Return pyrung's own text for the cell. The export writes it, or names it in its
+    # error, only when *cell* is None.
     rough: Callable[[], str]
 
     def checked_refusals(self) -> list[Any]:
@@ -368,8 +368,9 @@ class Built:
 def build_cell(make: Callable[..., Any], rough: Callable[[], str]) -> Built:
     """Build a laddercodec object with ``make()``, and return it with its refusals.
 
-    If laddercodec refuses the values, build the object again with ``make(allow=codes)``.
-    The export can then still write the cell when the caller allowed those codes.
+    If laddercodec refuses the values, build the object again and allow the codes it
+    refused. The export can then still write a cell whose refusals validation reported
+    and the caller allowed.
     """
     try:
         return Built(make(), [], None, rough)
