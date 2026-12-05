@@ -278,8 +278,8 @@ class History:
         The drift is :func:`~pyrung.core.time_mode.clock_slack`, the same as in
         ``run_for``.
 
-        FIXED_STEP: estimates the scan as ``timestamp / dt``, then compares the
-        stored clocks of that scan and its neighbours.  REALTIME: walks the
+        FIXED_STEP: counts scans of dt from the oldest kept scan to *timestamp*, then
+        compares the stored clocks of that scan and its neighbours.  REALTIME: walks the
         recent-state cache for in-range targets, otherwise walks the ``ScanLog``
         ``dts`` array cumulatively to locate the scan.  REALTIME lookups outside the
         cache are O(N) in the number of recorded dts.
@@ -291,12 +291,14 @@ class History:
 
         if self._plc._time_mode == TimeMode.FIXED_STEP:
             dt = self._plc._dt
-            if dt <= 0:
-                return None
             # The clock adds dt as a float on each scan, so a stored clock can sit a
-            # little off scan * dt.  Dividing alone can land one scan early.
+            # little off the estimate.  Dividing alone can land one scan early.
             latest = timestamp + clock_slack(timestamp, timestamp, dt)
-            scan = min(max(int(timestamp / dt + 0.5), oldest), tip)
+            # Count from the oldest kept scan.  The clock need not read 0 at scan 0,
+            # because a PLC can start from a state whose clock is already running.
+            base = self.at(oldest)
+            estimate = oldest + (timestamp - base.timestamp) / dt
+            scan = min(max(round(estimate), oldest), tip)
             # Float drift moves the answer by one scan at most.  The cap keeps a
             # history whose clock is not scan * dt from replaying scan after scan.
             for _ in range(_DRIFT_STEPS):

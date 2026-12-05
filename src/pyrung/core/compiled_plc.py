@@ -39,7 +39,7 @@ from pyrung.core.system_points import (
     clock_high,
 )
 from pyrung.core.tag import Tag
-from pyrung.core.time_mode import TimeMode, run_for_deadline
+from pyrung.core.time_mode import TimeMode, checked_scan_time, run_for_deadline
 
 # Sentinel for "key absent from the previous commit" during the diff below —
 # distinct from any real tag/memory value (including ``None``).
@@ -227,10 +227,10 @@ class CompiledPLC:
 
         if not isinstance(program, Program):
             raise TypeError("CompiledPLC requires a Program")
+        self._dt = checked_scan_time(dt)
         self._program = program
         self._compiled = compiled if compiled is not None else compile_kernel(program)
         self._kernel: ReplayKernel = self._compiled.create_kernel()
-        self._dt = float(dt)
         self._time_mode = TimeMode.FIXED_STEP
         self._running = True
         # True while a kernel pass that can call a ``run_function`` body is running.  That
