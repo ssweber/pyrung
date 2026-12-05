@@ -11,7 +11,7 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.22.0 (2026-12-04)
 
 ### What's new
 
@@ -21,6 +21,7 @@
 - `fill(1.5, txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
 - `ladder_to_pyrung_project(host_guides=[...])` links a tool's own guide files from pyrung's guides.
+- The generated `AGENTS.pyrung.md` now shows how to write a test for the program.
 
 ### Behaviour changes
 
