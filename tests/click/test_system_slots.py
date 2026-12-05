@@ -28,6 +28,7 @@ from pyrung.core import (
     blockcopy,
     copy,
     fill,
+    jit_stats,
     math,
     out,
     pack_bits,
@@ -36,6 +37,7 @@ from pyrung.core import (
     system,
 )
 from pyrung.core.compiled_plc import CompiledPLC
+from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.circuitpy.test_system_points import _StubBase
 
@@ -352,7 +354,9 @@ def test_how_runs_a_program_that_reads_system_bits(b, source):
         pytest.param(
             "compiled",
             marks=pytest.mark.xfail(
-                strict=True, reason="the kernel writes a read-only register without a check"
+                strict=True,
+                raises=pytest.fail.Exception,
+                reason="the kernel writes a read-only register without a check",
             ),
         ),
     ],
@@ -364,24 +368,31 @@ def test_a_write_to_a_read_only_register_is_refused(b, write, run):
         "range": lambda: fill(5, b.sd.select(21, 22)),
         "pointer": lambda: copy(b.ds[1], b.sd[b.ds[2]]),
     }[write]
+    # DS3 counts scans.  The write starts after the scans that a long run always
+    # steps one by one, so run_for() has to choose between the kernel and stepping.
+    first_write = INTERPRETED_PREFIX + 500
 
-    # DS3 counts scans, so the write starts in scan 60, partway through a long run.
     def body():
         with rung():
             math(b.ds[3] + 1, b.ds[3])
-        with rung(b.ds[3] >= 60):
+        with rung(b.ds[3] >= first_write):
             target()
 
     plc = _start(CompiledPLC if run == "compiled" else PLC, body, DS2=21)
-    with pytest.raises(ValueError, match="read-only system point"):
-        if run == "step":
-            for _ in range(60):
-                plc.step()
-        elif run == "run":
-            plc.run(100)
-        else:
-            plc.run_for(1.0)
-    assert plc.current_state.scan_id == 59
+    with jit_stats.collect() as stats:
+        with pytest.raises(ValueError, match="read-only system point"):
+            if run == "step":
+                for _ in range(first_write):
+                    plc.step()
+            elif run == "run":
+                plc.run(first_write + 100)
+            else:
+                plc.run_for((first_write + 100) * 0.01)
+    assert plc.current_state.scan_id == first_write - 1
+    if run == "run_for":
+        # The PLC builds no kernel for a program that may write a read-only register,
+        # so the long run steps every scan and raises as stepping does.
+        assert stats.declines["interpreted: no kernel"] == 1
 
 
 def test_the_export_refuses_a_write_to_a_read_only_range(b):

@@ -198,8 +198,8 @@ def test_history_finds_each_kept_scan_after_old_scans_are_dropped() -> None:
     assert runner.rewind(0.5).scan_id == 450
 
 
-@pytest.mark.parametrize("dt", [0, 0.0, -0.01, float("nan")])
-def test_a_scan_time_of_zero_or_less_is_refused(dt: float) -> None:
+@pytest.mark.parametrize("dt", [0, 0.0, -0.01, float("nan"), float("inf")])
+def test_a_scan_time_that_is_not_a_finite_positive_number_is_refused(dt: float) -> None:
     with pytest.raises(ValueError, match="dt must be more than 0"):
         PLC(_program(), dt=dt)
     with pytest.raises(ValueError, match="dt must be more than 0"):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from enum import Enum
 from fractions import Fraction
 from functools import lru_cache
@@ -73,12 +74,13 @@ _ADD_ERROR = 2.0**-52
 
 
 def checked_scan_time(dt: float) -> float:
-    """Return *dt* as a float, or raise ``ValueError`` if it is not more than 0.
+    """Return *dt* as a float, or raise ``ValueError`` unless it is finite and more than 0.
 
-    A run that waits for time divides by dt.  A dt of 0 never moves the clock.
+    A run that waits for time divides by dt.  A dt of 0 never moves the clock.  An
+    infinite dt makes a scan raise ``OverflowError``.
     """
     dt = float(dt)
-    if not dt > 0:
+    if not math.isfinite(dt) or dt <= 0:
         raise ValueError(
             f"dt must be more than 0 seconds (got {dt}). "
             "Pass the scan time in seconds, such as dt=0.010."

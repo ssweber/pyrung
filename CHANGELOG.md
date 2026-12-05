@@ -17,7 +17,7 @@
 
 - `run_for(5)` at `dt=0.1` now runs 50 scans (0.22.0 ran 51).
   If a test counted on the extra scan, add one more scan.
-- `PLC(logic, dt=0)` and any `dt` below 0 now raise `ValueError` (0.22.0 built the PLC, but `run_for` never returned).
+- `dt=0` or a negative `dt` now raises `ValueError` (0.22.0 accepted it, and `run_for` never returned).
   Pass the scan time in seconds, such as `dt=0.010`.
 
 ### Fixes
