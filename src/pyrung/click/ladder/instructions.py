@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 
 from pyrung.click.capabilities import single_register_fill_dest
+from pyrung.click.validation.families import copy as copy_family
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     RangeFault,
@@ -39,7 +40,7 @@ from pyrung.core.tag import TagType
 from pyrung.core.validation.render import operand_name
 
 from ._loop_items import is_own_rung, loop_item_rung
-from .translator import _compact_contiguous_range, _quote
+from .translator import _compact_contiguous_range, _operand_type, _quote
 
 if TYPE_CHECKING:
     from pyrung.click.validation.fields import Built
@@ -135,9 +136,6 @@ class _InstructionMixin:
             source: Any,
         ) -> str: ...
         def _render_pattern(self, pattern: tuple[tuple[bool, ...], ...]) -> str: ...
-        def _render_converter(
-            self, converter: CopyConverter, instruction: Any, source_text: str, *, path: str
-        ) -> str: ...
         def _render_source_rung(self, rung: Any, *, path: str) -> list[tuple[str, ...]]: ...
 
     def _render_forloop_instruction(
@@ -325,12 +323,13 @@ class _InstructionMixin:
         ]
         return f"[{','.join(rendered)}]"
 
-    def _single_register_fill_token(
-        self, instruction: Any, tag: Any, *, path: str, oneshot_kw: dict[str, str]
-    ) -> str:
-        """Render a Fill of one register as the Copy that CLICK accepts in its place.
+    def _single_register_fill_operands(
+        self, instruction: Any, tag: Any, *, path: str
+    ) -> tuple[str, str]:
+        """Return the source and destination of the Copy that replaces a Fill of one register.
 
-        The Copy must store what the Fill stores. The export refuses a text value of
+        CLICK's Fill needs two registers, so the export writes a Copy in its place. The Copy
+        must store what the Fill stores. The export refuses a text value of
         several characters, because it would fill several TXT. It also refuses a value
         that would need a Copy between text and a number, because that Copy converts.
         """
@@ -369,7 +368,7 @@ class _InstructionMixin:
         dest = self._render_operand(tag, path=f"{path}.dest", source=instruction)
         with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
             source = self._render_arg(value, path=f"{path}.value", source=instruction)
-        return self._fn("copy", source, dest, **oneshot_kw)
+        return source, dest
 
     def _range_text(
         self, value: Value | Span, *, path: str, instruction: Any
@@ -497,6 +496,85 @@ class _InstructionMixin:
                 source=instruction,
             )
 
+    def _refuse_exponential_without_real(self, instruction: Any, source: str, *, path: str) -> None:
+        # CLICK offers Exponential Numbering only for a Real source. For any other source,
+        # laddercodec writes suppress_zero. The export refuses exponential=True there, even
+        # when option-not-offered is allowed.
+        converter = _exported_converter(instruction)
+        if (
+            converter is not None
+            and converter.mode == "text"
+            and converter.exponential
+            and _operand_type(instruction.source) is not TagType.REAL
+        ):
+            self._raise_issue(
+                path=path,
+                message=(
+                    "option-not-offered: to_text(exponential=True) needs a Real source, such "
+                    f"as a DF or a Real constant. The source here is {source}. Remove "
+                    "exponential=True, or use suppress_zero for an integer source."
+                ),
+                source=instruction,
+            )
+
+    def _copy_family_token(self, instruction: Any, instruction_type: str, *, path: str) -> str:
+        """Return the CSV text of a Copy-family box, which laddercodec builds."""
+        built: Built
+        if instruction_type == "CopyInstruction":
+            # The export writes what the author passed, so an immediate() operand that
+            # CLICK refuses in a Copy is refused in the words that every instruction uses.
+            dest = self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction)
+            self._refuse_constant_text_past_txt(instruction, dest, path=f"{path}.dest")
+            source = _hex_text_constant(instruction)
+            if source is None:
+                with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
+                    source = self._render_arg(
+                        instruction.source, path=f"{path}.source", source=instruction
+                    )
+            self._refuse_exponential_without_real(instruction, source, path=f"{path}.convert")
+            built = copy_family.copy_cell(instruction, source=source, dest=dest)
+        elif instruction_type == "BlockCopyInstruction":
+            built = copy_family.block_copy_cell(
+                instruction,
+                source=self._render_run(
+                    instruction.source, path=f"{path}.source", instruction=instruction
+                ),
+                dest=self._render_run(
+                    instruction.dest, path=f"{path}.dest", instruction=instruction
+                ),
+            )
+        elif instruction_type == "FillInstruction":
+            single = single_register_fill_dest(instruction.dest)
+            if single is not None:
+                source, dest = self._single_register_fill_operands(instruction, single, path=path)
+                built = copy_family.copy_cell(instruction, source=source, dest=dest)
+            else:
+                dest = self._render_run(
+                    instruction.dest, path=f"{path}.dest", instruction=instruction
+                )
+                value = _hex_text_constant(instruction)
+                if value is None:
+                    with self._hex_constants("word" if self._is_hex_bank_operand(dest) else None):
+                        value = self._render_arg(
+                            instruction.value, path=f"{path}.value", source=instruction
+                        )
+                built = copy_family.fill_cell(instruction, value=value, dest=dest)
+        else:
+            # A pack or unpack call has one range operand.
+            (attribute,) = copy_family.FAMILY.ranges[instruction_type]
+            run = self._render_run(
+                getattr(instruction, attribute), path=f"{path}.{attribute}", instruction=instruction
+            )
+            if instruction_type.startswith("Pack"):
+                dest = self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction)
+                built = copy_family.pack_cell(instruction, source=run, dest=dest)
+            else:
+                source = self._render_arg(
+                    instruction.source, path=f"{path}.source", source=instruction
+                )
+                built = copy_family.unpack_cell(instruction, source=source, dest=run)
+        return self._cell_text(built, path=path, source=instruction)
+
     def _instruction_token(self, instruction: Any, *, path: str) -> str:
         # Dispatch by runtime type name to avoid importing all instruction classes.
         instruction_type = type(instruction).__name__
@@ -516,57 +594,8 @@ class _InstructionMixin:
             return self._fn("toggle", target)
         if instruction_type in {"DebounceInstruction", "FlasherInstruction", "TimedInstruction"}:
             return self._out_variant_token(instruction, instruction_type, path=path)
-        if instruction_type == "CopyInstruction":
-            convert_kw = {}
-            converter = _exported_converter(instruction)
-            # The export writes what the author passed, so an immediate() operand that
-            # CLICK refuses in a Copy is refused in the words that every instruction uses.
-            dest = self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction)
-            self._refuse_constant_text_past_txt(instruction, dest, path=f"{path}.dest")
-            hex_text = _hex_text_constant(instruction)
-            if hex_text is not None:
-                copy_source = hex_text
-            else:
-                with self._hex_constants("copy" if self._is_hex_bank_operand(dest) else None):
-                    copy_source = self._render_arg(
-                        instruction.source, path=f"{path}.source", source=instruction
-                    )
-            if converter is not None:
-                convert_kw["convert"] = self._render_converter(
-                    converter, instruction, copy_source, path=f"{path}.convert"
-                )
-            return self._fn("copy", copy_source, dest, **convert_kw, **oneshot_kw)
-        if instruction_type == "BlockCopyInstruction":
-            convert_kw = {}
-            block_source = self._render_run(
-                instruction.source, path=f"{path}.source", instruction=instruction
-            )
-            if instruction.convert is not None:
-                convert_kw["convert"] = self._render_converter(
-                    instruction.convert, instruction, block_source, path=f"{path}.convert"
-                )
-            return self._fn(
-                "blockcopy",
-                block_source,
-                self._render_run(instruction.dest, path=f"{path}.dest", instruction=instruction),
-                **convert_kw,
-                **oneshot_kw,
-            )
-        if instruction_type == "FillInstruction":
-            single = single_register_fill_dest(instruction.dest)
-            if single is not None:
-                return self._single_register_fill_token(
-                    instruction, single, path=path, oneshot_kw=oneshot_kw
-                )
-            dest = self._render_run(instruction.dest, path=f"{path}.dest", instruction=instruction)
-            hex_fill = _hex_text_constant(instruction)
-            if hex_fill is not None:
-                return self._fn("fill", hex_fill, dest, **oneshot_kw)
-            with self._hex_constants("word" if self._is_hex_bank_operand(dest) else None):
-                fill_value = self._render_arg(
-                    instruction.value, path=f"{path}.value", source=instruction
-                )
-            return self._fn("fill", fill_value, dest, **oneshot_kw)
+        if instruction_type in copy_family.FAMILY.classes:
+            return self._copy_family_token(instruction, instruction_type, path=path)
         if instruction_type == "CalcInstruction":
             mode = instruction.mode
             # Hex-mode Math reads every constant as hex (shift counts too).
@@ -609,65 +638,6 @@ class _InstructionMixin:
                     instruction.found.tag, path=f"{path}.found", source=instruction
                 ),
                 **kw,
-            )
-        if instruction_type == "PackBitsInstruction":
-            return self._fn(
-                "pack_bits",
-                self._render_run(
-                    instruction.bit_block,
-                    path=f"{path}.bit_block",
-                    instruction=instruction,
-                ),
-                self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction),
-                **oneshot_kw,
-            )
-        if instruction_type == "PackWordsInstruction":
-            return self._fn(
-                "pack_words",
-                self._render_run(
-                    instruction.word_block,
-                    path=f"{path}.word_block",
-                    instruction=instruction,
-                ),
-                self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction),
-                **oneshot_kw,
-            )
-        if instruction_type == "PackTextInstruction":
-            pt_kw: dict[str, str] = {}
-            if instruction.allow_whitespace:
-                pt_kw["allow_whitespace"] = "1"
-            pt_kw.update(oneshot_kw)
-            return self._fn(
-                "pack_text",
-                self._render_run(
-                    instruction.source_range,
-                    path=f"{path}.source_range",
-                    instruction=instruction,
-                ),
-                self._render_arg(instruction.dest, path=f"{path}.dest", source=instruction),
-                **pt_kw,
-            )
-        if instruction_type == "UnpackToBitsInstruction":
-            return self._fn(
-                "unpack_to_bits",
-                self._render_arg(instruction.source, path=f"{path}.source", source=instruction),
-                self._render_run(
-                    instruction.bit_block,
-                    path=f"{path}.bit_block",
-                    instruction=instruction,
-                ),
-                **oneshot_kw,
-            )
-        if instruction_type == "UnpackToWordsInstruction":
-            return self._fn(
-                "unpack_to_words",
-                self._render_arg(instruction.source, path=f"{path}.source", source=instruction),
-                self._render_run(
-                    instruction.word_block,
-                    path=f"{path}.word_block",
-                    instruction=instruction,
-                ),
-                **oneshot_kw,
             )
         if instruction_type in {
             "OnDelayInstruction",

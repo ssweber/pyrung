@@ -202,7 +202,7 @@ def test_real_constants_export_click_style():
             math(df[1] * 2.5e20, df[3])
     assert _tokens(logic) == [
         "copy(3.14,DF1)",
-        "copy(3.0E+38,DF2)",
+        "copy(3E+38,DF2)",
         "DF1>1.0E-10",
         "math(DF1 * 2.5E+20,DF3,mode=decimal)",
     ]
@@ -314,7 +314,7 @@ def test_real_exponent_round_trips():
             math(df[1] * 2.5e20, df[3])
     code, before, after = round_trip_logic(logic, TagMap())
     assert after == before, code
-    assert "copy(3.0E+38, DF1)" in strip_pyrung_boilerplate(code)
+    assert "copy(3E+38, DF1)" in strip_pyrung_boilerplate(code)
 
 
 # ---------------------------------------------------------------------------

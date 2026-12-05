@@ -1,4 +1,4 @@
-"""Write each contact, coil, timer and counter cell from the laddercodec object that pyrung builds.
+"""Write each contact, coil, timer, counter and Copy-family cell from its laddercodec object.
 
 When laddercodec cannot build the object, only an export that skips validation writes
 pyrung's own text for the cell. A checked export refuses the cell.
@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from laddercodec import Coil, Contact
+from laddercodec import BlockCopy, Coil, Contact, Copy, Fill, Pack, Unpack
 
 from pyrung.click import (
     ClickBlocks,
@@ -27,26 +27,37 @@ from pyrung.click.ladder import LadderExportError
 from pyrung.click.ladder._exporter import _LadderExporter
 from pyrung.click.ladder.types import _RenderError
 from pyrung.click.validation import CLK_BANK_UNRESOLVED, validate_click_program
+from pyrung.click.validation.families.copy import (
+    block_copy_cell,
+    copy_cell,
+    fill_cell,
+    pack_cell,
+    unpack_cell,
+)
 from pyrung.click.validation.families.counters import counter_cell
 from pyrung.click.validation.families.timers import timer_cell
 from pyrung.click.validation.fields import build_cell
-from pyrung.core import Block, Counter, TagType, Timer
+from pyrung.core import Block, Counter, TagType, Timer, to_binary, to_text, to_value
 from pyrung.core.program import (
     Program,
+    blockcopy,
     copy,
     count_down,
     count_up,
     event_drum,
+    fill,
     math,
     off_delay,
     on_delay,
     out,
+    pack_text,
     rung,
     search,
     shift,
+    unpack_to_bits,
 )
 
-x, y, c, t, ct, _sc, ds, dd, _dh, _df, _xd, _yd, _xu, _yu, td, ctd, *_ = ClickBlocks()
+x, y, c, t, ct, _sc, ds, dd, _dh, df, _xd, _yd, _xu, _yu, td, ctd, _sd, txt = ClickBlocks()
 
 # The tag maps below leave these blocks out, so their tags have a name and no address.
 VALVES = Block("Valves", TagType.BOOL, 1, 4)
@@ -354,3 +365,82 @@ def test_an_allowed_timer_preset_refusal_writes_laddercodec_text():
         pyrung_to_ladder(logic, mapping)
     bundle = pyrung_to_ladder(logic, mapping, allow=["constant-out-of-range"])
     assert _boxes(bundle)[0] == "off_delay(T1,TD1,preset=40000,unit=Th)"
+
+
+def _copy_family() -> Program:
+    with Program() as logic:
+        with rung(x[1]):
+            copy(ds[1], txt[1], convert=to_text(termination_code="$0D"), oneshot=True)
+        with rung(x[1]):
+            copy(0x0F, txt[1], convert=to_binary(hex=4))
+        with rung(x[1]):
+            copy(3e38, df[1])
+        with rung(x[1]):
+            blockcopy(txt.select(1, 3), ds.select(1, 3), convert=to_value, oneshot=True)
+        with rung(x[1]):
+            fill(0, ds.select(1, 5), oneshot=True)
+        with rung(x[1]):
+            fill(5, ds.select(7, 7))
+        with rung(x[1]):
+            pack_text(txt.select(1, 3), ds[1], allow_whitespace=True, oneshot=True)
+        with rung(x[1]):
+            unpack_to_bits(ds[1], c.select(1, 16))
+    return logic
+
+
+# The text that the export writes for each rung of _copy_family(). A fill() of one register
+# is written as a Copy. The option order is CLICK's: convert= before oneshot=.
+_COPY_FAMILY_TEXT = [
+    "copy(DS1,TXT1,convert=to_text(suppress_zero=1,termination_code=$0D),oneshot=1)",
+    "copy(000Fh,TXT1,convert=to_binary)",
+    "copy(3E+38,DF1)",
+    "blockcopy(TXT1..TXT3,DS1..DS3,convert=to_value,oneshot=1)",
+    "fill(0,DS1..DS5,oneshot=1)",
+    "copy(5,DS7)",
+    "pack_text(TXT1..TXT3,DS1,allow_whitespace=1,oneshot=1)",
+    "unpack_to_bits(DS1,C1..C16)",
+]
+
+
+def test_copy_family_cells_are_laddercodec_text():
+    boxes = _boxes(pyrung_to_ladder(_copy_family(), TagMap()))
+    assert boxes == [*_COPY_FAMILY_TEXT, "end()"]
+
+
+def _copy_family_cells():
+    instructions = [r._instructions[0] for r in _copy_family().rungs]
+    return [
+        copy_cell(instructions[0], source="DS1", dest="TXT1"),
+        copy_cell(instructions[1], source="000Fh", dest="TXT1"),
+        copy_cell(instructions[2], source="3.0E+38", dest="DF1"),
+        block_copy_cell(instructions[3], source="TXT1..TXT3", dest="DS1..DS3"),
+        fill_cell(instructions[4], value="0", dest="DS1..DS5"),
+        copy_cell(instructions[5], source="5", dest="DS7"),
+        pack_cell(instructions[6], source="TXT1..TXT3", dest="DS1"),
+        unpack_cell(instructions[7], source="DS1", dest="C1..C16"),
+    ]
+
+
+def test_copy_family_cells_build_laddercodec_objects():
+    kinds = [type(built.cell) for built in _copy_family_cells()]
+    assert kinds == [Copy, Copy, Copy, BlockCopy, Fill, Copy, Pack, Unpack]
+
+
+def test_copy_family_rough_text_is_pyrung_text():
+    # An export with validate=False writes this text when laddercodec builds no object.
+    # It matches laddercodec's text, except that laddercodec writes a real as CLICK saves it.
+    rough = [built.rough() for built in _copy_family_cells()]
+    expected = [text.replace("3E+38", "3.0E+38") for text in _COPY_FAMILY_TEXT]
+    assert rough == expected
+
+
+def test_a_copy_family_operand_that_is_not_a_range_is_refused_with_why():
+    instructions = [r._instructions[0] for r in _copy_family().rungs]
+    built = block_copy_cell(instructions[3], source="[TXT1,TXT3]", dest="DS1..DS3")
+    assert built.cell is None
+    with pytest.raises(_RenderError) as caught:
+        _exporter()._cell_text(built, path="instruction", source=None)
+    assert caught.value.issue["message"] == (
+        "Could not write blockcopy([TXT1,TXT3],DS1..DS3,convert=to_value,oneshot=1): "
+        "[TXT1,TXT3] is not a range of CLICK addresses, such as DS1..DS5."
+    )
