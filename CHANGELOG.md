@@ -29,6 +29,7 @@
 - `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
 - `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
 - The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
+- A `copy()` to or from `xd0u` or `yd0u` now exports with an empty TagMap (0.22.0 refused it).
 
 ## v0.22.0 (2026-12-04)
 
