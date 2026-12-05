@@ -205,14 +205,7 @@ class _RoundTripValidationMixin:
 
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
         def _fn(self, name: str, *args: str, **kwargs: str) -> str: ...
-        def _render_operand(
-            self,
-            value: Any,
-            *,
-            path: str,
-            source: Any,
-            allow_immediate: bool = False,
-        ) -> str: ...
+        def _render_operand(self, value: Any, *, path: str, source: Any) -> str: ...
         def _render_arg(self, arg: Value | Span, *, path: str, source: Any) -> str: ...
         def _pin_specs(
             self, instruction: Any, *, path: str
@@ -533,7 +526,10 @@ class _RoundTripValidationMixin:
                 for index, child in enumerate(condition.conditions)
             ]
             return make_compound(children, Parallel)
-        return Leaf(self._condition_leaf_token(condition, path=path))
+        from pyrung.click.codegen.parser import _immediate_wrapper
+
+        # The importer reads X001.immediate as immediate(X001), so the check compares that form.
+        return Leaf(_immediate_wrapper(self._condition_leaf_token(condition, path=path)))
 
     def _expected_pin_infos(self, instruction: Any, *, path: str) -> list[_PinInfo]:
         pins: list[_PinInfo] = []

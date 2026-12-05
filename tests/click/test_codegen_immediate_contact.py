@@ -1,6 +1,7 @@
 """Import an immediate contact in both spellings that laddercodec reads.
 
-laddercodec writes ``X001.immediate``. pyrung's own export writes ``immediate(X001)``.
+pyrung's export and laddercodec write ``X001.immediate``. A CSV from pyrung 0.22.0 or
+earlier holds ``immediate(X001)``.
 """
 
 from __future__ import annotations
@@ -164,7 +165,6 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         "immediate(X001).immediate",
         "DS1==DS2.immediate",
         "Start.immediate",
-        "C1.immediate",
         "DS1.immediate",
         "X999999.immediate",
         "|:X001.immediate",
@@ -248,7 +248,7 @@ def test_an_immediate_contact_on_each_box_round_trips(
     # laddercodec keeps each immediate contact.
     in_text = (tmp_path / "first" / "in" / "main.csv").read_text(encoding="utf-8")
     out_text = (read / "main.csv").read_text(encoding="utf-8")
-    assert out_text.count(".immediate") == len(re.findall(r"immediate\(X", in_text)) > 0
+    assert out_text.count(".immediate") == in_text.count(".immediate") > 0
 
     code = ladder_to_pyrung(read)
     ns = exec_with_source(code)
@@ -309,3 +309,31 @@ def test_an_imported_pin_reads_its_input(
     for pin_on in (False, True):
         assert run(cell, pin_on) == run(cell.removesuffix(".immediate"), pin_on)
     assert run(cell, False) != run(cell, True)
+
+
+def test_an_allowed_immediate_contact_outside_x_round_trips() -> None:
+    # The caller allowed immediate-contact-not-x, so the export writes C1.immediate.
+    logic, mapping = build_program(
+        "with rung(immediate(C1), Or(~immediate(Y3), X4)):\n    out(Y1)\n"
+    )
+    exported = pyrung_to_ladder(logic, mapping, allow=["immediate-contact-not-x"])
+    assert exported.main_rows[1][1:3] == ("C1.immediate", "T:~Y003.immediate")
+
+    code = ladder_to_pyrung(exported)
+    ns = exec_with_source(code)
+    again = pyrung_to_ladder(ns["logic"], ns["mapping"], allow=["immediate-contact-not-x"])
+    assert rows_logic(again.main_rows) == rows_logic(exported.main_rows)
+
+
+def test_an_immediate_drum_event_keeps_the_wrapper_and_round_trips() -> None:
+    # A drum's events are text inside its box. laddercodec's drum has no immediate event,
+    # so the box keeps pyrung's spelling, immediate(X001).
+    source = f"with rung(X5):\n    event_drum(events=[immediate(X1), ~X2],{_DRUM}).reset(X6)\n"
+    logic, mapping = build_program(source)
+    exported = pyrung_to_ladder(logic, mapping, allow=["not-an-address"])
+    assert "events=[immediate(X001),~X002]" in exported.main_rows[1][-1]
+
+    code = ladder_to_pyrung(exported)
+    ns = exec_with_source(code)
+    again = pyrung_to_ladder(ns["logic"], ns["mapping"], allow=["not-an-address"])
+    assert rows_logic(again.main_rows) == rows_logic(exported.main_rows)

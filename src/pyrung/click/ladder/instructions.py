@@ -41,6 +41,9 @@ from pyrung.core.validation.render import operand_name
 from ._loop_items import is_own_rung, loop_item_rung
 from .translator import _compact_contiguous_range, _quote
 
+if TYPE_CHECKING:
+    from pyrung.click.validation.fields import Built
+
 
 def _exported_converter(instruction: Any) -> CopyConverter | None:
     """Return the converter that the export writes with a Copy.
@@ -98,14 +101,8 @@ class _InstructionMixin:
 
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
         def _next_marker(self) -> str: ...
-        def _render_operand(
-            self,
-            value: Any,
-            *,
-            path: str,
-            source: Any,
-            allow_immediate: bool = False,
-        ) -> str: ...
+        def _render_operand(self, value: Any, *, path: str, source: Any) -> str: ...
+        def _cell_text(self, built: Built, *, path: str, source: Any) -> str: ...
         def _render_arg(self, arg: Value | Span, *, path: str, source: Any) -> str: ...
         def _render_formula(
             self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any
@@ -506,29 +503,19 @@ class _InstructionMixin:
         oneshot = getattr(instruction, "oneshot", False)
         oneshot_kw: dict[str, str] = {"oneshot": "1"} if oneshot else {}
 
-        if instruction_type == "OutInstruction":
-            return self._fn(
-                "out",
-                self._render_coil_target(instruction, path=f"{path}.target"),
-                **oneshot_kw,
-            )
+        if instruction_type in {"OutInstruction", "LatchInstruction", "ResetInstruction"}:
+            from pyrung.click.validation.families.coils import coil_cell
+
+            target = self._render_coil_target(instruction, path=f"{path}.target")
+            built = coil_cell(instruction, target)
+            return self._cell_text(built, path=f"{path}.target", source=instruction)
         if instruction_type == "ToggleInstruction":
-            return self._fn(
-                "toggle",
-                self._render_coil_target(instruction, path=f"{path}.target"),
-            )
+            target = self._render_coil_target(instruction, path=f"{path}.target")
+            if instruction.target.immediate:
+                target = self._fn("immediate", target)
+            return self._fn("toggle", target)
         if instruction_type in {"DebounceInstruction", "FlasherInstruction", "TimedInstruction"}:
             return self._out_variant_token(instruction, instruction_type, path=path)
-        if instruction_type == "LatchInstruction":
-            return self._fn(
-                "latch",
-                self._render_coil_target(instruction, path=f"{path}.target"),
-            )
-        if instruction_type == "ResetInstruction":
-            return self._fn(
-                "reset",
-                self._render_coil_target(instruction, path=f"{path}.target"),
-            )
         if instruction_type == "CopyInstruction":
             convert_kw = {}
             converter = _exported_converter(instruction)

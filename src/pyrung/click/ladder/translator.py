@@ -105,6 +105,7 @@ from pyrung.core.validation.render import operand_name
 
 if TYPE_CHECKING:
     from pyrung.click.tag_map import TagMap
+    from pyrung.click.validation.fields import Built
 
 # Pre-built Click bank names that can be used directly as hardware prefixes
 # in indirect addressing without an explicit TagMap block entry.
@@ -205,6 +206,8 @@ class _TranslatorMixin:
     # CLICK is recorded reading Eh as the REAL 0.0 and 1Eh as 1.0.  No other spelling with
     # an E is on record, so every one is written in decimal.
     _hex_constant_mode: Literal["word", "copy", "math", "exact"] | None = None
+    # True while an export runs without validation (see _cell_text).
+    _rough: bool = False
 
     @contextmanager
     def _hex_constants(
@@ -326,13 +329,51 @@ class _TranslatorMixin:
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
         def _render_block_run(self, span: BlockRange, *, path: str, instruction: Any) -> str: ...
 
+    def _cell_text(self, built: Built, *, path: str, source: Any) -> str:
+        """Return the CSV text of the cell that laddercodec built.
+
+        If laddercodec built no object, only an export that skips the checks writes
+        pyrung's own text, because validation reads its rows. A checked export refuses the
+        cell even under allow=, so it never writes a cell that CLICK cannot paste.
+        """
+        if built.cell is not None:
+            return built.cell.to_csv()
+        if self._rough:
+            return built.rough()
+        for refusal in built.refusals:
+            if str(refusal.code) == Code.NOT_AN_ADDRESS.value:
+                # The refused field holds the name that the export wrote for the tag.
+                name = getattr(refusal.obj, refusal.field.rpartition(".")[2])
+                self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
+        message = f"Could not write {built.rough()}: {built.error}"
+        self._raise_issue(path=path, message=message, source=source)
+
     def _condition_leaf_token(self, condition: Condition, *, path: str) -> str:
-        if isinstance(condition, BitCondition):
-            return self._render_contact_token(condition.tag, path=f"{path}.tag", source=condition)
-        if isinstance(condition, NormallyClosedCondition):
-            token = self._render_contact_token(condition.tag, path=f"{path}.tag", source=condition)
-            return f"~{token}"
-        if isinstance(condition, RisingEdgeCondition):
+        from pyrung.click.validation.families.contacts import contact_cell
+
+        built = contact_cell(condition, self, path=path)
+        return self._cell_text(built, path=path, source=condition)
+
+    def _condition_leaf_fields(self, condition: Condition, *, path: str) -> dict[str, Any]:
+        """Return the fields of laddercodec's Contact or CompareContact for *condition*.
+
+        A compare's fields hold ``op``. Raise ``_RenderError`` for a leaf that the export refuses.
+        """
+        if isinstance(condition, (BitCondition, NormallyClosedCondition)):
+            kind = "no" if isinstance(condition, BitCondition) else "nc"
+            value = condition.tag
+            if not isinstance(value, ImmediateRef):
+                operand = self._render_operand(value, path=f"{path}.tag", source=condition)
+                return {"operand": operand, "kind": kind}
+            tag = self._require_tag(
+                value.value,
+                path=f"{path}.tag",
+                source=condition,
+                message="Immediate contact requires a Tag operand.",
+            )
+            operand = self._resolve_tag(tag, path=f"{path}.tag.value", source=condition)
+            return {"operand": operand, "kind": kind, "immediate": True}
+        if isinstance(condition, (RisingEdgeCondition, FallingEdgeCondition)):
             tag = self._require_non_immediate_tag(
                 condition.tag,
                 path=f"{path}.tag",
@@ -341,27 +382,13 @@ class _TranslatorMixin:
                     immediate_edge_text(), CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED
                 ),
             )
-            return self._fn(
-                "rise",
-                self._resolve_tag(tag, path=f"{path}.tag", source=condition),
-            )
-        if isinstance(condition, FallingEdgeCondition):
-            tag = self._require_non_immediate_tag(
-                condition.tag,
-                path=f"{path}.tag",
-                source=condition,
-                message=self._with_advice(
-                    immediate_edge_text(), CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED
-                ),
-            )
-            return self._fn(
-                "fall",
-                self._resolve_tag(tag, path=f"{path}.tag", source=condition),
-            )
+            kind = "rise" if isinstance(condition, RisingEdgeCondition) else "fall"
+            operand = self._resolve_tag(tag, path=f"{path}.tag", source=condition)
+            return {"operand": operand, "kind": kind}
         if isinstance(condition, IntTruthyCondition):
             left = self._resolve_tag(condition.tag, path=f"{path}.tag", source=condition)
             zero = "0h" if self._is_hex_bank_operand(left) else "0"
-            return f"{left}!={zero}"
+            return {"op": "!=", "left": left, "right": zero}
 
         if isinstance(condition, ExprCompare):
             left = self._render_expression(condition.left, path=f"{path}.left", source=condition)
@@ -382,7 +409,7 @@ class _TranslatorMixin:
                     ),
                     source=condition,
                 )
-            return f"{left}{condition.symbol}{right}"
+            return {"op": condition.symbol, "left": left, "right": right}
 
         compare_op = _COMPARE_OPS.get(type(condition))
         if compare_op is not None:
@@ -404,7 +431,7 @@ class _TranslatorMixin:
                         path=f"{path}.right",
                         source=condition,
                     )
-                return f"{left}{compare_op}{right}"
+                return {"op": compare_op, "left": left, "right": right}
 
             if isinstance(
                 condition,
@@ -430,7 +457,7 @@ class _TranslatorMixin:
                         path=f"{path}.right",
                         source=condition,
                     )
-                return f"{left}{compare_op}{right}"
+                return {"op": compare_op, "left": left, "right": right}
 
         self._raise_issue(
             path=path,
@@ -456,18 +483,15 @@ class _TranslatorMixin:
         *,
         path: str,
         source: Any,
-        allow_immediate: bool = False,
     ) -> str:
         if isinstance(value, ImmediateRef):
-            if not allow_immediate:
-                self._raise_issue(
-                    path=path,
-                    message=self._with_advice(
-                        immediate_misplaced_text(), CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED
-                    ),
-                    source=source,
-                )
-            return self._render_immediate_contact(value, path=path, source=source)
+            self._raise_issue(
+                path=path,
+                message=self._with_advice(
+                    immediate_misplaced_text(), CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED
+                ),
+                source=source,
+            )
         if isinstance(value, Tag):
             return self._resolve_tag(value, path=path, source=source)
         if isinstance(value, BlockRange):
@@ -610,27 +634,8 @@ class _TranslatorMixin:
             )
         return text_constant_token(value)
 
-    def _render_contact_token(self, value: Any, *, path: str, source: Any) -> str:
-        return self._render_operand(
-            value,
-            path=path,
-            source=source,
-            allow_immediate=True,
-        )
-
-    def _render_immediate_contact(
-        self, immediate_ref: ImmediateRef, *, path: str, source: Any
-    ) -> str:
-        tag = self._require_tag(
-            immediate_ref.value,
-            path=path,
-            source=source,
-            message="Immediate contact requires a Tag operand.",
-        )
-        return self._fn("immediate", self._resolve_tag(tag, path=f"{path}.value", source=source))
-
     def _render_immediate_coil(self, target: Coil, *, path: str, source: Any) -> str:
-        """Return a coil's ``immediate()`` target, and refuse one that is not in Y."""
+        """Return the address or range inside a coil's ``immediate()``, and refuse one not in Y."""
         match target:
             case TagArg(tag=tag):
                 address = self._resolve_tag(tag, path=f"{path}.value", source=source)
@@ -641,7 +646,7 @@ class _TranslatorMixin:
                         message=immediate_coil_not_y_text(address),
                         source=source,
                     )
-                return self._fn("immediate", address)
+                return address
             case RangeArg(span=span):
                 addresses = [
                     self._resolve_tag(tag, path=f"{path}.value[{idx}]", source=source)
@@ -662,8 +667,7 @@ class _TranslatorMixin:
                             source=source,
                         )
                 # CLICK has no list form, so a range with a gap is refused even under allow=.
-                compact = self._render_block_run(span, path=path, instruction=source)
-                return self._fn("immediate", compact)
+                return self._render_block_run(span, path=path, instruction=source)
             case _:
                 assert_never(target)
 
@@ -880,7 +884,9 @@ class _TranslatorMixin:
                 ),
             )
         if isinstance(value, Condition):
-            return self._condition_leaf_token(value, path=path)
+            from pyrung.click.validation.families.contacts import pyrung_text
+
+            return pyrung_text(self._condition_leaf_fields(value, path=path))
         self._raise_issue(
             path=path,
             message=f"Expected condition, got {type(value).__name__}.",

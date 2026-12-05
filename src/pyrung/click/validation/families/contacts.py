@@ -17,7 +17,16 @@ from pyrung.core.tag import TagType
 from pyrung.core.validation.render import Call, operand_name
 
 from ..conditions import COMPARES, CONTACTS, INDIRECT_COMPARES, leaf_call
-from ..fields import Family, Operand, Place, Unbuildable, default_place, memory_types, refusals_of
+from ..fields import (
+    Built,
+    Family,
+    Operand,
+    Place,
+    Unbuildable,
+    build_cell,
+    default_place,
+    memory_types,
+)
 from ..resolve import _ResolutionCache
 
 # Each field of laddercodec's classes, and the argument of the leaf's call that holds it.
@@ -76,19 +85,44 @@ def _advice(code: str, field: str, leaf: Any, resolver: _ResolutionCache) -> str
     return _ADVICE.get(code)
 
 
+def contact_cell(leaf: Any, exporter: Any, *, path: str) -> Built:
+    """Build laddercodec's Contact or CompareContact for *leaf*, from the export's operands.
+
+    Raise ``_RenderError`` for a leaf that the export refuses.
+    """
+    values = exporter._condition_leaf_fields(leaf, path=path)
+    cls = CompareContact if "op" in values else Contact
+    return build_cell(lambda **allow: cls(**values, **allow), lambda: pyrung_text(values))
+
+
+def pyrung_text(values: dict[str, Any]) -> str:
+    """Return pyrung's own text for a contact or compare whose fields are *values*.
+
+    An immediate contact is ``immediate(X001)``. The export writes this text in a drum's box,
+    because laddercodec's drum has no immediate event.
+    """
+    if "op" in values:
+        return f"{values['left']}{values['op']}{values['right']}"
+    operand, kind = values["operand"], values["kind"]
+    if values.get("immediate"):
+        operand = f"immediate({operand})"
+    if kind in ("rise", "fall"):
+        return f"{kind}({operand})"
+    return f"~{operand}" if kind == "nc" else operand
+
+
 def _build(leaf: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the cell that the export writes for *leaf*."""
     from pyrung.click.ladder.types import _RenderError
 
     try:
-        token = exporter._condition_leaf_token(leaf, path="condition")
+        built = contact_cell(leaf, exporter, path="condition")
     except _RenderError as exc:
         # pyrung's own checks report a leaf that the export cannot write. An immediate
         # rise() or fall() gets CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED. A compare of two
         # texts that the CSV reads two ways gets invalid-text-constant.
         raise Unbuildable from exc
-    parse = Contact if isinstance(leaf, CONTACTS) else CompareContact
-    return refusals_of(lambda: parse.from_csv_token(token))
+    return built.checked_refusals()
 
 
 def _operands(leaf: Any) -> list[Operand]:
