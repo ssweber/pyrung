@@ -1,6 +1,7 @@
 """Export findings for forms CLICK v4's editor dialogs refuse (checked by hand, 2026-11-06).
 
-Each refused form is a finding, and export refuses it unless you allow it.  Each accepted
+Each refused form is a finding, and export refuses it unless you allow it.  A refused Math
+formula is the exception.  The export refuses it even when you allow the code.  Each accepted
 form next to it (checked the same day) gets no finding.
 """
 
@@ -61,6 +62,17 @@ def _export_refuses(
     with pytest.raises(LadderExportError, match=code):
         pyrung_to_ladder(prog, tag_map, allow=allowed)
     assert pyrung_to_ladder(prog, tag_map, allow=(code, *allowed)).main_rows
+
+
+def _export_refuses_even_when_allowed(body, code: str, allowed: tuple[str, ...] = ()) -> None:
+    """Check that export refuses *code*, and still refuses the cell when *code* is allowed.
+
+    laddercodec won't build the cell, so the export has nothing to write."""
+    prog, tag_map = _program(body), TagMap()
+    with pytest.raises(LadderExportError, match=code):
+        pyrung_to_ladder(prog, tag_map, allow=allowed)
+    with pytest.raises(LadderExportError, match="Could not write math"):
+        pyrung_to_ladder(prog, tag_map, allow=(code, *allowed))
 
 
 # --- A constant into bit memory -----------------------------------------------------
@@ -137,7 +149,7 @@ def test_a_bit_in_a_math_formula_is_refused(build, bank):
         assert "select(1, 1).sum()" in finding.suggestion
         assert "0 in pyrung" in finding.suggestion
         allowed = ()
-    _export_refuses(body, Code.MATH_OPERAND_BANK, allowed=allowed)
+    _export_refuses_even_when_allowed(body, Code.MATH_OPERAND_BANK, allowed=allowed)
 
 
 def test_each_bit_is_named_once():

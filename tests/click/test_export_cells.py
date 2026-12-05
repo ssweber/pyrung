@@ -1,4 +1,4 @@
-"""Write each contact, coil, timer, counter and Copy-family cell from its laddercodec object.
+"""Write each contact, coil, timer, counter, Copy-family and Math cell from its laddercodec object.
 
 When laddercodec cannot build the object, only an export that skips validation writes
 pyrung's own text for the cell. A checked export refuses the cell.
@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from laddercodec import BlockCopy, Coil, Contact, Copy, Fill, Pack, Unpack
+from laddercodec import BlockCopy, Coil, Contact, Copy, Fill, Math, Pack, Unpack
 
 from pyrung.click import (
     ClickBlocks,
@@ -35,6 +35,7 @@ from pyrung.click.validation.families.copy import (
     unpack_cell,
 )
 from pyrung.click.validation.families.counters import counter_cell
+from pyrung.click.validation.families.math import math_cell
 from pyrung.click.validation.families.timers import timer_cell
 from pyrung.click.validation.fields import build_cell
 from pyrung.core import Block, Counter, TagType, Timer, to_binary, to_text, to_value
@@ -57,7 +58,7 @@ from pyrung.core.program import (
     unpack_to_bits,
 )
 
-x, y, c, t, ct, _sc, ds, dd, _dh, df, _xd, _yd, _xu, _yu, td, ctd, _sd, txt = ClickBlocks()
+x, y, c, t, ct, _sc, ds, dd, dh, df, _xd, _yd, _xu, _yu, td, ctd, _sd, txt = ClickBlocks()
 
 # The tag maps below leave these blocks out, so their tags have a name and no address.
 VALVES = Block("Valves", TagType.BOOL, 1, 4)
@@ -444,3 +445,67 @@ def test_a_copy_family_operand_that_is_not_a_range_is_refused_with_why():
         "Could not write blockcopy([TXT1,TXT3],DS1..DS3,convert=to_value,oneshot=1): "
         "[TXT1,TXT3] is not a range of CLICK addresses, such as DS1..DS5."
     )
+
+
+def _math_family() -> Program:
+    with Program() as logic:
+        with rung(x[1]):
+            math(ds[1] + ds[2] * 3, ds[3])
+        with rung(x[1]):
+            math(-dh[1] % dh[2] % dh[3], dh[4], oneshot=True)
+        with rung(x[1]):
+            math(df[1] * 3e38, df[2])
+        with rung(x[1]):
+            math(ds.select(1, 3).sum(), dd[1], oneshot=True)
+    return logic
+
+
+# The text that the export writes for each rung of _math_family().
+_MATH_TEXT = [
+    "math(DS1 + ( DS2 * 3 ),DS3,mode=decimal)",
+    "math(- DH1 MOD DH2 MOD DH3,DH4,mode=hex,oneshot=1)",
+    "math(DF1 * 3E+38,DF2,mode=decimal)",
+    "math(SUM ( DS1 : DS3 ),DD1,mode=decimal,oneshot=1)",
+]
+
+
+def test_math_cells_are_laddercodec_text():
+    boxes = _boxes(pyrung_to_ladder(_math_family(), TagMap()))
+    assert boxes == [*_MATH_TEXT, "end()"]
+
+
+def _math_cells():
+    instructions = [r._instructions[0] for r in _math_family().rungs]
+    formulas = [
+        "DS1 + ( DS2 * 3 )",
+        "- DH1 MOD DH2 MOD DH3",
+        "DF1 * 3.0E+38",
+        "SUM ( DS1 : DS3 )",
+    ]
+    dests = ["DS3", "DH4", "DF2", "DD1"]
+    return [
+        math_cell(instruction, formula=formula, dest=dest)
+        for instruction, formula, dest in zip(instructions, formulas, dests, strict=True)
+    ]
+
+
+def test_math_cells_build_laddercodec_objects():
+    assert [type(built.cell) for built in _math_cells()] == [Math] * 4
+
+
+def test_math_rough_text_is_pyrung_text():
+    # An export with validate=False writes this text when laddercodec builds no object.
+    # It matches laddercodec's text, except that laddercodec writes a real as CLICK saves it.
+    rough = [built.rough() for built in _math_cells()]
+    assert rough == [text.replace("3E+38", "3.0E+38") for text in _MATH_TEXT]
+
+
+def test_a_refused_math_formula_is_refused_with_laddercodecs_reason():
+    (instruction,) = _math_family().rungs[0]._instructions
+    built = math_cell(instruction, formula="DS1 + X1", dest="DS3")
+    assert built.cell is None
+    with pytest.raises(_RenderError) as caught:
+        _exporter()._cell_text(built, path="instruction", source=None)
+    message = str(caught.value.issue["message"])
+    assert message.startswith("Could not write math(DS1 + X1,DS3,mode=decimal): ")
+    assert "X001 is refused" in message

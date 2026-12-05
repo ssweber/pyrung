@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 
 from pyrung.click.capabilities import single_register_fill_dest
 from pyrung.click.validation.families import copy as copy_family
+from pyrung.click.validation.families import math as math_family
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     RangeFault,
@@ -597,22 +598,14 @@ class _InstructionMixin:
         if instruction_type in copy_family.FAMILY.classes:
             return self._copy_family_token(instruction, instruction_type, path=path)
         if instruction_type == "CalcInstruction":
-            mode = instruction.mode
-            # Hex-mode Math reads every constant as hex (shift counts too).
-            with self._hex_constants("math" if str(mode) == "hex" else None):
-                formula = self._render_formula(
-                    instruction.source_expression,
-                    hex_mode=str(mode) == "hex",
-                    path=f"{path}.expression",
-                    source=instruction,
-                )
-            return self._fn(
-                "math",
-                formula,
-                self._render_operand(instruction.dest.tag, path=f"{path}.dest", source=instruction),
-                mode=str(mode),
-                **oneshot_kw,
+            built = math_family.math_cell(
+                instruction,
+                formula=math_family.render_formula(self, instruction, path=f"{path}.expression"),
+                dest=self._render_operand(
+                    instruction.dest.tag, path=f"{path}.dest", source=instruction
+                ),
             )
+            return self._cell_text(built, path=path, source=instruction)
         if instruction_type == "SearchInstruction":
             kw: dict[str, str] = {}
             if instruction.continuous:

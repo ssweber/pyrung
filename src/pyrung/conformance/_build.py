@@ -39,6 +39,7 @@ from pyrung.core import Int, Program, call, copy, rung, subroutine, system
 
 if TYPE_CHECKING:
     from pyrung.click import TagMap
+    from pyrung.click.ladder import LadderBundle
     from pyrung.core.structure import _NamedArrayRuntime
     from pyrung.core.tag import Tag
 
@@ -47,16 +48,28 @@ if TYPE_CHECKING:
 #: 4: main keeps the longest scan in ``DS2`` (``LONGEST_SCAN_REGISTER``).
 LAYOUT_VERSION = 4
 
-#: The findings that the export lets through. The suite pastes RAND with DF and equal
-#: bounds, and hex Math constants past 16 bits, and measures what CLICK does with them.
-#: ``past_write`` and ``past_clean`` run a pointer past DD1000 on purpose, so the export
-#: lets through its warning for that too.
+#: The findings that the export lets through. The suite pastes RAND with DF bounds and
+#: with equal bounds, and measures what CLICK does with them. ``past_write`` and
+#: ``past_clean`` run a pointer past DD1000 on purpose, so the export lets through its
+#: warning for that too.
 PASTE_PROBE_FINDINGS = (
     "random-bound-type",
     "random-equal-bounds",
-    "math-constant-out-of-range",
     "CLK_PTR_PAST_BANK",
 )
+
+#: The codes of the RAND formulas that the suite pastes. laddercodec won't build them, so
+#: the build writes them in pyrung's own text. A user's export refuses them.
+_PASTED_RAND_CODES = ("random-bound-type", "random-equal-bounds")
+
+
+def _export(program: Program, tag_map: TagMap) -> LadderBundle:
+    """Export *program* with the paste probes that the suite writes on purpose."""
+    from pyrung.click.ladder import pyrung_to_ladder
+    from pyrung.click.ladder.translator import _write_refused_cells
+
+    with _write_refused_cells(_PASTED_RAND_CODES):
+        return pyrung_to_ladder(program, tag_map, allow=PASTE_PROBE_FINDINGS)
 
 
 @dataclass(frozen=True)
@@ -141,14 +154,12 @@ class ConformanceProgram:
 
         Load the project once. Afterwards, replace one group's subroutine at a time.
         """
-        from pyrung.click.ladder import pyrung_to_ladder
-
         out = Path(directory)
         out.mkdir(parents=True, exist_ok=True)
         # A subroutine left by an earlier export into *out* would be pasted too.
         for stale in (out / "subroutines").glob("*.csv"):
             stale.unlink()
-        bundle = pyrung_to_ladder(self.program, self.tag_map, allow=PASTE_PROBE_FINDINGS)
+        bundle = _export(self.program, self.tag_map)
         if drawn:
             bundle = _draw_formulas(_draw_tees(bundle, self.groups), self.groups)
         bundle.write(out)
@@ -236,7 +247,6 @@ def build_program(
             - *only* is given without *main*
     """
     from pyrung.click import ClickBlocks, TagMap
-    from pyrung.click.ladder import pyrung_to_ladder
 
     group_list = [groups] if isinstance(groups, Group) else list(groups)
     picks = dict(only or {})
@@ -315,7 +325,7 @@ def build_program(
         # any wire traffic. Mark such a case ``in_process_only``.
         drawn = [_Drawn(g, every)]
         bundle = _draw_formulas(
-            _draw_tees(pyrung_to_ladder(body, tag_map, allow=PASTE_PROBE_FINDINGS), drawn),
+            _draw_tees(_export(body, tag_map), drawn),
             drawn,
         )
         if g.in_main:
