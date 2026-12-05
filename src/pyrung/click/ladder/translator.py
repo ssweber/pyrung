@@ -26,7 +26,6 @@ from pyrung.click.codegen.formula import (
 )
 from pyrung.click.tag_map._map import unmapped_tag_text
 from pyrung.click.validation.findings import (
-    CLK_BANK_UNRESOLVED,
     CLK_COPY_WIDE_CONSTANT,
     CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
     CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
@@ -111,11 +110,6 @@ if TYPE_CHECKING:
 # Pre-built Click bank names that can be used directly as hardware prefixes
 # in indirect addressing without an explicit TagMap block entry.
 _CLICK_BANK_NAMES: frozenset[str] = frozenset(BANKS)
-
-#: A second allow= name for a laddercodec refusal that validation reports under a pyrung code.
-#: Validation reports an operand with no address as CLK_BANK_UNRESOLVED, and never asks
-#: laddercodec about it.
-_ALLOW_NAMES: dict[str, str] = {Code.NOT_AN_ADDRESS.value: CLK_BANK_UNRESOLVED}
 
 #: CLICK's ASCII-code constant for the TXT blank (NUL).  ``""`` writes no TXT.
 BLANK_TEXT_CONSTANT = "$00"
@@ -214,8 +208,6 @@ class _TranslatorMixin:
     _hex_constant_mode: Literal["word", "copy", "math", "exact"] | None = None
     # True while an export runs without validation (see _cell_text).
     _rough: bool = False
-    # The codes that the caller of the export passed in allow=.
-    _allow: frozenset[str] = frozenset()
 
     @contextmanager
     def _hex_constants(
@@ -340,20 +332,22 @@ class _TranslatorMixin:
     def _cell_text(self, built: Built, *, path: str, source: Any) -> str:
         """Return the CSV text of the cell that laddercodec built.
 
-        If laddercodec built no object, write pyrung's own text in two cases. The first is
-        an export that skips the checks, whose rows validation reads. The second is an
-        export whose caller allowed every refusal. An unmapped tag's name is one such cell.
+        If laddercodec built no object, only an export that skips the checks writes
+        pyrung's own text, because validation reads its rows. A checked export refuses the
+        cell even under allow=, so it never writes a cell that CLICK cannot paste.
         """
         if built.cell is not None:
             return built.cell.to_csv()
-        allowed = all(
-            {str(r.code), _ALLOW_NAMES.get(str(r.code))} & self._allow for r in built.refusals
-        )
-        if self._rough or (built.refusals and allowed):
+        if self._rough:
             return built.rough()
-        self._raise_issue(
-            path=path, message=f"Could not write {built.rough()}: {built.error}", source=source
-        )
+        text = built.rough()
+        message = f"Could not write {text}: {built.error}"
+        if any(str(r.code) == Code.NOT_AN_ADDRESS.value for r in built.refusals):
+            message = (
+                f"Could not write {text}, because it has no CLICK address. "
+                "Map the tag to a CLICK address in the TagMap."
+            )
+        self._raise_issue(path=path, message=message, source=source)
 
     def _condition_leaf_token(self, condition: Condition, *, path: str) -> str:
         from pyrung.click.validation.families.contacts import contact_cell

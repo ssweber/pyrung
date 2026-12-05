@@ -19,6 +19,8 @@
   If a test counted on the extra scan, add one more scan.
 - `dt=0` or a negative `dt` now raises `ValueError` (0.22.0 accepted it, and `run_for` never returned).
   Pass the scan time in seconds, such as `dt=0.010`.
+- An export with `CLK_BANK_UNRESOLVED` allowed now refuses a contact on an unmapped tag (0.22.0 wrote the tag's name, which a CLICK can't paste).
+  Map the tag to a CLICK address in the TagMap.
 
 ### Fixes
 
