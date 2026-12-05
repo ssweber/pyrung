@@ -18,6 +18,7 @@ from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import (
     CLK_BANK_UNRESOLVED,
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
+    CLK_EXPR_ONLY_IN_MATH,
     CLK_PTR_CONTEXT_ONLY_COPY,
     validate_click_program,
 )
@@ -94,6 +95,17 @@ def test_a_fill_of_one_register_must_pass_as_a_fill(write, codes):
     # not, so pyrung refuses the fill() as a Fill. A Fill refuses a bit as its value and as
     # its destination, and each refusal has its own finding.
     assert [f.code for f in _errors(write)] == codes
+
+
+@pytest.mark.parametrize(
+    "write",
+    [lambda: fill(ds[1] + 1, ds.select(7, 7)), lambda: fill(df[1] * 2.0, df.select(7, 7))],
+    ids=["DS", "DF"],
+)
+def test_a_fill_of_one_register_with_an_expression_reports_only_the_expression(write):
+    # The Copy that the export would write has no source address, so laddercodec has no
+    # input. A not-an-address finding on the expression text would be a second, wrong one.
+    assert [f.code for f in _errors(write)] == [CLK_EXPR_ONLY_IN_MATH]
 
 
 def test_a_fill_of_a_bit_suggests_a_copy_and_a_fill_of_a_constant_suggests_latch():

@@ -6,18 +6,21 @@ laddercodec's Copy, BlockCopy, Fill, Pack and Unpack check them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from laddercodec import BlockCopy, Copy, Fill, Pack, Unpack
+from laddercodec import BlockCopy, Copy, CsvWriteError, Fill, Pack, Unpack
 from pyclickplc.addresses import format_address_display, parse_address
 
 from pyrung.click.capabilities import single_register_fill_dest
-from pyrung.core.instruction.operands import ConstArg
+from pyrung.core.instruction.operands import ConstArg, ExprArg
 from pyrung.core.tag import TagType
 
 from ..fields import (
+    Built,
     Family,
     Unbuildable,
+    build_cell,
     memory_types,
     refusals_of,
     render_arg,
@@ -176,6 +179,167 @@ def _copy_kwargs(instruction: Any, source: Any) -> dict[str, Any]:
     return kwargs
 
 
+def _call_text(name: str, args: list[str], keywords: dict[str, str]) -> str:
+    """Return pyrung's own text of a call, such as ``copy(DS1,DS2,oneshot=1)``."""
+    parts = [*args, *(f"{key}={value}" for key, value in keywords.items())]
+    return f"{name}({','.join(parts)})"
+
+
+def _converter_text(kwargs: dict[str, Any]) -> str:
+    """Return pyrung's own text of the converter that :func:`_copy_kwargs` describes."""
+    convert = kwargs["convert"]
+    code = kwargs.get("termination_code")
+    if convert == "to_text":
+        if kwargs["suppress_zero"] is None:
+            option = f"exponential={int(kwargs['exponential'])}"
+        else:
+            option = f"suppress_zero={int(kwargs['suppress_zero'])}"
+        return f"to_text({option},termination_code={code or 'none'})"
+    if code is not None:
+        return f"{convert}(termination_code={code})"
+    return convert
+
+
+def _oneshot_keywords(instruction: Any) -> dict[str, str]:
+    return {"oneshot": "1"} if getattr(instruction, "oneshot", False) else {}
+
+
+class _NotARange(CsvWriteError):
+    """The error of an operand that is not a range of CLICK addresses.
+
+    Only :func:`_not_a_range` makes one. Validation can then tell it apart from any
+    CsvWriteError that laddercodec raises.
+    """
+
+
+def _not_a_range(text: str, rough: Callable[[], str]) -> Built:
+    """Return a cell with no object, for an operand *text* that is not a range of addresses."""
+    error = _NotARange(f"{text} is not a range of CLICK addresses, such as DS1..DS5.")
+    return Built(None, [], error, rough)
+
+
+def copy_cell(instruction: Any, *, source: str, dest: str) -> Built:
+    """Build laddercodec's Copy for *instruction* from the operands that the export wrote.
+
+    The export writes a fill() of one register as a Copy too. That Copy converts nothing.
+    """
+    oneshot = bool(getattr(instruction, "oneshot", False))
+    kwargs: dict[str, Any] = {}
+    if type(instruction).__name__ == "CopyInstruction":
+        kwargs = _copy_kwargs(instruction, instruction.source)
+
+    def rough() -> str:
+        keywords = {"convert": _converter_text(kwargs)} if kwargs else {}
+        return _call_text("copy", [source, dest], keywords | _oneshot_keywords(instruction))
+
+    return build_cell(
+        lambda **allow: Copy(source=source, dest=dest, oneshot=oneshot, **kwargs, **allow), rough
+    )
+
+
+def block_copy_cell(instruction: Any, *, source: str, dest: str) -> Built:
+    """Build laddercodec's BlockCopy for *instruction* from the ranges that the export wrote."""
+    oneshot = bool(instruction.oneshot)
+    convert = None if instruction.convert is None else f"to_{instruction.convert.mode}"
+
+    def rough() -> str:
+        keywords = {"convert": convert} if convert else {}
+        return _call_text("blockcopy", [source, dest], keywords | _oneshot_keywords(instruction))
+
+    try:
+        source_start, source_end = split_range(source)
+    except Unbuildable:
+        return _not_a_range(source, rough)
+    try:
+        dest_start, dest_end = _dest_range(dest, source_start, source_end)
+    except Unbuildable:
+        return _not_a_range(dest, rough)
+    return build_cell(
+        lambda **allow: BlockCopy(
+            source_start=source_start,
+            source_end=source_end,
+            dest_start=dest_start,
+            dest_end=dest_end,
+            convert=convert,  # ty: ignore[invalid-argument-type]
+            oneshot=oneshot,
+            **allow,
+        ),
+        rough,
+    )
+
+
+def fill_cell(instruction: Any, *, value: str, dest: str) -> Built:
+    """Build laddercodec's Fill for *instruction* from the operands that the export wrote."""
+    oneshot = bool(instruction.oneshot)
+
+    def rough() -> str:
+        return _call_text("fill", [value, dest], _oneshot_keywords(instruction))
+
+    try:
+        dest_start, dest_end = split_range(dest)
+    except Unbuildable:
+        return _not_a_range(dest, rough)
+    return build_cell(
+        lambda **allow: Fill(
+            value=value, dest_start=dest_start, dest_end=dest_end, oneshot=oneshot, **allow
+        ),
+        rough,
+    )
+
+
+def pack_cell(instruction: Any, *, source: str, dest: str) -> Built:
+    """Build laddercodec's Pack for *instruction* from the operands that the export wrote."""
+    kind = _PACK_KINDS[type(instruction).__name__]
+    allow_whitespace = bool(getattr(instruction, "allow_whitespace", False))
+    oneshot = bool(instruction.oneshot)
+
+    def rough() -> str:
+        keywords = {"allow_whitespace": "1"} if allow_whitespace else {}
+        return _call_text(kind, [source, dest], keywords | _oneshot_keywords(instruction))
+
+    try:
+        start, end = split_range(source)
+    except Unbuildable:
+        return _not_a_range(source, rough)
+    return build_cell(
+        lambda **allow: Pack(
+            source_start=start,
+            source_end=end,
+            dest=dest,
+            kind=kind,  # ty: ignore[invalid-argument-type]
+            allow_whitespace=allow_whitespace,
+            oneshot=oneshot,
+            **allow,
+        ),
+        rough,
+    )
+
+
+def unpack_cell(instruction: Any, *, source: str, dest: str) -> Built:
+    """Build laddercodec's Unpack for *instruction* from the operands that the export wrote."""
+    kind = _UNPACK_KINDS[type(instruction).__name__]
+    oneshot = bool(instruction.oneshot)
+
+    def rough() -> str:
+        return _call_text(kind, [source, dest], _oneshot_keywords(instruction))
+
+    try:
+        start, end = split_range(dest)
+    except Unbuildable:
+        return _not_a_range(dest, rough)
+    return build_cell(
+        lambda **allow: Unpack(
+            source=source,
+            dest_start=start,
+            dest_end=end,
+            kind=kind,  # ty: ignore[invalid-argument-type]
+            oneshot=oneshot,
+            **allow,
+        ),
+        rough,
+    )
+
+
 def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of a Fill of one register.
 
@@ -185,16 +349,19 @@ def _single_register_fill_refusals(instruction: Any, tag: Any, exporter: Any) ->
     """
     from pyrung.click.ladder.types import _RenderError
 
+    if isinstance(instruction.value, ExprArg):
+        # CLK_EXPR_ONLY_IN_MATH reports an expression outside math().
+        raise Unbuildable
     oneshot = bool(getattr(instruction, "oneshot", False))
     hex_dest = exporter._is_hex_bank_operand
     dest = render_operand(exporter, tag, "dest", instruction).partition("..")[0]
     copy_refusals: list[Any] | None
     try:
         # The export refuses some of these Fills as a Copy, and says why.
-        exporter._single_register_fill_token(instruction, tag, path="instruction", oneshot_kw={})
-        with exporter._hex_constants("copy" if hex_dest(dest) else None):
-            value = render_arg(exporter, instruction.value, "value", instruction)
-        copy_refusals = refusals_of(lambda: Copy(source=value, dest=dest, oneshot=oneshot))
+        source, copy_dest = exporter._single_register_fill_operands(
+            instruction, tag, path="instruction"
+        )
+        copy_refusals = copy_cell(instruction, source=source, dest=copy_dest).checked_refusals()
     except (_RenderError, Unbuildable):
         copy_refusals = None
     if copy_refusals:
@@ -223,27 +390,25 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     from pyrung.click.ladder.instructions import _hex_text_constant
 
     kind = type(instruction).__name__
-    oneshot = bool(getattr(instruction, "oneshot", False))
     hex_dest = exporter._is_hex_bank_operand
 
     def render(value: Any, attribute: str) -> str:
         return render_arg(exporter, value, attribute, instruction)
 
+    built: Built
     if kind == "FillInstruction":
         tag = single_register_fill_dest(instruction.dest)
         if tag is not None:
             return _single_register_fill_refusals(instruction, tag, exporter)
-        dest_start, dest_end = split_range(render(instruction.dest, "dest"))
+        dest = render(instruction.dest, "dest")
         hex_fill = _hex_text_constant(instruction)
         if hex_fill is not None:
             value = hex_fill
         else:
-            with exporter._hex_constants("word" if hex_dest(dest_start) else None):
+            with exporter._hex_constants("word" if hex_dest(dest.partition("..")[0]) else None):
                 value = render(instruction.value, "value")
-        return refusals_of(
-            lambda: Fill(value=value, dest_start=dest_start, dest_end=dest_end, oneshot=oneshot)
-        )
-    if kind == "CopyInstruction":
+        built = fill_cell(instruction, value=value, dest=dest)
+    elif kind == "CopyInstruction":
         # The export writes a text Copy's destination as the range that the text fills.
         # laddercodec's Copy takes the first address of it.
         dest = render(instruction.dest, "dest").partition("..")[0]
@@ -253,54 +418,35 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
         else:
             with exporter._hex_constants("copy" if hex_dest(dest) else None):
                 source = render(instruction.source, "source")
-        kwargs = _copy_kwargs(instruction, instruction.source)
-        return refusals_of(lambda: Copy(source=source, dest=dest, oneshot=oneshot, **kwargs))
-    if kind == "BlockCopyInstruction":
-        source_start, source_end = split_range(render(instruction.source, "source"))
-        dest_start, dest_end = _dest_range(
-            render(instruction.dest, "dest"), source_start, source_end
+        built = copy_cell(instruction, source=source, dest=dest)
+    elif kind == "BlockCopyInstruction":
+        built = block_copy_cell(
+            instruction,
+            source=render(instruction.source, "source"),
+            dest=render(instruction.dest, "dest"),
         )
-        convert = None if instruction.convert is None else f"to_{instruction.convert.mode}"
-        return refusals_of(
-            lambda: BlockCopy(
-                source_start=source_start,
-                source_end=source_end,
-                dest_start=dest_start,
-                dest_end=dest_end,
-                convert=convert,  # ty: ignore[invalid-argument-type]
-                oneshot=oneshot,
-            )
-        )
-    if kind in _PACK_KINDS:
+    elif kind in _PACK_KINDS:
         # A pack call takes its source first.
         source_attribute = next(iter(_CLASSES[kind]))
-        start, end = split_range(render(getattr(instruction, source_attribute), source_attribute))
-        dest = render(instruction.dest, "dest")
-        return refusals_of(
-            lambda: Pack(
-                source_start=start,
-                source_end=end,
-                dest=dest,
-                kind=_PACK_KINDS[kind],  # ty: ignore[invalid-argument-type]
-                allow_whitespace=bool(getattr(instruction, "allow_whitespace", False)),
-                oneshot=oneshot,
-            )
+        built = pack_cell(
+            instruction,
+            source=render(getattr(instruction, source_attribute), source_attribute),
+            dest=render(instruction.dest, "dest"),
         )
-    if kind in _UNPACK_KINDS:
+    elif kind in _UNPACK_KINDS:
         # An unpack call takes its destination second.
         _source, dest_attribute = _CLASSES[kind]
-        start, end = split_range(render(getattr(instruction, dest_attribute), dest_attribute))
-        source = render(instruction.source, "source")
-        return refusals_of(
-            lambda: Unpack(
-                source=source,
-                dest_start=start,
-                dest_end=end,
-                kind=_UNPACK_KINDS[kind],  # ty: ignore[invalid-argument-type]
-                oneshot=oneshot,
-            )
+        built = unpack_cell(
+            instruction,
+            source=render(instruction.source, "source"),
+            dest=render(getattr(instruction, dest_attribute), dest_attribute),
         )
-    raise Unbuildable
+    else:
+        raise Unbuildable
+    if isinstance(built.error, _NotARange):
+        # An operand that is not a range of addresses has a finding of its own.
+        raise Unbuildable
+    return built.checked_refusals()
 
 
 def _export_ignores_allow(code: str, instruction: Any) -> bool:

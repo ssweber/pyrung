@@ -667,37 +667,6 @@ class _TranslatorMixin:
             case _:
                 assert_never(target)
 
-    def _render_converter(
-        self, converter: CopyConverter, instruction: Any, source_text: str, *, path: str
-    ) -> str:
-        if converter.mode == "text":
-            # CLICK offers Exponential Numbering for a Real source and Suppress Zero for
-            # an integer one, so only that one flag is written.
-            if _operand_type(instruction.source) is TagType.REAL:
-                flag = {"exponential": _bool_bit(bool(converter.exponential))}
-            elif converter.exponential:
-                self._raise_issue(
-                    path=path,
-                    message=(
-                        "option-not-offered: to_text(exponential=True) needs a Real source, such as a DF or a "
-                        f"Real constant. The source here is {source_text}. Remove "
-                        "exponential=True, or use suppress_zero for an integer source."
-                    ),
-                    source=instruction,
-                )
-            else:
-                flag = {"suppress_zero": _bool_bit(bool(converter.suppress_zero))}
-            return self._fn(
-                "to_text",
-                **flag,
-                termination_code="none"
-                if converter.termination_code is None
-                else f"${converter.termination_code:02X}",
-            )
-        if converter.mode == "binary" and converter.termination_code is not None:
-            return self._fn("to_binary", termination_code=f"${converter.termination_code:02X}")
-        return f"to_{converter.mode}"
-
     def _render_zero_minus(self, negation: UnaryExpr, *, path: str, source: Any) -> str:
         """Return ``-DS2`` inside a formula as ``( 0 - DS2 )``.
 
