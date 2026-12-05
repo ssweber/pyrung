@@ -6,6 +6,8 @@ import warnings
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from laddercodec import CSV_HEADER
+
 from pyrung.click._topology import Leaf, Parallel, Series, SPNode, make_compound, trees_equal
 from pyrung.click.codegen.analyzer import _analyze_rungs
 from pyrung.click.codegen.constants import _PIN_RE
@@ -29,7 +31,6 @@ from pyrung.core.rung import Rung
 from pyrung.core.validation._common import rung_path
 
 from ._loop_items import is_own_rung, loop_item_rung
-from .layout import _HEADER
 from .types import Issue, LadderExportError
 
 if TYPE_CHECKING:
@@ -230,7 +231,7 @@ class _RoundTripValidationMixin:
         subroutine_name: str | None,
     ) -> None:
         """Fail loudly when emitted CSV rows lose rung semantics."""
-        rows = [tuple(_HEADER), *rendered_rows]
+        rows = [CSV_HEADER, *rendered_rows]
         in_subroutine = subroutine_name is not None
         # The export checks its own rows, so a raw() there is no news to the author.
         actual_rungs = _analyze_rungs(
