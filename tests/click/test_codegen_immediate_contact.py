@@ -1,6 +1,7 @@
 """Import an immediate contact in both spellings that laddercodec reads.
 
-laddercodec writes ``X001.immediate``. pyrung's own export writes ``immediate(X001)``.
+pyrung's export and laddercodec write ``X001.immediate``. A CSV from pyrung 0.22.0 or
+earlier holds ``immediate(X001)``.
 """
 
 from __future__ import annotations
@@ -248,7 +249,7 @@ def test_an_immediate_contact_on_each_box_round_trips(
     # laddercodec keeps each immediate contact.
     in_text = (tmp_path / "first" / "in" / "main.csv").read_text(encoding="utf-8")
     out_text = (read / "main.csv").read_text(encoding="utf-8")
-    assert out_text.count(".immediate") == len(re.findall(r"immediate\(X", in_text)) > 0
+    assert out_text.count(".immediate") == in_text.count(".immediate") > 0
 
     code = ladder_to_pyrung(read)
     ns = exec_with_source(code)

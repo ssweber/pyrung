@@ -13,6 +13,10 @@
 
 ## Unreleased
 
+### What's new
+
+- The export now writes an immediate contact as `X001.immediate`, as CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
+
 ### Behaviour changes
 
 - `run_for(5)` at `dt=0.1` now runs 50 scans (0.22.0 ran 51).

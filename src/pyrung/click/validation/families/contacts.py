@@ -17,7 +17,16 @@ from pyrung.core.tag import TagType
 from pyrung.core.validation.render import Call, operand_name
 
 from ..conditions import COMPARES, CONTACTS, INDIRECT_COMPARES, leaf_call
-from ..fields import Family, Operand, Place, Unbuildable, default_place, memory_types, refusals_of
+from ..fields import (
+    Built,
+    Family,
+    Operand,
+    Place,
+    Unbuildable,
+    build_cell,
+    default_place,
+    memory_types,
+)
 from ..resolve import _ResolutionCache
 
 # Each field of laddercodec's classes, and the argument of the leaf's call that holds it.
@@ -76,19 +85,39 @@ def _advice(code: str, field: str, leaf: Any, resolver: _ResolutionCache) -> str
     return _ADVICE.get(code)
 
 
+def contact_cell(leaf: Any, exporter: Any, *, path: str) -> Built:
+    """Build laddercodec's Contact or CompareContact for *leaf*, from the export's operands.
+
+    Raise ``_RenderError`` for a leaf that the export refuses.
+    """
+    values = exporter._condition_leaf_fields(leaf, path=path)
+    if "op" in values:
+        return build_cell(
+            lambda **allow: CompareContact(**values, **allow),
+            lambda: f"{values['left']}{values['op']}{values['right']}",
+        )
+
+    def rough() -> str:
+        operand, kind = values["operand"], values["kind"]
+        text = f"{kind}({operand})" if kind in ("rise", "fall") else operand
+        text = f"~{text}" if kind == "nc" else text
+        return f"{text}.immediate" if values.get("immediate") else text
+
+    return build_cell(lambda **allow: Contact(**values, **allow), rough)
+
+
 def _build(leaf: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the cell that the export writes for *leaf*."""
     from pyrung.click.ladder.types import _RenderError
 
     try:
-        token = exporter._condition_leaf_token(leaf, path="condition")
+        built = contact_cell(leaf, exporter, path="condition")
     except _RenderError as exc:
         # pyrung's own checks report a leaf that the export cannot write. An immediate
         # rise() or fall() gets CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED. A compare of two
         # texts that the CSV reads two ways gets invalid-text-constant.
         raise Unbuildable from exc
-    parse = Contact if isinstance(leaf, CONTACTS) else CompareContact
-    return refusals_of(lambda: parse.from_csv_token(token))
+    return built.checked_refusals()
 
 
 def _operands(leaf: Any) -> list[Operand]:

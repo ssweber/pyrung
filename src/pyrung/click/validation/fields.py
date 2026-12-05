@@ -345,6 +345,47 @@ def refusals_of(build: Callable[[], Any]) -> list[Any]:
     return []
 
 
+@dataclass(frozen=True)
+class Built:
+    """A laddercodec object for one cell of the export, and laddercodec's refusals of it."""
+
+    # The laddercodec object, or None if laddercodec cannot build any object from the values.
+    cell: Any | None
+    refusals: list[Any]
+    # The error that stopped the build when *cell* is None.
+    error: LaddercodecError | None
+    # Return pyrung's own text for the cell. Only an export without validation writes it,
+    # and only when *cell* is None.
+    rough: Callable[[], str]
+
+    def checked_refusals(self) -> list[Any]:
+        """Return the refusals, and raise :class:`Unreadable` for an error that is not one."""
+        if self.error is not None and not isinstance(self.error, FieldError):
+            raise Unreadable(self.error)
+        return self.refusals
+
+
+def build_cell(make: Callable[..., Any], rough: Callable[[], str]) -> Built:
+    """Build a laddercodec object with ``make()``, and return it with its refusals.
+
+    If laddercodec refuses the values, build the object again with ``make(allow=codes)``.
+    The export can then still write the cell when the caller allowed those codes.
+    """
+    try:
+        return Built(make(), [], None, rough)
+    except FieldError as exc:
+        refusals = list(exc.errors)
+        error: LaddercodecError = exc
+    except LaddercodecError as exc:
+        return Built(None, [], exc, rough)
+    try:
+        return Built(make(allow=sorted({str(r.code) for r in refusals})), refusals, None, rough)
+    except LaddercodecError:
+        # laddercodec raises some refusals even when they are allowed, such as a name that
+        # is not an address.
+        return Built(None, refusals, error, rough)
+
+
 def memory_types(operand: Any, resolver: _ResolutionCache) -> set[str]:
     """Return the CLICK banks that *operand* maps to."""
     slots = resolver.resolve_operand_slots(operand_object(operand)).slots

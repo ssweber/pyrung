@@ -13,7 +13,7 @@ from pyrung.core.instruction.operands import Coil as CoilTarget
 from pyrung.core.instruction.operands import RangeArg, TagArg
 from pyrung.core.validation.render import Call, declared_call
 
-from ..fields import Family, Unbuildable, memory_types, refusals_of, render_operand
+from ..fields import Built, Family, Unbuildable, build_cell, memory_types, render_operand
 from ..resolve import _ResolutionCache
 
 # The CLICK name of each coil that the family covers.
@@ -62,15 +62,37 @@ def immediate_call(instruction: Any) -> Call:
     return Call(text, arguments, call.items)
 
 
+def coil_cell(instruction: Any, target: str) -> Built:
+    """Build laddercodec's Coil for *instruction*, whose target the export wrote as *target*.
+
+    *target* is one address or a range such as ``C1..C8``, without ``immediate()``.
+    """
+    start, _sep, end = target.partition("..")
+    kind = _KINDS[type(instruction).__name__]
+    immediate = bool(instruction.target.immediate)
+    oneshot = bool(getattr(instruction, "oneshot", False))
+
+    def rough() -> str:
+        text = f"immediate({target})" if immediate else target
+        return f"{kind}({text},oneshot=1)" if oneshot else f"{kind}({text})"
+
+    return build_cell(
+        lambda **allow: Coil(
+            start, kind=kind, range_end=end or None, immediate=immediate, oneshot=oneshot, **allow
+        ),
+        rough,
+    )
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the coil that the export writes."""
     # The export refuses an immediate target outside Y itself. laddercodec gets the
     # address and the flag, and refuses it in its own words.
     coil: CoilTarget = instruction.target
     match coil:
-        case TagArg(tag=target, immediate=immediate):
+        case TagArg(tag=target):
             pass
-        case RangeArg(span=target, immediate=immediate):
+        case RangeArg(span=target):
             pass
         case _:
             assert_never(coil)
@@ -79,12 +101,7 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     # list for a plain target before this runs. The export refuses one in an immediate.
     if text.startswith("["):
         raise Unbuildable
-    start, _sep, end = text.partition("..")
-    kind = _KINDS[type(instruction).__name__]
-    oneshot = bool(getattr(instruction, "oneshot", False))
-    return refusals_of(
-        lambda: Coil(start, kind=kind, range_end=end or None, immediate=immediate, oneshot=oneshot)
-    )
+    return coil_cell(instruction, text).checked_refusals()
 
 
 FAMILY = Family(
