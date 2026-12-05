@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from pyrung.core import PLC, Bool, Program, out, rung
+from pyrung.core import PLC, Bool, Program, SystemState, out, rung
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.time_mode import TimeMode
 
@@ -158,6 +158,55 @@ def test_history_still_returns_the_scan_before_a_time_between_scans() -> None:
 
     assert runner.history.at_or_before_timestamp(0.55).scan_id == 5
     assert runner.history.at_or_before_timestamp(0.0999).scan_id == 0
+
+
+def _runner_from_clock(clock: float, dt: float, **kwargs: object) -> PLC:
+    start = SystemState(timestamp=clock)
+    return PLC(_program(), initial_state=start, dt=dt, **kwargs)  # type: ignore[arg-type]
+
+
+def test_history_finds_each_scan_when_the_clock_starts_at_100() -> None:
+    runner = _runner_from_clock(100.0, 0.1)
+    runner.run(cycles=50)
+
+    for k in range(51):
+        stamp = runner.history.at(k).timestamp
+        assert runner.history.at_or_before_timestamp(stamp).scan_id == k
+    assert runner.history.at_or_before_timestamp(103.05).scan_id == 30
+    assert runner.history.at_or_before_timestamp(99.0) is None
+
+
+def test_rewind_lands_on_the_right_scan_when_the_clock_starts_at_100() -> None:
+    runner = _runner_from_clock(100.0, 0.1)
+    runner.run(cycles=50)
+
+    state = runner.rewind(2.0)
+
+    assert state.scan_id == 30
+    assert runner.playhead == 30
+
+
+def test_history_finds_each_kept_scan_after_old_scans_are_dropped() -> None:
+    runner = _runner_from_clock(100.0, 0.01, history=100, checkpoint_interval=10)
+    runner.run(cycles=500)
+    oldest = runner.history.oldest_scan_id
+    assert oldest > 0
+
+    for k in range(oldest, 501):
+        stamp = runner.history.at(k).timestamp
+        assert runner.history.at_or_before_timestamp(stamp).scan_id == k
+    assert runner.rewind(0.5).scan_id == 450
+
+
+@pytest.mark.parametrize("dt", [0, 0.0, -0.01, float("nan")])
+def test_a_scan_time_of_zero_or_less_is_refused(dt: float) -> None:
+    with pytest.raises(ValueError, match="dt must be more than 0"):
+        PLC(_program(), dt=dt)
+    with pytest.raises(ValueError, match="dt must be more than 0"):
+        CompiledPLC(_program(), dt=dt)
+    runner = PLC(_program())
+    with pytest.raises(ValueError, match="dt must be more than 0"):
+        runner._set_time_mode(TimeMode.FIXED_STEP, dt=dt)
 
 
 def test_realtime_run_for_waits_the_full_time() -> None:

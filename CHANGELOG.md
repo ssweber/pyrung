@@ -17,10 +17,13 @@
 
 - `run_for(5)` at `dt=0.1` now runs 50 scans (0.22.0 ran 51).
   If a test counted on the extra scan, add one more scan.
+- `PLC(logic, dt=0)` now raises `ValueError`, and so does any `dt` below 0 (0.22.0 built the PLC, and its `run_for` never returned).
+  Pass the scan time in seconds, such as `dt=0.010`.
 
 ### Fixes
 
 - `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
+- `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
 
 ## v0.22.0 (2026-12-04)
 

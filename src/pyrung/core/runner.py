@@ -84,7 +84,7 @@ from pyrung.core.system_points import (
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
 )
-from pyrung.core.time_mode import TimeMode, run_for_deadline
+from pyrung.core.time_mode import TimeMode, checked_scan_time, run_for_deadline
 from pyrung.core.trace_formatter import TraceFormatter
 from pyrung.core.validation._common import _collect_write_sites, walk_instructions
 from pyrung.core.validation.readonly_write import _any_write_targets
@@ -1659,7 +1659,7 @@ class PLC:
             logic: Program, list of rungs, or None for empty logic.
             initial_state: Starting state. Defaults to SystemState().
             dt: Time delta per scan in seconds (default 0.010).
-                Only used in fixed-step mode.
+                Only used in fixed-step mode.  Raises ``ValueError`` unless it is more than 0.
             realtime: Use wall-clock timing instead of fixed step.
                 Mutually exclusive with dt.
             history: Retention window for the scan log, checkpoints,
@@ -1694,8 +1694,7 @@ class PLC:
         """
         if realtime and dt is not None:
             raise ValueError("Cannot specify dt= with realtime=True")
-        if dt is None:
-            dt = 0.010
+        dt = 0.010 if dt is None else checked_scan_time(dt)
         if checkpoint_interval is None:
             checkpoint_interval = _CHECKPOINT_INTERVAL_DEFAULT
         if checkpoint_interval < 1:
@@ -4529,8 +4528,8 @@ class PLC:
 
     def _set_time_mode(self, mode: TimeMode, *, dt: float = 0.010) -> None:
         """Set the time mode (internal, used by fork, reload and a replay before its first scan)."""
+        self._dt = checked_scan_time(dt)
         self._time_mode = mode
-        self._dt = dt
         if mode == TimeMode.REALTIME:
             self._last_step_time = time.perf_counter()
         # Reinitialize scan log so ``dts`` is present in REALTIME and absent

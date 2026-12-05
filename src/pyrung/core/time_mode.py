@@ -72,6 +72,20 @@ RUN_FOR_TOLERANCE = 1e-6
 _ADD_ERROR = 2.0**-52
 
 
+def checked_scan_time(dt: float) -> float:
+    """Return *dt* as a float, or raise ``ValueError`` if it is not more than 0.
+
+    A run that waits for time divides by dt, and a dt of 0 never moves the clock.
+    """
+    dt = float(dt)
+    if not dt > 0:
+        raise ValueError(
+            f"dt must be more than 0 seconds (got {dt}). "
+            "Pass the scan time in seconds, such as dt=0.010."
+        )
+    return dt
+
+
 def clock_slack(seconds: float, largest_clock: float, dt: float) -> float:
     """Return how far a float clock can drift while it counts off *seconds* in steps of *dt*.
 
