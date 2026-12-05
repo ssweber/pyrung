@@ -20,6 +20,7 @@ from pyrung.click import (
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 from pyrung.core import (
+    PLC,
     Block,
     Bool,
     Counter,
@@ -324,6 +325,183 @@ class TestProjectBasic:
         assert (out_dir / "AGENTS.md").read_text(encoding="utf-8") == "# My notes\n"
         for name in ("AGENTS.pyrung.md", "click-cheatsheet.md"):
             assert (out_dir / name).read_text(encoding="utf-8") == files[name]
+
+    def test_guide_test_examples_pass_on_a_generated_project(self, tmp_path: Path):
+        """The guide's example tests pass on a project whose tags carry the Example names."""
+        ExampleInput = Bool("ExampleInput")
+        ExampleOutput = Bool("ExampleOutput")
+        ExampleSetpoint = Int("ExampleSetpoint")
+        TagTimer = Timer.clone("TagTimer")
+
+        with Program() as logic:
+            with rung(ExampleInput):
+                out(ExampleOutput)
+            with rung(ExampleInput):
+                on_delay(Timer[1], preset=5000, unit="Tms")
+            with rung(ExampleInput):
+                on_delay(TagTimer, preset=ExampleSetpoint, unit="Tms")
+
+        mapping = TagMap(
+            {
+                ExampleInput: x[1],
+                ExampleOutput: y[1],
+                ExampleSetpoint: ds[1],
+                Timer[1].Done: t[1],
+                Timer[1].Acc: td[1],
+                TagTimer.Done: t[2],
+                TagTimer.Acc: td[2],
+            },
+            include_system=False,
+        )
+        nicknames = {
+            "X001": "ExampleInput",
+            "Y001": "ExampleOutput",
+            "DS1": "ExampleSetpoint",
+            "T1": "ExampleTimer",
+            "TD1": "ExampleTimer_Acc",
+            "T2": "ExampleTagTimer",
+            "TD2": "ExampleTagTimer_Acc",
+        }
+        files = _project_from_program(logic, mapping, tmp_path, nicknames=nicknames)
+        guidance = files["AGENTS.pyrung.md"]
+        normalized = " ".join(guidance.split())
+
+        start = guidance.index("### Write a test")
+        assert start < guidance.index("### Start from a PLC data file")
+        assert "The `plc` fixture in `tests/conftest.py`" in normalized
+        assert "because the fixture sets `dt=0.1`" in normalized
+        assert "def plc(pyrung_coverage):" in files["tests/conftest.py"]
+        assert "PLC(logic, dt=0.1)" in files["tests/conftest.py"]
+        assert "You can write and run these tests without the engineer." in normalized
+        assert "[testing guide](https://pyrung.com/pyrung/guides/testing/)" in normalized
+
+        # Run every indented example in the two test sections as one test module.
+        # A block that is not a whole test runs inside a test, as the guide says.
+        section = guidance[start : guidance.index("### Keep state labels in tags.py")]
+        examples: list[list[str]] = []
+        block: list[str] | None = None
+        for line in section.splitlines():
+            if line.startswith("    ") or (block is not None and line == ""):
+                if block is None:
+                    block = []
+                    examples.append(block)
+                block.append(line[4:])
+            else:
+                block = None
+        assert len(examples) == 5
+        parts: list[str] = []
+        fragment_names: list[str] = []
+        for lines in examples:
+            text = "\n".join(lines).strip("\n")
+            if text.startswith(("from ", "def ")):
+                parts.append(text)
+            else:
+                name = f"fragment_{len(fragment_names)}"
+                fragment_names.append(name)
+                body = "\n".join(f"        {line}" if line else "" for line in text.splitlines())
+                parts.append(f"def {name}(plc):\n    with plc:\n{body}")
+        assert len(fragment_names) == 2
+        source = "\n\n".join(parts) + "\n"
+        assert "print(plc.why(ExampleOutput))" in guidance
+        assert "plc.run_until(ExampleTimer.Acc >= 3000, max_cycles=100)" in guidance
+        assert "with plc.forced({ExampleInput: True}):" in guidance
+        assert "It takes the same conditions as `rung()`." in normalized
+
+        project_dir = tmp_path / "project"
+        for rel_path, content in files.items():
+            fpath = project_dir / rel_path
+            fpath.parent.mkdir(parents=True, exist_ok=True)
+            fpath.write_text(content, encoding="utf-8")
+        data_dir = project_dir / "tests" / "data"
+        data_dir.mkdir()
+        (data_dir / "machinedata.csv").write_text(
+            "<DS=START>\nAddress,1,2,\nDS1,5,6,\n<DS=END>\n", encoding="utf-8"
+        )
+
+        old_path = sys.path[:]
+        sys.path.insert(0, str(project_dir / "src"))
+        try:
+            test_file = project_dir / "tests" / "test_guide.py"
+            namespace: dict = {"__file__": str(test_file), "__name__": "test_guide"}
+            exec(compile(source, str(test_file), "exec"), namespace)
+            plc_logic = importlib.import_module("plc.main").logic
+
+            fixture_tests = [
+                namespace["test_input_drives_output"],
+                namespace["test_timer_done_after_5_seconds"],
+                *(namespace[name] for name in fragment_names),
+            ]
+            for test in fixture_tests:
+                plc = PLC(plc_logic, dt=0.1)
+                test(plc)
+            namespace["test_from_machine_data"]()
+            # The forced block leaves ExampleInput on, so the output is on too.
+            assert "ExampleOutput = True" in str(plc.why(namespace["ExampleOutput"]))
+
+            # The inline examples: a preset tag, run_for, patch and fork.
+            tags = vars(importlib.import_module("plc.tags"))
+            set_preset = "ExampleSetpoint.value = 5000"
+            patch_input = "plc.patch({ExampleInput: True})"
+            assert f"`{set_preset}`" in normalized
+            assert f"`{patch_input}`" in normalized
+            assert "`plc.fork()` returns a copy of the PLC" in normalized
+            done = tags["ExampleTagTimer"].Done
+            ExampleInput = tags["ExampleInput"]
+            ExampleOutput = tags["ExampleOutput"]
+
+            with PLC(plc_logic, dt=0.1) as plc:
+                ExampleInput.value = True
+                plc.step()
+                assert done.value is True  # an unset preset stays 0
+
+            # plc.run(cycles=49) stops on the exact scan before the preset.
+            with PLC(plc_logic, dt=0.1) as plc:
+                exec(set_preset, tags)
+                ExampleInput.value = True
+                plc.run(cycles=49)
+                assert done.value is False
+                plc.step()
+                assert done.value is True
+
+            # run_for(4.9) runs one scan more than 4.9 / 0.1, as the guide warns.
+            with PLC(plc_logic, dt=0.1) as plc:
+                ExampleInput.value = True
+                plc.run_for(4.9)
+                assert plc.state.scan_id == 50
+
+            # A force ends with its block, and the tag keeps its last value.
+            with PLC(plc_logic, dt=0.1) as plc:
+                with plc.forced({ExampleInput: True}):
+                    ExampleInput.value = False
+                    plc.step()
+                    assert ExampleInput.value is True
+                plc.step()
+                assert ExampleInput.value is True
+                assert plc.forces == {}
+
+            # A patch writes once and does not turn the value off again.
+            with PLC(plc_logic, dt=0.1) as plc:
+                exec(patch_input, {**tags, "plc": plc})
+                plc.step()
+                assert ExampleOutput.value is True
+                plc.step()
+                assert ExampleInput.value is True
+
+            # A fork runs on its own, and the original PLC does not change.
+            with PLC(plc_logic, dt=0.1) as plc:
+                ExampleInput.value = True
+                plc.step()
+                other = plc.fork()
+                with other:
+                    ExampleInput.value = False
+                    other.step()
+                    assert ExampleOutput.value is False
+                with plc:
+                    assert ExampleOutput.value is True
+        finally:
+            sys.path[:] = old_path
+            for key in [k for k in sys.modules if k == "plc" or k.startswith("plc.")]:
+                sys.modules.pop(key, None)
 
 
 def _guide_csv_dir(tmp_path: Path) -> Path:

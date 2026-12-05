@@ -1021,6 +1021,87 @@ Run `uv run pytest`. The smoke test checks that the program loads and runs one
 scan. Add a test in `tests/` for each behavior that you change. Interlocks,
 state changes, alarms and failure cases need tests most.
 
+### Write a test
+
+In the examples, a name that starts with `Example` stands for a tag. Use a real
+name from `src/plc/tags.py` instead.
+
+    from plc.tags import ExampleInput, ExampleOutput, ExampleTimer
+
+    def test_input_drives_output(plc):
+        with plc:
+            ExampleInput.value = True
+            plc.step()
+            assert ExampleOutput.value is True
+
+            ExampleInput.value = False
+            plc.step()
+            assert ExampleOutput.value is False
+
+The `plc` fixture in `tests/conftest.py` creates a new PLC for each test.
+Inside `with plc:`, `.value` reads and writes tags in that PLC. `plc.step()`
+runs one scan.
+
+Each scan adds 0.1 s to the PLC's clock, because the fixture sets `dt=0.1`.
+The clock does not follow real time. Add this test to the same file. It checks
+a timer with a 5 s preset:
+
+    def test_timer_done_after_5_seconds(plc):
+        with plc:
+            ExampleInput.value = True
+            plc.run_for(4.5)
+            assert ExampleTimer.Done.value is False
+
+            plc.run_for(1)
+            assert ExampleTimer.Done.value is True
+
+`plc.run_for(4.5)` runs scans until the clock has moved at least 4.5 s. Adding
+0.1 s many times leaves a tiny rounding error. Because of it, `run_for` can
+run one scan more than you expect. Check a timer a little before and after its preset. To
+stop on an exact scan, count scans with `plc.run(cycles=49)`.
+
+If the preset is a tag, set it before the timer runs, for example
+`ExampleSetpoint.value = 5000`. A preset that you don't set stays 0, and the
+timer is done at once.
+
+To wait for something that happens later, use `plc.run_until`. It takes the
+same conditions as `rung()`. Inside a test, it looks like this:
+
+    ExampleInput.value = True
+    plc.run_until(ExampleTimer.Acc >= 3000, max_cycles=100)  # 3 s
+    assert ExampleTimer.Acc.value >= 3000
+
+`run_until` stops at `max_cycles` without an error. Check the result after
+it returns.
+
+To hold a value, force it inside a `with` block:
+
+    with plc.forced({ExampleInput: True}):
+        plc.run_for(1)
+        assert ExampleOutput.value is True
+
+Inside the block, `ExampleInput` stays True even if a rung or the test writes
+it. After the block, the force ends. The tag keeps its last value until
+something writes it.
+
+`plc.patch({ExampleInput: True})` writes a value once, at the start of the
+next scan. It does not turn the value off again. To release a button, patch it
+back to False.
+
+`plc.fork()` returns a copy of the PLC at its current scan. Use it to test two
+paths from the same point. Use `with` on the copy to read and write its tags.
+
+You can write and run these tests without the engineer. You need a debug
+session only to look at a running program together.
+
+When a test fails, `print(plc.why(ExampleOutput))` prints how the tag got its
+value. The `why` command in "Inspect a running program" prints the same text.
+
+When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
+that no test with the `plc` fixture fired.
+
+The [testing guide](https://pyrung.com/pyrung/guides/testing/) shows more.
+
 ### Start from a PLC data file
 
 A PLC data file holds the values in the PLC's memory. The engineer saves one in
@@ -1036,14 +1117,19 @@ PLC data file. Copy it into `tests/data/`.
 
     from pyrung import PLC
     from plc.main import logic
-    from plc.tags import blocks, mapping
+    from plc.tags import ExampleInput, ExampleOutput, blocks, mapping
 
     DATA = Path(__file__).parent / "data"
 
-    state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
-    plc = PLC(logic, dt=0.1, initial_state=state)
+    def test_from_machine_data():
+        state = mapping.load_snapshot(DATA / "machinedata.csv", blocks=blocks)
+        with PLC(logic, dt=0.1, initial_state=state) as plc:
+            ExampleInput.value = True
+            plc.step()
+            assert ExampleOutput.value is True
 
-Don't type setpoints into the test by hand. A value that you miss stays at 0.
+This test does not use the `plc` fixture, because it starts the PLC from the
+data file. Ask for a PLC data file before you set many setpoints by hand.
 
 ### Keep state labels in tags.py
 
