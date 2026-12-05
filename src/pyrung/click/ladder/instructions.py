@@ -669,80 +669,34 @@ class _InstructionMixin:
                 ),
                 **oneshot_kw,
             )
-        if instruction_type == "OnDelayInstruction":
-            return self._fn(
-                "on_delay",
-                self._render_operand(
-                    instruction.done_bit.tag,
-                    path=f"{path}.done_bit",
-                    source=instruction,
+        if instruction_type in {
+            "OnDelayInstruction",
+            "OffDelayInstruction",
+            "CountUpInstruction",
+            "CountDownInstruction",
+        }:
+            from pyrung.click.validation.families.counters import counter_cell
+            from pyrung.click.validation.families.timers import timer_cell
+
+            operands = {
+                "done": self._render_operand(
+                    instruction.done_bit.tag, path=f"{path}.done_bit", source=instruction
                 ),
-                self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
+                "accumulator": self._render_operand(
+                    instruction.accumulator.tag, path=f"{path}.accumulator", source=instruction
                 ),
-                preset=self._render_preset(
+                "preset": self._render_preset(
                     instruction.preset, path=f"{path}.preset", source=instruction
                 ),
-                unit=self._render_operand(
+            }
+            if instruction_type.startswith("Count"):
+                built = counter_cell(instruction, **operands)
+            else:
+                unit = self._render_operand(
                     instruction.unit, path=f"{path}.unit", source=instruction
-                ),
-            )
-        if instruction_type == "OffDelayInstruction":
-            return self._fn(
-                "off_delay",
-                self._render_operand(
-                    instruction.done_bit.tag,
-                    path=f"{path}.done_bit",
-                    source=instruction,
-                ),
-                self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
-                ),
-                preset=self._render_preset(
-                    instruction.preset, path=f"{path}.preset", source=instruction
-                ),
-                unit=self._render_operand(
-                    instruction.unit, path=f"{path}.unit", source=instruction
-                ),
-            )
-        if instruction_type == "CountUpInstruction":
-            return self._fn(
-                "count_up",
-                self._render_operand(
-                    instruction.done_bit.tag,
-                    path=f"{path}.done_bit",
-                    source=instruction,
-                ),
-                self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
-                ),
-                preset=self._render_preset(
-                    instruction.preset, path=f"{path}.preset", source=instruction
-                ),
-            )
-        if instruction_type == "CountDownInstruction":
-            return self._fn(
-                "count_down",
-                self._render_operand(
-                    instruction.done_bit.tag,
-                    path=f"{path}.done_bit",
-                    source=instruction,
-                ),
-                self._render_operand(
-                    instruction.accumulator.tag,
-                    path=f"{path}.accumulator",
-                    source=instruction,
-                ),
-                preset=self._render_preset(
-                    instruction.preset, path=f"{path}.preset", source=instruction
-                ),
-            )
+                )
+                built = timer_cell(instruction, **operands, unit=unit)
+            return self._cell_text(built, path=path, source=instruction)
         if instruction_type == "ShiftInstruction":
             return self._fn(
                 "shift",
