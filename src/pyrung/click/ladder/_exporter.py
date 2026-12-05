@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from laddercodec import CSV_HEADER
+
 from pyrung.click._topology import (
     Leaf,
     Series,
@@ -20,7 +22,7 @@ from pyrung.core.validation._common import rung_path
 
 from ._solve_order import MovedRead, ReadOrder
 from .instructions import _InstructionMixin
-from .layout import _HEADER, _LayoutMixin, assert_no_column_a_vertical
+from .layout import _LayoutMixin, assert_no_column_a_vertical
 from .translator import _TranslatorMixin
 from .types import (
     ExportSummary,
@@ -116,7 +118,7 @@ class _LadderExporter(
                     subroutine_name=None,
                 )
 
-            main_rows: list[tuple[str, ...]] = [tuple(_HEADER)]
+            main_rows: list[tuple[str, ...]] = [CSV_HEADER]
             main_rows.extend(rendered_main_rows)
             main_rows.extend(self._end_rung())
             main_sources.append(LadderRungSource(rung=len(main_sources) + 1))
@@ -138,7 +140,7 @@ class _LadderExporter(
                         subroutine_name=subroutine_name,
                     )
 
-                rows: list[tuple[str, ...]] = [tuple(_HEADER)]
+                rows: list[tuple[str, ...]] = [CSV_HEADER]
                 rows.extend(rendered_sub_rows)
                 rows = self._ensure_subroutine_return_tail(rows, subroutine_name=subroutine_name)
                 while len(sources) < self._count_rendered_rungs(rows[1:]):

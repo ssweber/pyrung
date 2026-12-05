@@ -168,14 +168,8 @@ class LadderBundle:
             subroutine_dir = output_dir / "subroutines"
             subroutine_dir.mkdir(parents=True, exist_ok=True)
 
-            name_counts: dict[str, int] = {}
             for subroutine_name, rows in self.subroutine_rows:
-                count = name_counts.get(subroutine_name, 0)
-                name_counts[subroutine_name] = count + 1
-                # Keep filenames unique when multiple entries share the same name.
-                stem = subroutine_name if count == 0 else f"{subroutine_name}_{count + 1}"
-
-                with (subroutine_dir / f"{stem}.csv").open(
+                with (subroutine_dir / f"{subroutine_name}.csv").open(
                     "w", encoding="utf-8", newline=""
                 ) as handle:
                     writer = csv.writer(handle)

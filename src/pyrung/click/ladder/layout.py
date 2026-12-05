@@ -48,12 +48,6 @@ _TOO_WIDE = (
 # ---- Matrix shape/constants ----
 _CONDITION_COLS = 31
 
-_HEADER: tuple[str, ...] = (
-    "marker",
-    *tuple([chr(ord("A") + i) for i in range(26)] + [f"A{chr(ord('A') + i)}" for i in range(5)]),
-    "AF",
-)
-
 _RAIL = 0
 _WIRE = "-"
 
@@ -475,7 +469,6 @@ def assert_no_column_a_vertical(rows: list[tuple[str, ...]] | tuple[tuple[str, .
 
 __all__ = [
     "_CONDITION_COLS",
-    "_HEADER",
     "_LayoutMixin",
     "assert_no_column_a_vertical",
 ]
