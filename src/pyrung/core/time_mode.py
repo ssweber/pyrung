@@ -75,7 +75,7 @@ _ADD_ERROR = 2.0**-52
 def checked_scan_time(dt: float) -> float:
     """Return *dt* as a float, or raise ``ValueError`` if it is not more than 0.
 
-    A run that waits for time divides by dt, and a dt of 0 never moves the clock.
+    A run that waits for time divides by dt.  A dt of 0 never moves the clock.
     """
     dt = float(dt)
     if not dt > 0:
