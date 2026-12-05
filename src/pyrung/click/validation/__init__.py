@@ -150,7 +150,11 @@ def _field_renderer(program: Program, tag_map: TagMap) -> Any:
     """Return the export's renderer, which spells each operand as the export writes it."""
     from pyrung.click.ladder._exporter import _LadderExporter
 
-    return _LadderExporter(tag_map=tag_map, program=program)
+    renderer = _LadderExporter(tag_map=tag_map, program=program)
+    # Validation reports a tag with no address as a finding. So the renderer writes the
+    # tag's name, as an export that skips the checks does, and does not raise.
+    renderer._rough = True
+    return renderer
 
 
 def _site_key(location: ProgramLocation) -> ProgramLocation:

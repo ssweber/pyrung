@@ -19,8 +19,10 @@
   If a test counted on the extra scan, add one more scan.
 - `dt=0` or a negative `dt` now raises `ValueError` (0.22.0 accepted it, and `run_for` never returned).
   Pass the scan time in seconds, such as `dt=0.010`.
-- An export now refuses any cell that uses a tag in an unmapped Block, even when `CLK_BANK_UNRESOLVED` is allowed (0.22.0 wrote the tag's name). Validation in warn mode now reports `CLK_BANK_UNRESOLVED` as a warning (it was a hint).
+- An export now refuses any cell that uses a tag in an unmapped Block, even when `CLK_BANK_UNRESOLVED` is allowed (0.22.0 wrote the tag's name).
   Map the Block to CLICK addresses in the TagMap.
+- Validation in warn mode now reports `CLK_BANK_UNRESOLVED` as a warning (0.22.0 reported a hint).
+  If a test looks for it in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 

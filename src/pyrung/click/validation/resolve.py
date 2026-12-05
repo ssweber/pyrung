@@ -115,9 +115,14 @@ class _ResolutionCache:
             )
         elif isinstance(value, IndirectBlockRange | IndirectRef | IndirectExprRef):
             memory_type = self.resolve_block_memory_type(value.block.name)
+            # The export writes each pointer tag by its address. A pointer with no address
+            # makes the cell as unwritable as a block with none.
+            no_pointer_address = any(
+                self.resolve_direct_tag(pointer) is None for pointer in _pointer_tags(value)
+            )
             resolution = (
                 _OperandResolution(unresolved=True)
-                if memory_type is None
+                if memory_type is None or no_pointer_address
                 else _OperandResolution(
                     slots=(_ResolvedSlot(memory_type=memory_type, address=None),)
                 )
@@ -127,6 +132,15 @@ class _ResolutionCache:
 
         self._operands[key] = resolution
         return resolution
+
+
+def _pointer_tags(value: IndirectBlockRange | IndirectRef | IndirectExprRef) -> list[Tag]:
+    """Return the tags that pick the address of *value*, such as ``Ptr`` in ``DS[Ptr]``."""
+    if isinstance(value, IndirectRef):
+        return [value.pointer]
+    if isinstance(value, IndirectBlockRange):
+        return [bound for bound in (value.start_expr, value.end_expr) if isinstance(bound, Tag)]
+    return []
 
 
 def _format_location(loc: ProgramLocation) -> str:

@@ -26,7 +26,7 @@ from pyrung.click import (
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.ladder._exporter import _LadderExporter
 from pyrung.click.ladder.types import _RenderError
-from pyrung.click.validation import CLK_BANK_UNRESOLVED
+from pyrung.click.validation import CLK_BANK_UNRESOLVED, validate_click_program
 from pyrung.click.validation.families.counters import counter_cell
 from pyrung.click.validation.families.timers import timer_cell
 from pyrung.click.validation.fields import build_cell
@@ -46,7 +46,7 @@ from pyrung.core.program import (
     shift,
 )
 
-x, y, c, t, ct, _sc, ds, _dd, _dh, _df, _xd, _yd, _xu, _yu, td, ctd, *_ = ClickBlocks()
+x, y, c, t, ct, _sc, ds, dd, _dh, _df, _xd, _yd, _xu, _yu, td, ctd, *_ = ClickBlocks()
 
 # The tag maps below leave these blocks out, so their tags have a name and no address.
 VALVES = Block("Valves", TagType.BOOL, 1, 4)
@@ -175,6 +175,77 @@ def test_a_checked_export_refuses_an_unmapped_tag_in_every_cell(
         build()
     with pytest.raises(LadderExportError, match=f"Tag '{name}' is not mapped"):
         pyrung_to_ladder(logic, _timer_counter_map(), allow=[CLK_BANK_UNRESOLVED])
+
+
+def _pointer_copy_source() -> None:
+    with rung(x[1]):
+        copy(ds[LEVELS[1]], ds[200])
+
+
+def _pointer_copy_dest() -> None:
+    with rung(x[1]):
+        copy(5, ds[LEVELS[1]])
+
+
+def _pointer_compare() -> None:
+    with rung(ds[LEVELS[1]] == 5):
+        out(y[1])
+
+
+@pytest.mark.parametrize(
+    "build",
+    [_pointer_copy_source, _pointer_copy_dest, _pointer_compare],
+    ids=lambda build: build.__name__.lstrip("_"),
+)
+def test_warn_mode_reports_an_unmapped_pointer_as_a_warning(build: Callable[[], None]):
+    # The export refuses the pointer even when every finding is allowed. So validation
+    # must report it, and report it as a warning, not as a hint that allow= could lift.
+    with Program() as logic:
+        build()
+    mapping = TagMap([], include_system=False)
+    report = validate_click_program(logic, mapping, mode="warn")
+    assert CLK_BANK_UNRESOLVED in [f.code for f in report.warnings]
+    allow = {f.code for f in report.hints} | {CLK_BANK_UNRESOLVED}
+    with pytest.raises(LadderExportError, match="Tag 'Levels1' is not mapped"):
+        pyrung_to_ladder(logic, mapping, allow=sorted(allow))
+
+
+def test_a_pointer_mapped_outside_ds_still_gets_pointer_not_ds():
+    # Validation stops at the missing address. Once the pointer has one, laddercodec
+    # judges its bank again.
+    counts = Block("Counts", TagType.DINT, 1, 4)
+    with Program() as logic:
+        with rung(x[1]):
+            copy(ds[counts[1]], ds[200])
+    mapping = TagMap([counts.map_to(dd.select(1, 4))], include_system=False)
+    report = validate_click_program(logic, mapping, mode="warn")
+    assert [f.code for f in report.hints] == ["pointer-not-ds"]
+
+
+# These unmapped blocks are named after CLICK banks, so a slot's name looks like an address.
+BANK_DS = Block("DS", TagType.INT, 1, 9999)
+BANK_C = Block("C", TagType.BOOL, 1, 5000)
+BANK_XD = Block("XD", TagType.WORD, 0, 8)
+
+
+def test_a_checked_export_refuses_a_bank_named_slot_past_the_bank():
+    # CLICK has DS1..DS4500, so DS9000 is not an address.
+    with Program() as logic:
+        with rung(x[1]):
+            copy(BANK_DS[9000], ds[1])
+    with pytest.raises(LadderExportError, match="Tag 'DS9000' is not mapped"):
+        pyrung_to_ladder(logic, TagMap([], include_system=False), allow=[CLK_BANK_UNRESOLVED])
+
+
+def test_a_bank_named_slot_inside_the_bank_is_written_as_its_address():
+    with Program() as logic:
+        with rung(BANK_C[3]):
+            copy(BANK_DS[3], ds[1])
+        with rung(x[1]):
+            copy(BANK_XD[1], ds[2])
+    bundle = pyrung_to_ladder(logic, TagMap([], include_system=False))
+    assert _boxes(bundle)[:2] == ["copy(DS3,DS1)", "copy(XD1,DS2)"]
+    assert bundle.main_rows[1][1] == "C3"
 
 
 def _exporter() -> _LadderExporter:
