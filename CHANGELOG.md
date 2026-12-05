@@ -13,12 +13,15 @@
 
 ## v0.22.0 (2026-12-04)
 
+Upgrade if you import CLICK programs that copy or fill hex constants into TXT, or if you read CLICK system addresses through `sc` and `sd`. `sd[21]` and `system.rtc.month` are now one value. Read Behaviour changes first, because system slots have new names and the generated project guides no longer mention ClickNick.
+
 ### What's new
 
-- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does. `hex=4` exports it with 4 digits, as `000Fh`. The import uses the count to keep a constant's leading zeros.
-- `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does.
-- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`. `to_binary(hex=3)` exports `01Eh`.
-- `fill(1.5, txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
+- `copy(0xF, Txt[1], convert=to_text(hex=True))` writes an integer constant in hex, as a CLICK Copy of `Fh` does. `hex=4` exports `000Fh`, and an import keeps a constant's leading zeros.
+- `fill(0xF, Txt.select(1, 4), hex=True)` puts "F" in each TXT, as a CLICK Fill of `Fh` does. An imported Fill of `Fh` now runs too (0.21.1 raised `ValueError`).
+- `copy(0x1E, Txt[1], convert=to_binary(hex=True))` exports its constant in hex, as `1Eh`.
+- `copy(DS[1], Txt[1], convert=to_binary(termination_code="$0D"))` writes the byte, then the code into the next TXT, as a CLICK Copy Binary does.
+- `fill(1.5, Txt.select(1, 4))` now builds, imports and runs as a CLICK does. It also writes the TXTs after the range (here TXT5..TXT12). Validation warns about them.
 - The import now warns about each CLICK instruction that pyrung cannot run, such as an Email. The warning names the program and the rung.
 - `ladder_to_pyrung_project(host_guides=[...])` links a tool's own guide files from pyrung's guides.
 - The generated `AGENTS.pyrung.md` now shows how to write a test for the program.
@@ -27,43 +30,29 @@
 
 - pyrung now requires laddercodec 0.7.1 or later (it required 0.5.1).
   If you pin laddercodec, pin 0.7.1 or later.
-- `pyrung_to_ladder()` now refuses `copy(10, txt[1000], convert=to_binary)`, even with `allow=` (0.21.1 exported it). CLICK counts one TXT for each digit of `10`, so the copy would end at TXT1001, and CLICK's Copy refuses it too.
-  Start the copy at a lower TXT, such as TXT999.
-- A CLICK Fill with a termination code now imports as `raw(...)`, with a warning (0.21.1 imported a Fill and lost the code). `raw(...)` does nothing when pyrung runs.
-  Replace it with a Fill that has no code.
 - Importing a CLICK Copy of `Fh` into `TXT` now stores "F" (0.21.1 stored "15"). The same goes for any hex constant from `0h` to `FFFFh`.
   Import the program again.
-- Importing a Copy of a hex constant into `TXT` now raises `ValueError` if the constant is above `FFFFh`.
-  Use a constant up to `FFFFh`.
-- A pointer such as `DS[Ptr]` as an operand in an expression now raises `TypeError` when you build the program, with a message that says what to do. 0.21.1 built `DS[1] + DS[Ptr]` outside `math()` and raised in the scan.
-  `copy()` the pointer's element into a tag first, and use that tag in the expression.
-- An `sc` or `sd` slot that has a system tag is now named after that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`).
-  A patch or a force by the name `"SD21"` is accepted, but it does not change `sd[21]`. Use `system.rtc.month` to read it.
-- `sd.slot()` and `sc.slot()` now raise `ValueError` when you set `name`, `default`, `retentive`, `min`, `max`, `choices`, `readonly`, `external`, `link` or `physical` on a system address. A range that holds a system address also refuses `default` and `retentive`. 0.21.1 accepted the setting.
-  Remove the setting, and use the system tag, such as `system.rtc.new_year4` for `sd[29]`. You can still set a comment.
-- In `PLC`, a program that writes a read-only system register, such as `copy(1, sd[21])`, now raises `ValueError` in the scan that writes it. In 0.21.1 the write changed a tag named `SD21`.
-  Remove the write. A CLICK export already refuses it.
-- A write to a system address that you may write now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`).
-  Remove the write if you do not want its effect.
-- `ladder_to_pyrung_project()` no longer takes `workspace_kind`, and `WorkspaceKind` is gone.
-  Drop the argument and any import of `WorkspaceKind`.
-- The generated `README.pyrung.md`, `AGENTS.pyrung.md` and `.claude/settings.json` no longer mention ClickNick.
-  If your tool builds the project, write your own guide files and list them in `host_guides`.
-- When you generate a project again, pyrung now rewrites the line that holds `<!-- pyrung:guidance -->` in your `README.md`, `AGENTS.md` and `CLAUDE.md`. It does not change the rest of each file. A `CLAUDE.md` that holds only `@AGENTS.md` gets that line added.
-  Keep your own text off that line.
-- pyrung now rewrites `click-cheatsheet.md` each time it generates the project.
-  Keep your own notes in AGENTS.md.
+- A CLICK Fill with a termination code now imports as `raw(...)`, with a warning (0.21.1 imported a Fill and lost the code). `raw(...)` does nothing when pyrung runs.
+  Replace it with a Fill that has no code.
+- An `sc` or `sd` slot that has a system tag is now that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`). `sd.slot()` now raises `ValueError` for any setting except a comment.
+  Patch, force or set up `system.rtc.month` instead of `"SD21"`.
+- A write to a system address now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`). In `PLC`, a write to a read-only one such as `copy(1, sd[21])` raises `ValueError`.
+  Remove the write.
+- `ladder_to_pyrung_project()` no longer takes `workspace_kind`, and its guides no longer mention ClickNick.
+  Drop the argument and any import of `WorkspaceKind`. A tool that builds the project lists its own guides in `host_guides`.
+- When you generate a project again, pyrung now rewrites `click-cheatsheet.md`. It also rewrites the line that holds `<!-- pyrung:guidance -->` in `README.md`, `AGENTS.md` and `CLAUDE.md`.
+  Keep your own text off that line and out of the cheatsheet.
 
 ### Fixes
 
 - An `sc` or `sd` slot and its system tag are now one value, such as `sd[21]` and `system.rtc.month`. In 0.21.1, `blockcopy(sd.select(21, 26), ...)` and `sd[Ptr]` read 0.
+- A pointer such as `DS[Ptr]` inside an expression now raises `TypeError` when you build the program, with a message that says what to do. In 0.21.1, `DS[1] + DS[Ptr]` built, then failed in the scan.
 - You can now import a CLICK program that reads the clock both by address and as a range, and export it. 0.21.1 refused the export with `CLK_ADDRESS_IDENTITY_CONFLICT`.
 - `system.sys.scan_time_min_ms` now reads the shortest scan time in `CompiledPLC` (it read 0).
 - You can now export `fill("é", ...)` into TXT (0.21.1 refused it).
-- You can now import and run a CLICK Fill of `Fh` into TXT (the imported code raised `ValueError` in 0.21.1).
 - An imported CLICK Copy Binary of a constant into TXT, such as `16` or `1Eh`, now runs and exports unchanged (0.21.1 imported it as `raw(...)`, which did nothing when pyrung ran).
-- You can now import a CLICK Copy Binary with a termination code (0.21.1 raised `ValueError`). It imports as `to_binary(termination_code="$0D")`. That writes the byte, then the code into the next TXT. A CLICK does the same.
-- You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`). laddercodec uses that spelling.
+- You can now import a CLICK Copy Binary with a termination code (0.21.1 raised `ValueError`).
+- You can now import a CLICK program that has an immediate contact written as `X001.immediate` (0.21.1 raised `ValueError`).
 - A pin such as `.reset()` now accepts `immediate(X1)` (0.21.1 raised `TypeError`).
 - You can now export an immediate contact on the rung or a pin of any instruction, such as a timer or counter (0.21.1 refused some with `CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED`).
 
