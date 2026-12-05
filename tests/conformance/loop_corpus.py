@@ -309,14 +309,12 @@ class Driver:
         self.tally.note_run(self.plc.current_state.scan_id - start, before, checked_before)
 
     def run_scans(self, scans: int) -> None:
-        """Call ``run_for()`` for exactly *scans* scans, asking for half a scan less so that
-        float drift cannot add one.
-        """
+        """Call ``run_for()`` for exactly *scans* scans."""
         if scans <= 0:
             return
-        seconds = (scans - 0.5) * self.dt
+        seconds = scans * self.dt
         now = self.plc.current_state.timestamp
-        assert compiled_run._stepped_scans_until(now, now + seconds, self.dt) == scans
+        assert compiled_run._stepped_scans_until(now, seconds, self.dt) == scans
         self._checked(lambda: self.plc.run_for(seconds), None, scans)
 
     def run_until(self, scans: int, *stop: Any) -> None:

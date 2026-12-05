@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 
 _ANY_TRANSITION_VALUE = object()
 
+# How many scans at_or_before_timestamp() may move from its estimate.
+_DRIFT_STEPS = 4
+
 
 class _CausalHistoryWindow:
     """A bounded view onto one runner's inherited causal lineage.
@@ -269,15 +272,19 @@ class History:
         return None
 
     def at_or_before_timestamp(self, timestamp: float) -> SystemState | None:
-        """Return the latest state with ``state.timestamp <= timestamp``.
+        """Return the latest state at or before *timestamp*, or None if every state is later.
 
-        FIXED_STEP: ``scan_id = floor(timestamp / dt)``, clamped to the
-        addressable range.  REALTIME: walks the recent-state cache for
-        in-range targets, otherwise walks the ``ScanLog`` ``dts`` array
-        cumulatively to locate the scan.  REALTIME lookups outside the
+        A state whose clock is within float drift of *timestamp* counts as at it.
+        The drift is :func:`~pyrung.core.time_mode.clock_slack`, the same as in
+        ``run_for``.
+
+        FIXED_STEP: estimates the scan as ``timestamp / dt``, then compares the
+        stored clocks of that scan and its neighbours.  REALTIME: walks the
+        recent-state cache for in-range targets, otherwise walks the ``ScanLog``
+        ``dts`` array cumulatively to locate the scan.  REALTIME lookups outside the
         cache are O(N) in the number of recorded dts.
         """
-        from pyrung.core.time_mode import TimeMode
+        from pyrung.core.time_mode import TimeMode, clock_slack
 
         tip = self._plc._state.scan_id
         oldest = self.oldest_scan_id
@@ -286,14 +293,24 @@ class History:
             dt = self._plc._dt
             if dt <= 0:
                 return None
-            target = int(timestamp / dt)
-            if target < oldest:
-                # No scan satisfies ``timestamp(scan) <= target_ts``;
-                # caller (e.g. ``rewind``) will fall back to oldest.
-                oldest_state = self.at(oldest)
-                return oldest_state if oldest_state.timestamp <= timestamp else None
-            target = min(target, tip)
-            return self.at(target)
+            # The clock adds dt as a float on each scan, so a stored clock can sit a
+            # little off scan * dt.  Dividing alone can land one scan early.
+            latest = timestamp + clock_slack(timestamp, timestamp, dt)
+            scan = min(max(int(timestamp / dt + 0.5), oldest), tip)
+            # Float drift moves the answer by one scan at most.  The cap keeps a
+            # history whose clock is not scan * dt from replaying scan after scan.
+            for _ in range(_DRIFT_STEPS):
+                if scan > oldest and self.at(scan).timestamp > latest:
+                    scan -= 1
+                elif scan < tip and self.at(scan + 1).timestamp <= latest:
+                    scan += 1
+                else:
+                    break
+            state = self.at(scan)
+            if scan == oldest and state.timestamp > latest:
+                # Every state is later.  The caller (``rewind``) falls back to oldest.
+                return None
+            return state
 
         # REALTIME: prefer the cache when the target falls inside it.
         cache = self._plc._recent_state_cache

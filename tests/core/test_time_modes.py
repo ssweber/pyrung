@@ -130,10 +130,9 @@ class TestRunFor:
 
         runner.run_for(seconds=1.0)
 
-        # Runs until timestamp >= target, so with dt=0.1 starting at 0,
-        # we need 11 scans to reach 1.1s (first scan where timestamp >= 1.0)
-        assert runner.simulation_time >= 1.0
-        assert runner.current_state.scan_id == 11
+        # Ten additions of 0.1 come to 0.9999999999999999, which is 1.0 within tolerance.
+        assert runner.current_state.scan_id == 10
+        assert runner.simulation_time == pytest.approx(1.0)
 
     def test_run_for_partial_cycle(self, runner_factory):
         """run_for() stops at cycle boundary, may overshoot slightly."""

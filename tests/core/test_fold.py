@@ -312,7 +312,8 @@ class TestNoSourceProgram:
 
         plc.run_for(seconds=1.0, jit=True)
 
-        assert plc.simulation_time >= 1.0
+        assert plc.current_state.scan_id == 10
+        assert plc.simulation_time == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -2013,11 +2014,7 @@ class TestRunForScanCount:
     def test_stepped_scan_count_replays_the_additions(self) -> None:
         from pyrung.core.compiled_run import _stepped_scans_until
 
-        t, n = 0.01, 0
-        while t < 40.01:
-            t += 0.01
-            n += 1
-        assert _stepped_scans_until(0.01, 40.01, 0.01) == n
+        assert _stepped_scans_until(0.01, 40.0, 0.01) == 4000
         assert _stepped_scans_until(0.0, 1.0, 0.0) is None
 
 

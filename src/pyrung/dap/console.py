@@ -17,6 +17,7 @@ from typing import Any
 from pyrung.core import AvoidCheckError
 from pyrung.core.analysis.graph import NO_NEXT_STEP
 from pyrung.core.state import value_changed
+from pyrung.core.time_mode import run_for_deadline
 from pyrung.dap import execution_flow
 
 # grammar.py reads this registry, but only from inside command_grammar() — so
@@ -420,11 +421,12 @@ def _run_until(adapter: Any, rest: list[str]) -> ConsoleResult:
     )
     adapter._assert_can_step_locked()
     start_time = runner.current_state.timestamp
+    deadline = None if cycles is not None else run_for_deadline(start_time, seconds, runner.dt)
     scans = 0
     hit_bp = False
     while not holds(runner.current_state):
         out_of_scans = cycles is not None and scans >= cycles
-        out_of_time = cycles is None and runner.current_state.timestamp >= start_time + seconds
+        out_of_time = deadline is not None and runner.current_state.timestamp >= deadline
         if out_of_scans or out_of_time:
             elapsed = runner.current_state.timestamp - start_time
             raise adapter.DAPAdapterError(
@@ -529,7 +531,7 @@ def _run_duration(adapter: Any, runner: Any, seconds: float) -> ConsoleResult:
     if seconds <= 0:
         raise adapter.DAPAdapterError("duration must be positive")
     start_time = runner.current_state.timestamp
-    target_time = start_time + seconds
+    target_time = run_for_deadline(start_time, seconds, runner.dt)
     scans = 0
     hit_bp = False
     while runner.current_state.timestamp < target_time:
