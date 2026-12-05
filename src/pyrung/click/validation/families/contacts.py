@@ -98,8 +98,8 @@ def contact_cell(leaf: Any, exporter: Any, *, path: str) -> Built:
 def pyrung_text(values: dict[str, Any]) -> str:
     """Return pyrung's own text for a contact or compare whose fields are *values*.
 
-    An immediate contact is ``immediate(X001)``. The export writes this text in a drum's
-    or a search's box, because laddercodec has no immediate form for those conditions.
+    An immediate contact is ``immediate(X001)``. The export writes this text in a drum's box,
+    because laddercodec's drum has no immediate event.
     """
     if "op" in values:
         return f"{values['left']}{values['op']}{values['right']}"
