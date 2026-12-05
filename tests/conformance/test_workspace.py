@@ -17,7 +17,8 @@ from pathlib import Path
 import pytest
 
 from pyrung.click import pyrung_to_ladder
-from pyrung.conformance._build import PASTE_PROBE_FINDINGS
+from pyrung.click.ladder.translator import _write_refused_cells
+from pyrung.conformance._build import _PASTED_RAND_CODES, PASTE_PROBE_FINDINGS
 from tests.conformance import suite
 
 
@@ -63,13 +64,15 @@ def test_workspace_source_exports_byte_identical_ladder(tmp_path: Path, plc_pack
     source = program.export_workspace(workspace)
     main, tags = plc_package(source)
 
-    # This is the round trip of ClickNick's project_to_csv.py, except that it passes allow=.
-    # The script validates without it and rejects the RAND probes of the suite. The generated
-    # source reads SC40 in flag_probe through the raw sc block, which is a second identity for it.
+    # This is the round trip of ClickNick's project_to_csv.py, except that it passes allow=
+    # and writes the RAND probes as the conformance build does. The script refuses those
+    # probes. The generated source reads SC40 in flag_probe through the raw sc block, which
+    # is a second identity for it.
     out = tmp_path / "roundtrip"
-    pyrung_to_ladder(
-        main.logic, tags.mapping, allow=(*PASTE_PROBE_FINDINGS, "CLK_ADDRESS_IDENTITY_CONFLICT")
-    ).write(out)
+    with _write_refused_cells(_PASTED_RAND_CODES):
+        pyrung_to_ladder(
+            main.logic, tags.mapping, allow=(*PASTE_PROBE_FINDINGS, "CLK_ADDRESS_IDENTITY_CONFLICT")
+        ).write(out)
     tags.mapping.to_nickname_file(out / "nicknames.csv", blocks=tags.blocks)
 
     actual = _csv_files(out)

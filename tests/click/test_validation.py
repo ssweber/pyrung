@@ -390,7 +390,7 @@ class TestExpressionInMath:
 
 
 class TestCalcModeMixedValidation:
-    def test_warn_mode_gives_hint_for_mixed_family_calc(self):
+    def test_warn_mode_gives_warning_for_mixed_family_calc(self):
         a = Tag("A", TagType.INT)
         h = Tag("H", TagType.WORD)
         dest = Tag("Dest", TagType.INT)
@@ -406,7 +406,7 @@ class TestCalcModeMixedValidation:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.hints)
+        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.warnings)
 
     def test_strict_mode_gives_error_for_mixed_family_calc(self):
         a = Tag("A", TagType.INT)
@@ -470,7 +470,7 @@ class TestCalcModeMixedValidation:
 
 
 class TestFloorDivisionPortability:
-    def test_warn_mode_gives_hint_for_floor_div_in_calc(self):
+    def test_warn_mode_gives_warning_for_floor_div_in_calc(self):
         a = Tag("A", TagType.INT)
         b = Tag("B", TagType.INT)
         dest = Tag("Dest", TagType.INT)
@@ -486,7 +486,7 @@ class TestFloorDivisionPortability:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == CLK_MATH_FLOOR_DIV for f in report.hints)
+        assert any(f.code == CLK_MATH_FLOOR_DIV for f in report.warnings)
 
     def test_strict_mode_gives_error_for_floor_div_in_calc(self):
         a = Tag("A", TagType.INT)
@@ -544,7 +544,7 @@ class TestCalcFuncModeMismatch:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.hints)
+        assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.warnings)
 
     def test_sqrt_in_hex_mode_is_refused_at_build(self):
         """SQRT is decimal-only, so pyrung refuses it into a WORD tag when it builds."""
@@ -676,7 +676,7 @@ class TestCalcNestingDepth:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.hints)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
 
     def test_strict_mode_gives_error(self):
         a = Tag("A", TagType.INT)
@@ -719,7 +719,7 @@ class TestCalcNestingDepth:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.hints)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
 
     def test_flat_expression_no_finding(self):
         """Simple a + b has depth 0 — well within limits."""
@@ -762,7 +762,9 @@ class TestAbsMode:
         tag_map = TagMap([h.map_to(dh[1]), dest.map_to(dh[2])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_FUNCTION_MODE and "ABS" in f.message for f in report.hints)
+        assert any(
+            f.code == Code.MATH_FUNCTION_MODE and "ABS" in f.message for f in report.warnings
+        )
 
     def test_abs_in_decimal_mode_no_finding(self):
         a = Tag("A", TagType.INT)
@@ -812,7 +814,7 @@ class TestRangeAggregateModes:
         tag_map = TagMap([V.map_to(ds.select(1, 4)), dest.map_to(ds[10])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.hints)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
 
 
 class TestRangeAggregateRules:
@@ -1028,7 +1030,7 @@ class TestRangeAggregateRules:
         tag_map = TagMap([dest.map_to(dd[1000])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MEDIAN_RANGE_TOO_LARGE for f in report.hints)
+        assert any(f.code == Code.MEDIAN_RANGE_TOO_LARGE for f in report.warnings)
 
     def test_median_range_at_1024_bytes_no_finding(self):
         dest = Tag("Dest", TagType.INT)
@@ -1070,7 +1072,7 @@ class TestRangeAggregateRules:
         tag_map = TagMap([dest.map_to(ds[1])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.hints)
+        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.warnings)
 
     @staticmethod
     def _sum_findings(block, dest_type, dest_address):
@@ -2223,10 +2225,7 @@ class TestCalcWideConstant:
         assert self._found(lambda n, w: draw + n) == []
 
 
-def test_export_refuses_a_real_rand_bound_unless_allowed():
-    from pyrung.click import pyrung_to_ladder
-    from pyrung.click.ladder import LadderExportError
-
+def _real_rand_bound() -> tuple[Program, TagMap]:
     lo = Tag("Lo", TagType.REAL)
     dest = Tag("Dest", TagType.DINT)
 
@@ -2234,15 +2233,38 @@ def test_export_refuses_a_real_rand_bound_unless_allowed():
         with rung():
             math(randint(lo, 9), dest)
 
-    prog = _build_program(logic)
     tag_map = TagMap([lo.map_to(df[1]), dest.map_to(dd[100])], include_system=False)
-    try:
+    return _build_program(logic), tag_map
+
+
+def test_export_refuses_a_real_rand_bound_even_when_allowed():
+    from pyrung.click import pyrung_to_ladder
+    from pyrung.click.ladder import LadderExportError
+
+    prog, tag_map = _real_rand_bound()
+    with pytest.raises(LadderExportError, match=Code.RANDOM_BOUND_TYPE):
         pyrung_to_ladder(prog, tag_map)
-    except LadderExportError as exc:
-        assert Code.RANDOM_BOUND_TYPE in str(exc)
-    else:
-        raise AssertionError("export should refuse a Real RAND bound")
-    assert pyrung_to_ladder(prog, tag_map, allow=(Code.RANDOM_BOUND_TYPE,)).main_rows
+    # laddercodec won't build the formula, so the export has no cell to write.
+    with pytest.raises(LadderExportError, match="Could not write math"):
+        pyrung_to_ladder(prog, tag_map, allow=(Code.RANDOM_BOUND_TYPE,))
+
+
+def test_the_conformance_build_writes_a_refused_rand_in_pyrungs_text():
+    from pyrung.click import pyrung_to_ladder
+    from pyrung.click.ladder import LadderExportError
+    from pyrung.click.ladder.translator import _write_refused_cells
+
+    prog, tag_map = _real_rand_bound()
+    with _write_refused_cells((Code.RANDOM_BOUND_TYPE,)):
+        rows = pyrung_to_ladder(prog, tag_map, allow=(Code.RANDOM_BOUND_TYPE,)).main_rows
+        # The precheck still refuses the code unless the caller allows it.
+        with pytest.raises(LadderExportError, match=Code.RANDOM_BOUND_TYPE):
+            pyrung_to_ladder(prog, tag_map)
+    cells = [cell for row in rows for cell in row if cell.startswith("math(")]
+    assert cells == ["math(RAND ( DF1 , 9 ),DD100,mode=decimal)"]
+    # Outside the block, the same export refuses the cell again.
+    with pytest.raises(LadderExportError, match="Could not write math"):
+        pyrung_to_ladder(prog, tag_map, allow=(Code.RANDOM_BOUND_TYPE,))
 
 
 class TestPointerBlockOffset:

@@ -23,6 +23,10 @@
   Map the Block to CLICK addresses in the TagMap.
 - Validation in warn mode now reports `CLK_BANK_UNRESOLVED` as a warning (0.22.0 reported a hint).
   If a test looks for it in `report.hints`, look in `report.warnings`.
+- An export now refuses a `math()` formula that CLICK's Math dialog refuses, even when you allow its finding (0.22.0 wrote the formula).
+  Rewrite the formula as the finding's hint says.
+- Validation in warn mode now reports a refused `math()` formula as a warning (0.22.0 reported a hint).
+  If a test looks for it in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 
@@ -31,6 +35,8 @@
 - The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
 - A `copy()` to or from `xd0u` or `yd0u` now exports with an empty TagMap (0.22.0 refused it).
 - The export now writes a real constant in a Copy as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
+- The export now writes a real constant in a Math formula as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
+- The export now writes a Math constant such as `1/3` as `3.333333E-01`, so CLICK keeps all 7 digits (0.22.0 refused it).
 
 ## v0.22.0 (2026-12-04)
 

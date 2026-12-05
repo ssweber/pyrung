@@ -922,10 +922,11 @@ def test_calc_hex_token_uses_inferred_hex_mode():
     )
 
 
-def test_calc_exports_wide_constants_as_written_once_allowed():
+def test_calc_refuses_wide_constants_even_when_allowed():
     # pyrung runs the 3000000000 as its low 32 bits, as a pasted one ran on a CLICK.
-    # Validation refuses it ("math-constant-out-of-range"), because CLICK's editor does. Once
-    # you allow the code, the export writes the formula as written.
+    # Validation refuses it ("math-constant-out-of-range"), because CLICK's editor does.
+    # laddercodec won't build the formula, so the export refuses it even when you allow
+    # the code. An export that skips the checks writes the formula as written.
     from pyrung.click.ladder import LadderExportError
 
     logic, mapping = build_program(
@@ -937,7 +938,9 @@ def test_calc_exports_wide_constants_as_written_once_allowed():
     )
     with pytest.raises(LadderExportError, match="math-constant-out-of-range"):
         pyrung_to_ladder(logic, mapping)
-    bundle = pyrung_to_ladder(logic, mapping, allow=("math-constant-out-of-range",))
+    with pytest.raises(LadderExportError, match="Could not write math"):
+        pyrung_to_ladder(logic, mapping, allow=("math-constant-out-of-range",))
+    bundle = pyrung_to_ladder(logic, mapping, validate=False)
     assert normalize_csv(bundle.main_rows) == _literal_csv_rows(
         """
         R,X001,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,math(DD1 / 3000000000,DS1,mode=decimal)

@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeGuard, assert_never
 
@@ -168,6 +169,27 @@ def _formula_call(name: str, *args: str) -> str:
     return f"{name} ( {' , '.join(args)} )"
 
 
+#: The export writes pyrung's own text for a cell when every refusal of it has one of these
+#: codes. Only the conformance build sets them, through :func:`_write_refused_cells`.
+_REFUSED_CELLS_WRITTEN: ContextVar[frozenset[str]] = ContextVar(
+    "_REFUSED_CELLS_WRITTEN", default=frozenset()
+)
+
+
+@contextmanager
+def _write_refused_cells(codes: Iterable[str]) -> Iterator[None]:
+    """Inside the block, write pyrung's own text for a cell when every refusal of it is in *codes*.
+
+    The conformance suite pastes some refused Math formulas into a CLICK to record what
+    the CLICK does with them. A user's export refuses these cells even under ``allow=``.
+    """
+    token = _REFUSED_CELLS_WRITTEN.set(frozenset(codes))
+    try:
+        yield
+    finally:
+        _REFUSED_CELLS_WRITTEN.reset(token)
+
+
 _COMPARE_OPS: dict[type[Condition], str] = {
     CompareEq: "==",
     CompareNe: "!=",
@@ -209,6 +231,21 @@ class _TranslatorMixin:
     _hex_constant_mode: Literal["word", "copy", "math", "exact"] | None = None
     # True while an export runs without validation (see _cell_text).
     _rough: bool = False
+    # True while the export renders a Math formula (see _math_formula_constants).
+    _in_math_formula: bool = False
+
+    @contextmanager
+    def _math_formula_constants(self) -> Iterator[None]:
+        """Spell the real constants rendered inside the block as a CLICK Math keeps them.
+
+        See :func:`math_real_literal`.
+        """
+        previous = self._in_math_formula
+        self._in_math_formula = True
+        try:
+            yield
+        finally:
+            self._in_math_formula = previous
 
     @contextmanager
     def _hex_constants(
@@ -311,7 +348,7 @@ class _TranslatorMixin:
                 return str(value & 0xFFFF)
             return text
         if isinstance(value, float):
-            text = click_real_literal(value)
+            text = math_real_literal(value) if self._in_math_formula else click_real_literal(value)
             if text is None:
                 self._raise_issue(
                     path=path,
@@ -335,11 +372,15 @@ class _TranslatorMixin:
 
         If laddercodec built no object, only an export that skips the checks writes
         pyrung's own text, because validation reads its rows. A checked export refuses the
-        cell even under allow=, so it never writes a cell that CLICK cannot paste.
+        cell even under allow=, so it never writes a cell that CLICK cannot paste. The
+        conformance build is the one exception (see :func:`_write_refused_cells`).
         """
         if built.cell is not None:
             return built.cell.to_csv()
         if self._rough:
+            return built.rough()
+        written = _REFUSED_CELLS_WRITTEN.get()
+        if built.refusals and {str(r.code) for r in built.refusals} <= written:
             return built.rough()
         message = f"Could not write {built.rough()}: {built.error}"
         self._raise_issue(path=path, message=message, source=source)
@@ -1118,6 +1159,37 @@ def click_real_literal(value: float) -> str | None:
         return repr(float(digits))
     if "." not in mantissa:
         mantissa += ".0"
+    return f"{mantissa}E{'+' if exponent >= 0 else '-'}{abs(exponent):02d}"
+
+
+#: CLICK's Math keeps 6 digits after the decimal point of a constant typed without an E.
+#: CLICK 4.00 saved 0.3333333 as 0.333333 and 0.00012345 as 0.000123.
+_MATH_FRACTION_DIGITS = 6
+
+
+def math_real_literal(value: float) -> str | None:
+    """Return the spelling of a REAL constant in a Math formula, or None when CLICK cannot hold it.
+
+    It is the spelling of :func:`click_real_literal`, except for a constant with more than
+    6 digits after the decimal point. CLICK's Math cuts that constant to 6 digits, but it
+    keeps every digit of the same constant typed in E form. So the export writes 1 / 3 as
+    ``3.333333E-01``, not ``0.3333333``.
+
+    A whole number never has more than 6 digits after the point, so it keeps its spelling.
+    The check is a guard. CLICK would read 1E5 as the integer 100000, not a real.
+    """
+    text = click_real_literal(value)
+    if text is None or "E" in text or float(value).is_integer():
+        return text
+    _whole, _point, fraction = text.partition(".")
+    if len(fraction) <= _MATH_FRACTION_DIGITS:
+        return text
+    single = float32(value)
+    assert single is not None  # click_real_literal returned a spelling
+    mantissa, exponent_text = real_constant_digits(single).split("e")
+    if "." not in mantissa:
+        mantissa += ".0"
+    exponent = int(exponent_text)
     return f"{mantissa}E{'+' if exponent >= 0 else '-'}{abs(exponent):02d}"
 
 

@@ -27,6 +27,8 @@ pyrung refuses the pointer when you build the program. The same rule applies to 
 
 A `math()` into a `Word` refuses a formula that reads or computes a `Real`. That is a `Real` tag, a constant with a fraction such as `1.5`, a function such as `sqrt()`, or `**`. A Math into a `Word` computes only whole numbers. Copy the `Word` tags into `Int` or `Dint` tags, write the Math into an `Int`, `Dint` or `Real` tag, then `copy()` the result into the `Word`.
 
+The CLICK export refuses a formula that CLICK's Math dialog refuses. Passing the finding's code in `allow=` doesn't change that.
+
 ## CLICK's order of operations
 
 ```python
@@ -65,7 +67,7 @@ Python computes an operation between two plain numbers when it loads the file, i
 
 ## Wide constants
 
-CLICK's editor rejects a whole-number constant outside −2147483648..2147483647 in any Math. A hex-mode Math (only `Word` tags) accepts a whole number from 0 to 65535. For −32768..−1 in hex mode, pyrung writes the constant as its 16 bits, so −1 exports as FFFFh. CLICK validation reports any other constant (`math-constant-out-of-range`). The export rejects any other hex-mode constant, even when you allow that finding, because no CLICK hex constant can hold it.
+CLICK's editor rejects a whole-number constant outside −2147483648..2147483647 in any Math. A hex-mode Math (only `Word` tags) accepts a whole number from 0 to 65535. For −32768..−1 in hex mode, pyrung writes the constant as its 16 bits, so −1 exports as FFFFh. CLICK validation reports any other constant (`math-constant-out-of-range`). The export rejects it, even when you allow that finding.
 
 ## REAL range and precision
 

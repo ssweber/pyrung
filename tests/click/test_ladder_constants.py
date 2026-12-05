@@ -22,7 +22,7 @@ from laddercodec import Code
 
 from pyrung import PLC
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
-from pyrung.click.ladder.translator import click_real_literal
+from pyrung.click.ladder.translator import click_real_literal, math_real_literal
 from pyrung.click.ladder.types import LadderBundle, LadderExportError
 from pyrung.core import Program, rung, to_value
 from pyrung.core.expression import LiteralExpr, lsh
@@ -315,6 +315,70 @@ def test_real_exponent_round_trips():
     code, before, after = round_trip_logic(logic, TagMap())
     assert after == before, code
     assert "copy(3E+38, DF1)" in strip_pyrung_boilerplate(code)
+
+
+# CLICK 4.00's Math keeps 6 digits after the decimal point of a constant typed without an
+# E. It saved 0.3333333 as 0.333333. It kept every digit of 3.333333E-01. A Copy keeps
+# 0.3333333 as typed.
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (1 / 3, "3.333333E-01"),
+        (0.00012345, "1.2345E-04"),
+        (-1 / 3, "-3.333333E-01"),
+        (0.333333, "0.333333"),
+        (0.000123, "0.000123"),
+        (3.14, "3.14"),
+        (100000.0, "100000.0"),
+        (16777215.0, "16777220.0"),
+        (3e38, "3.0E+38"),
+    ],
+)
+def test_math_real_literal(value: float, expected: str):
+    assert math_real_literal(value) == expected
+
+
+def test_a_math_constant_that_click_would_cut_exports_in_e_form():
+    with Program() as logic:
+        with rung():
+            math(df[1] * (1 / 3), df[2])
+        with rung():
+            math(df[1] * 0.00012345, df[3])
+        with rung():
+            math(df[1] * 0.333333, df[4])
+        with rung():
+            copy(1 / 3, df[5])
+        with rung():
+            math(df[1] + 100000.0, df[6])
+    # A whole real keeps its spelling. CLICK reads 1E5 as the integer 100000.
+    assert _tokens(logic) == [
+        "math(DF1 * 3.333333E-01,DF2,mode=decimal)",
+        "math(DF1 * 1.2345E-04,DF3,mode=decimal)",
+        "math(DF1 * 0.333333,DF4,mode=decimal)",
+        "copy(0.3333333,DF5)",
+        "math(DF1 + 100000.0,DF6,mode=decimal)",
+    ]
+
+
+def test_a_math_constant_in_e_form_imports_back_to_the_same_value():
+    with Program() as logic:
+        with rung():
+            copy(3.0, df[1])
+        with rung():
+            math(df[1] * (1 / 3), df[2])
+        with rung():
+            math(df[1] * 0.00012345, df[3])
+    code, before, after = round_trip_logic(logic, TagMap())
+    assert after == before, code
+
+    ns: dict[str, object] = {}
+    exec_with_source(code, ns)
+    plc = PLC(ns["logic"])
+    plc.step()
+    tags = plc.current_state.tags
+    # The import reads every digit of the E form, not the 6 that CLICK keeps of 0.3333333.
+    assert tags["DF2"] == pytest.approx(3 * 0.3333333, rel=1e-7)
+    assert tags["DF3"] == pytest.approx(3 * 0.00012345, rel=1e-7)
 
 
 # ---------------------------------------------------------------------------

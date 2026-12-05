@@ -194,14 +194,60 @@ def test_a_hex_constant_that_the_export_cannot_write_is_reported():
         pyrung_to_ladder(_program(write), TagMap(), allow=(Code.MATH_CONSTANT_OUT_OF_RANGE,))
 
 
-def test_a_decimal_wide_constant_exports_once_allowed():
+def test_a_decimal_wide_constant_is_refused_even_when_allowed():
     write = lambda: math(dd[1] / 3000000000, ds[1])  # noqa: E731
     (finding,) = _errors(write)
     assert finding.code == Code.MATH_CONSTANT_OUT_OF_RANGE
-    rows = pyrung_to_ladder(
-        _program(write), TagMap(), allow=(Code.MATH_CONSTANT_OUT_OF_RANGE,)
-    ).main_rows
-    assert any("DD1 / 3000000000" in cell for row in rows for cell in row)
+    with pytest.raises(LadderExportError, match="3000000000 is outside"):
+        pyrung_to_ladder(_program(write), TagMap(), allow=(Code.MATH_CONSTANT_OUT_OF_RANGE,))
+
+
+def _nested(depth: int):
+    formula = ds[1]
+    for _ in range(depth):
+        formula = (formula + 1) * 2
+    return formula
+
+
+# The export refuses each of these formulas even when its code is allowed, so warn mode
+# reports each finding as a warning.
+@pytest.mark.parametrize(
+    ("write", "codes"),
+    [
+        (lambda: math(c[1] + 5, ds[100]), {Code.MATH_OPERAND_BANK}),
+        (lambda: math(ds[1] + dh[1], ds[2]), {Code.MATH_OPERAND_BANK}),
+        (lambda: math(dd[1] / 3000000000, ds[1]), {Code.MATH_CONSTANT_OUT_OF_RANGE}),
+        (lambda: math(randint(df[1], 9), dd[2]), {Code.RANDOM_BOUND_TYPE}),
+        (lambda: math(randint(ds[1], ds[1]), dd[2]), {Code.RANDOM_EQUAL_BOUNDS}),
+        (lambda: math(_nested(10), ds[2]), {Code.MATH_NESTING_DEPTH}),
+        (lambda: math(ds[1] // ds[2], ds[3]), {"CLK_MATH_FLOOR_DIV", Code.MATH_SYNTAX_ERROR}),
+    ],
+    ids=[
+        "bit",
+        "dh-in-decimal",
+        "wide-constant",
+        "rand-bound-type",
+        "rand-equal",
+        "nesting",
+        "floor-div",
+    ],
+)
+def test_warn_mode_reports_a_refused_formula_as_a_warning(write, codes):
+    report = validate_click_program(_program(write), TagMap(), mode="warn")
+    assert {f.code for f in report.warnings} == codes
+    assert report.hints == ()
+    with pytest.raises(LadderExportError):
+        pyrung_to_ladder(_program(write), TagMap(), allow=tuple(codes))
+
+
+def test_warn_mode_reports_a_refused_result_register_as_a_hint():
+    # laddercodec builds a Math into X001 when bank-not-allowed is allowed, so the export
+    # writes it.
+    write = lambda: math(ds[1] + 1, x[1])  # noqa: E731
+    report = validate_click_program(_program(write), TagMap(), mode="warn")
+    assert [f.code for f in report.hints] == [Code.BANK_NOT_ALLOWED]
+    assert report.warnings == ()
+    assert pyrung_to_ladder(_program(write), TagMap(), allow=(Code.BANK_NOT_ALLOWED,)).main_rows
 
 
 def _math_cells(write) -> list[str]:

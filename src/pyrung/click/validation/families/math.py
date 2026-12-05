@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, assert_never
 
-from laddercodec import Math
+from laddercodec import Code, Math
 
 from pyrung.core.expression import (
     Expression,
@@ -31,7 +31,7 @@ from pyrung.core.instruction.operands import (
 from pyrung.core.memory_block import BlockRange, IndirectExprRef, IndirectRef
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 
-from ..fields import Family, Operand, Unbuildable, memory_types, refusals_of, render_operand
+from ..fields import Built, Family, Operand, Unbuildable, build_cell, memory_types, render_operand
 from ..resolve import _ResolutionCache
 
 # The argument of the pyrung call that holds each field of laddercodec's Math. The tags of
@@ -242,32 +242,59 @@ def _formula_hex_constants(source: Value | Span) -> list[str]:
             assert_never(source)
 
 
+def math_cell(instruction: Any, *, formula: str, dest: str) -> Built:
+    """Build laddercodec's Math for *instruction* from the formula and result that the export wrote."""
+    mode = str(instruction.mode)
+    oneshot = bool(instruction.oneshot)
+
+    def rough() -> str:
+        keywords = ",oneshot=1" if oneshot else ""
+        return f"math({formula},{dest},mode={mode}{keywords})"
+
+    return build_cell(
+        lambda **allow: Math(
+            expression=formula,
+            dest=dest,
+            mode=mode,  # ty: ignore[invalid-argument-type]
+            oneshot=oneshot,
+            **allow,
+        ),
+        rough,
+    )
+
+
+def render_formula(exporter: Any, instruction: Any, *, path: str) -> str:
+    """Return the formula of *instruction* as the export writes it.
+
+    A hex Math reads every constant as hex, so the export spells each constant in hex.
+    A real constant that CLICK's Math would cut is spelled in E form.
+    """
+    hex_mode = instruction.mode == "hex"
+    with exporter._hex_constants("math" if hex_mode else None), exporter._math_formula_constants():
+        return exporter._render_formula(
+            instruction.source_expression, hex_mode=hex_mode, path=path, source=instruction
+        )
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the Math that the export writes."""
     from pyrung.click.ladder.types import _RenderError
 
     mode = instruction.mode
     source = instruction.source_expression
-    # A hex Math reads every constant as hex, as the export writes it.
-    with exporter._hex_constants("math" if mode == "hex" else None):
-        try:
-            formula = exporter._render_arg(
-                source,
-                path="instruction.expression",
-                source=instruction,
-            )
-        except _RenderError as exc:
-            # The export has no spelling for some hex constants. laddercodec refuses each one
-            # in the spelling that a user would type into CLICK. The stand-in formula holds
-            # only those constants, so it drops the rest of the formula and its faults.
-            constants = _formula_hex_constants(source) if mode == "hex" else []
-            if not constants:
-                # The export refuses the formula and says why.
-                raise Unbuildable from exc
-            formula = " + ".join(constants)
+    try:
+        formula = render_formula(exporter, instruction, path="instruction.expression")
+    except _RenderError as exc:
+        # The export has no spelling for some hex constants. laddercodec refuses each one
+        # in the spelling that a user would type into CLICK. The stand-in formula holds
+        # only those constants, so it drops the rest of the formula and its faults.
+        constants = _formula_hex_constants(source) if mode == "hex" else []
+        if not constants:
+            # The export refuses the formula and says why.
+            raise Unbuildable from exc
+        formula = " + ".join(constants)
     dest = render_operand(exporter, instruction.dest.tag, "dest", instruction)
-    oneshot = bool(instruction.oneshot)
-    refusals = refusals_of(lambda: Math(expression=formula, dest=dest, mode=mode, oneshot=oneshot))
+    refusals = math_cell(instruction, formula=formula, dest=dest).checked_refusals()
     # laddercodec refuses each place that a tag appears, so a tag used twice gets one finding.
     unique: dict[tuple[str, str, str], Any] = {}
     for refusal in refusals:
@@ -275,18 +302,40 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     return list(unique.values())
 
 
-# The codes of the hex constants that the export refuses even when the code is allowed.
-_UNWRITABLE_HEX_CODES = frozenset(
-    {"math-constant-out-of-range", "math-constant-kind", "math-invalid-token"}
+# laddercodec's codes for a refused formula. laddercodec won't build a Math with any of
+# them, even when the code is allowed, so the export refuses the formula. A refused
+# result register is different. laddercodec builds it when its code is allowed.
+_FORMULA_CODES = frozenset(
+    str(code)
+    for code in (
+        Code.MATH_ARG_EXPRESSION,
+        Code.MATH_CONSTANT_KIND,
+        Code.MATH_CONSTANT_OUT_OF_RANGE,
+        Code.MATH_FORMULA_TOO_LONG,
+        Code.MATH_FUNCTION_MODE,
+        Code.MATH_INVALID_TOKEN,
+        Code.MATH_NESTING_DEPTH,
+        Code.MATH_OPERAND_BANK,
+        Code.MATH_RANGE_MIXED_BANKS,
+        Code.MATH_RANGE_NOT_ASCENDING,
+        Code.MATH_SYNTAX_ERROR,
+        Code.MATH_UNBALANCED_PARENS,
+        Code.MEDIAN_RANGE_TOO_LARGE,
+        Code.POINTER_OUTSIDE_COPY,
+        Code.RANDOM_BOUND_TYPE,
+        Code.RANDOM_EQUAL_BOUNDS,
+        Code.SUM_BANK_UNAVAILABLE,
+        Code.SUM_OPTION_SLOT,
+    )
 )
 
 
 def _export_ignores_allow(code: str, instruction: Any) -> bool:
     """Return True if the export refuses the fault of *code* even when the code is allowed.
 
-    The export has no spelling for a hex constant that CLICK refuses.
+    laddercodec won't build a formula that it refuses, so the export has nothing to write.
     """
-    return instruction.mode == "hex" and code in _UNWRITABLE_HEX_CODES
+    return code in _FORMULA_CODES
 
 
 FAMILY = Family(
