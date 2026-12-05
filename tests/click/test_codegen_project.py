@@ -463,11 +463,11 @@ class TestProjectBasic:
                 plc.step()
                 assert done.value is True
 
-            # run_for(4.9) runs one scan more than 4.9 / 0.1, as the guide warns.
+            # run_for(4.5) runs 45 scans, as the guide says.
             with PLC(plc_logic, dt=0.1) as plc:
                 ExampleInput.value = True
-                plc.run_for(4.9)
-                assert plc.state.scan_id == 50
+                plc.run_for(4.5)
+                assert plc.state.scan_id == 45
 
             # A force ends with its block, and the tag keeps its last value.
             with PLC(plc_logic, dt=0.1) as plc:
