@@ -9,7 +9,7 @@ from typing import Any
 
 from laddercodec import Counter
 
-from ..fields import Family, refusals_of, render_operand, render_preset
+from ..fields import Built, Family, build_cell, render_operand, render_preset
 from ..resolve import _ResolutionCache
 
 # The argument of the pyrung call that holds each field of laddercodec's Counter. The
@@ -37,23 +37,38 @@ def _advice(code: str, field: str, instruction: Any, resolver: _ResolutionCache)
     return _ADVICE.get((code, field))
 
 
-def _build(instruction: Any, exporter: Any) -> list[Any]:
-    """Return laddercodec's refusals of the Counter that the export writes."""
-
+def counter_cell(instruction: Any, *, done: str, accumulator: str, preset: str) -> Built:
+    """Build laddercodec's Counter for *instruction* from the operands that the export wrote."""
     is_up = type(instruction).__name__ == "CountUpInstruction"
-    done = render_operand(exporter, instruction.done_bit.tag, "done_bit", instruction)
-    accumulator = render_operand(exporter, instruction.accumulator.tag, "accumulator", instruction)
-    preset = render_preset(exporter, instruction.preset, "preset", instruction)
+    kind = "count_up" if is_up else "count_down"
     down_enabled = is_up and instruction.down_condition is not None
-    return refusals_of(
-        lambda: Counter(
-            kind="count_up" if is_up else "count_down",
+
+    def rough() -> str:
+        return f"{kind}({done},{accumulator},preset={preset})"
+
+    return build_cell(
+        lambda **allow: Counter(
+            kind=kind,
             done=done,
             accumulator=accumulator,
             preset=preset,
             down_enabled=down_enabled,
-        )
+            **allow,
+        ),
+        rough,
     )
+
+
+def _build(instruction: Any, exporter: Any) -> list[Any]:
+    """Return laddercodec's refusals of the Counter that the export writes."""
+    return counter_cell(
+        instruction,
+        done=render_operand(exporter, instruction.done_bit.tag, "done_bit", instruction),
+        accumulator=render_operand(
+            exporter, instruction.accumulator.tag, "accumulator", instruction
+        ),
+        preset=render_preset(exporter, instruction.preset, "preset", instruction),
+    ).checked_refusals()
 
 
 _COUNT_DOWN_WORDS = {
