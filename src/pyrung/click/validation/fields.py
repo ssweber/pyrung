@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, assert_never
 
-from laddercodec import Code, FieldError, LaddercodecError
+from laddercodec import Code, CsvWriteError, FieldError, LaddercodecError
 from pyclickplc.addresses import format_address_display, parse_address
 
 from pyrung.core.expression import Expression
@@ -385,6 +385,52 @@ def build_cell(make: Callable[..., Any], rough: Callable[[], str]) -> Built:
         # laddercodec raises some refusals even when they are allowed, such as a name that
         # is not an address.
         return Built(None, refusals, error, rough)
+
+
+class _NotARange(CsvWriteError):
+    """The error of an operand that is not a range of CLICK addresses.
+
+    Only :func:`_not_a_range` makes one. Validation can then tell it apart from any
+    CsvWriteError that laddercodec raises.
+    """
+
+
+def _not_a_range(text: str, rough: Callable[[], str]) -> Built:
+    """Return a cell with no object, for an operand *text* that is not a range of addresses."""
+    error = _NotARange(f"{text} is not a range of CLICK addresses, such as DS1..DS5.")
+    return Built(None, [], error, rough)
+
+
+class _CellRefused:
+    """A refusal of a cell that laddercodec won't build, even with the refused codes allowed.
+
+    The export then has nothing to write, so warn mode reports the refusal as a warning.
+    """
+
+    export_refuses = True
+
+    def __init__(self, refusal: Any) -> None:
+        self._refusal = refusal
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._refusal, name)
+
+
+def marked_refusals(built: Built) -> list[Any]:
+    """Return the refusals of *built*, and mark each one if laddercodec built no cell.
+
+    A family that passes :func:`export_refuses` as its ``export_ignores_allow`` reads the
+    mark.
+    """
+    refusals = built.checked_refusals()
+    if built.cell is not None:
+        return refusals
+    return [_CellRefused(refusal) for refusal in refusals]
+
+
+def export_refuses(refusal: Any, instruction: Any) -> bool:
+    """Return True if :func:`marked_refusals` marked *refusal*."""
+    return bool(getattr(refusal, "export_refuses", False))
 
 
 def memory_types(operand: Any, resolver: _ResolutionCache) -> set[str]:

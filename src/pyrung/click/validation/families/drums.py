@@ -7,21 +7,24 @@ laddercodec's Drum checks all three. The call holds lists of tags and conditions
 
 from __future__ import annotations
 
-from typing import Any, assert_never
+from collections.abc import Callable
+from typing import Any, assert_never, cast
 
-from laddercodec import Drum
+from laddercodec import Drum, DrumKind
 
 from pyrung.core.condition import AllCondition, Condition
 from pyrung.core.instruction.operands import ConstArg, Preset, TagArg
 from pyrung.core.validation.render import Call, call_of, operand_name, render_condition
 
 from ..fields import (
+    Built,
     Family,
     Operand,
     Unbuildable,
-    refusals_of,
+    build_cell,
+    export_refuses,
+    marked_refusals,
     render_operand,
-    render_preset,
 )
 from ..resolve import _ResolutionCache
 
@@ -199,63 +202,98 @@ def _call(instruction: Any) -> Call:
     return Call(text, tuple(spans), items)
 
 
+def drum_cell(
+    instruction: Any,
+    render: Callable[[Any, str], str],
+    render_event: Callable[[Condition, str], str],
+) -> Built:
+    """Build laddercodec's Drum for *instruction*.
+
+    ``render(value, attribute)`` returns a tag or a constant as the export writes it.
+    ``render_event(condition, attribute)`` does the same for a step's event. The attribute
+    names the place, such as ``outputs[0]``.
+    """
+    kind = _KINDS[type(instruction).__name__]
+
+    def preset_text(preset: Preset, attribute: str) -> str:
+        match preset:
+            case TagArg(tag=tag):
+                return render(tag, attribute)
+            case ConstArg(value=value):
+                return render(value, attribute)
+            case _:
+                assert_never(preset)
+
+    accumulator = getattr(instruction, "accumulator", None)
+    unit = getattr(instruction, "unit", None)
+    jumps = instruction.jump_condition is not None
+    # A step's blank preset or event is the empty text.
+    fields: dict[str, Any] = {
+        "outputs": tuple(
+            render(tag, f"outputs[{index}]") for index, tag in enumerate(instruction.output_tags)
+        ),
+        "presets": tuple(
+            "" if preset is None else preset_text(preset, f"presets[{index}]")
+            for index, preset in enumerate(_presets(instruction))
+        ),
+        "events": tuple(
+            "" if event is None else render_event(event, f"events[{index}]")
+            for index, event in enumerate(_events(instruction))
+        ),
+        "unit": "" if unit is None else render(unit, "unit"),
+        "pattern": tuple(tuple(int(cell) for cell in row) for row in instruction.pattern),
+        "current_step": render(instruction.current_step.tag, "current_step"),
+        "accumulator": "" if accumulator is None else render(accumulator.tag, "accumulator"),
+        "completion_flag": render(instruction.completion_flag.tag, "completion_flag"),
+        "jog_enabled": instruction.jog_condition is not None,
+        "jump_enabled": jumps,
+        "jump_step": preset_text(instruction.jump_step, "jump_step") if jumps else "",
+    }
+
+    def rough() -> str:
+        # A blank step is written None.
+        texts = {
+            "outputs": f"[{','.join(fields['outputs'])}]",
+            "presets": f"[{','.join(p or 'None' for p in fields['presets'])}]",
+            "events": f"[{','.join(e or 'None' for e in fields['events'])}]",
+            "pattern": "[{}]".format(
+                ",".join(f"[{','.join(map(str, row))}]" for row in fields["pattern"])
+            ),
+        }
+        arguments = ",".join(
+            f"{name}={texts.get(name, fields.get(name))}" for name in _KIND_ARGUMENTS[kind]
+        )
+        return f"{kind}({arguments})"
+
+    drum_kind = cast(DrumKind, kind)
+    return build_cell(lambda **allow: Drum(kind=drum_kind, **fields, **allow), rough)
+
+
+# The arguments of each kind of drum call, in the order that the call writes them.
+_TIMED_TAIL = ("unit", "pattern", "current_step", "accumulator", "completion_flag")
+_KIND_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "event_drum": ("outputs", "events", "pattern", "current_step", "completion_flag"),
+    "time_drum": ("outputs", "presets", *_TIMED_TAIL),
+    "time_event_drum": ("outputs", "presets", "events", *_TIMED_TAIL),
+}
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the Drum that the export writes."""
     from pyrung.click.ladder.types import _RenderError
 
-    kind = _KINDS[type(instruction).__name__]
-
     def render(value: Any, attribute: str) -> str:
         return render_operand(exporter, value, attribute, instruction)
 
-    # A step's blank preset is the empty text.
-    presets = tuple(
-        "" if preset is None else render_preset(exporter, preset, f"presets[{index}]", instruction)
-        for index, preset in enumerate(_presets(instruction))
-    )
-
-    events: list[str] = []
-    for index, event in enumerate(_events(instruction)):
-        if event is None:
-            events.append("")
-            continue
+    def render_event(event: Condition, attribute: str) -> str:
         try:
-            events.append(
-                exporter._render_condition_inline(
-                    event, path=f"instruction.events[{index}]", source=instruction
-                )
+            return exporter._render_condition_inline(
+                event, path=f"instruction.{attribute}", source=instruction
             )
         except _RenderError as exc:
             raise Unbuildable from exc
-    jumps = instruction.jump_condition is not None
-    accumulator = getattr(instruction, "accumulator", None)
-    unit = getattr(instruction, "unit", None)
-    outputs = tuple(
-        render(tag, f"outputs[{index}]") for index, tag in enumerate(instruction.output_tags)
-    )
-    current_step = render(instruction.current_step.tag, "current_step")
-    completion_flag = render(instruction.completion_flag.tag, "completion_flag")
-    accumulator_text = "" if accumulator is None else render(accumulator.tag, "accumulator")
-    unit_text = "" if unit is None else render(unit, "unit")
-    jump_step = (
-        render_preset(exporter, instruction.jump_step, "jump_step", instruction) if jumps else ""
-    )
-    pattern = tuple(tuple(int(cell) for cell in row) for row in instruction.pattern)
-    fields: dict[str, Any] = {
-        "kind": kind,
-        "outputs": outputs,
-        "presets": presets,
-        "events": tuple(events),
-        "pattern": pattern,
-        "current_step": current_step,
-        "completion_flag": completion_flag,
-        "accumulator": accumulator_text,
-        "unit": unit_text,
-        "jog_enabled": instruction.jog_condition is not None,
-        "jump_enabled": jumps,
-        "jump_step": jump_step,
-    }
-    return refusals_of(lambda: Drum(**fields))
+
+    return marked_refusals(drum_cell(instruction, render, render_event))
 
 
 def _words(*attributes: str) -> dict[str, str]:
@@ -288,4 +326,5 @@ FAMILY = Family(
         "CLK_DRUM_JUMP_STEP_TAG_REQUIRED": "not-an-address",
         "CLK_TIMER_PRESET_TOO_LOW": "constant-out-of-range",
     },
+    export_ignores_allow=export_refuses,
 )

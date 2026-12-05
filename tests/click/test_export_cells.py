@@ -1,4 +1,5 @@
-"""Write each contact, coil, timer, counter, Copy-family and Math cell from its laddercodec object.
+"""Write each cell of a contact, coil, timer, counter, Copy family, Math, drum, shift,
+search and For from its laddercodec object.
 
 When laddercodec cannot build the object, only an export that skips validation writes
 pyrung's own text for the cell. A checked export refuses the cell.
@@ -13,7 +14,20 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from laddercodec import BlockCopy, Coil, Contact, Copy, Fill, Math, Pack, Unpack
+from laddercodec import (
+    BlockCopy,
+    Coil,
+    Contact,
+    Copy,
+    Drum,
+    Fill,
+    ForLoop,
+    Math,
+    Pack,
+    Search,
+    Shift,
+    Unpack,
+)
 
 from pyrung.click import (
     ClickBlocks,
@@ -35,10 +49,14 @@ from pyrung.click.validation.families.copy import (
     unpack_cell,
 )
 from pyrung.click.validation.families.counters import counter_cell
+from pyrung.click.validation.families.drums import drum_cell
+from pyrung.click.validation.families.forloop import for_cell
 from pyrung.click.validation.families.math import math_cell
+from pyrung.click.validation.families.search import search_cell
+from pyrung.click.validation.families.shift import shift_cell
 from pyrung.click.validation.families.timers import timer_cell
 from pyrung.click.validation.fields import build_cell
-from pyrung.core import Block, Counter, TagType, Timer, to_binary, to_text, to_value
+from pyrung.core import Block, Counter, Or, TagType, Timer, to_binary, to_text, to_value
 from pyrung.core.program import (
     Program,
     blockcopy,
@@ -47,6 +65,7 @@ from pyrung.core.program import (
     count_up,
     event_drum,
     fill,
+    forloop,
     math,
     off_delay,
     on_delay,
@@ -55,6 +74,8 @@ from pyrung.core.program import (
     rung,
     search,
     shift,
+    time_drum,
+    time_event_drum,
     unpack_to_bits,
 )
 
@@ -509,3 +530,182 @@ def test_a_refused_math_formula_is_refused_with_laddercodecs_reason():
     message = str(caught.value.issue["message"])
     assert message.startswith("Could not write math(DS1 + X1,DS3,mode=decimal): ")
     assert "X001 is refused" in message
+
+
+def _box_family() -> Program:
+    """Return one rung each of an event drum, a time drum, a time and event drum, a shift,
+    a search and a for loop."""
+    with Program() as logic:
+        with rung(x[1]):
+            event_drum(
+                outputs=[y[1], c[2]],
+                events=[x[3], c[5]],
+                pattern=[[1, 0], [0, 1]],
+                current_step=ds[1],
+                completion_flag=c[9],
+            ).reset(x[4]).jump(x[5], step=ds[2]).jog(x[6])
+        with rung(x[1]):
+            time_drum(
+                outputs=[y[1], c[2]],
+                presets=[100, ds[3]],
+                unit="s",
+                pattern=[[1, 0], [0, 1]],
+                current_step=ds[1],
+                accumulator=td[1],
+                completion_flag=c[9],
+            ).reset(x[4])
+        with rung(x[1]):
+            time_event_drum(
+                outputs=[y[1], c[2]],
+                presets=[100, None],
+                events=[None, x[3]],
+                unit="h",
+                pattern=[[1, 0], [1, 1]],
+                current_step=ds[1],
+                accumulator=td[1],
+                completion_flag=c[9],
+            ).reset(x[4])
+        with rung(x[1]):
+            shift(c.select(1, 8).reverse()).clock(x[2]).reset(x[3])
+        with rung(x[1]):
+            search(
+                dh.select(1, 4) == 0x1A, result=ds[11], found=c[1], continuous=True, oneshot=True
+            )
+        with rung(x[1]):
+            with forloop(ds[1], oneshot=True):
+                out(y[1])
+    return logic
+
+
+# The text that the export writes for each box and pin of _box_family().
+_BOX_TEXT = [
+    "event_drum(outputs=[Y001,C2],events=[X003,C5],pattern=[[1,0],[0,1]],"
+    "current_step=DS1,completion_flag=C9)",
+    ".reset()",
+    ".jump(DS2)",
+    ".jog()",
+    "time_drum(outputs=[Y001,C2],presets=[100,DS3],unit=Ts,pattern=[[1,0],[0,1]],"
+    "current_step=DS1,accumulator=TD1,completion_flag=C9)",
+    ".reset()",
+    "time_event_drum(outputs=[Y001,C2],presets=[100,None],events=[None,X003],unit=Th,"
+    "pattern=[[1,0],[1,1]],current_step=DS1,accumulator=TD1,completion_flag=C9)",
+    ".reset()",
+    "shift(C8..C1)",
+    ".clock()",
+    ".reset()",
+    "search(DH1..DH4 == 1Ah,result=DS11,found=C1,continuous=1,oneshot=1)",
+    "for(DS1,oneshot=1)",
+    "out(Y001)",
+    "next()",
+]
+
+
+def test_drum_shift_search_and_for_cells_are_laddercodec_text():
+    boxes = _boxes(pyrung_to_ladder(_box_family(), TagMap()))
+    assert boxes == [*_BOX_TEXT, "end()"]
+
+
+def _box_cells():
+    exporter = _LadderExporter(tag_map=TagMap(), program=Program())
+    event, time, time_event, _shift, searched, loop = [
+        r._instructions[0] for r in _box_family().rungs
+    ]
+
+    def render(value, attribute):
+        return exporter._render_operand(value, path=attribute, source=None)
+
+    def render_event(condition, attribute):
+        return exporter._render_condition_inline(condition, path=attribute, source=None)
+
+    return [
+        *(drum_cell(drum, render, render_event) for drum in (event, time, time_event)),
+        shift_cell("C8..C1"),
+        search_cell(searched, table="DH1..DH4", value="1Ah", result="DS11", found="C1"),
+        for_cell(loop, count="DS1"),
+    ]
+
+
+def test_drum_shift_search_and_for_cells_build_laddercodec_objects():
+    cells = [type(built.cell) for built in _box_cells()]
+    assert cells == [Drum, Drum, Drum, Shift, Search, ForLoop]
+
+
+def test_drum_shift_search_and_for_rough_text_is_laddercodecs_text():
+    # An export with validate=False writes the rough text when laddercodec builds no object.
+    cells = _box_cells()
+    assert [built.rough() for built in cells] == [built.cell.to_csv() for built in cells]
+
+
+def _or_event() -> None:
+    with rung(x[1]):
+        event_drum(
+            outputs=[y[1], c[2]],
+            events=[x[3], Or(c[5], c[6])],
+            pattern=[[1, 0], [0, 1]],
+            current_step=ds[1],
+            completion_flag=c[9],
+        ).reset(x[4])
+
+
+def _ds_accumulator() -> None:
+    with rung(x[1]):
+        time_event_drum(
+            outputs=[y[1], c[2]],
+            presets=[100, None],
+            events=[None, x[3]],
+            unit="s",
+            pattern=[[1, 0], [0, 1]],
+            current_step=ds[1],
+            accumulator=ds[7],
+            completion_flag=c[9],
+        ).reset(x[4])
+
+
+# laddercodec won't build these drums even when their code is allowed. Each entry holds the
+# code, and a part of the text that an export without validation writes.
+_DRUMS_REFUSED_UNDER_ALLOW = {
+    "or-event": (_or_event, "not-an-address", "events=[X003,any(C5,C6)]"),
+    "ds-accumulator": (_ds_accumulator, "bank-not-allowed", "accumulator=DS7"),
+}
+
+
+@pytest.mark.parametrize(
+    ("build", "code", "text"),
+    _DRUMS_REFUSED_UNDER_ALLOW.values(),
+    ids=_DRUMS_REFUSED_UNDER_ALLOW.keys(),
+)
+def test_a_checked_export_refuses_a_drum_that_laddercodec_cannot_build(build, code, text):
+    with Program(strict=False) as logic:
+        build()
+    with pytest.raises(LadderExportError, match="Could not write (time_)?event_drum"):
+        pyrung_to_ladder(logic, TagMap(), allow=[code])
+    rows = pyrung_to_ladder(logic, TagMap(), validate=False).main_rows
+    assert any(text in cell for row in rows for cell in row)
+
+
+@pytest.mark.parametrize(
+    ("build", "code", "text"),
+    _DRUMS_REFUSED_UNDER_ALLOW.values(),
+    ids=_DRUMS_REFUSED_UNDER_ALLOW.keys(),
+)
+def test_warn_mode_reports_a_drum_refused_under_allow_as_a_warning(build, code, text):
+    with Program(strict=False) as logic:
+        build()
+    report = validate_click_program(logic, TagMap(), mode="warn")
+    assert [f.code for f in report.warnings] == [code]
+    assert not report.hints
+
+
+def test_warn_mode_reports_a_drum_event_that_allow_lifts_as_a_hint():
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            event_drum(
+                outputs=[y[1], c[2]],
+                events=[x[3], ~c[5]],
+                pattern=[[1, 0], [0, 1]],
+                current_step=ds[1],
+                completion_flag=c[9],
+            ).reset(x[4])
+    report = validate_click_program(logic, TagMap(), mode="warn")
+    assert [f.code for f in report.hints] == ["not-an-address"]
+    assert not report.warnings
