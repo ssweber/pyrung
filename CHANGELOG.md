@@ -19,14 +19,17 @@
   If a test counted on the extra scan, add one more scan.
 - `dt=0` or a negative `dt` now raises `ValueError` (0.22.0 accepted it, and `run_for` never returned).
   Pass the scan time in seconds, such as `dt=0.010`.
-- An export now refuses a contact on a tag in an unmapped Block, even when `CLK_BANK_UNRESOLVED` is allowed (0.22.0 wrote the tag's name).
+- An export now refuses any cell that uses a tag in an unmapped Block, even when `CLK_BANK_UNRESOLVED` is allowed (0.22.0 wrote the tag's name).
   Map the Block to CLICK addresses in the TagMap.
+- Validation in warn mode now reports `CLK_BANK_UNRESOLVED` as a warning (0.22.0 reported a hint).
+  If a test looks for it in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 
 - `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
 - `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
 - The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
+- A `copy()` to or from `xd0u` or `yd0u` now exports with an empty TagMap (0.22.0 refused it).
 
 ## v0.22.0 (2026-12-04)
 

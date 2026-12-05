@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeGuard, assert_never
 
 from laddercodec import Code
+from pyclickplc.addresses import parse_address
 from pyclickplc.banks import BANKS
 
 from pyrung.click.capabilities import HEX_CONSTANT_BANKS
@@ -340,11 +341,6 @@ class _TranslatorMixin:
             return built.cell.to_csv()
         if self._rough:
             return built.rough()
-        for refusal in built.refusals:
-            if str(refusal.code) == Code.NOT_AN_ADDRESS.value:
-                # The refused field holds the name that the export wrote for the tag.
-                name = getattr(refusal.obj, refusal.field.rpartition(".")[2])
-                self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
         message = f"Could not write {built.rough()}: {built.error}"
         self._raise_issue(path=path, message=message, source=source)
 
@@ -1036,20 +1032,27 @@ class _TranslatorMixin:
         return self._require_tag(value, path=path, source=source, message=message)
 
     def _resolve_tag(self, tag: Tag, *, path: str, source: Any) -> str:
+        """Return the CLICK address of *tag*.
+
+        CLICK cannot paste a cell that names a tag with no address, so a checked export
+        refuses such a tag even under allow=. A name such as DS9000 looks like an address,
+        but it is past the end of its bank, so a checked export refuses it too. Validation
+        reads the rows of an export that skips the checks. That export writes the name of
+        a block's slot, such as Valves2.
+        """
         try:
             return self._tag_map.resolve(tag)
         except Exception:
+            name = tag.name
             block = getattr(tag, "_pyrung_block", None)
             if block is not None:
                 addr: int = tag._pyrung_block_addr  # ty: ignore[unresolved-attribute]
-                return block._format_tag_name(addr)
-            if _parse_display_address(tag.name) is not None:
-                return tag.name
-            self._raise_issue(
-                path=path,
-                message=unmapped_tag_text(tag.name),
-                source=source,
-            )
+                name = block._format_tag_name(addr)
+            if self._rough and (block is not None or _parse_display_address(name) is not None):
+                return name
+            if _is_click_address(name):
+                return name
+            self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
 
 
 # ---- String/render utilities ----
@@ -1218,6 +1221,15 @@ def _compact_contiguous_range(addresses: list[str]) -> str | None:
         return None
 
     return f"{addresses[0]}..{addresses[-1]}"
+
+
+def _is_click_address(value: str) -> bool:
+    """Return True if *value* is an address that a CLICK has, such as DS1 or X001."""
+    try:
+        parse_address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _parse_display_address(value: str) -> tuple[str, int] | None:
