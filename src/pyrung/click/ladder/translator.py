@@ -340,13 +340,12 @@ class _TranslatorMixin:
             return built.cell.to_csv()
         if self._rough:
             return built.rough()
-        text = built.rough()
-        message = f"Could not write {text}: {built.error}"
-        if any(str(r.code) == Code.NOT_AN_ADDRESS.value for r in built.refusals):
-            message = (
-                f"Could not write {text}, because it has no CLICK address. "
-                "Map the tag to a CLICK address in the TagMap."
-            )
+        for refusal in built.refusals:
+            if str(refusal.code) == Code.NOT_AN_ADDRESS.value:
+                # The refused field holds the name that the export wrote for the tag.
+                name = getattr(refusal.obj, refusal.field.rpartition(".")[2])
+                self._raise_issue(path=path, message=unmapped_tag_text(name), source=source)
+        message = f"Could not write {built.rough()}: {built.error}"
         self._raise_issue(path=path, message=message, source=source)
 
     def _condition_leaf_token(self, condition: Condition, *, path: str) -> str:

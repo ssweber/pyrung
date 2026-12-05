@@ -13,6 +13,7 @@ from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.ladder._exporter import _LadderExporter
 from pyrung.click.ladder.types import _RenderError
+from pyrung.click.tag_map._map import unmapped_tag_text
 from pyrung.click.validation import CLK_BANK_UNRESOLVED
 from pyrung.click.validation.fields import build_cell
 from pyrung.core import Block, TagType
@@ -37,7 +38,7 @@ def test_an_export_without_validation_writes_an_unmapped_contact_by_name():
 
 def test_a_checked_export_refuses_an_unmapped_contact_even_when_allowed():
     # CLICK cannot paste a cell that names no address, so allow= does not let it through.
-    with pytest.raises(LadderExportError, match="Map the tag to a CLICK address in the TagMap"):
+    with pytest.raises(LadderExportError, match="Tag 'Valves2' is not mapped"):
         pyrung_to_ladder(
             _unmapped_contact(), TagMap([], include_system=False), allow=[CLK_BANK_UNRESOLVED]
         )
@@ -49,14 +50,12 @@ def _exporter() -> _LadderExporter:
 
 def test_an_unbuildable_cell_is_refused_with_what_to_do():
     # laddercodec's Contact refuses a name that is not an address, even with allow=.
-    built = build_cell(lambda **allow: Contact("Valves2", **allow), lambda: "Valves2")
+    # The error names the tag, not the cell's text ~Valves2.
+    built = build_cell(lambda **allow: Contact("Valves2", kind="nc", **allow), lambda: "~Valves2")
     assert built.cell is None
     with pytest.raises(_RenderError) as caught:
         _exporter()._cell_text(built, path="condition", source=None)
-    assert caught.value.issue["message"] == (
-        "Could not write Valves2, because it has no CLICK address. "
-        "Map the tag to a CLICK address in the TagMap."
-    )
+    assert caught.value.issue["message"] == unmapped_tag_text("Valves2")
 
 
 def test_a_refused_cell_that_laddercodec_can_build_keeps_its_object():
