@@ -1,7 +1,11 @@
 """Write each contact, coil, timer and counter cell from the laddercodec object that pyrung builds.
 
 When laddercodec cannot build the object, only an export that skips validation writes
-pyrung's own text for the cell. A checked export refuses the cell, even under allow=.
+pyrung's own text for the cell. A checked export refuses the cell.
+
+laddercodec cannot build a Contact on a name that is not an address, even under allow=.
+So a checked export refuses an unmapped contact. laddercodec can build a Timer, a Counter
+or a Coil on such a name when not-an-address is allowed, and the export then writes the name.
 """
 
 from __future__ import annotations
@@ -75,8 +79,8 @@ def test_a_refused_cell_that_laddercodec_can_build_keeps_its_object():
     assert _exporter()._cell_text(built, path="instruction", source=None) == "out(DS1)"
 
 
-def _timers_and_counters() -> tuple[Program, TagMap]:
-    mapping = TagMap(
+def _timer_counter_map() -> TagMap:
+    return TagMap(
         [
             Timer._blocks["Done"].map_to(t.select(1, 1)),
             Timer._blocks["Acc"].map_to(td.select(1, 1)),
@@ -85,6 +89,10 @@ def _timers_and_counters() -> tuple[Program, TagMap]:
         ],
         include_system=False,
     )
+
+
+def _timers_and_counters() -> tuple[Program, TagMap]:
+    mapping = _timer_counter_map()
     with Program() as logic:
         with rung(x[1]):
             on_delay(Timer[1], preset=100).reset(x[2])
@@ -129,13 +137,31 @@ def test_timer_and_counter_cells_build_laddercodec_objects():
     assert built.cell.kind == "count_down"
 
 
+def test_timer_and_counter_rough_text_is_pyrung_text():
+    # An export with validate=False writes this text when laddercodec builds no object.
+    logic, _mapping = _timers_and_counters()
+    on, off, up, down = (r._instructions[0] for r in logic.rungs)
+    rough = [
+        timer_cell(on, done="T1", accumulator="TD1", preset="100", unit="Tms").rough(),
+        timer_cell(off, done="T1", accumulator="TD1", preset="DS1", unit="Ts").rough(),
+        counter_cell(up, done="CT1", accumulator="CTD1", preset="5").rough(),
+        counter_cell(down, done="CT1", accumulator="CTD1", preset="-7").rough(),
+    ]
+    assert rough == [
+        "on_delay(T1,TD1,preset=100,unit=Tms)",
+        "off_delay(T1,TD1,preset=DS1,unit=Ts)",
+        "count_up(CT1,CTD1,preset=5)",
+        "count_down(CT1,CTD1,preset=-7)",
+    ]
+
+
 def test_an_allowed_timer_preset_refusal_writes_laddercodec_text():
-    # laddercodec refuses a preset above 32767. The caller allowed it, so the export writes
-    # the Timer that laddercodec built with that code allowed.
+    # laddercodec refuses a preset above 32767. With that code allowed, the export writes
+    # laddercodec's text for the Timer.
     with Program() as logic:
         with rung(x[1]):
             off_delay(Timer[1], preset=40000, unit="Th")
-    _logic, mapping = _timers_and_counters()
+    mapping = _timer_counter_map()
     with pytest.raises(LadderExportError, match="constant-out-of-range"):
         pyrung_to_ladder(logic, mapping)
     bundle = pyrung_to_ladder(logic, mapping, allow=["constant-out-of-range"])
