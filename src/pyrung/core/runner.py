@@ -84,7 +84,7 @@ from pyrung.core.system_points import (
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
 )
-from pyrung.core.time_mode import TimeMode
+from pyrung.core.time_mode import TimeMode, run_for_deadline
 from pyrung.core.trace_formatter import TraceFormatter
 from pyrung.core.validation._common import _collect_write_sites, walk_instructions
 from pyrung.core.validation.readonly_write import _any_write_targets
@@ -5672,6 +5672,9 @@ class PLC:
     def run_for(self, seconds: float, *, jit: bool = True) -> SystemState:
         """Run until simulation time advances by N seconds or a pause breakpoint fires.
 
+        It runs whole scans. At dt=0.1, ``run_for(5)`` runs 50 scans and
+        ``run_for(0.25)`` runs 3.
+
         Args:
             seconds: Minimum simulation time to advance.
             jit: When True (default), a long run goes through the compiled kernel
@@ -5687,13 +5690,13 @@ class PLC:
 
             scans = _stepped_scans_until(
                 self._state.timestamp,
-                self._state.timestamp + seconds,
+                seconds,
                 self._dt,
                 max_scans=_RUN_FOR_MAX_COUNTED_SCANS,
             )
             if scans is not None:
                 return run_scans(self, scans) if scans else self._state
-        target_time = self._state.timestamp + seconds
+        target_time = run_for_deadline(self._state.timestamp, seconds, self._dt)
         while self._state.timestamp < target_time:
             self._consume_pause_request()
             self._run_single_scan(consume_pause_request=False)

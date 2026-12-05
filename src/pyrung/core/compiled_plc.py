@@ -39,7 +39,7 @@ from pyrung.core.system_points import (
     clock_high,
 )
 from pyrung.core.tag import Tag
-from pyrung.core.time_mode import TimeMode
+from pyrung.core.time_mode import TimeMode, run_for_deadline
 
 # Sentinel for "key absent from the previous commit" during the diff below —
 # distinct from any real tag/memory value (including ``None``).
@@ -715,7 +715,7 @@ class CompiledPLC:
     def run_for(self, seconds: float) -> SystemState:
         if self._kernel_pass_open:
             raise refused_inside_its_own_scan()
-        target_time = self._state.timestamp + seconds
+        target_time = run_for_deadline(self._state.timestamp, seconds, self._dt)
         while self._state.timestamp < target_time:
             self.step()
         return self._state

@@ -64,6 +64,42 @@ TimeUnit.Th.ns = 3_600_000_000_000
 TimeUnit.Td.ns = 86_400_000_000_000
 
 
+# The least slack that clock_slack() allows, as a fraction of dt.
+RUN_FOR_TOLERANCE = 1e-6
+
+# The most that one float addition can be off, as a fraction of its result, doubled
+# for safety.
+_ADD_ERROR = 2.0**-52
+
+
+def clock_slack(seconds: float, largest_clock: float, dt: float) -> float:
+    """Return how far a float clock can drift while it counts off *seconds* in steps of *dt*.
+
+    The clock adds dt as a float on each scan.  Each addition can be off by a tiny
+    fraction of the clock's value.  So the error grows with the number of scans and with
+    the size of the clock.  *largest_clock* is the largest value the clock reads on the
+    way.  The slack never goes past dt / 4, so a part scan still counts as a scan.
+    """
+    dt = abs(dt)
+    scans = abs(seconds) / dt
+    drift = scans * abs(largest_clock) * _ADD_ERROR
+    return min(dt * RUN_FOR_TOLERANCE + drift, dt / 4)
+
+
+def run_for_deadline(start: float, seconds: float, dt: float) -> float:
+    """Return the clock reading at which a run of *seconds* from *start* may stop.
+
+    Every run that waits for time keeps scanning while the clock reads less than this.
+    So it runs whole scans until at least *seconds* have passed, and ``run_for(0.25)`` at
+    dt=0.1 runs 3 scans.  The deadline sits early by :func:`clock_slack`.  Without that,
+    ``run_for(5)`` at dt=0.1 would run 51 scans, because 50 additions of 0.1 come to
+    4.999999999999998.  The slack grows with the length of the run, because the float
+    error grows with every addition.
+    """
+    end = start + seconds
+    return end - clock_slack(seconds, max(abs(start), abs(end)), dt)
+
+
 # How far a dt may move to become whole nanoseconds.  A clock read as a float carries
 # noise of a fraction of a nanosecond.  At a scan of a millisecond that is well under
 # this.  A dt of 2**-20 s is 953.67 ns.  Rounding it to 954 ns would move it by 3 parts

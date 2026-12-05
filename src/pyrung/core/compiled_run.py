@@ -29,7 +29,7 @@ from pyrung.core.bounds import TagConstraint, check_bounds
 from pyrung.core.compiled_plc import CompiledPLC, absent_scalars
 from pyrung.core.scan_trace import TOTALS, ScanLoop, may_store_a_default
 from pyrung.core.state import SystemState
-from pyrung.core.time_mode import TimeMode
+from pyrung.core.time_mode import TimeMode, run_for_deadline
 
 if TYPE_CHECKING:
     from pyrung.core.kernel import CompiledKernel
@@ -46,15 +46,16 @@ LOOP_OBSERVERS: list[Callable[[PLC, SystemState], None]] = []
 
 
 def _stepped_scans_until(
-    start: float, target: float, dt: float, *, max_scans: int = 5_000_000
+    start: float, seconds: float, dt: float, *, max_scans: int = 5_000_000
 ) -> int | None:
-    """Return how many fixed-step scans carry a clock from *start* past *target*.
+    """Return how many fixed-step scans ``run_for(seconds)`` runs from a clock at *start*.
 
     The count adds *dt* the way stepping does, so float drift comes out the same.  Return
     None when *dt* cannot get there or the count would exceed *max_scans*.
     """
-    if dt <= 0 or not math.isfinite(dt) or (target - start) / dt > max_scans:
+    if dt <= 0 or not math.isfinite(dt) or seconds / dt > max_scans:
         return None
+    target = run_for_deadline(start, seconds, dt)
     t = start
     n = 0
     while t < target:

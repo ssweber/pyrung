@@ -1055,10 +1055,9 @@ a timer with a 5 s preset:
             plc.run_for(1)
             assert ExampleTimer.Done.value is True
 
-`plc.run_for(4.5)` runs scans until the clock has moved at least 4.5 s. Adding
-0.1 s many times leaves a tiny rounding error. Because of it, `run_for` can
-run one scan more than you expect. Check a timer a little before and after its preset. To
-stop on an exact scan, count scans with `plc.run(cycles=49)`.
+`plc.run_for(4.5)` runs whole scans until the clock has moved at least 4.5 s.
+Here that is 45 scans. To stop on an exact scan, count scans with
+`plc.run(cycles=49)`.
 
 If the preset is a tag, set it before the timer runs, for example
 `ExampleSetpoint.value = 5000`. A preset that you don't set stays 0, and the

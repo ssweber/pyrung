@@ -11,6 +11,17 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### Behaviour changes
+
+- `run_for(5)` at `dt=0.1` now runs 50 scans (0.22.0 ran 51).
+  If a test counted on the extra scan, add one more scan.
+
+### Fixes
+
+- `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
+
 ## v0.22.0 (2026-12-04)
 
 Upgrade if you import CLICK programs that copy or fill hex constants into TXT, or if you read CLICK system addresses through `sc` and `sd`. `sd[21]` and `system.rtc.month` are now one value. Read Behaviour changes first, because `sc` and `sd` slots have new names and the generated project guides no longer mention ClickNick. pyrung now needs laddercodec 0.7.1 or later.
