@@ -13,7 +13,7 @@
 
 ## v0.22.0 (2026-12-04)
 
-Upgrade if you import CLICK programs that copy or fill hex constants into TXT, or if you read CLICK system addresses through `sc` and `sd`. `sd[21]` and `system.rtc.month` are now one value. Read Behaviour changes first, because system slots have new names and the generated project guides no longer mention ClickNick.
+Upgrade if you import CLICK programs that copy or fill hex constants into TXT, or if you read CLICK system addresses through `sc` and `sd`. `sd[21]` and `system.rtc.month` are now one value. Read Behaviour changes first, because `sc` and `sd` slots have new names and the generated project guides no longer mention ClickNick. pyrung now needs laddercodec 0.7.1 or later.
 
 ### What's new
 
@@ -34,12 +34,12 @@ Upgrade if you import CLICK programs that copy or fill hex constants into TXT, o
   Import the program again.
 - A CLICK Fill with a termination code now imports as `raw(...)`, with a warning (0.21.1 imported a Fill and lost the code). `raw(...)` does nothing when pyrung runs.
   Replace it with a Fill that has no code.
-- An `sc` or `sd` slot that has a system tag is now that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`). `sd.slot()` now raises `ValueError` for any setting except a comment.
-  Patch, force or set up `system.rtc.month` instead of `"SD21"`.
+- An `sc` or `sd` slot that has a system tag is now that tag. `sd[21].name` is `"rtc.month"` (it was `"SD21"`). `sd.slot()` and `sc.slot()` now raise `ValueError` if you set most settings on such a slot, such as `name`, `default`, `retentive` or `min`.
+  Read `system.rtc.month` instead of `"SD21"`. A patch or a force by the name `"SD21"` no longer changes `sd[21]`.
 - A write to a system address now reaches its system tag. `out(sc[50])` turns on `system.sys.cmd_mode_stop` (it turned on a tag named `SC50`). In `PLC`, a write to a read-only one such as `copy(1, sd[21])` raises `ValueError`.
   Remove the write.
 - `ladder_to_pyrung_project()` no longer takes `workspace_kind`, and its guides no longer mention ClickNick.
-  Drop the argument and any import of `WorkspaceKind`. A tool that builds the project lists its own guides in `host_guides`.
+  Drop the argument and any import of `WorkspaceKind`. If a tool builds your project, list the tool's own guides in `host_guides`.
 - When you generate a project again, pyrung now rewrites `click-cheatsheet.md`. It also rewrites the line that holds `<!-- pyrung:guidance -->` in `README.md`, `AGENTS.md` and `CLAUDE.md`.
   Keep your own text off that line and out of the cheatsheet.
 
