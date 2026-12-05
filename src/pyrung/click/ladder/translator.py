@@ -112,7 +112,7 @@ if TYPE_CHECKING:
 # in indirect addressing without an explicit TagMap block entry.
 _CLICK_BANK_NAMES: frozenset[str] = frozenset(BANKS)
 
-#: The allow= name of a laddercodec refusal that validation reports under a pyrung code.
+#: A second allow= name for a laddercodec refusal that validation reports under a pyrung code.
 #: Validation reports an operand with no address as CLK_BANK_UNRESOLVED, and never asks
 #: laddercodec about it.
 _ALLOW_NAMES: dict[str, str] = {Code.NOT_AN_ADDRESS.value: CLK_BANK_UNRESOLVED}
@@ -347,7 +347,7 @@ class _TranslatorMixin:
         if built.cell is not None:
             return built.cell.to_csv()
         allowed = all(
-            _ALLOW_NAMES.get(str(r.code), str(r.code)) in self._allow for r in built.refusals
+            {str(r.code), _ALLOW_NAMES.get(str(r.code))} & self._allow for r in built.refusals
         )
         if self._rough or (built.refusals and allowed):
             return built.rough()

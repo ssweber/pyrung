@@ -62,9 +62,10 @@ def test_an_unbuildable_cell_is_refused_when_its_refusal_was_not_allowed():
         _exporter()._cell_text(built, path="condition", source=None)
 
 
-def test_an_unbuildable_cell_is_written_when_validation_reported_its_refusal_as_allowed():
+@pytest.mark.parametrize("code", [CLK_BANK_UNRESOLVED, "not-an-address"])
+def test_an_unbuildable_cell_is_written_when_its_refusal_was_allowed(code: str):
     exporter = _exporter()
-    exporter._allow = frozenset({CLK_BANK_UNRESOLVED})
+    exporter._allow = frozenset({code})
     assert exporter._cell_text(_unbuildable_contact(), path="condition", source=None) == "Valves2"
 
 

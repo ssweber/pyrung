@@ -165,7 +165,6 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         "immediate(X001).immediate",
         "DS1==DS2.immediate",
         "Start.immediate",
-        "C1.immediate",
         "DS1.immediate",
         "X999999.immediate",
         "|:X001.immediate",
