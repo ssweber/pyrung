@@ -1666,6 +1666,7 @@ def _program_with_subroutines(*names: str) -> Program:
         ((" Pump",), "invalid-subroutine-name", "starts or ends with a space"),
         (("Pump ",), "invalid-subroutine-name", "starts or ends with a space"),
         (("É1", "é1"), "duplicate-subroutine-name", "would be one file on Windows"),
+        (("i1", "ı1"), "duplicate-subroutine-name", "would be one file on Windows"),
     ],
 )
 def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, message):

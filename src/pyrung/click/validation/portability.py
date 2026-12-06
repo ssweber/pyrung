@@ -754,7 +754,7 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
     """
     problems: list[tuple[str, str, str]] = []
     seen: dict[str, str] = {}
-    files: dict[str, str] = {}
+    files: dict[tuple[str, str], str] = {}
     for name in sorted(names):
         if not name.strip():
             message = f"Subroutine {name!r} has a blank name. Give the subroutine a name."
@@ -790,18 +790,21 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
             problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
             continue
         seen[key] = name
-        # Windows ignores the case of every letter in a file name, not only of A-Z. laddercodec
-        # has no public name for its rule, so casefold() stands in. It also folds a few pairs
-        # that laddercodec keeps apart, such as Straße and STRASSE.
-        file_key = name.casefold()
-        if file_key in files:
+        # Windows ignores the case of every letter in a file name, not only of A-Z. The first
+        # key copies write_bundle()'s private rule, so write() can't refuse a name this passed.
+        # casefold() adds a few pairs that rule keeps apart, such as Straße and STRASSE.
+        upper = "".join(up if len(up := ch.upper()) == 1 else ch for ch in name)
+        file_keys = (("upper", upper), ("fold", name.casefold()))
+        clash = next((files[key] for key in file_keys if key in files), None)
+        if clash is not None:
             message = (
-                f"Subroutines {files[file_key]!r} and {name!r} would be one file on Windows, "
+                f"Subroutines {clash!r} and {name!r} would be one file on Windows, "
                 "which ignores the case of letters in a file name. Rename one of them."
             )
             problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
             continue
-        files[file_key] = name
+        for key in file_keys:
+            files[key] = name
     return problems
 
 
