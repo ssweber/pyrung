@@ -49,7 +49,7 @@
   Shorten the comment until the export accepts it.
 - The export now refuses a subroutine name that CLICK refuses (0.22.0 wrote it). Validation in warn mode reports it as a warning. The program still builds and runs. CLICK refuses these names:
   - a name over 24 characters
-  - a name that holds any of `\ / : * ? < > |`
+  - a name that holds any of `\ / : * ? " < > |`
   - a blank name
   - a Windows device name, such as `CON`
   - two names that differ only in the case of A-Z
