@@ -128,6 +128,8 @@ class _LayoutMixin:
     _pending_comment: str | None = None
     # Each CLICK rung drawn so far in this program, with the path and source that an error names.
     _lc_rungs: list[tuple[LcRung, str, Any]]
+    # Whether any rung holds a stand-in cell. Only the rows hold the text of such a cell.
+    _drew_stand_ins: bool = False
 
     if TYPE_CHECKING:
 
@@ -160,6 +162,8 @@ class _LayoutMixin:
         root = _Branch(list(conditions), items, path, source)
         fork = self._resolve_pins(root, self._resolve(root))
         stand_ins = _StandIns(fork) if _has_rough(fork) else None
+        if stand_ins is not None:
+            self._drew_stand_ins = True
         try:
             circuit = Circuit(_lc_branch(fork, stand_ins))
             rungs = lay_out(circuit)

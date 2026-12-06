@@ -433,7 +433,7 @@ def _draw_tees(bundle, groups):
             if at is None:
                 raise ValueError(f"Case {marker} has tee= but no subroutine {group.subroutine}")
             subroutines[at] = (group.subroutine, draw_tees(subroutines[at][1], marker, c.tee))
-    return dataclasses.replace(bundle, main_rows=main_rows, subroutine_rows=tuple(subroutines))
+    return _edited(bundle, main_rows, subroutines)
 
 
 def _draw_formulas(bundle, groups):
@@ -460,7 +460,15 @@ def _draw_formulas(bundle, groups):
                 group.subroutine,
                 draw_formulas(subroutines[at][1], marker, c.formulas),
             )
-    return dataclasses.replace(bundle, main_rows=main_rows, subroutine_rows=tuple(subroutines))
+    return _edited(bundle, main_rows, subroutines)
+
+
+def _edited(bundle, main_rows, subroutines):
+    """Return *bundle* with new rows, which write() then writes as they are."""
+    # The rungs that write() would hand to laddercodec lack the edits, so drop them.
+    return dataclasses.replace(
+        bundle, main_rows=main_rows, subroutine_rows=tuple(subroutines), _project=None
+    )
 
 
 def _layout_entry(g: GroupBuild) -> tuple[str | int, ...]:

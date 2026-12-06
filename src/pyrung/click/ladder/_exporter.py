@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -17,8 +18,14 @@ from pyrung.click._topology import (
     factor_outputs,
     make_compound,
 )
-from pyrung.click.validation.findings import check_allowed_codes
-from pyrung.click.validation.portability import subroutine_name_problems
+from pyrung.click.validation.findings import (
+    CLK_FORLOOP_INNER_ONESHOT,
+    CLK_FORLOOP_NESTING_DEPTH,
+    CLK_FORLOOP_RETURN_INSIDE,
+    CLK_NESTED_CALL,
+    check_allowed_codes,
+)
+from pyrung.click.validation.portability import _subroutine_name_problems
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
 from pyrung.core.rung import Rung, dsl_call
 from pyrung.core.validation._common import rung_path
@@ -47,10 +54,24 @@ if TYPE_CHECKING:
 # The name that laddercodec's check() gives the main program in a finding.
 _MAIN_PROGRAM = "Main Program"
 
+# The check() codes that each pyrung code also reports. Allowing the pyrung code lets
+# those findings through, so an allowed pyrung finding still exports.
+_CHECK_CODES = {
+    CLK_FORLOOP_NESTING_DEPTH: (Code.FOR_NESTING_DEPTH,),
+    CLK_FORLOOP_INNER_ONESHOT: (Code.ONESHOT_INSIDE_LOOP,),
+    CLK_FORLOOP_RETURN_INSIDE: (Code.RETURN_INSIDE_LOOP,),
+    CLK_NESTED_CALL: (Code.NESTED_CALL,),
+}
+
+# A finding about one cell starts with the cell, counted from 0. The issue's path already
+# says where the finding is, so the export drops it.
+_CELL_PREFIX = re.compile(r"^(?:row|rung) \d+ from 0(?:, column [A-Z]+)?: ")
+
 
 def _finding_message(finding: Finding) -> str:
-    """Return the text of a ``check()`` finding as a sentence, with a capital first letter."""
-    return finding.message[:1].upper() + finding.message[1:]
+    """Return the text of a ``check()`` finding as a sentence, without the cell it names."""
+    message = _CELL_PREFIX.sub("", finding.message, count=1)
+    return message[:1].upper() + message[1:]
 
 
 @dataclass(frozen=True)
@@ -136,7 +157,7 @@ class _LadderExporter(
             main_rows.extend(rendered_main_rows)
             main_rows.extend(self._end_rung())
             main_sources.append(LadderRungSource(rung=len(main_sources) + 1))
-            programs = [(_MAIN_PROGRAM, self._take_lc_rungs())]
+            programs = [(self._main_name(), self._take_lc_rungs())]
 
             # Each subroutine matrix gets a deterministic return() tail.
             subroutine_rows: list[tuple[str, tuple[tuple[str, ...], ...]]] = []
@@ -164,9 +185,16 @@ class _LadderExporter(
                 subroutine_sources.append((subroutine_name, tuple(sources)))
                 programs.append((subroutine_name, self._take_lc_rungs()))
 
+            project = Project(
+                main=LcProgram(programs[0][0], 1, [rung for rung, _, _ in programs[0][1]]),
+                subroutines=[
+                    LcProgram(name, index, [rung for rung, _, _ in drawn])
+                    for index, (name, drawn) in enumerate(programs[1:], start=2)
+                ],
+            )
             if validate:
                 self._check_subroutine_names()
-                self._check_project(programs, allow)
+                self._check_project(project, programs, allow)
             summary = self._build_summary()
             self._give_precheck_warnings(pending)
             return LadderBundle(
@@ -175,6 +203,9 @@ class _LadderExporter(
                 export_summary=summary,
                 main_sources=tuple(main_sources),
                 subroutine_sources=tuple(subroutine_sources),
+                # A stand-in cell holds pyrung's text, which only the rows hold.
+                _project=None if self._drew_stand_ins else project,
+                _index=self._index,
             )
         except _RenderError as exc:
             raise LadderExportError([exc.issue]) from None
@@ -184,16 +215,31 @@ class _LadderExporter(
         rungs, self._lc_rungs = self._lc_rungs, []
         return rungs
 
+    def _main_name(self) -> str:
+        """Return the name that main gets in a ``check()`` finding.
+
+        A finding names its program, so main needs a name that no subroutine has. A
+        subroutine may be called ``Main Program``. Main is then ``main program``, which no
+        other subroutine can be called, because the export refuses two names that differ
+        only in case.
+        """
+        if _MAIN_PROGRAM in self._program.subroutines:
+            return _MAIN_PROGRAM.lower()
+        return _MAIN_PROGRAM
+
     def _check_subroutine_names(self) -> None:
         """Refuse a subroutine name that CLICK refuses, even when *allow* holds its code.
 
         The export could not write the subroutine's file. Validation reports the same names.
         """
-        for _code, name, message in subroutine_name_problems(self._program.subroutines):
+        for _code, name, message in _subroutine_name_problems(self._program.subroutines):
             self._raise_issue(path=f"subroutine[{name}]", message=message, source=None)
 
     def _check_project(
-        self, programs: list[tuple[str, list[tuple[LcRung, str, Any]]]], allow: Collection[str]
+        self,
+        project: Project,
+        programs: list[tuple[str, list[tuple[LcRung, str, Any]]]],
+        allow: Collection[str],
     ) -> None:
         """Refuse the export for each finding of laddercodec's ``check()`` not in *allow*.
 
@@ -201,22 +247,19 @@ class _LadderExporter(
         For loop that CLICK refuses, among others. A contact that feeds only a NOP is left
         out. Validation warns about it as CLK_NOP_NO_COIL, and CLICK keeps the rung.
         """
-        project = Project(
-            main=LcProgram(programs[0][0], 1, [rung for rung, _, _ in programs[0][1]]),
-            subroutines=[
-                LcProgram(name, index, [rung for rung, _, _ in drawn])
-                for index, (name, drawn) in enumerate(programs[1:], start=2)
-            ],
-        )
-        places = dict(programs)
+        allowed = {str(code) for code in allow}
+        allowed.update(str(lc) for code in allow for lc in _CHECK_CODES.get(code, ()))
+        # _main_name() gives main a name that no subroutine has, so each name finds one place.
+        place_of = {name: place for place, (name, _drawn) in enumerate(programs)}
         for finding in check(project):
+            place = place_of[finding.program or programs[0][0]]
             if finding.code == Code.CONTACT_FEEDS_ONLY_NOP:
                 continue
             # laddercodec's encode() refuses a comment that is too long, so allow= can't
             # lift it.
-            if finding.code != Code.COMMENT_TOO_LONG and str(finding.code) in allow:
+            if finding.code != Code.COMMENT_TOO_LONG and str(finding.code) in allowed:
                 continue
-            drawn = places[finding.program or _MAIN_PROGRAM]
+            drawn = programs[place][1]
             if finding.rung < len(drawn):
                 _rung, path, source = drawn[finding.rung]
             else:

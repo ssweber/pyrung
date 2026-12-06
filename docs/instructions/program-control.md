@@ -48,7 +48,7 @@ with Program() as logic:
         call(init_sequence)     # auto-registers and calls
 ```
 
-A CLICK subroutine name has at most 24 characters and none of `\ / : * ? " < > |`. CLICK treats `Pump` and `pump` as one name. A program with another name still runs, but the CLICK export refuses it.
+A CLICK subroutine name has at most 24 characters and none of `\ / : * ? " < > |`. It can't be blank or a Windows device name such as `CON`. CLICK treats `Pump` and `pump` as the same name. A program with such a name still runs, but the CLICK export refuses it.
 
 ## Ending a scan early
 

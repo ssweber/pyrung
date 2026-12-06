@@ -1547,12 +1547,20 @@ def test_empty_branch_comment_fails_round_trip_validation():
     )
 
 
-@pytest.mark.parametrize("allow", [(), ("comment-too-long",)])
-def test_the_export_refuses_a_comment_that_click_cannot_store(allow):
+@pytest.mark.parametrize(
+    ("text", "allow"),
+    [
+        ("x" * 1500, ()),
+        ("x" * 1500, ("comment-too-long",)),
+        # 800 characters, but each é takes more than one byte.
+        ("é" * 800, ()),
+    ],
+)
+def test_the_export_refuses_a_comment_that_click_cannot_store(text, allow):
     from pyrung import PLC
 
     with Program() as logic:
-        comment("x" * 1500)
+        comment(text)
         with rung(x[1]):
             out(y[1])
     PLC(logic).step()  # The program still builds and runs.
@@ -1563,6 +1571,61 @@ def test_the_export_refuses_a_comment_that_click_cannot_store(allow):
     assert issue["path"] == "main.rung[1]"
     assert str(issue["message"]).startswith("The comment is too long: CLICK would store")
     assert Path(str(issue["source_file"])).samefile(__file__)
+
+
+def _with_extra_finding(monkeypatch, program_name: str):
+    """Make the export's check() also report an unwired input on the first rung of a program."""
+    from laddercodec import Code, Finding
+
+    from pyrung.click.ladder import _exporter
+
+    real_check = _exporter.check
+    extra = Finding(
+        rung=0,
+        code=Code.UNWIRED_INPUT,
+        click_id=None,
+        captured=False,
+        row=0,
+        column=31,
+        message="row 0 from 0, column AF: this input has no wire.",
+        program=program_name,
+    )
+    monkeypatch.setattr(_exporter, "check", lambda project: [*real_check(project), extra])
+
+
+def test_the_export_refuses_a_check_finding_and_names_its_rung(monkeypatch):
+    _with_extra_finding(monkeypatch, "Main Program")
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    (issue,) = exc_info.value.issues
+    assert issue["path"] == "main.rung[1]"
+    # The path says where the finding is, so the message leaves out laddercodec's cell.
+    assert issue["message"] == "This input has no wire."
+
+
+def test_allowing_a_laddercodec_code_lets_its_finding_through(monkeypatch):
+    _with_extra_finding(monkeypatch, "Main Program")
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    pyrung_to_ladder(logic, TagMap(include_system=False), allow=["unwired-input"])
+
+
+def test_a_subroutine_called_main_program_gets_its_own_findings():
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            call("Main Program")
+        with subroutine("Main Program"):
+            comment("x" * 1500)
+            with rung(x[2]):
+                out(y[2])
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    (issue,) = exc_info.value.issues
+    assert issue["path"] == "subroutine[Main Program].rung[1]"
 
 
 def test_a_comment_breaks_lines_only_at_a_newline():
@@ -1594,6 +1657,7 @@ def _program_with_subroutines(*names: str) -> Program:
     [
         (("a" * 25,), "invalid-subroutine-name", "is 25 characters"),
         (("Fill/Drain",), "invalid-subroutine-name", "holds /"),
+        (("CON",), "invalid-subroutine-name", "CLICK refuses the subroutine name 'CON'."),
         (("   ",), "blank-field", "has a blank name"),
         (("Pump", "pump"), "duplicate-subroutine-name", "ignores the case of A-Z"),
     ],
@@ -1608,6 +1672,10 @@ def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, me
     report = validate_click_program(logic, TagMap(include_system=False), mode="warn")
     (finding,) = [f for f in report.warnings if f.code == code]
     assert message in finding.message
+    # The message holds laddercodec's words for the rule, but not its CLICK id.
+    assert "GUI-" not in finding.message
+    strict = validate_click_program(logic, TagMap(include_system=False), mode="strict")
+    assert [f.message for f in strict.errors if f.code == code] == [finding.message]
 
     with pytest.raises(LadderExportError, match=re.escape(message)):
         pyrung_to_ladder(logic, TagMap(include_system=False))
@@ -1617,6 +1685,18 @@ def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, me
     (issue,) = exc_info.value.issues
     assert issue["path"] == f"subroutine[{names[-1]}]"
     assert issue["message"] == finding.message
+
+
+def test_a_subroutine_name_with_a_quote_mark_is_refused():
+    from pyrung.click.validation.portability import _subroutine_name_problems
+
+    # The program refuses the name before the export sees it.
+    with pytest.raises(ValueError, match="double quote"):
+        _program_with_subroutines('Say "hi"')
+    ((code, _name, message),) = _subroutine_name_problems(['Say "hi"'])
+    assert code == "invalid-subroutine-name"
+    assert message.startswith("CLICK refuses the subroutine name 'Say \"hi\"'. ")
+    assert "GUI-" not in message
 
 
 def test_a_subroutine_name_with_a_space_inside_exports():

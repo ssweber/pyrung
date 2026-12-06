@@ -739,7 +739,13 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
-def subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]]:
+def _as_sentence(text: str) -> str:
+    """Return *text* with a capital first letter and a full stop at the end."""
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith(".") else f"{text}."
+
+
+def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]]:
     """Return ``(code, name, message)`` for each subroutine name in *names* that CLICK refuses.
 
     The rules are laddercodec's, which follow CLICK's Add New Subroutine dialog. The codes
@@ -755,10 +761,9 @@ def subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]]
         try:
             Call(name)
         except FieldError as exc:
-            reason = str(exc).removeprefix("Call.subroutine: ")
-            message = (
-                f"CLICK refuses the subroutine name {name!r}: {reason}. Rename the subroutine."
-            )
+            # laddercodec's own words for the rule, without its field name or CLICK id.
+            reason = " ".join(_as_sentence(part) for part in (exc.short(), exc.detail()) if part)
+            message = f"CLICK refuses the subroutine name {name!r}. {reason} Rename the subroutine."
             problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
             continue
         key = name.strip().translate(_ASCII_LOWER)
@@ -786,7 +791,7 @@ def _evaluate_subroutine_names(program: Any, mode: ValidationMode) -> list[Click
             message=message,
             location=f"subroutine '{name}'",
         )
-        for code, name, message in subroutine_name_problems(program.subroutines)
+        for code, name, message in _subroutine_name_problems(program.subroutines)
     ]
 
 
