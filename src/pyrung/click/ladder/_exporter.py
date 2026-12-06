@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from laddercodec import CSV_HEADER
+from laddercodec import CSV_HEADER, End, Return
 
 from pyrung.click._topology import (
     Leaf,
@@ -469,14 +469,15 @@ class _LadderExporter(
         # CLICK needs the last rung to be an unconditional RET; a conditional
         # return() ending the subroutine still gets a tail.
         last = rows[-1]
-        if len(rows) > 1 and last[0].startswith("R") and last[-1] == "return()":
+        return_cell = Return().to_csv()
+        if len(rows) > 1 and last[0].startswith("R") and last[-1] == return_cell:
             if all(cell == "-" for cell in last[1:-1]):
                 return rows
 
         self._added_return_count += 1
         return_rows = self._render_network(
             [],
-            [self._fn("return")],
+            [return_cell],
             path=f"subroutine[{subroutine_name}].return",
             source=None,
             first_marker=self._next_marker(),
@@ -487,7 +488,7 @@ class _LadderExporter(
     def _end_rung(self) -> list[tuple[str, ...]]:
         """Emit an unconditional ``end()`` rung for the main program tail."""
         return self._render_network(
-            [], [self._fn("end")], path="main.end", source=None, first_marker=self._next_marker()
+            [], [End().to_csv()], path="main.end", source=None, first_marker=self._next_marker()
         )
 
     def _build_summary(self) -> ExportSummary:

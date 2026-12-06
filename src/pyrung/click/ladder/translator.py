@@ -1199,11 +1199,6 @@ def text_constant_token(value: str) -> str:
     return f'"{value}"'
 
 
-def _quote(value: str) -> str:
-    escaped = value.replace('"', '""')
-    return f'"{escaped}"'
-
-
 def _operand_type(operand: Value | Span) -> TagType | None:
     """Return the tag type of the source of a Copy or a Block copy.
 
@@ -1273,5 +1268,4 @@ __all__ = [
     "_bool_bit",
     "_compact_contiguous_range",
     "_parse_display_address",
-    "_quote",
 ]
