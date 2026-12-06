@@ -749,10 +749,12 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
     """Return ``(code, name, message)`` for each subroutine name in *names* that CLICK refuses.
 
     The rules are laddercodec's, which follow CLICK's Add New Subroutine dialog. The codes
-    are laddercodec's too.
+    are laddercodec's too. The export writes the folder with laddercodec's write_bundle(),
+    so this also reports each name that write_bundle() refuses or changes.
     """
     problems: list[tuple[str, str, str]] = []
     seen: dict[str, str] = {}
+    files: dict[str, str] = {}
     for name in sorted(names):
         if not name.strip():
             message = f"Subroutine {name!r} has a blank name. Give the subroutine a name."
@@ -766,7 +768,20 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
             message = f"{reason} Rename the subroutine."
             problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
             continue
-        key = name.strip().translate(_ASCII_LOWER)
+        control = next((ch for ch in name if ch < " " or ch == "\x7f"), None)
+        if control is not None:
+            message = (
+                f"Subroutine {name!r} holds the control character U+{ord(control):04X}. "
+                "Rename the subroutine."
+            )
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        if name != name.strip():
+            # write_bundle() names the file without the spaces, but each call keeps them.
+            message = f"Subroutine {name!r} starts or ends with a space. Rename the subroutine."
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        key = name.translate(_ASCII_LOWER)
         if key in seen:
             message = (
                 f"Subroutines {seen[key]!r} and {name!r} have the same name to CLICK, which "
@@ -775,6 +790,18 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
             problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
             continue
         seen[key] = name
+        # Windows ignores the case of every letter in a file name, not only of A-Z. laddercodec
+        # has no public name for its rule, so casefold() stands in. It also folds a few pairs
+        # that laddercodec keeps apart, such as Straße and STRASSE.
+        file_key = name.casefold()
+        if file_key in files:
+            message = (
+                f"Subroutines {files[file_key]!r} and {name!r} would be one file on Windows, "
+                "which ignores the case of letters in a file name. Rename one of them."
+            )
+            problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
+            continue
+        files[file_key] = name
     return problems
 
 

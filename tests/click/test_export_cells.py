@@ -108,6 +108,27 @@ def test_an_export_without_validation_writes_an_unmapped_contact_by_name():
     assert bundle.main_rows[1][1] == "Valves2"
 
 
+def test_write_keeps_the_text_of_a_stand_in_cell(tmp_path):
+    # laddercodec can't hold this text, so write() writes the rows as they are.
+    bundle = pyrung_to_ladder(_unmapped_contact(), TagMap([], include_system=False), validate=False)
+    bundle.write(tmp_path)
+    assert "Valves2" in (tmp_path / "main.csv").read_text(encoding="utf-8")
+
+
+def test_write_keeps_rows_changed_with_replace(tmp_path):
+    import dataclasses
+
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    bundle = pyrung_to_ladder(logic, TagMap(include_system=False))
+    rows = tuple(tuple("out(Y002)" if v == "out(Y001)" else v for v in r) for r in bundle.main_rows)
+    dataclasses.replace(bundle, main_rows=rows).write(tmp_path)
+    text = (tmp_path / "main.csv").read_text(encoding="utf-8")
+    assert "out(Y002)" in text
+    assert "out(Y001)" not in text
+
+
 def test_an_export_without_validation_writes_an_unmapped_coil_by_name():
     with Program() as logic:
         with rung(x[1]):

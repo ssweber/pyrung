@@ -1661,6 +1661,11 @@ def _program_with_subroutines(*names: str) -> Program:
         (("CON",), "invalid-subroutine-name", "'CON'"),
         (("   ",), "blank-field", "has a blank name"),
         (("Pump", "pump"), "duplicate-subroutine-name", "ignores the case of A-Z"),
+        # laddercodec's write_bundle() would refuse these names or change them.
+        (("Fill\tTank",), "invalid-subroutine-name", "control character U+0009"),
+        ((" Pump",), "invalid-subroutine-name", "starts or ends with a space"),
+        (("Pump ",), "invalid-subroutine-name", "starts or ends with a space"),
+        (("É1", "é1"), "duplicate-subroutine-name", "would be one file on Windows"),
     ],
 )
 def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, message):

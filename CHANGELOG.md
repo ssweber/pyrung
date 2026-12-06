@@ -47,12 +47,15 @@
   Split the rung into smaller rungs.
 - A long rung comment no longer stops a program from building (0.22.0 raised `ValueError` past 1400 characters). The CLICK export refuses a comment over the 1400 bytes that CLICK stores.
   Shorten the comment until the export accepts it.
-- The export now refuses a subroutine name that CLICK refuses (0.22.0 wrote it). Validation in warn mode reports it as a warning. The program still builds and runs. CLICK refuses these names:
+- The export now refuses a subroutine name that CLICK refuses or that can't be a file name (0.22.0 wrote it). Validation in warn mode reports it as a warning. The program still builds and runs. The export refuses these names:
   - a name over 24 characters
   - a name that holds any of `\ / : * ? " < > |`
+  - a name that holds a control character, such as a tab
+  - a name that starts or ends with a space
   - a blank name
   - a Windows device name, such as `CON`
   - two names that differ only in the case of A-Z
+  - two names that Windows would save as one file, such as `é1` and `É1`
 
   Rename the subroutine.
 - `to_text(hex=True)` now exports 0xE as `Eh` and 0x1E as `1Eh` (0.22.0 wrote `0Eh` and `01Eh`). The import now reads `0Eh` as `hex=2`.
