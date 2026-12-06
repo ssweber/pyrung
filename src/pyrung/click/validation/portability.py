@@ -763,7 +763,7 @@ def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]
         except FieldError as exc:
             # laddercodec's own words for the rule, without its field name or CLICK id.
             reason = " ".join(_as_sentence(part) for part in (exc.short(), exc.detail()) if part)
-            message = f"CLICK refuses the subroutine name {name!r}. {reason} Rename the subroutine."
+            message = f"{reason} Rename the subroutine."
             problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
             continue
         key = name.strip().translate(_ASCII_LOWER)

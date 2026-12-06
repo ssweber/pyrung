@@ -1655,9 +1655,10 @@ def _program_with_subroutines(*names: str) -> Program:
 @pytest.mark.parametrize(
     ("names", "code", "message"),
     [
-        (("a" * 25,), "invalid-subroutine-name", "is 25 characters"),
-        (("Fill/Drain",), "invalid-subroutine-name", "holds /"),
-        (("CON",), "invalid-subroutine-name", "CLICK refuses the subroutine name 'CON'."),
+        # laddercodec words these refusals. The test checks that each names the subroutine.
+        (("a" * 25,), "invalid-subroutine-name", repr("a" * 25)),
+        (("Fill/Drain",), "invalid-subroutine-name", "'Fill/Drain'"),
+        (("CON",), "invalid-subroutine-name", "'CON'"),
         (("   ",), "blank-field", "has a blank name"),
         (("Pump", "pump"), "duplicate-subroutine-name", "ignores the case of A-Z"),
     ],
@@ -1672,6 +1673,8 @@ def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, me
     report = validate_click_program(logic, TagMap(include_system=False), mode="warn")
     (finding,) = [f for f in report.warnings if f.code == code]
     assert message in finding.message
+    if code == "invalid-subroutine-name":
+        assert finding.message.endswith(". Rename the subroutine.")
     # The message holds laddercodec's words for the rule, but not its CLICK id.
     assert "GUI-" not in finding.message
     strict = validate_click_program(logic, TagMap(include_system=False), mode="strict")
@@ -1695,7 +1698,8 @@ def test_a_subroutine_name_with_a_quote_mark_is_refused():
         _program_with_subroutines('Say "hi"')
     ((code, _name, message),) = _subroutine_name_problems(['Say "hi"'])
     assert code == "invalid-subroutine-name"
-    assert message.startswith("CLICK refuses the subroutine name 'Say \"hi\"'. ")
+    assert "'Say \"hi\"'" in message
+    assert message.endswith(". Rename the subroutine.")
     assert "GUI-" not in message
 
 
