@@ -305,6 +305,21 @@ def test_branch_nop_beside_a_coil_exports_and_round_trips():
     assert after == before
 
 
+def test_a_nop_branch_beside_a_coil_on_the_rail_exports_as_two_rungs():
+    # The NOP and the coil meet only at the rail, so each one is a CLICK rung of its own.
+    with Program() as logic:
+        with rung():
+            with branch(x[1]):
+                nop()
+            out(c[1])
+    rows = pyrung_to_ladder(logic, TagMap(include_system=False)).main_rows[1:]
+    assert rows == (
+        ("R", "X001", *(["-"] * 30), "NOP"),
+        ("R", *(["-"] * 31), "out(C1)"),
+        ("R", *(["-"] * 31), "end()"),
+    )
+
+
 def test_check_reports_a_nop_branch_under_a_contact_with_no_coil():
     with Program() as logic:
         with rung(c[1]):

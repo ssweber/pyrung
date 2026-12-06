@@ -43,6 +43,8 @@
   Use the unit that the finding's hint names, and scale the preset.
 - Validation in warn mode now reports `coil-time-unit`, and every other finding on the same coil, as a warning (0.22.0 reported hints).
   If a test looks for it in `report.hints`, look in `report.warnings`.
+- The export now counts each box at the height CLICK draws it, such as 2 rows for Copy or Search and 3 for Send, Receive or a debounce coil. It refuses a rung over 32 rows (0.22.0 counted CSV rows).
+  Split the rung into smaller rungs.
 
 ### Fixes
 
@@ -56,6 +58,7 @@
 - The export now writes a Send or Receive remote start such as `X1` as `X001` (0.22.0 wrote `X1`). A CLICK runs both the same.
 - The export now writes a Modbus TCP IP without leading zeros, such as `10.0.0.5`, as CLICK's IP box saves it (0.22.0 wrote `010.000.000.005`).
 - A Send or Receive remote start of `XD1` or `YD1` now exports as written (0.22.0 wrote `XD2`, another register). `XD8` and `YD8` now export (0.22.0 raised `ValueError`).
+- In the exported CSV, a box now starts below every row of a 2- or 3-row box above it, as CLICK draws it. Pasting the CSV gives the same rung as before.
 
 ## v0.22.0 (2026-12-04)
 

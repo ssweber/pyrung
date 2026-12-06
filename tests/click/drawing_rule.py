@@ -11,7 +11,8 @@ The rule, checked on every rung:
 - That vertical runs from the net's topmost to its bottommost touching row (a row where a contact
   or a wire meets the net).  A net without a vertical touches one row.
 - What leaves a net stacks down from the net's top row.  A row between two of them is not empty to
-  the right of the vertical.
+  the right of the vertical, unless a box on a row above spans it.  A Copy box spans two rows on
+  a CLICK, so the next box starts two rows down.
 - A net's column is its longest contact path from the rail.  Each contact sits in the column of
   the net it starts from, so no wire comes between a net and its contact.
 - Every output row is wired from its net's column to AE.
@@ -44,6 +45,29 @@ from tests.click.helpers import exec_with_source
 
 COLS = 31  # columns A to AE
 MAX_ROWS = 32
+
+# The rows that each box taller than one row spans on a CLICK, by its CSV name. A box with pins
+# is left out, because each of its pin rows has an output of its own that starts with ".".
+_BOX_ROWS = {
+    **dict.fromkeys(
+        (
+            "copy",
+            "blockcopy",
+            "fill",
+            "pack_bits",
+            "pack_words",
+            "pack_text",
+            "unpack_to_bits",
+            "unpack_to_words",
+            "search",
+            "timed",
+        ),
+        2,
+    ),
+    **dict.fromkeys(
+        ("send", "receive", "debounce", "flasher", "email", "home", "velocity", "position"), 3
+    ),
+}
 
 
 def _parts(cell: str) -> tuple[bool, str | None]:
@@ -198,11 +222,18 @@ def check_rung(rows: Sequence[Sequence[str]]) -> None:
         assert leaving and leaving[0] == top, (
             f"nothing leaves the vertical in column {col} on its top row {top}"
         )
+        # A row with no output of its own, under a tall box, is part of that box.
+        spanned = {
+            r + k
+            for r in range(top, bottom + 1)
+            for k in range(1, _BOX_ROWS.get(rows[r][-1].split("(", 1)[0], 1))
+        }
         for r in range(top + 1, leaving[-1]):
-            if r not in leaving:
-                assert any(rows[r][c + 1] for c in range(col + 1, COLS)), (
-                    f"row {r} leaves a gap under the vertical in column {col}"
-                )
+            if r in leaving or (r in spanned and not rows[r][-1]):
+                continue
+            assert any(rows[r][c + 1] for c in range(col + 1, COLS)), (
+                f"row {r} leaves a gap under the vertical in column {col}"
+            )
     for net in columns:
         assert net in touching, "a vertical touches nothing"
 

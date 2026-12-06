@@ -198,6 +198,25 @@ class _RenderError(RuntimeError):
         super().__init__(f"{issue.get('path')}: {issue.get('message')}")
 
 
+@dataclass(frozen=True)
+class _RoughCell:
+    """pyrung's own text for a cell that laddercodec could not build.
+
+    Only an export that skips the checks, or the conformance build, writes one.
+    """
+
+    text: str
+
+
+def _cell_csv(cell: Any) -> str:
+    """Return the CSV text of *cell*: a laddercodec object, a ``_RoughCell`` or ``"NOP"``."""
+    if isinstance(cell, _RoughCell):
+        return cell.text
+    if isinstance(cell, str):
+        return cell
+    return cell.to_csv()
+
+
 __all__ = [
     "ExportSummary",
     "Issue",

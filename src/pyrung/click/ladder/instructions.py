@@ -51,7 +51,9 @@ from pyrung.core.tag import TagType
 from pyrung.core.validation.render import OUT_COIL_SIDES, operand_name
 
 from ._loop_items import is_own_rung, loop_item_rung
+from .layout import _Item
 from .translator import _compact_contiguous_range, _operand_type
+from .types import _cell_csv
 
 if TYPE_CHECKING:
     from pyrung.click.validation.fields import Built
@@ -120,9 +122,8 @@ class _InstructionMixin:
     if TYPE_CHECKING:
 
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
-        def _next_marker(self) -> str: ...
         def _render_operand(self, value: Any, *, path: str, source: Any) -> str: ...
-        def _cell_text(self, built: Built, *, path: str, source: Any) -> str: ...
+        def _cell(self, built: Built, *, path: str, source: Any) -> Any: ...
         def _render_arg(self, arg: Value | Span, *, path: str, source: Any) -> str: ...
         def _render_formula(
             self, arg: Value | Span, *, hex_mode: bool, path: str, source: Any
@@ -138,8 +139,8 @@ class _InstructionMixin:
             *,
             path: str,
             source: Any,
-            first_marker: str,
         ) -> list[tuple[str, ...]]: ...
+        def _box_item(self, instruction: Any, *, path: str) -> Any: ...
         def _render_shift_range(self, bit_range: Span, *, path: str, source: Any) -> str: ...
         def _hex_constants(
             self, mode: Literal["word", "copy", "math", "exact"] | None
@@ -149,13 +150,17 @@ class _InstructionMixin:
         def _render_condition_inline(self, value: Any, *, path: str, source: Any) -> str: ...
         def _render_source_rung(self, rung: Any, *, path: str) -> list[tuple[str, ...]]: ...
 
-    def _for_token(self, instruction: Any, *, path: str) -> str:
+    def _for_cell(self, instruction: Any, *, path: str) -> Any:
         """Return the cell of the For that opens *instruction*'s loop."""
         built = forloop_family.for_cell(
             instruction,
             count=self._render_arg(instruction.count, path=f"{path}.count", source=instruction),
         )
-        return self._cell_text(built, path=path, source=instruction)
+        return self._cell(built, path=path, source=instruction)
+
+    def _for_token(self, instruction: Any, *, path: str) -> str:
+        """Return the CSV text of the For that opens *instruction*'s loop."""
+        return _cell_csv(self._for_cell(instruction, path=path))
 
     def _render_forloop_instruction(
         self,
@@ -174,10 +179,9 @@ class _InstructionMixin:
         # forloop() lowers to: for(...) + child instructions + next().
         rows = self._render_network(
             conditions,
-            [self._for_token(instruction, path=path)],
+            [_Item(self._for_cell(instruction, path=path), path)],
             path=path,
             source=instruction,
-            first_marker=self._next_marker(),
         )
 
         for child_index, child_instruction in enumerate(instruction.body):
@@ -188,41 +192,20 @@ class _InstructionMixin:
                     self._render_source_rung(loop_item_rung(child_instruction), path=child_path)
                 )
                 continue
-            child_rows = self._render_network(
-                [],
-                [self._instruction_token(child_instruction, path=child_path)],
-                path=child_path,
-                source=child_instruction,
-                first_marker=self._next_marker(),
+            rows.extend(
+                self._render_network(
+                    [],
+                    [self._box_item(child_instruction, path=child_path)],
+                    path=child_path,
+                    source=child_instruction,
+                )
             )
-            child_rows.extend(self._pin_rows(child_instruction, path=child_path))
-            rows.extend(child_rows)
 
         rows.extend(
             self._render_network(
-                [],
-                [Next().to_csv()],
-                path=f"{path}.next",
-                source=instruction,
-                first_marker=self._next_marker(),
+                [], [_Item(Next(), f"{path}.next")], path=f"{path}.next", source=instruction
             )
         )
-        return rows
-
-    def _pin_rows(self, instruction: Any, *, path: str) -> list[tuple[str, ...]]:
-        pin_specs = self._pin_specs(instruction, path=path)
-        rows: list[tuple[str, ...]] = []
-        for pin_name, condition, pin_token in pin_specs:
-            # A pin is a wire of its own, drawn from the rail below the box's rows.
-            rows.extend(
-                self._render_network(
-                    [condition],
-                    [pin_token],
-                    path=f"{path}.pin[{pin_name}]",
-                    source=instruction,
-                    first_marker="",
-                )
-            )
         return rows
 
     def _pin_specs(self, instruction: Any, *, path: str) -> list[tuple[str, Condition, str]]:
@@ -281,7 +264,7 @@ class _InstructionMixin:
 
         return specs
 
-    def _out_variant_token(self, instruction: Any, *, path: str) -> str:
+    def _out_variant_cell(self, instruction: Any, *, path: str) -> Any:
         """Return the cell of a toggle, debounce, flasher or timed coil.
 
         Each timer of a debounce, flasher or timed coil is written as its Timer's TD and
@@ -303,7 +286,7 @@ class _InstructionMixin:
                 getattr(instruction, preset), path=f"{path}.{side}_preset", source=instruction
             )
         built = out_variants_family.out_variant_cell(instruction, target, timers)
-        return self._cell_text(built, path=path, source=instruction)
+        return self._cell(built, path=path, source=instruction)
 
     def _render_preset(self, preset: Preset, *, path: str, source: Any) -> str:
         """Return a preset or a jump's step: a tag's address or the constant."""
@@ -509,8 +492,8 @@ class _InstructionMixin:
                 source=instruction,
             )
 
-    def _copy_family_token(self, instruction: Any, instruction_type: str, *, path: str) -> str:
-        """Return the CSV text of a Copy-family box, which laddercodec builds."""
+    def _copy_family_cell(self, instruction: Any, instruction_type: str, *, path: str) -> Any:
+        """Return the cell of a Copy-family box, which laddercodec builds."""
         built: Built
         if instruction_type == "CopyInstruction":
             # The export writes what the author passed, so an immediate() operand that
@@ -565,9 +548,14 @@ class _InstructionMixin:
                     instruction.source, path=f"{path}.source", source=instruction
                 )
                 built = copy_family.unpack_cell(instruction, source=source, dest=run)
-        return self._cell_text(built, path=path, source=instruction)
+        return self._cell(built, path=path, source=instruction)
 
     def _instruction_token(self, instruction: Any, *, path: str) -> str:
+        """Return the CSV text of *instruction*'s cell."""
+        return _cell_csv(self._instruction_cell(instruction, path=path))
+
+    def _instruction_cell(self, instruction: Any, *, path: str) -> Any:
+        """Return laddercodec's object for *instruction*, ``"NOP"``, or a ``_RoughCell``."""
         # Dispatch by runtime type name to avoid importing all instruction classes.
         instruction_type = type(instruction).__name__
 
@@ -576,11 +564,11 @@ class _InstructionMixin:
 
             target = self._render_coil_target(instruction, path=f"{path}.target")
             built = coil_cell(instruction, target)
-            return self._cell_text(built, path=f"{path}.target", source=instruction)
+            return self._cell(built, path=f"{path}.target", source=instruction)
         if instruction_type in out_variants_family.FAMILY.classes:
-            return self._out_variant_token(instruction, path=path)
+            return self._out_variant_cell(instruction, path=path)
         if instruction_type in copy_family.FAMILY.classes:
-            return self._copy_family_token(instruction, instruction_type, path=path)
+            return self._copy_family_cell(instruction, instruction_type, path=path)
         if instruction_type == "CalcInstruction":
             built = math_family.math_cell(
                 instruction,
@@ -589,7 +577,7 @@ class _InstructionMixin:
                     instruction.dest.tag, path=f"{path}.dest", source=instruction
                 ),
             )
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type == "SearchInstruction":
             table = self._render_run(
                 instruction.search_range, path=f"{path}.search_range", instruction=instruction
@@ -611,7 +599,7 @@ class _InstructionMixin:
                     instruction.found.tag, path=f"{path}.found", source=instruction
                 ),
             )
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type in {
             "OnDelayInstruction",
             "OffDelayInstruction",
@@ -639,14 +627,14 @@ class _InstructionMixin:
                     instruction.unit, path=f"{path}.unit", source=instruction
                 )
                 built = timer_cell(instruction, **operands, unit=unit)
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type == "ShiftInstruction":
             built = shift_family.shift_cell(
                 self._render_shift_range(
                     instruction.bit_range, path=f"{path}.bit_range", source=instruction
                 )
             )
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type in drums_family.FAMILY.classes:
             built = drums_family.drum_cell(
                 instruction,
@@ -657,15 +645,15 @@ class _InstructionMixin:
                     event, path=f"{path}.{attribute}", source=instruction
                 ),
             )
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type in ("ModbusSendInstruction", "ModbusReceiveInstruction"):
-            return self._send_receive_token(instruction, path)
+            return self._send_receive_cell(instruction, path)
         if instruction_type == "CallInstruction":
             name = str(instruction.subroutine_name)
             built = build_cell(lambda **allow: Call(name, **allow), lambda: f'call("{name}")')
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
         if instruction_type in _CONTROL_CELLS:
-            return _CONTROL_CELLS[instruction_type]().to_csv()
+            return _CONTROL_CELLS[instruction_type]()
 
         if instruction_type == "NopInstruction":
             # laddercodec has no object for NOP. The plain text is its CSV form.
@@ -676,7 +664,7 @@ class _InstructionMixin:
             # laddercodec's raw parser takes no allow=, so allow= can't lift a refusal of a
             # raw text.
             built = build_cell(lambda **_allow: RawCell.from_csv_token(text), lambda: text)
-            return self._cell_text(built, path=path, source=instruction)
+            return self._cell(built, path=path, source=instruction)
 
         if instruction_type == "UndecodedInstruction":
             # laddercodec's encode() refuses the marker too, so no export writes it.
@@ -694,7 +682,7 @@ class _InstructionMixin:
             source=instruction,
         )
 
-    def _send_receive_token(self, instruction: Any, path: str) -> str:
+    def _send_receive_cell(self, instruction: Any, path: str) -> Any:
         """Return the cell of a Send or Receive.
 
         If the caller did not pass a status bit, pyrung gave it a hidden tag. The export
@@ -730,7 +718,7 @@ class _InstructionMixin:
         built = send_receive_family.send_receive_cell(
             instruction, device_id=device_id, local=local_text, bits=bits
         )
-        return self._cell_text(built, path=path, source=instruction)
+        return self._cell(built, path=path, source=instruction)
 
     def _fn(self, name: str, *args: str, **kwargs: str) -> str:
         parts = list(args)
