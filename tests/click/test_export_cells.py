@@ -1,5 +1,6 @@
 """Write each cell of a contact, coil, timer, counter, Copy family, Math, drum, shift,
-search and For from its laddercodec object.
+search, For, Out variant, call, return, end, break, continue and raw() from its
+laddercodec object.
 
 When laddercodec cannot build the object, only an export that skips validation writes
 pyrung's own text for the cell. A checked export refuses the cell.
@@ -23,17 +24,20 @@ from laddercodec import (
     Fill,
     ForLoop,
     Math,
+    OutVariant,
     Pack,
     Search,
     Shift,
     Unpack,
 )
 
+from pyrung import debounce, flasher, immediate, timed, toggle
 from pyrung.click import (
     ClickBlocks,
     ModbusTcpTarget,
     TagMap,
     pyrung_to_ladder,
+    raw,
     receive,
     send,
 )
@@ -52,6 +56,7 @@ from pyrung.click.validation.families.counters import counter_cell
 from pyrung.click.validation.families.drums import drum_cell
 from pyrung.click.validation.families.forloop import for_cell
 from pyrung.click.validation.families.math import math_cell
+from pyrung.click.validation.families.out_variants import out_variant_cell
 from pyrung.click.validation.families.search import search_cell
 from pyrung.click.validation.families.shift import shift_cell
 from pyrung.click.validation.families.timers import timer_cell
@@ -60,9 +65,13 @@ from pyrung.core import Block, Counter, Or, TagType, Timer, to_binary, to_text, 
 from pyrung.core.program import (
     Program,
     blockcopy,
+    break_loop,
+    call,
+    continue_loop,
     copy,
     count_down,
     count_up,
+    end_early,
     event_drum,
     fill,
     forloop,
@@ -74,6 +83,7 @@ from pyrung.core.program import (
     rung,
     search,
     shift,
+    subroutine,
     time_drum,
     time_event_drum,
     unpack_to_bits,
@@ -709,3 +719,168 @@ def test_warn_mode_reports_a_drum_event_that_allow_lifts_as_a_hint():
     report = validate_click_program(logic, TagMap(), mode="warn")
     assert [f.code for f in report.hints] == ["not-an-address"]
     assert not report.warnings
+
+
+Delays = Timer.clone("Delays", count=4)
+
+
+def _delay_map() -> TagMap:
+    return TagMap(
+        [
+            Delays._blocks["Done"].map_to(t.select(1, 4)),
+            Delays._blocks["Acc"].map_to(td.select(1, 4)),
+        ],
+        include_system=False,
+    )
+
+
+_RAW_EMAIL = 'raw(Email,0x2737,1,6235="TEST",607c=C1,3218=9748,0000=)'
+
+
+def _other_cells() -> Program:
+    """Return a rung each of the Out variants, a call, an early end, a loop with a break
+    and a continue, and a raw Email."""
+    with Program() as logic:
+        with rung(x[1]):
+            toggle(y[1])
+        with rung(x[1]):
+            toggle(immediate(y[2]))
+        with rung(x[1]):
+            debounce(y[3], on=(Delays[1], 500), off=(Delays[2], ds[1]), unit="sec")
+        with rung(x[1]):
+            flasher(y[4], on=(Delays[3], 5), off=(Delays[4], 5))
+        with rung(x[1]):
+            timed(y[5], Delays[1], 3, "min", maintained=True)
+        with rung(x[1]):
+            call("Fill Tank")
+        with rung(x[2]):
+            end_early()
+        with rung(x[1]):
+            with forloop(3):
+                with rung(c[1]):
+                    break_loop()
+                with rung(c[2]):
+                    continue_loop()
+        with rung(x[3]):
+            raw("Email", _RAW_EMAIL.removeprefix("raw(Email,").removesuffix(")"))
+        with subroutine("Fill Tank"):
+            with rung(x[4]):
+                out(y[6])
+    return logic
+
+
+def test_out_variant_control_call_and_raw_cells_are_laddercodec_text():
+    bundle = pyrung_to_ladder(_other_cells(), _delay_map())
+    assert _boxes(bundle) == [
+        "toggle(Y001)",
+        "toggle(immediate(Y002))",
+        "debounce(Y003,on_acc=TD1,on_preset=500,off_acc=TD2,off_preset=DS1,unit=Ts)",
+        "flasher(Y004,on_acc=TD3,on_preset=5,off_acc=TD4,off_preset=5,unit=Tms)",
+        "timed(Y005,on_acc=TD1,on_preset=3,unit=Tm,maintained=1)",
+        'call("Fill Tank")',
+        "end()",
+        "for(3)",
+        "break()",
+        "continue()",
+        "next()",
+        # laddercodec writes the height of the Email box, which takes 3 rows.
+        'raw(Email,0x2737,1,rows=3,sub=3,6235="TEST",607c=C1,3218=9748,0000=)',
+        "end()",
+    ]
+    ((_name, sub_rows),) = bundle.subroutine_rows
+    assert [row[-1] for row in sub_rows[1:]] == ["out(Y006)", "return()"]
+
+
+def test_out_variant_rough_text_is_laddercodecs_text():
+    # An export with validate=False writes the rough text when laddercodec builds no object.
+    exporter = _LadderExporter(tag_map=_delay_map(), program=Program())
+    rungs = _other_cells().rungs[:5]
+    built = [exporter._instruction_token(r._instructions[0], path="instruction") for r in rungs]
+    cells = [
+        out_variant_cell(instruction, operand, timers)
+        for instruction, operand, timers in zip(
+            [r._instructions[0] for r in rungs],
+            ["Y001", "Y002", "Y003", "Y004", "Y005"],
+            [
+                {},
+                {},
+                {"on_acc": "TD1", "on_preset": "500", "off_acc": "TD2", "off_preset": "DS1"},
+                {"on_acc": "TD3", "on_preset": "5", "off_acc": "TD4", "off_preset": "5"},
+                {"on_acc": "TD1", "on_preset": "3"},
+            ],
+            strict=True,
+        )
+    ]
+    assert [type(cell.cell) for cell in cells] == [OutVariant] * 5
+    assert [cell.rough() for cell in cells] == built
+
+
+# laddercodec won't build these Out variants even when coil-time-unit is allowed. CLICK's Out
+# dialog offers no such unit. Each entry holds the text that an export without validation
+# writes.
+_UNITS_REFUSED_UNDER_ALLOW = {
+    "debounce-minutes": (
+        lambda: debounce(y[1], on=(Delays[1], 5), off=(Delays[2], 5), unit="min"),
+        "debounce(Y001,on_acc=TD1,on_preset=5,off_acc=TD2,off_preset=5,unit=Tm)",
+    ),
+    "timed-hours": (
+        lambda: timed(y[1], Delays[1], 5, "hour", maintained=True),
+        "timed(Y001,on_acc=TD1,on_preset=5,unit=Th,maintained=1)",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("write", "text"), _UNITS_REFUSED_UNDER_ALLOW.values(), ids=_UNITS_REFUSED_UNDER_ALLOW.keys()
+)
+def test_a_checked_export_refuses_an_out_unit_that_click_lacks(write, text):
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            write()
+    with pytest.raises(LadderExportError, match=r"Could not write (debounce|timed)\("):
+        pyrung_to_ladder(logic, _delay_map(), allow=["coil-time-unit"])
+    assert pyrung_to_ladder(logic, _delay_map(), validate=False).main_rows[1][-1] == text
+
+
+@pytest.mark.parametrize(
+    ("write", "text"), _UNITS_REFUSED_UNDER_ALLOW.values(), ids=_UNITS_REFUSED_UNDER_ALLOW.keys()
+)
+def test_warn_mode_reports_an_out_unit_that_click_lacks_as_a_warning(write, text):
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            write()
+    report = validate_click_program(logic, _delay_map(), mode="warn")
+    assert [f.code for f in report.warnings] == ["coil-time-unit"]
+    assert not report.hints
+
+
+def test_allow_lifts_a_toggle_on_an_input():
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            toggle(x[2])
+    report = validate_click_program(logic, TagMap(), mode="warn")
+    assert [f.code for f in report.hints] == ["bank-not-allowed"]
+    bundle = pyrung_to_ladder(logic, TagMap(), allow=["bank-not-allowed"])
+    assert bundle.main_rows[1][-1] == "toggle(X002)"
+
+
+def test_a_checked_export_refuses_a_raw_text_that_laddercodec_cannot_read():
+    with Program() as logic:
+        with rung(x[1]):
+            raw("Email", "0x1")
+    with pytest.raises(LadderExportError, match=r"Could not write raw\(Email,0x1\)"):
+        pyrung_to_ladder(logic, TagMap())
+    rows = pyrung_to_ladder(logic, TagMap(), validate=False).main_rows
+    assert rows[1][-1] == "raw(Email,0x1)"
+
+
+def test_a_checked_export_refuses_a_call_with_a_blank_name():
+    with Program() as logic:
+        with rung(x[1]):
+            call("")
+        with subroutine(""):
+            with rung(x[2]):
+                out(y[1])
+    with pytest.raises(LadderExportError, match=r'Could not write call\(""\)'):
+        pyrung_to_ladder(logic, TagMap())
+    assert pyrung_to_ladder(logic, TagMap(), validate=False).main_rows[1][-1] == 'call("")'

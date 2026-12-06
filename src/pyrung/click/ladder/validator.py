@@ -6,7 +6,7 @@ import warnings
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from laddercodec import CSV_HEADER
+from laddercodec import CSV_HEADER, Next
 
 from pyrung.click._topology import Leaf, Parallel, Series, SPNode, make_compound, trees_equal
 from pyrung.click.codegen.analyzer import _analyze_rungs
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
     from pyrung.click.tag_map import TagMap
-    from pyrung.core.instruction.operands import Span, Value
     from pyrung.core.program import Program
 
 
@@ -204,9 +203,8 @@ class _RoundTripValidationMixin:
         _tag_map: TagMap
 
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
-        def _fn(self, name: str, *args: str, **kwargs: str) -> str: ...
+        def _for_token(self, instruction: Any, *, path: str) -> str: ...
         def _render_operand(self, value: Any, *, path: str, source: Any) -> str: ...
-        def _render_arg(self, arg: Value | Span, *, path: str, source: Any) -> str: ...
         def _pin_specs(
             self, instruction: Any, *, path: str
         ) -> list[tuple[str, Condition, str]]: ...
@@ -331,14 +329,8 @@ class _RoundTripValidationMixin:
                     message="Internal error: expected ForLoopInstruction.",
                     source=instruction,
                 )
-            for_token = self._fn(
-                "for",
-                self._render_arg(
-                    instruction.count,
-                    path=f"{path}.instruction[0](ForLoopInstruction).count",
-                    source=instruction,
-                ),
-                **({"oneshot": "1"} if getattr(instruction, "oneshot", False) else {}),
+            for_token = self._for_token(
+                instruction, path=f"{path}.instruction[0](ForLoopInstruction)"
             )
             outputs = [
                 _ScopeOutput(
@@ -366,7 +358,7 @@ class _RoundTripValidationMixin:
                         pins=tuple(self._expected_pin_infos(child_instruction, path=child_path)),
                     )
                 )
-            outputs.append(_ScopeOutput(af_token=self._fn("next"), condition_tree=None, pins=()))
+            outputs.append(_ScopeOutput(af_token=Next().to_csv(), condition_tree=None, pins=()))
             return outputs
 
         normalized = self._normalize_branching_rung(rung) if rung._branches else rung

@@ -208,7 +208,10 @@ def test_allow_names_what_replaced_the_removed_code():
         ValueError, match="no longer reports CLK_OUT_UNIT_UNSUPPORTED. Pass coil-time-unit"
     ):
         pyrung_to_ladder(_program(write), tag_map, allow=("CLK_OUT_UNIT_UNSUPPORTED",))
-    assert pyrung_to_ladder(_program(write), tag_map, allow=(Code.COIL_TIME_UNIT,)).main_rows
+    # allow= takes the new code. The export still refuses the cell, because CLICK's Out
+    # dialog has no minutes for a debounce.
+    with pytest.raises(LadderExportError, match=r"Could not write debounce\("):
+        pyrung_to_ladder(_program(write), tag_map, allow=(Code.COIL_TIME_UNIT,))
 
 
 @pytest.mark.parametrize("code", ["CLK_TIMER_PRESET_TOO_LOW", "CLK_TIMER_PRESET_OVERFLOW"])

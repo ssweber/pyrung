@@ -6,16 +6,19 @@ import re
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, assert_never
 
-from laddercodec import Next
+from laddercodec import Break, Call, Continue, End, Next, Return
+from laddercodec import RawInstruction as RawCell
 
 from pyrung.click.capabilities import single_register_fill_dest
 from pyrung.click.validation.families import copy as copy_family
 from pyrung.click.validation.families import drums as drums_family
 from pyrung.click.validation.families import forloop as forloop_family
 from pyrung.click.validation.families import math as math_family
+from pyrung.click.validation.families import out_variants as out_variants_family
 from pyrung.click.validation.families import search as search_family
 from pyrung.click.validation.families import send_receive as send_receive_family
 from pyrung.click.validation.families import shift as shift_family
+from pyrung.click.validation.fields import build_cell
 from pyrung.click.validation.findings import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     RangeFault,
@@ -45,13 +48,21 @@ from pyrung.core.instruction.operands import (
 from pyrung.core.instruction.send_receive import is_modbus_status_tag
 from pyrung.core.memory_block import BlockRange
 from pyrung.core.tag import TagType
-from pyrung.core.validation.render import operand_name
+from pyrung.core.validation.render import OUT_COIL_SIDES, operand_name
 
 from ._loop_items import is_own_rung, loop_item_rung
-from .translator import _compact_contiguous_range, _operand_type, _quote
+from .translator import _compact_contiguous_range, _operand_type
 
 if TYPE_CHECKING:
     from pyrung.click.validation.fields import Built
+
+# The laddercodec object of each instruction whose cell has no operands.
+_CONTROL_CELLS: dict[str, type[Return | End | Break | Continue]] = {
+    "ReturnInstruction": Return,
+    "EndInstruction": End,
+    "BreakInstruction": Break,
+    "ContinueInstruction": Continue,
+}
 
 
 def _exported_converter(instruction: Any) -> CopyConverter | None:
@@ -138,6 +149,14 @@ class _InstructionMixin:
         def _render_condition_inline(self, value: Any, *, path: str, source: Any) -> str: ...
         def _render_source_rung(self, rung: Any, *, path: str) -> list[tuple[str, ...]]: ...
 
+    def _for_token(self, instruction: Any, *, path: str) -> str:
+        """Return the cell of the For that opens *instruction*'s loop."""
+        built = forloop_family.for_cell(
+            instruction,
+            count=self._render_arg(instruction.count, path=f"{path}.count", source=instruction),
+        )
+        return self._cell_text(built, path=path, source=instruction)
+
     def _render_forloop_instruction(
         self,
         *,
@@ -153,13 +172,12 @@ class _InstructionMixin:
             )
 
         # forloop() lowers to: for(...) + child instructions + next().
-        built = forloop_family.for_cell(
-            instruction,
-            count=self._render_arg(instruction.count, path=f"{path}.count", source=instruction),
-        )
-        for_token = self._cell_text(built, path=path, source=instruction)
         rows = self._render_network(
-            conditions, [for_token], path=path, source=instruction, first_marker=self._next_marker()
+            conditions,
+            [self._for_token(instruction, path=path)],
+            path=path,
+            source=instruction,
+            first_marker=self._next_marker(),
         )
 
         for child_index, child_instruction in enumerate(instruction.body):
@@ -263,42 +281,29 @@ class _InstructionMixin:
 
         return specs
 
-    def _out_variant_token(self, instruction: Any, instruction_type: str, *, path: str) -> str:
-        """Render a debounce, flasher or timed coil, with each phase as its Timer's TD and preset.
+    def _out_variant_token(self, instruction: Any, *, path: str) -> str:
+        """Return the cell of a toggle, debounce, flasher or timed coil.
 
-        CLICK's coil names only the TD of the phase. The T of the same number comes with
-        it.
+        Each timer of a debounce, flasher or timed coil is written as its Timer's TD and
+        preset. CLICK's coil names only the TD. The T of the same number comes with it.
         """
-        if instruction_type == "TimedInstruction":
-            phases = [("on", instruction.timer_acc.tag, instruction.on_preset)]
+        sides = OUT_COIL_SIDES.get(type(instruction).__name__)
+        if sides is None:
+            target = self._render_coil_target(instruction, path=f"{path}.target")
         else:
-            phases = [
-                ("on", instruction.on_acc.tag, instruction.on_preset),
-                ("off", instruction.off_acc.tag, instruction.off_preset),
-            ]
-        kwargs: dict[str, str] = {}
-        for side, acc, preset in phases:
-            kwargs[f"{side}_acc"] = self._render_operand(
-                acc, path=f"{path}.{side}_acc", source=instruction
+            target = self._render_operand(
+                instruction.target.tag, path=f"{path}.target", source=instruction
             )
-            kwargs[f"{side}_preset"] = self._render_preset(
-                preset, path=f"{path}.{side}_preset", source=instruction
+        timers: dict[str, str] = {}
+        for side, acc, preset in sides or ():
+            timers[f"{side}_acc"] = self._render_operand(
+                getattr(instruction, acc).tag, path=f"{path}.{side}_acc", source=instruction
             )
-        kwargs["unit"] = self._render_operand(
-            instruction.unit, path=f"{path}.unit", source=instruction
-        )
-        if instruction_type == "TimedInstruction" and instruction.maintained:
-            kwargs["maintained"] = "1"
-        verb = {
-            "DebounceInstruction": "debounce",
-            "FlasherInstruction": "flasher",
-            "TimedInstruction": "timed",
-        }[instruction_type]
-        return self._fn(
-            verb,
-            self._render_operand(instruction.target.tag, path=f"{path}.target", source=instruction),
-            **kwargs,
-        )
+            timers[f"{side}_preset"] = self._render_preset(
+                getattr(instruction, preset), path=f"{path}.{side}_preset", source=instruction
+            )
+        built = out_variants_family.out_variant_cell(instruction, target, timers)
+        return self._cell_text(built, path=path, source=instruction)
 
     def _render_preset(self, preset: Preset, *, path: str, source: Any) -> str:
         """Return a preset or a jump's step: a tag's address or the constant."""
@@ -572,13 +577,8 @@ class _InstructionMixin:
             target = self._render_coil_target(instruction, path=f"{path}.target")
             built = coil_cell(instruction, target)
             return self._cell_text(built, path=f"{path}.target", source=instruction)
-        if instruction_type == "ToggleInstruction":
-            target = self._render_coil_target(instruction, path=f"{path}.target")
-            if instruction.target.immediate:
-                target = self._fn("immediate", target)
-            return self._fn("toggle", target)
-        if instruction_type in {"DebounceInstruction", "FlasherInstruction", "TimedInstruction"}:
-            return self._out_variant_token(instruction, instruction_type, path=path)
+        if instruction_type in out_variants_family.FAMILY.classes:
+            return self._out_variant_token(instruction, path=path)
         if instruction_type in copy_family.FAMILY.classes:
             return self._copy_family_token(instruction, instruction_type, path=path)
         if instruction_type == "CalcInstruction":
@@ -661,21 +661,22 @@ class _InstructionMixin:
         if instruction_type in ("ModbusSendInstruction", "ModbusReceiveInstruction"):
             return self._send_receive_token(instruction, path)
         if instruction_type == "CallInstruction":
-            return self._fn("call", _quote(str(instruction.subroutine_name)))
-        if instruction_type == "ReturnInstruction":
-            return self._fn("return")
-        if instruction_type == "EndInstruction":
-            return self._fn("end")
-        if instruction_type == "BreakInstruction":
-            return self._fn("break")
-        if instruction_type == "ContinueInstruction":
-            return self._fn("continue")
+            name = str(instruction.subroutine_name)
+            built = build_cell(lambda **allow: Call(name, **allow), lambda: f'call("{name}")')
+            return self._cell_text(built, path=path, source=instruction)
+        if instruction_type in _CONTROL_CELLS:
+            return _CONTROL_CELLS[instruction_type]().to_csv()
 
         if instruction_type == "NopInstruction":
+            # laddercodec has no object for NOP. The plain text is its CSV form.
             return "NOP"
 
         if instruction_type == "RawInstruction":
-            return f"raw({instruction.class_name},{instruction.fields})"
+            text = f"raw({instruction.class_name},{instruction.fields})"
+            # laddercodec's raw parser takes no allow=, so allow= can't lift a refusal of a
+            # raw text.
+            built = build_cell(lambda **_allow: RawCell.from_csv_token(text), lambda: text)
+            return self._cell_text(built, path=path, source=instruction)
 
         if instruction_type == "UndecodedInstruction":
             # laddercodec's encode() refuses the marker too, so no export writes it.

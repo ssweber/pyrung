@@ -5,18 +5,22 @@ laddercodec's OutVariant checks them.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
 
-from laddercodec import OutVariant, OutVariantKind
+from laddercodec import OutVariant, OutVariantKind, OutVariantUnit
 
 from pyrung.core.instruction.operands import ConstArg, Preset, TagArg, operand_object
 from pyrung.core.validation.render import OUT_COIL_SIDES, Call, out_coil_call
 
 from ..fields import (
+    Built,
     Family,
     Operand,
+    build_cell,
     declared_operands,
-    refusals_of,
+    export_refuses,
+    marked_refusals,
     render_operand,
     render_preset,
 )
@@ -96,30 +100,58 @@ def _call(instruction: Any) -> Call:
     return out_coil_call(instruction)
 
 
+def out_variant_cell(instruction: Any, operand: str, timers: Mapping[str, str]) -> Built:
+    """Build laddercodec's OutVariant for *instruction* from the operands that the export wrote.
+
+    *operand* is the target without ``immediate()``. *timers* maps ``on_acc``,
+    ``on_preset``, ``off_acc`` and ``off_preset`` to their text. A toggle has no timers.
+    """
+    kind = _KINDS[type(instruction).__name__]
+    immediate = bool(instruction.target.immediate)
+    maintained = bool(getattr(instruction, "maintained", False))
+    unit = instruction.unit.name if timers else ""
+
+    def rough() -> str:
+        if not timers:
+            return f"toggle(immediate({operand}))" if immediate else f"toggle({operand})"
+        options = [f"{name}={text}" for name, text in timers.items()]
+        options.append(f"unit={unit}")
+        if maintained:
+            options.append("maintained=1")
+        return f"{kind}({operand},{','.join(options)})"
+
+    # laddercodec refuses a unit that CLICK's Out dialog doesn't offer, such as Th, even
+    # when its code is allowed.
+    out_unit = cast(OutVariantUnit, unit)
+    return build_cell(
+        lambda **allow: OutVariant(
+            kind,
+            operand,
+            unit=out_unit,
+            immediate=immediate,
+            maintained=maintained,
+            **timers,
+            **allow,
+        ),
+        rough,
+    )
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the Out variant that the export writes."""
-    name = type(instruction).__name__
     # The export refuses an immediate target outside Y itself. laddercodec gets the
     # address and the flag, and refuses it in its own words.
     target: TagArg = instruction.target
-    immediate = target.immediate
     operand = render_operand(exporter, target.tag, "target", instruction)
-    kind = _KINDS[name]
-    if name not in OUT_COIL_SIDES:
-        return refusals_of(lambda: OutVariant(kind, operand, immediate=immediate))
-    values: dict[str, Any] = {}
-    for side, acc, preset in OUT_COIL_SIDES[name]:
-        values[f"{side}_acc"] = render_operand(
+    timers: dict[str, str] = {}
+    for side, acc, preset in OUT_COIL_SIDES.get(type(instruction).__name__, ()):
+        timers[f"{side}_acc"] = render_operand(
             exporter, getattr(instruction, acc).tag, acc, instruction
         )
-        values[f"{side}_preset"] = render_preset(
+        timers[f"{side}_preset"] = render_preset(
             exporter, getattr(instruction, preset), preset, instruction
         )
-    unit = instruction.unit.name
-    maintained = bool(getattr(instruction, "maintained", False))
-    return refusals_of(
-        lambda: OutVariant(kind, operand, unit=unit, maintained=maintained, **values)
-    )
+    return marked_refusals(out_variant_cell(instruction, operand, timers))
 
 
 _ON_OFF_WORDS = {
@@ -153,4 +185,5 @@ FAMILY = Family(
     replaced_codes={"CLK_OUT_UNIT_UNSUPPORTED": "coil-time-unit"},
     operands=_operands,
     call_text=_call,
+    export_ignores_allow=export_refuses,
 )

@@ -39,6 +39,10 @@
   Map the accumulator to a TD address.
 - Validation in warn mode now reports every finding on these drums as a warning (0.22.0 reported hints).
   If a test looks for one in `report.hints`, look in `report.warnings`.
+- An export now refuses a `debounce()`, `flasher()` or `timed()` whose unit CLICK's Out dialog lacks, such as hours, even when you allow `coil-time-unit` (0.22.0 wrote the cell).
+  Use the unit that the finding's hint names, and scale the preset.
+- Validation in warn mode now reports `coil-time-unit`, and every other finding on the same coil, as a warning (0.22.0 reported hints).
+  If a test looks for it in `report.hints`, look in `report.warnings`.
 
 ### Fixes
 
