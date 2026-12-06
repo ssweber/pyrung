@@ -22,7 +22,7 @@ from pyrung.core.validation._common import rung_path
 
 from ._solve_order import MovedRead, ReadOrder
 from .instructions import _InstructionMixin
-from .layout import _LayoutMixin, assert_no_column_a_vertical
+from .layout import _Item, _LayoutMixin, assert_no_column_a_vertical
 from .translator import _TranslatorMixin
 from .types import (
     ExportSummary,
@@ -429,7 +429,7 @@ class _LadderExporter(
         if not rung._instructions and not rung._branches:
             # Empty rung (comment-only or bare pass) → emit NOP in AF column.
             output_rows = self._render_network(
-                rung._conditions, ["NOP"], path=path, source=rung, first_marker=self._next_marker()
+                rung._conditions, [_Item("NOP", path)], path=path, source=rung
             )
             self._assert_rung_height(rows=output_rows, path=path, source=rung)
             return comment_rows + output_rows
@@ -475,21 +475,13 @@ class _LadderExporter(
                 return rows
 
         self._added_return_count += 1
-        return_rows = self._render_network(
-            [],
-            [return_cell],
-            path=f"subroutine[{subroutine_name}].return",
-            source=None,
-            first_marker=self._next_marker(),
-        )
-        rows.extend(return_rows)
+        path = f"subroutine[{subroutine_name}].return"
+        rows.extend(self._render_network([], [_Item(Return(), path)], path=path, source=None))
         return rows
 
     def _end_rung(self) -> list[tuple[str, ...]]:
         """Emit an unconditional ``end()`` rung for the main program tail."""
-        return self._render_network(
-            [], [End().to_csv()], path="main.end", source=None, first_marker=self._next_marker()
-        )
+        return self._render_network([], [_Item(End(), "main.end")], path="main.end", source=None)
 
     def _build_summary(self) -> ExportSummary:
         used_types = self._collect_instruction_types(self._program)

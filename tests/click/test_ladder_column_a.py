@@ -286,12 +286,18 @@ def test_exporter_surfaces_the_guard_as_an_export_error(monkeypatch):
         pyrung_to_ladder(_calc_copy(), _tag_map())
 
 
-def test_the_layout_refuses_two_items_on_the_rail_in_one_click_rung():
+def test_the_layout_draws_two_items_on_the_rail_as_two_click_rungs():
+    from laddercodec import Coil
+
     from pyrung.click.ladder._exporter import _LadderExporter
-    from pyrung.click.ladder.types import _RenderError
+    from pyrung.click.ladder.layout import _Item
 
     exporter = _LadderExporter(tag_map=_tag_map(), program=_multi())
-    with pytest.raises(_RenderError, match="two items on the rail"):
-        exporter._render_network(
-            [], ["out(C1)", "out(C2)"], path="main.rung[1]", source=None, first_marker="R"
-        )
+    path = "main.rung[1]"
+    rows = exporter._render_network(
+        [], [_Item(Coil("C1"), path), _Item(Coil("C2"), path)], path=path, source=None
+    )
+    assert [(row[0], row[1], row[-1]) for row in rows] == [
+        ("R", "-", "out(C1)"),
+        ("R", "-", "out(C2)"),
+    ]

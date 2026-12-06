@@ -2543,6 +2543,32 @@ def test_receive_block_range_token():
     )
 
 
+def test_or_before_two_copies_puts_the_second_copy_below_both_rows_of_the_first():
+    """A Copy box is two rows tall on a CLICK. The second Copy starts on the row below it.
+
+    CLICK's editor draws this rung the same way.
+    """
+    _assert_export_main_rows(
+        """
+        with Program() as p:
+            with rung(Or(rise(C1), fall(C2))):
+                copy(DS1, DS2)
+                copy(DS3, DS4)
+                call("sub")
+
+            with subroutine("sub"):
+                with rung():
+                    out(C3)
+        """,
+        """
+        R,rise(C1),T,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,"copy(DS1,DS2)"
+        ,fall(C2),|,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+        ,,T,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,"copy(DS3,DS4)"
+        ,,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,"call(""sub"")"
+        """,
+    )
+
+
 # --- Nested branch export ---
 
 
@@ -2597,6 +2623,91 @@ def test_branch_rendered_height_over_32_rows_raises_clear_error():
     assert isinstance(issue["source_file"], str)
     assert Path(issue["source_file"]).samefile(__file__)
     assert isinstance(issue["source_line"], int)
+
+
+def test_33_coils_on_the_rail_export_as_33_rungs():
+    # Each coil that hangs straight from the rail is a CLICK rung of its own, so the
+    # 32-row limit applies to each coil alone.
+    with Program(strict=False) as logic:
+        with rung():
+            for index in range(1, 34):
+                out(c[index])
+    rows = pyrung_to_ladder(logic, TagMap(include_system=False)).main_rows[1:]
+    assert [row[-1] for row in rows] == [*(f"out(C{i})" for i in range(1, 34)), "end()"]
+    assert all(row[0] == "R" for row in rows)
+
+
+def test_17_copies_under_one_contact_are_refused_as_34_rows():
+    # A Copy box is two rows tall on a CLICK.
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            for index in range(1, 18):
+                copy(ds[index], ds[100 + index])
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    assert exc_info.value.issues[0]["message"] == (
+        "This rung draws 34 rows, and CLICK allows 32. Split it into smaller rungs."
+    )
+
+
+def _line_of(marker: str) -> int:
+    """Return the line of this file that holds *marker*."""
+    lines = Path(__file__).read_text(encoding="utf-8").splitlines()
+    return next(number for number, line in enumerate(lines, start=1) if line.endswith(marker))
+
+
+def _wide_branch_on_the_rail() -> None:
+    with rung():
+        out(c[1])
+        with branch(*(c[100 + k] for k in range(32))):  # wide branch on the rail
+            out(c[2])
+
+
+def _tall_branch_on_the_rail() -> None:
+    with rung():
+        out(c[1])
+        with branch(c[100]):  # tall branch on the rail
+            for index in range(1, 18):
+                copy(ds[index], ds[100 + index])
+
+
+@pytest.mark.parametrize(
+    ("build", "marker", "message"),
+    [
+        (_wide_branch_on_the_rail, "# wide branch on the rail", "This rung is wider"),
+        (_tall_branch_on_the_rail, "# tall branch on the rail", "This rung draws 34 rows"),
+    ],
+    ids=["too-wide", "too-tall"],
+)
+def test_a_branch_on_the_rail_that_click_cannot_hold_names_its_with_branch_line(
+    build, marker, message
+):
+    # The export draws each branch on the rail as a CLICK rung of its own.
+    with Program(strict=False) as logic:
+        build()
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    issue = exc_info.value.issues[0]
+    assert str(issue["message"]).startswith(message)
+    assert Path(str(issue["source_file"])).samefile(__file__)
+    assert issue["source_line"] == _line_of(marker)
+
+
+def test_a_pin_whose_or_joins_past_ae_names_the_pin_line():
+    # 30 contacts fill A to AD and the Or fills AE. Only the wire that joins the Or's legs
+    # falls past AE, so the error names the contact in AE.
+    contacts = [c[101 + k] for k in range(30)]
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            on_delay(Timer[1], 100).reset(And(*contacts, Or(c[40], c[41])))  # pin past AE
+    # The Timer is not mapped, so only an export without the checks reaches the layout.
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False), validate=False)
+    issue = exc_info.value.issues[0]
+    assert str(issue["message"]).startswith("This rung is wider")
+    assert str(issue["path"]).endswith(".pin[reset].condition")
+    assert Path(str(issue["source_file"])).samefile(__file__)
+    assert issue["source_line"] == _line_of("# pin past AE")
 
 
 # ---------------------------------------------------------------------------

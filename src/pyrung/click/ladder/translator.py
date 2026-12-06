@@ -105,6 +105,8 @@ from pyrung.core.tag import ImmediateRef, Tag, TagType
 from pyrung.core.time_mode import TimeUnit
 from pyrung.core.validation.render import operand_name
 
+from .types import _cell_csv, _RoughCell
+
 if TYPE_CHECKING:
     from pyrung.click.tag_map import TagMap
     from pyrung.click.validation.fields import Built
@@ -229,7 +231,7 @@ class _TranslatorMixin:
     # CLICK is recorded reading Eh as the REAL 0.0 and 1Eh as 1.0.  No other spelling with
     # an E is on record, so every one is written in decimal.
     _hex_constant_mode: Literal["word", "copy", "math", "exact"] | None = None
-    # True while an export runs without validation (see _cell_text).
+    # True while an export runs without validation (see _cell).
     _rough: bool = False
     # True while the export renders a Math formula (see _math_formula_constants).
     _in_math_formula: bool = False
@@ -367,8 +369,8 @@ class _TranslatorMixin:
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
         def _render_block_run(self, span: BlockRange, *, path: str, instruction: Any) -> str: ...
 
-    def _cell_text(self, built: Built, *, path: str, source: Any) -> str:
-        """Return the CSV text of the cell that laddercodec built.
+    def _cell(self, built: Built, *, path: str, source: Any) -> Any:
+        """Return the object that laddercodec built, or pyrung's text as a ``_RoughCell``.
 
         If laddercodec built no object, only an export that skips the checks writes
         pyrung's own text, because validation reads its rows. A checked export refuses the
@@ -376,20 +378,24 @@ class _TranslatorMixin:
         conformance build is the one exception (see :func:`_write_refused_cells`).
         """
         if built.cell is not None:
-            return built.cell.to_csv()
+            return built.cell
         if self._rough:
-            return built.rough()
+            return _RoughCell(built.rough())
         written = _REFUSED_CELLS_WRITTEN.get()
         if built.refusals and {str(r.code) for r in built.refusals} <= written:
-            return built.rough()
+            return _RoughCell(built.rough())
         message = f"Could not write {built.rough()}: {built.error}"
         self._raise_issue(path=path, message=message, source=source)
 
-    def _condition_leaf_token(self, condition: Condition, *, path: str) -> str:
+    def _condition_leaf_cell(self, condition: Condition, *, path: str) -> Any:
+        """Return laddercodec's contact for *condition*, or a ``_RoughCell``."""
         from pyrung.click.validation.families.contacts import contact_cell
 
         built = contact_cell(condition, self, path=path)
-        return self._cell_text(built, path=path, source=condition)
+        return self._cell(built, path=path, source=condition)
+
+    def _condition_leaf_token(self, condition: Condition, *, path: str) -> str:
+        return _cell_csv(self._condition_leaf_cell(condition, path=path))
 
     def _condition_leaf_fields(self, condition: Condition, *, path: str) -> dict[str, Any]:
         """Return the fields of laddercodec's Contact or CompareContact for *condition*.

@@ -299,7 +299,7 @@ def test_an_unbuildable_cell_is_refused_with_laddercodec_error():
     built = build_cell(lambda **allow: Contact("Valves2", kind="nc", **allow), lambda: "~Valves2")
     assert built.cell is None
     with pytest.raises(_RenderError) as caught:
-        _exporter()._cell_text(built, path="condition", source=None)
+        _exporter()._cell(built, path="condition", source=None)
     assert caught.value.issue["message"] == f"Could not write ~Valves2: {built.error}"
 
 
@@ -307,7 +307,7 @@ def test_a_refused_cell_that_laddercodec_can_build_keeps_its_object():
     built = build_cell(lambda **allow: Coil("DS1", **allow), lambda: "pyrung's text")
     assert [str(r.code) for r in built.refusals] == ["bank-not-allowed"]
     assert built.cell is not None
-    assert _exporter()._cell_text(built, path="instruction", source=None) == "out(DS1)"
+    assert _exporter()._cell(built, path="instruction", source=None).to_csv() == "out(DS1)"
 
 
 def _timer_counter_map() -> TagMap:
@@ -471,7 +471,7 @@ def test_a_copy_family_operand_that_is_not_a_range_is_refused_with_why():
     built = block_copy_cell(instructions[3], source="[TXT1,TXT3]", dest="DS1..DS3")
     assert built.cell is None
     with pytest.raises(_RenderError) as caught:
-        _exporter()._cell_text(built, path="instruction", source=None)
+        _exporter()._cell(built, path="instruction", source=None)
     assert caught.value.issue["message"] == (
         "Could not write blockcopy([TXT1,TXT3],DS1..DS3,convert=to_value,oneshot=1): "
         "[TXT1,TXT3] is not a range of CLICK addresses, such as DS1..DS5."
@@ -536,7 +536,7 @@ def test_a_refused_math_formula_is_refused_with_laddercodecs_reason():
     built = math_cell(instruction, formula="DS1 + X1", dest="DS3")
     assert built.cell is None
     with pytest.raises(_RenderError) as caught:
-        _exporter()._cell_text(built, path="instruction", source=None)
+        _exporter()._cell(built, path="instruction", source=None)
     message = str(caught.value.issue["message"])
     assert message.startswith("Could not write math(DS1 + X1,DS3,mode=decimal): ")
     assert "X001 is refused" in message
