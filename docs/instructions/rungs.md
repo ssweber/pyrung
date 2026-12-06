@@ -23,7 +23,7 @@ with rung(Button):
     out(Light)
 ```
 
-Comments are limited to 1400 characters. Exceeding this raises `ValueError`.
+CLICK stores at most 1400 bytes of comment for each rung. Formatting and some characters take more than one byte. The program runs with a longer comment, but the CLICK export refuses it.
 
 ## Branching
 

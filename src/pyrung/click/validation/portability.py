@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from laddercodec import Code
+from laddercodec import Call, Code, FieldError
 
 from pyrung.core.expression import (
     BinaryExpr,
@@ -731,6 +732,97 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                         )
                     )
     return findings
+
+
+#: Folds A-Z to a-z and leaves every other character as it is. CLICK ignores the case of
+#: A-Z, and only of A-Z, when it compares two subroutine names.
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _as_sentence(text: str) -> str:
+    """Return *text* with a capital first letter and a full stop at the end."""
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith(".") else f"{text}."
+
+
+def _subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]]:
+    """Return ``(code, name, message)`` for each subroutine name in *names* that CLICK refuses.
+
+    The rules are laddercodec's, which follow CLICK's Add New Subroutine dialog. The codes
+    are laddercodec's too. The export writes the folder with laddercodec's write_bundle(),
+    so this also reports each name that write_bundle() refuses or changes.
+    """
+    problems: list[tuple[str, str, str]] = []
+    seen: dict[str, str] = {}
+    files: dict[tuple[str, str], str] = {}
+    for name in sorted(names):
+        if not name.strip():
+            message = f"Subroutine {name!r} has a blank name. Give the subroutine a name."
+            problems.append((Code.BLANK_FIELD.value, name, message))
+            continue
+        try:
+            Call(name)
+        except FieldError as exc:
+            # laddercodec's own words for the rule, without its field name or CLICK id.
+            reason = " ".join(_as_sentence(part) for part in (exc.short(), exc.detail()) if part)
+            message = f"{reason} Rename the subroutine."
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        control = next((ch for ch in name if ch < " " or ch == "\x7f"), None)
+        if control is not None:
+            message = (
+                f"Subroutine {name!r} holds the control character U+{ord(control):04X}. "
+                "Rename the subroutine."
+            )
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        if name != name.strip():
+            # write_bundle() names the file without the spaces, but each call keeps them.
+            message = f"Subroutine {name!r} starts or ends with a space. Rename the subroutine."
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        key = name.translate(_ASCII_LOWER)
+        if key in seen:
+            message = (
+                f"Subroutines {seen[key]!r} and {name!r} have the same name to CLICK, which "
+                "ignores the case of A-Z. Rename one of them."
+            )
+            problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
+            continue
+        seen[key] = name
+        # Windows ignores the case of every letter in a file name, not only of A-Z. The first
+        # key copies write_bundle()'s private rule, so write() can't refuse a name this passed.
+        # casefold() adds a few pairs that rule keeps apart, such as Straße and STRASSE.
+        upper = "".join(up if len(up := ch.upper()) == 1 else ch for ch in name)
+        file_keys = (("upper", upper), ("fold", name.casefold()))
+        clash = next((files[key] for key in file_keys if key in files), None)
+        if clash is not None:
+            message = (
+                f"Subroutines {clash!r} and {name!r} would be one file on Windows, "
+                "which ignores the case of letters in a file name. Rename one of them."
+            )
+            problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
+            continue
+        for key in file_keys:
+            files[key] = name
+    return problems
+
+
+def _evaluate_subroutine_names(program: Any, mode: ValidationMode) -> list[ClickFinding]:
+    """Report each subroutine name that CLICK refuses.
+
+    The program still runs. The export refuses the name even when allowed, because it could
+    not write the subroutine's file. So warn mode reports it as a warning.
+    """
+    return [
+        ClickFinding(
+            code=code,
+            severity="error" if mode == "strict" else "warning",
+            message=message,
+            location=f"subroutine '{name}'",
+        )
+        for code, name, message in _subroutine_name_problems(program.subroutines)
+    ]
 
 
 def _evaluate_nested_calls(program: Any, mode: ValidationMode) -> list[ClickFinding]:

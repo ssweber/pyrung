@@ -29,8 +29,7 @@ class CopyConverter:
     # The termination code as the author wrote it, such as "$0D", so a finding can quote it.
     written_termination_code: int | str | None = field(default=None, compare=False, repr=False)
     # Python treats True as equal to 1, so without this field hex=True would equal hex=1.
-    # The two can export different digits. to_text exports 0xE as 0Eh with True, and as Eh
-    # with 1.
+    # The two differ. True writes as many digits as the value needs, and 1 refuses 0x1E.
     _hex_is_count: bool = field(init=False, repr=False)
 
     def __post_init__(self) -> None:

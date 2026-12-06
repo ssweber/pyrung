@@ -54,6 +54,7 @@ from .portability import (
     _evaluate_nested_calls,
     _evaluate_nop_no_coil,
     _evaluate_status_bit_usage,
+    _evaluate_subroutine_names,
     _evaluate_text_windows,
     _is_status_bit_tag,
 )
@@ -335,6 +336,7 @@ _CHECKS = (
     Check("program", 60, lambda c: _evaluate_text_windows(c.program, c.mode, c.resolver)),
     Check("program", 70, lambda c: _evaluate_forloop_structure(c.program, c.mode)),
     Check("program", 80, lambda c: _evaluate_nested_calls(c.program, c.mode)),
+    Check("program", 90, lambda c: _evaluate_subroutine_names(c.program, c.mode)),
     Check("instruction", 20, lambda i, loc, c: _evaluate_instruction_portability(i, loc, c.mode)),
     Check(
         "instruction",

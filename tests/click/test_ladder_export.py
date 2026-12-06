@@ -1547,6 +1547,183 @@ def test_empty_branch_comment_fails_round_trip_validation():
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "allow"),
+    [
+        ("x" * 1500, ()),
+        ("x" * 1500, ("comment-too-long",)),
+        # 800 characters, but each é takes more than one byte.
+        ("é" * 800, ()),
+    ],
+)
+def test_the_export_refuses_a_comment_that_click_cannot_store(text, allow):
+    from pyrung import PLC
+
+    with Program() as logic:
+        comment(text)
+        with rung(x[1]):
+            out(y[1])
+    PLC(logic).step()  # The program still builds and runs.
+
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False), allow=allow)
+    issue = exc_info.value.issues[0]
+    assert issue["path"] == "main.rung[1]"
+    assert str(issue["message"]).startswith("The comment is too long: CLICK would store")
+    assert Path(str(issue["source_file"])).samefile(__file__)
+
+
+def _with_extra_finding(monkeypatch, program_name: str):
+    """Make the export's check() also report an unwired input on the first rung of a program."""
+    from laddercodec import Code, Finding
+
+    from pyrung.click.ladder import _exporter
+
+    real_check = _exporter.check
+    extra = Finding(
+        rung=0,
+        code=Code.UNWIRED_INPUT,
+        click_id=None,
+        captured=False,
+        row=0,
+        column=31,
+        message="row 0 from 0, column AF: this input has no wire.",
+        program=program_name,
+    )
+    monkeypatch.setattr(_exporter, "check", lambda project: [*real_check(project), extra])
+
+
+def test_the_export_refuses_a_check_finding_and_names_its_rung(monkeypatch):
+    _with_extra_finding(monkeypatch, "Main Program")
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    (issue,) = exc_info.value.issues
+    assert issue["path"] == "main.rung[1]"
+    # The path says where the finding is, so the message leaves out laddercodec's cell.
+    assert issue["message"] == "This input has no wire."
+
+
+def test_allowing_a_laddercodec_code_lets_its_finding_through(monkeypatch):
+    _with_extra_finding(monkeypatch, "Main Program")
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    pyrung_to_ladder(logic, TagMap(include_system=False), allow=["unwired-input"])
+
+
+def test_a_subroutine_called_main_program_gets_its_own_findings():
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            call("Main Program")
+        with subroutine("Main Program"):
+            comment("x" * 1500)
+            with rung(x[2]):
+                out(y[2])
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    (issue,) = exc_info.value.issues
+    assert issue["path"] == "subroutine[Main Program].rung[1]"
+
+
+def test_a_comment_breaks_lines_only_at_a_newline():
+    with Program() as logic:
+        comment("One\rTwo\nThree")
+        with rung(x[1]):
+            out(y[1])
+    rows = pyrung_to_ladder(logic, TagMap(include_system=False)).main_rows
+    assert rows[1:3] == (("#", "One\rTwo"), ("#", "Three"))
+
+
+# --- Subroutine names ---
+
+
+def _program_with_subroutines(*names: str) -> Program:
+    with Program(strict=False) as logic:
+        for index, name in enumerate(names, start=1):
+            with rung(x[index]):
+                call(name)
+        for index, name in enumerate(names, start=1):
+            with subroutine(name):
+                with rung(x[index]):
+                    out(y[index])
+    return logic
+
+
+@pytest.mark.parametrize(
+    ("names", "code", "message"),
+    [
+        # laddercodec words these refusals. The test checks that each names the subroutine.
+        (("a" * 25,), "invalid-subroutine-name", repr("a" * 25)),
+        (("Fill/Drain",), "invalid-subroutine-name", "'Fill/Drain'"),
+        (("CON",), "invalid-subroutine-name", "'CON'"),
+        (("   ",), "blank-field", "has a blank name"),
+        (("Pump", "pump"), "duplicate-subroutine-name", "ignores the case of A-Z"),
+        # laddercodec's write_bundle() would refuse these names or change them.
+        (("Fill\tTank",), "invalid-subroutine-name", "control character U+0009"),
+        ((" Pump",), "invalid-subroutine-name", "starts or ends with a space"),
+        (("Pump ",), "invalid-subroutine-name", "starts or ends with a space"),
+        (("É1", "é1"), "duplicate-subroutine-name", "would be one file on Windows"),
+        (("i1", "ı1"), "duplicate-subroutine-name", "would be one file on Windows"),
+    ],
+)
+def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, message):
+    from pyrung import PLC
+    from pyrung.click.validation import validate_click_program
+
+    logic = _program_with_subroutines(*names)
+    PLC(logic).step()  # The program still builds and runs.
+
+    report = validate_click_program(logic, TagMap(include_system=False), mode="warn")
+    (finding,) = [f for f in report.warnings if f.code == code]
+    assert message in finding.message
+    if code == "invalid-subroutine-name":
+        assert finding.message.endswith(". Rename the subroutine.")
+    # The message holds laddercodec's words for the rule, but not its CLICK id.
+    assert "GUI-" not in finding.message
+    strict = validate_click_program(logic, TagMap(include_system=False), mode="strict")
+    assert [f.message for f in strict.errors if f.code == code] == [finding.message]
+
+    with pytest.raises(LadderExportError, match=re.escape(message)):
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    # Allowing the code doesn't help, because the export could not write the file.
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False), allow=[code])
+    (issue,) = exc_info.value.issues
+    assert issue["path"] == f"subroutine[{names[-1]}]"
+    assert issue["message"] == finding.message
+
+
+def test_a_subroutine_name_with_a_quote_mark_is_refused():
+    from pyrung.click.validation.portability import _subroutine_name_problems
+
+    # The program refuses the name before the export sees it.
+    with pytest.raises(ValueError, match="double quote"):
+        _program_with_subroutines('Say "hi"')
+    ((code, _name, message),) = _subroutine_name_problems(['Say "hi"'])
+    assert code == "invalid-subroutine-name"
+    assert "'Say \"hi\"'" in message
+    assert message.endswith(". Rename the subroutine.")
+    assert "GUI-" not in message
+
+
+def test_a_subroutine_name_with_a_space_inside_exports():
+    logic = _program_with_subroutines("Fill Tank")
+    bundle = pyrung_to_ladder(logic, TagMap(include_system=False))
+    assert [name for name, _rows in bundle.subroutine_rows] == ["Fill Tank"]
+
+
+def test_write_creates_the_subroutines_folder_with_no_subroutines(tmp_path):
+    with Program() as logic:
+        with rung(x[1]):
+            out(y[1])
+    pyrung_to_ladder(logic, TagMap(include_system=False)).write(tmp_path)
+    assert (tmp_path / "subroutines").is_dir()
+    assert list((tmp_path / "subroutines").iterdir()) == []
+
+
 # --- Hand-drawn Or patterns (tests/fixtures/click_or_topology.csv), importer only ---
 
 
@@ -2623,6 +2800,31 @@ def test_branch_rendered_height_over_32_rows_raises_clear_error():
     assert isinstance(issue["source_file"], str)
     assert Path(issue["source_file"]).samefile(__file__)
     assert isinstance(issue["source_line"], int)
+
+
+def test_a_rung_with_no_output_over_32_rows_is_refused():
+    contacts = [c[i] for i in range(1, 34)]
+    with Program() as logic:
+        with rung(Or(*contacts)):
+            pass
+    with pytest.raises(LadderExportError) as exc_info:
+        pyrung_to_ladder(logic, TagMap(include_system=False))
+    assert exc_info.value.issues[0]["message"] == (
+        "This rung draws 33 rows, and CLICK allows 32. Split it into smaller rungs."
+    )
+
+
+def test_a_loop_of_31_coils_exports_as_33_rungs():
+    # The For, each coil of the body and the Next are CLICK rungs of their own, so the
+    # 32-row limit applies to each of them alone.
+    with Program(strict=False) as logic:
+        with rung(x[1]):
+            with forloop(2):
+                for index in range(1, 32):
+                    out(c[index])
+    rows = pyrung_to_ladder(logic, TagMap(include_system=False)).main_rows[1:]
+    assert [row[-1] for row in rows[1:-2]] == [f"out(C{i})" for i in range(1, 32)]
+    assert all(row[0] == "R" for row in rows)
 
 
 def test_33_coils_on_the_rail_export_as_33_rungs():

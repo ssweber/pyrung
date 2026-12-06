@@ -29,8 +29,10 @@ from laddercodec import (
     Timer,
     csv_rows,
     lay_out,
+    replace,
 )
 from laddercodec import Instruction as LcInstruction
+from laddercodec import Rung as LcRung
 
 from pyrung.core._messages import internal_error
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
@@ -122,6 +124,13 @@ class _Fork:
 class _LayoutMixin:
     """Lay out rungs, branches, pins and loop rows with laddercodec."""
 
+    # The comment of the source rung that is being drawn, until its first CLICK rung takes it.
+    _pending_comment: str | None = None
+    # Each CLICK rung drawn so far in this program, with the path and source that an error names.
+    _lc_rungs: list[tuple[LcRung, str, Any]]
+    # Whether any rung holds a stand-in cell. Only the rows hold the text of such a cell.
+    _drew_stand_ins: bool = False
+
     if TYPE_CHECKING:
 
         def _raise_issue(self, *, path: str, message: str, source: Any) -> NoReturn: ...
@@ -153,9 +162,16 @@ class _LayoutMixin:
         root = _Branch(list(conditions), items, path, source)
         fork = self._resolve_pins(root, self._resolve(root))
         stand_ins = _StandIns(fork) if _has_rough(fork) else None
+        if stand_ins is not None:
+            self._drew_stand_ins = True
         try:
             circuit = Circuit(_lc_branch(fork, stand_ins))
-            rows = csv_rows(lay_out(circuit))
+            rungs = lay_out(circuit)
+            if self._pending_comment:
+                # The comment goes on the first CLICK rung of the source rung.
+                rungs[0] = replace(rungs[0], comment=self._pending_comment)
+                self._pending_comment = None
+            rows = csv_rows(rungs)
         except LayoutError as exc:
             # Name the first contact past column AE, as the old layout did. The rung that
             # the export builds for a branch has no source line, so fall back to a part of
@@ -168,11 +184,15 @@ class _LayoutMixin:
             self._raise_issue(path=where, message=_layout_message(exc), source=src)
         except LaddercodecError as exc:
             self._raise_issue(path=path, message=internal_error(str(exc)), source=source)
+        if getattr(source, "source_line", None) is None:
+            found = _first_with_line(root)
+            source = source if found is None else found
+        self._lc_rungs.extend((rung, path, source) for rung in rungs)
         rendered: list[tuple[str, ...]] = []
         for row in rows:
             marker = self._next_marker() if row[0] == "R" else row[0]
             cells = row[1:]
-            if stand_ins is not None:
+            if stand_ins is not None and marker != "#":
                 cells = stand_ins.restore(cells)
             rendered.append((marker, *cells))
         return rendered

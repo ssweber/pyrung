@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import textwrap
 
-from pyrung.click import ladder_to_pyrung, pyrung_to_ladder
+import pytest
+
+from pyrung.click import LadderExportError, ladder_to_pyrung, pyrung_to_ladder
 from tests.click.helpers import (
     build_program,
     normalize_csv,
@@ -177,6 +179,82 @@ with Program(strict=False) as p:
     report = validate_click_program(logic, mapping, mode="strict")
     [finding] = [f for f in report.errors if f.code == "CLK_FORLOOP_RETURN_INSIDE"]
     assert finding.message.startswith("end_early() inside the forloop at main rung 1.")
+
+
+_DEEP_THROUGH_CALL = """
+with Program(strict=False) as p:
+    with subroutine("inner"):
+        with rung():
+            with forloop(2):
+                with forloop(2):
+                    out(Y2)
+    with rung(X1):
+        with forloop(2):
+            with forloop(2):
+                call("inner")
+"""
+
+_INNER_ONESHOT = """
+with Program(strict=False) as p:
+    with rung(X1):
+        with forloop(3):
+            with forloop(2, oneshot=True):
+                out(Y1)
+"""
+
+_RETURN_INSIDE = """
+with Program(strict=False) as p:
+    with subroutine("work"):
+        with rung(X1):
+            with forloop(3):
+                with rung(X2):
+                    return_early()
+    with rung():
+        call("work")
+"""
+
+_END_INSIDE = """
+with Program(strict=False) as p:
+    with rung(X1):
+        with forloop(3):
+            with rung(X2):
+                end_early()
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "code", "check_code"),
+    [
+        (_DEEP_THROUGH_CALL, "CLK_FORLOOP_NESTING_DEPTH", "for-nesting-depth"),
+        (_INNER_ONESHOT, "CLK_FORLOOP_INNER_ONESHOT", "oneshot-inside-loop"),
+        (_RETURN_INSIDE, "CLK_FORLOOP_RETURN_INSIDE", "return-inside-loop"),
+        (_END_INSIDE, "CLK_FORLOOP_RETURN_INSIDE", "return-inside-loop"),
+    ],
+)
+def test_allowing_a_loop_finding_also_allows_laddercodecs_finding(source, code, check_code):
+    from laddercodec import Project, check
+
+    from pyrung.click.ladder import _exporter
+
+    logic, mapping = build_program(source)
+    # The export draws the shape that laddercodec's check() reports.
+    seen: list[str] = []
+
+    def spy(project: Project):
+        found = check(project)
+        seen.extend(str(finding.code) for finding in found)
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_exporter, "check", spy)
+        pyrung_to_ladder(logic, mapping, allow=[code])
+    assert check_code in seen
+
+
+def test_allowing_a_nested_call_still_refuses_it():
+    logic, mapping = build_program(_NESTED)
+    with pytest.raises(LadderExportError, match="nested subroutine calls"):
+        pyrung_to_ladder(logic, mapping, allow=["CLK_NESTED_CALL"])
 
 
 def test_validation_sees_body_rung_contacts():

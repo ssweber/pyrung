@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from laddercodec import Project, write_bundle
+
 # ---- Shared issue payload ----
 Issue = dict[str, str | int | None]
 
@@ -155,25 +157,22 @@ class LadderBundle:
     )
     main_sources: tuple[LadderRungSource, ...] = ()
     subroutine_sources: tuple[tuple[str, tuple[LadderRungSource, ...]], ...] = ()
+    # The rungs that the rows came from, with those rows. write() hands the rungs to
+    # laddercodec while the rows are unchanged. It is None when a stand-in cell's text is
+    # only in the rows.
+    _rungs: tuple[Project, tuple[Any, ...], tuple[Any, ...]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    _index: bool = field(default=False, repr=False, compare=False)
 
     def write(self, directory: str | Path) -> None:
         output_dir = Path(directory)
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-        with (output_dir / "main.csv").open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerows(self.main_rows)
-
-        if self.subroutine_rows:
-            subroutine_dir = output_dir / "subroutines"
-            subroutine_dir.mkdir(parents=True, exist_ok=True)
-
-            for subroutine_name, rows in self.subroutine_rows:
-                with (subroutine_dir / f"{subroutine_name}.csv").open(
-                    "w", encoding="utf-8", newline=""
-                ) as handle:
-                    writer = csv.writer(handle)
-                    writer.writerows(rows)
+        rungs = self._rungs
+        # dataclasses.replace() can give the bundle new rows, which the rungs lack.
+        if rungs is not None and rungs[1:] == (self.main_rows, self.subroutine_rows):
+            write_bundle(output_dir, rungs[0], index=self._index)
+        else:
+            _write_rows(self, output_dir)
 
         source_manifest = {
             "version": 1,
@@ -190,6 +189,21 @@ class LadderBundle:
         summary_text = self.export_summary.summary()
         if summary_text:
             logging.getLogger("pyrung.click.ladder").info(summary_text)
+
+
+# laddercodec writes only its own rungs, so the conformance export, whose rows hold stand-in
+# text and drawn tees and formulas, needs this writer.
+def _write_rows(bundle: LadderBundle, output_dir: Path) -> None:
+    """Write the rows of *bundle* as they are, to ``main.csv`` and ``subroutines/``."""
+    # Always create subroutines/, even with no subroutines. laddercodec's write_bundle()
+    # does the same.
+    subroutine_dir = output_dir / "subroutines"
+    subroutine_dir.mkdir(parents=True, exist_ok=True)
+    files = [(output_dir / "main.csv", bundle.main_rows)]
+    files += [(subroutine_dir / f"{name}.csv", rows) for name, rows in bundle.subroutine_rows]
+    for path, rows in files:
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            csv.writer(handle).writerows(rows)
 
 
 class _RenderError(RuntimeError):

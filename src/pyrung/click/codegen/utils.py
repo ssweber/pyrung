@@ -304,16 +304,15 @@ def _hex_into_txt(source: str, dest: str) -> re.Match[str] | None:
     return _CLICK_HEX_RE.fullmatch(source) if re.match(r"TXT[\d\[]", dest) else None
 
 
-def _hex_keyword(digits: str, *, binary: bool = False) -> str:
+def _hex_keyword(digits: str) -> str:
     """Return the ``hex=`` value that keeps the hex constant *digits* (without its ``h``).
 
     The value is ``True`` when ``hex=True`` exports the same digits. Otherwise it is the
     digit count, such as ``4`` for ``000F``, so the export writes back what CLICK has.
-    *binary* is True for a Copy Binary.
     """
     from pyrung.click.ladder.instructions import hex_text_spelling
 
-    fewest = hex_text_spelling(int(digits, 16), True, binary=binary)
+    fewest = hex_text_spelling(int(digits, 16), True)
     return "True" if len(fewest) - 1 == len(digits) else str(len(digits))
 
 
@@ -360,7 +359,7 @@ def _hex_text_copy(source: str, dest: str, convert: str | None) -> str | None:
         raise ValueError(
             f"pyrung cannot import the Copy of {source} into {dest}. A hex constant there is 0h..FFFFh."
         )
-    return _hex_keyword(match.group(1), binary=binary)
+    return _hex_keyword(match.group(1))
 
 
 def _sub_operand_kwarg(

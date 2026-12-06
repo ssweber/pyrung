@@ -45,9 +45,25 @@
   If a test looks for it in `report.hints`, look in `report.warnings`.
 - The export now counts each box at the height CLICK draws it, such as 2 rows for Copy or Search and 3 for Send, Receive or a debounce coil. It refuses a rung over 32 rows (0.22.0 counted CSV rows).
   Split the rung into smaller rungs.
+- A long rung comment no longer stops a program from building (0.22.0 raised `ValueError` past 1400 characters). The CLICK export refuses a comment over the 1400 bytes that CLICK stores.
+  Shorten the comment until the export accepts it.
+- The export now refuses a subroutine name that CLICK refuses or that can't be a file name (0.22.0 wrote it). Validation in warn mode reports it as a warning. The program still builds and runs. The export refuses these names:
+  - a name over 24 characters
+  - a name that holds any of `\ / : * ? " < > |`
+  - a name that holds a control character, such as a tab
+  - a name that starts or ends with a space
+  - a blank name
+  - a Windows device name, such as `CON`
+  - two names that differ only in the case of A-Z
+  - two names that Windows would save as one file, such as `é1` and `É1`
+
+  Rename the subroutine.
+- `to_text(hex=True)` now exports 0xE as `Eh` and 0x1E as `1Eh` (0.22.0 wrote `0Eh` and `01Eh`). The import now reads `0Eh` as `hex=2`.
+  If you want the leading zero, write `hex=2` or `hex=3`.
 
 ### Fixes
 
+- A `forloop()` whose rungs add up to more than 32 rows now exports (0.22.0 refused it). CLICK limits each rung of the loop to 32 rows. The limit does not apply to the whole loop.
 - `rewind(0.5)` at `dt=0.1` now goes back 5 scans (0.22.0 could go back 6).
 - `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
 - The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
