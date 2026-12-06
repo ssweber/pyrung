@@ -113,7 +113,7 @@ copy(0xAB, Txt[1], convert=to_text(hex=True, suppress_zero=False))   # "00AB"
 
 In CLICK this is a Copy of the constant `ABh`. `hex=True` accepts only an integer constant from 0 to 65535 (0xFFFF). Without it, `copy(0xAB, Txt[1])` writes "171".
 
-You can export a constant with an E in its hex digits, such as 0xAE. The export writes 0xE as `0Eh` and 0x1E as `01Eh`. If you import a CLICK program that has such a constant, pyrung runs it as hex.
+You can export a constant with an E in its hex digits, such as 0xAE. If you import a CLICK program that has such a constant, pyrung runs it as hex.
 
 To export a set number of hex digits, pass that number instead of True:
 

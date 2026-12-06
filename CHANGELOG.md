@@ -45,6 +45,8 @@
   If a test looks for it in `report.hints`, look in `report.warnings`.
 - The export now counts each box at the height CLICK draws it, such as 2 rows for Copy or Search and 3 for Send, Receive or a debounce coil. It refuses a rung over 32 rows (0.22.0 counted CSV rows).
   Split the rung into smaller rungs.
+- `to_text(hex=True)` now exports 0xE as `Eh` and 0x1E as `1Eh` (0.22.0 wrote `0Eh` and `01Eh`). The import now reads `0Eh` as `hex=2`.
+  If you want the leading zero, write `hex=2` or `hex=3`.
 
 ### Fixes
 

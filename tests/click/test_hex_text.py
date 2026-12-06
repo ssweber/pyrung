@@ -231,8 +231,8 @@ def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
     )
     value = int(constant[:-1], 16)
     assert [int(v, 16) for v in re.findall(r"copy\((0x[0-9A-Fa-f]+), ", code)] == [value]
-    # hex=True exports 0xE as 0Eh, so a CLICK Eh gets hex=1 to export as Eh again.
-    keyword = "hex=1" if value == 0xE and len(constant) == 2 else "hex=True"
+    # hex=True exports 0xE as Eh, so a CLICK 0Eh gets hex=2 to export as 0Eh again.
+    keyword = "hex=2" if constant == "0Eh" else "hex=True"
     assert f"convert=to_text(suppress_zero=True, {keyword}))" in code
     exec(code, {})
 
@@ -240,7 +240,7 @@ def test_the_import_reads_a_constant_with_an_e_as_hex(constant, target):
 @pytest.mark.parametrize("target", ["TXT1", "TXT[DS1]"])
 @pytest.mark.parametrize(
     ("constant", "keyword"),
-    [("Fh", "hex=True"), ("000Fh", "hex=4"), ("Eh", "hex=1"), ("FFFFh", "hex=True")],
+    [("Fh", "hex=True"), ("000Fh", "hex=4"), ("Eh", "hex=True"), ("FFFFh", "hex=True")],
 )
 def test_the_import_reads_a_bare_copy_as_suppress_zero(constant, keyword, target):
     code = _import(f"copy({constant},{target},oneshot=1)")
@@ -299,8 +299,8 @@ def test_the_import_refuses_a_hex_copy_that_it_cannot_read(token, message):
 @pytest.mark.parametrize(
     ("value", "spelling"),
     [
-        (0xE, "0Eh"),
-        (0x1E, "01Eh"),
+        (0xE, "Eh"),
+        (0x1E, "1Eh"),
         (0x2E0, "2E0h"),
         (0x1E5, "1E5h"),
         (0xE0, "E0h"),
@@ -340,11 +340,11 @@ def test_laddercodec_accepts_every_exported_spelling():
 
 @pytest.mark.parametrize(
     ("value", "highest"),
-    [(0xF, 999), (0xE, 998), (0x1E, 997), (0x10, 998), (0xAB, 998), (0xFFFF, 996)],
+    [(0xF, 999), (0xE, 999), (0x1E, 998), (0x10, 998), (0xAB, 998), (0xFFFF, 996)],
 )
 def test_the_last_txt_counts_the_constant_as_click_saves_it(value, highest):
     # CLICK saves a pasted Fh in TXT1 with TXT2 as its last TXT. laddercodec refuses Fh into
-    # TXT1000, because it would end at TXT1001. Eh and 1Eh count the zero that the export adds.
+    # TXT1000, because it would end at TXT1001.
     assert Code.TEXT_PAST_BANK not in _findings(_program(value, txt[highest], suppress_zero=False))
     program = _program(value, txt[highest + 1], suppress_zero=False)
     assert Code.TEXT_PAST_BANK in _findings(program)
