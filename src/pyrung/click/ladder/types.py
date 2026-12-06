@@ -164,16 +164,15 @@ class LadderBundle:
             writer = csv.writer(handle)
             writer.writerows(self.main_rows)
 
-        if self.subroutine_rows:
-            subroutine_dir = output_dir / "subroutines"
-            subroutine_dir.mkdir(parents=True, exist_ok=True)
-
-            for subroutine_name, rows in self.subroutine_rows:
-                with (subroutine_dir / f"{subroutine_name}.csv").open(
-                    "w", encoding="utf-8", newline=""
-                ) as handle:
-                    writer = csv.writer(handle)
-                    writer.writerows(rows)
+        # The folder is there even with no subroutines, as laddercodec's write_bundle() makes it.
+        subroutine_dir = output_dir / "subroutines"
+        subroutine_dir.mkdir(exist_ok=True)
+        for subroutine_name, rows in self.subroutine_rows:
+            with (subroutine_dir / f"{subroutine_name}.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as handle:
+                writer = csv.writer(handle)
+                writer.writerows(rows)
 
         source_manifest = {
             "version": 1,

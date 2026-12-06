@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from laddercodec import CSV_HEADER, End, Return
+from laddercodec import CSV_HEADER, Code, End, Finding, Project, Return, check
+from laddercodec import Program as LcProgram
+from laddercodec import Rung as LcRung
 
 from pyrung.click._topology import (
     Leaf,
@@ -16,6 +18,7 @@ from pyrung.click._topology import (
     make_compound,
 )
 from pyrung.click.validation.findings import check_allowed_codes
+from pyrung.click.validation.portability import subroutine_name_problems
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
 from pyrung.core.rung import Rung, dsl_call
 from pyrung.core.validation._common import rung_path
@@ -39,6 +42,15 @@ if TYPE_CHECKING:
 
     from pyrung.click.tag_map import TagMap
     from pyrung.core.program import Program
+
+
+# The name that laddercodec's check() gives the main program in a finding.
+_MAIN_PROGRAM = "Main Program"
+
+
+def _finding_message(finding: Finding) -> str:
+    """Return the text of a ``check()`` finding as a sentence, with a capital first letter."""
+    return finding.message[:1].upper() + finding.message[1:]
 
 
 @dataclass(frozen=True)
@@ -92,6 +104,7 @@ class _LadderExporter(
         self._marker_counter = 0
         self._forloop_count = 0
         self._added_return_count = 0
+        self._lc_rungs = []
 
     def _next_marker(self) -> str:
         if self._index:
@@ -123,6 +136,7 @@ class _LadderExporter(
             main_rows.extend(rendered_main_rows)
             main_rows.extend(self._end_rung())
             main_sources.append(LadderRungSource(rung=len(main_sources) + 1))
+            programs = [(_MAIN_PROGRAM, self._take_lc_rungs())]
 
             # Each subroutine matrix gets a deterministic return() tail.
             subroutine_rows: list[tuple[str, tuple[tuple[str, ...], ...]]] = []
@@ -148,7 +162,11 @@ class _LadderExporter(
                     sources.append(LadderRungSource(rung=len(sources) + 1))
                 subroutine_rows.append((subroutine_name, tuple(rows)))
                 subroutine_sources.append((subroutine_name, tuple(sources)))
+                programs.append((subroutine_name, self._take_lc_rungs()))
 
+            if validate:
+                self._check_subroutine_names()
+                self._check_project(programs, allow)
             summary = self._build_summary()
             self._give_precheck_warnings(pending)
             return LadderBundle(
@@ -160,6 +178,50 @@ class _LadderExporter(
             )
         except _RenderError as exc:
             raise LadderExportError([exc.issue]) from None
+
+    def _take_lc_rungs(self) -> list[tuple[LcRung, str, Any]]:
+        """Return the CLICK rungs drawn since the last call, and start a new list."""
+        rungs, self._lc_rungs = self._lc_rungs, []
+        return rungs
+
+    def _check_subroutine_names(self) -> None:
+        """Refuse a subroutine name that CLICK refuses, even when *allow* holds its code.
+
+        The export could not write the subroutine's file. Validation reports the same names.
+        """
+        for _code, name, message in subroutine_name_problems(self._program.subroutines):
+            self._raise_issue(path=f"subroutine[{name}]", message=message, source=None)
+
+    def _check_project(
+        self, programs: list[tuple[str, list[tuple[LcRung, str, Any]]]], allow: Collection[str]
+    ) -> None:
+        """Refuse the export for each finding of laddercodec's ``check()`` not in *allow*.
+
+        ``check()`` reads the whole program. It finds a comment that CLICK can't store and a
+        For loop that CLICK refuses, among others. A contact that feeds only a NOP is left
+        out. Validation warns about it as CLK_NOP_NO_COIL, and CLICK keeps the rung.
+        """
+        project = Project(
+            main=LcProgram(programs[0][0], 1, [rung for rung, _, _ in programs[0][1]]),
+            subroutines=[
+                LcProgram(name, index, [rung for rung, _, _ in drawn])
+                for index, (name, drawn) in enumerate(programs[1:], start=2)
+            ],
+        )
+        places = dict(programs)
+        for finding in check(project):
+            if finding.code == Code.CONTACT_FEEDS_ONLY_NOP:
+                continue
+            # laddercodec's encode() refuses a comment that is too long, so allow= can't
+            # lift it.
+            if finding.code != Code.COMMENT_TOO_LONG and str(finding.code) in allow:
+                continue
+            drawn = places[finding.program or _MAIN_PROGRAM]
+            if finding.rung < len(drawn):
+                _rung, path, source = drawn[finding.rung]
+            else:
+                _rung, path, source = drawn[-1]
+            self._raise_issue(path=path, message=_finding_message(finding), source=source)
 
     def _render_scope(
         self,
@@ -200,13 +262,6 @@ class _LadderExporter(
     @staticmethod
     def _count_rendered_rungs(rows: list[tuple[str, ...]]) -> int:
         return sum(bool(row and row[0].startswith("R")) for row in rows)
-
-    @staticmethod
-    def _comment_rows(rung: Rung) -> list[tuple[str, ...]]:
-        """Expand rung comments into '#' passthrough rows."""
-        if rung.comment is None:
-            return []
-        return [("#", line) for line in rung.comment.splitlines()]
 
     def _normalize_branching_rung(self, rung: Rung, *, path: str | None = None) -> Rung:
         """Normalize a branching rung into an ordered shared-prefix tree.
@@ -424,15 +479,21 @@ class _LadderExporter(
 
     def _render_rung(self, rung: Rung, *, path: str) -> list[tuple[str, ...]]:
         """Render one CLICK rung, already factored (:meth:`_export_rung`)."""
-        comment_rows = self._comment_rows(rung)
+        # The first CLICK rung that this rung draws takes the comment. An empty comment
+        # writes no comment row.
+        self._pending_comment = rung.comment or None
+        try:
+            return self._render_rung_rows(rung, path=path)
+        finally:
+            # A rung of empty branches draws nothing, and its comment is dropped with it.
+            self._pending_comment = None
 
+    def _render_rung_rows(self, rung: Rung, *, path: str) -> list[tuple[str, ...]]:
         if not rung._instructions and not rung._branches:
             # Empty rung (comment-only or bare pass) → emit NOP in AF column.
-            output_rows = self._render_network(
+            return self._render_network(
                 rung._conditions, [_Item("NOP", path)], path=path, source=rung
             )
-            self._assert_rung_height(rows=output_rows, path=path, source=rung)
-            return comment_rows + output_rows
 
         if any(
             type(instruction).__name__ == "ForLoopInstruction" for instruction in rung._instructions
@@ -447,18 +508,13 @@ class _LadderExporter(
                     source=rung,
                 )
             self._forloop_count += 1
-            output_rows = self._render_forloop_instruction(
+            return self._render_forloop_instruction(
                 instruction=rung._instructions[0],
                 conditions=rung._conditions,
                 path=f"{path}.instruction[0](ForLoopInstruction)",
             )
-            self._assert_rung_height(rows=output_rows, path=path, source=rung)
-            return comment_rows + output_rows
 
-        rows = self._render_rung_items(rung, path=path)
-        if not rows:
-            return []
-        return comment_rows + rows
+        return self._render_rung_items(rung, path=path)
 
     def _ensure_subroutine_return_tail(
         self,
@@ -526,24 +582,6 @@ class _LadderExporter(
                 "source_file": source_file,
                 "source_line": source_line,
             }
-        )
-
-    def _assert_rung_height(
-        self,
-        *,
-        rows: list[tuple[str, ...]],
-        path: str,
-        source: Any,
-    ) -> None:
-        if len(rows) <= 32:
-            return
-        self._raise_issue(
-            path=path,
-            message=(
-                f"This rung draws {len(rows)} rows, and CLICK allows 32. Split it into "
-                "smaller rungs."
-            ),
-            source=source,
         )
 
 

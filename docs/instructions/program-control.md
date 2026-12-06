@@ -48,6 +48,8 @@ with Program() as logic:
         call(init_sequence)     # auto-registers and calls
 ```
 
+A CLICK subroutine name has at most 24 characters and none of `\ / : * ? " < > |`. CLICK treats `Pump` and `pump` as one name. A program with another name still runs, but the CLICK export refuses it.
+
 ## Ending a scan early
 
 ```python

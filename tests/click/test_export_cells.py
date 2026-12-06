@@ -881,6 +881,8 @@ def test_a_checked_export_refuses_a_call_with_a_blank_name():
         with subroutine(""):
             with rung(x[2]):
                 out(y[1])
-    with pytest.raises(LadderExportError, match=r'Could not write call\(""\)'):
+    with pytest.raises(LadderExportError, match="Subroutine '' has a blank name"):
         pyrung_to_ladder(logic, TagMap())
+    with pytest.raises(LadderExportError, match=r'Could not write call\(""\)'):
+        pyrung_to_ladder(logic, TagMap(), allow=["blank-field"])
     assert pyrung_to_ladder(logic, TagMap(), validate=False).main_rows[1][-1] == 'call("")'

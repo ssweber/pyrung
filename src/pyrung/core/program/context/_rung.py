@@ -175,9 +175,6 @@ class Rung:
             prog._add_rung(self._rung)
 
 
-_MAX_COMMENT_LENGTH = 1400
-
-
 def comment(text: str) -> None:
     """Attach a comment to the next rung.
 
@@ -197,10 +194,7 @@ def comment(text: str) -> None:
         raise RuntimeError(
             "comment() was called twice with no Rung between them. Put a Rung after each comment()."
         )
-    text = textwrap.dedent(text).strip()
-    if len(text) > _MAX_COMMENT_LENGTH:
-        raise ValueError(f"Rung comment is {len(text)} chars, max is {_MAX_COMMENT_LENGTH}.")
-    prog._pending_comment = text
+    prog._pending_comment = textwrap.dedent(text).strip()
 
 
 RungContext = Rung

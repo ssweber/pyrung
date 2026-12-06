@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from laddercodec import Code
+from laddercodec import Call, Code, FieldError
 
 from pyrung.core.expression import (
     BinaryExpr,
@@ -731,6 +732,62 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                         )
                     )
     return findings
+
+
+#: Folds A-Z to a-z and leaves every other character as it is. CLICK ignores the case of
+#: A-Z, and only of A-Z, when it compares two subroutine names.
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def subroutine_name_problems(names: Iterable[str]) -> list[tuple[str, str, str]]:
+    """Return ``(code, name, message)`` for each subroutine name in *names* that CLICK refuses.
+
+    The rules are laddercodec's, which follow CLICK's Add New Subroutine dialog. The codes
+    are laddercodec's too.
+    """
+    problems: list[tuple[str, str, str]] = []
+    seen: dict[str, str] = {}
+    for name in sorted(names):
+        if not name.strip():
+            message = f"Subroutine {name!r} has a blank name. Give the subroutine a name."
+            problems.append((Code.BLANK_FIELD.value, name, message))
+            continue
+        try:
+            Call(name)
+        except FieldError as exc:
+            reason = str(exc).removeprefix("Call.subroutine: ")
+            message = (
+                f"CLICK refuses the subroutine name {name!r}: {reason}. Rename the subroutine."
+            )
+            problems.append((Code.INVALID_SUBROUTINE_NAME.value, name, message))
+            continue
+        key = name.strip().translate(_ASCII_LOWER)
+        if key in seen:
+            message = (
+                f"Subroutines {seen[key]!r} and {name!r} have the same name to CLICK, which "
+                "ignores the case of A-Z. Rename one of them."
+            )
+            problems.append((Code.DUPLICATE_SUBROUTINE_NAME.value, name, message))
+            continue
+        seen[key] = name
+    return problems
+
+
+def _evaluate_subroutine_names(program: Any, mode: ValidationMode) -> list[ClickFinding]:
+    """Report each subroutine name that CLICK refuses.
+
+    The program still runs. The export refuses the name even when allowed, because it could
+    not write the subroutine's file. So warn mode reports it as a warning.
+    """
+    return [
+        ClickFinding(
+            code=code,
+            severity="error" if mode == "strict" else "warning",
+            message=message,
+            location=f"subroutine '{name}'",
+        )
+        for code, name, message in subroutine_name_problems(program.subroutines)
+    ]
 
 
 def _evaluate_nested_calls(program: Any, mode: ValidationMode) -> list[ClickFinding]:

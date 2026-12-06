@@ -636,26 +636,19 @@ class TestRungComment:
 
         assert logic.rungs[0].comment == "Line one.\nLine two."
 
-    def test_comment_exceeding_max_length_raises(self):
-        from pyrung.core.program import comment
-
-        with Program():
-            with pytest.raises(ValueError, match="1400"):
-                comment("x" * 1401)
-
-    def test_comment_at_max_length_is_accepted(self):
+    def test_a_comment_of_any_length_builds(self):
+        # The CLICK export refuses a comment that CLICK can't store. The program still runs.
         from pyrung.core.program import comment, out
 
         Button = Bool("Button")
         Light = Bool("Light")
 
         with Program() as logic:
-            comment("x" * 1400)
+            comment("x" * 5000)
             with rung(Button):
                 out(Light)
 
-        assert logic.rungs[0].comment is not None
-        assert len(logic.rungs[0].comment) == 1400
+        assert logic.rungs[0].comment == "x" * 5000
 
     def test_comment_double_call_raises(self):
         from pyrung.core.program import comment
