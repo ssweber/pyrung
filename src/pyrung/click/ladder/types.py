@@ -157,15 +157,20 @@ class LadderBundle:
     )
     main_sources: tuple[LadderRungSource, ...] = ()
     subroutine_sources: tuple[tuple[str, tuple[LadderRungSource, ...]], ...] = ()
-    # The rungs that the rows came from. write() hands them to laddercodec. It is None when
-    # the rows hold text that the rungs don't, such as a stand-in cell or a row edited later.
-    _project: Project | None = field(default=None, repr=False, compare=False)
+    # The rungs that the rows came from, with those rows. write() hands the rungs to
+    # laddercodec while the rows are unchanged. It is None when a stand-in cell's text is
+    # only in the rows.
+    _rungs: tuple[Project, tuple[Any, ...], tuple[Any, ...]] | None = field(
+        default=None, repr=False, compare=False
+    )
     _index: bool = field(default=False, repr=False, compare=False)
 
     def write(self, directory: str | Path) -> None:
         output_dir = Path(directory)
-        if self._project is not None:
-            write_bundle(output_dir, self._project, index=self._index)
+        rungs = self._rungs
+        # dataclasses.replace() can give the bundle new rows, which the rungs lack.
+        if rungs is not None and rungs[1:] == (self.main_rows, self.subroutine_rows):
+            write_bundle(output_dir, rungs[0], index=self._index)
         else:
             _write_rows(self, output_dir)
 

@@ -197,14 +197,15 @@ class _LadderExporter(
                 self._check_project(project, programs, allow)
             summary = self._build_summary()
             self._give_precheck_warnings(pending)
+            rows = (tuple(main_rows), tuple(subroutine_rows))
             return LadderBundle(
-                main_rows=tuple(main_rows),
-                subroutine_rows=tuple(subroutine_rows),
+                main_rows=rows[0],
+                subroutine_rows=rows[1],
                 export_summary=summary,
                 main_sources=tuple(main_sources),
                 subroutine_sources=tuple(subroutine_sources),
                 # A stand-in cell holds pyrung's text, which only the rows hold.
-                _project=None if self._drew_stand_ins else project,
+                _rungs=None if self._drew_stand_ins else (project, *rows),
                 _index=self._index,
             )
         except _RenderError as exc:
