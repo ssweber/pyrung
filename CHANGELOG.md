@@ -70,6 +70,7 @@
 - A `copy()` to or from `xd0u` or `yd0u` now exports with an empty TagMap (0.22.0 refused it).
 - The export now writes a real constant in a Copy as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
 - The export now writes a real constant in a Math formula as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
+- The export now writes a real constant in a Fill as a CLICK saves it, such as `1.234568E+07` (0.22.0 wrote `12345680.0`).
 - The export now writes a Math constant such as `1/3` as `3.333333E-01`, so CLICK keeps all 7 digits (0.22.0 refused it).
 - The export now writes a Send or Receive remote start such as `X1` as `X001` (0.22.0 wrote `X1`). A CLICK runs both the same.
 - The export now writes a Modbus TCP IP without leading zeros, such as `10.0.0.5`, as CLICK's IP box saves it (0.22.0 wrote `010.000.000.005`).
