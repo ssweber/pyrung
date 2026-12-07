@@ -1606,6 +1606,24 @@ def test_the_export_refuses_a_check_finding_and_names_its_rung(monkeypatch):
     assert issue["message"] == "This input has no wire."
 
 
+def test_the_export_drops_the_cell_from_a_finding_in_clicks_numbering():
+    from laddercodec import Code, Finding
+
+    from pyrung.click.ladder._exporter import _finding_message
+
+    finding = Finding(
+        rung=0,
+        code=Code.UNWIRED_INPUT,
+        click_id="C0202",
+        captured=True,
+        row=1,
+        column=3,
+        message="row 2, column D in CLICK's numbering: this input has no wire. (CLICK: C0202)",
+        program="Main Program",
+    )
+    assert _finding_message(finding) == "This input has no wire. (CLICK: C0202)"
+
+
 def test_allowing_a_laddercodec_code_lets_its_finding_through(monkeypatch):
     _with_extra_finding(monkeypatch, "Main Program")
     with Program() as logic:

@@ -63,7 +63,8 @@ _CHECK_CODES = {
     CLK_NESTED_CALL: (Code.NESTED_CALL,),
 }
 
-# A finding about one cell starts with the cell, such as "row 3, column AF: ". The issue's
+# A finding about one cell starts with the cell, such as "row 3, column AF: " or
+# "row 3, column D in CLICK's numbering: ". The issue's
 # path already says where the finding is, so the export drops it.
 _CELL_PREFIX = re.compile(r"^row \d+, column [A-Z]+(?: in CLICK's numbering)?: ")
 
