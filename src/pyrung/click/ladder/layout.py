@@ -8,7 +8,6 @@ pasted rung survives the syntax check unchanged.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -40,8 +39,6 @@ from pyrung.core.rung import Rung
 
 from .types import _RoughCell
 
-# CLICK draws contacts in columns A to AE and the output in AF.
-_CONDITION_COLS = 31
 _TOO_WIDE = (
     "This rung is wider than CLICK allows. CLICK has 31 contact columns, A to AE. "
     "Split the rung into smaller rungs."
@@ -52,9 +49,6 @@ _NOP_SPLIT = (
     "only at the rail. Move each NOP into a rung of its own, such as `with rung(X1): nop()`, "
     "or remove it."
 )
-
-# laddercodec's too-tall message names the rows that the rung needs.
-_ROWS_NEEDED = re.compile(r"needs (\d+) rows")
 
 
 # ---- What the export lays out ----
@@ -164,8 +158,10 @@ class _LayoutMixin:
         stand_ins = _StandIns(fork) if _has_rough(fork) else None
         if stand_ins is not None:
             self._drew_stand_ins = True
+        # Each contact of the circuit, by id, so that a too-wide error can name its source.
+        leaves: dict[int, _Leaf] = {}
         try:
-            circuit = Circuit(_lc_branch(fork, stand_ins))
+            circuit = Circuit(_lc_branch(fork, stand_ins, leaves))
             rungs = lay_out(circuit)
             if self._pending_comment:
                 # The comment goes on the first CLICK rung of the source rung.
@@ -173,10 +169,10 @@ class _LayoutMixin:
                 self._pending_comment = None
             rows = csv_rows(rungs)
         except LayoutError as exc:
-            # Name the first contact past column AE, as the old layout did. The rung that
-            # the export builds for a branch has no source line, so fall back to a part of
-            # the circuit that has one.
-            leaf = _past_ae(fork) if exc.code == Code.LAYOUT_TOO_WIDE else None
+            # A too-wide error names the contact that does not fit. The rung that the export
+            # builds for a branch has no source line, so fall back to a part of the circuit
+            # that has one.
+            leaf = leaves.get(id(exc.term)) if exc.term is not None else None
             where, src = (leaf.path, leaf.source) if leaf is not None else (path, source)
             if getattr(src, "source_line", None) is None:
                 found = _first_with_line(root)
@@ -324,50 +320,6 @@ def _click_rungs(tree: _Branch) -> list[_Branch]:
     return pieces
 
 
-def _past_ae(fork: _Fork) -> _Leaf | None:
-    """Return the first contact that sits past column AE, or None.
-
-    A contact sits one column right of the longest run of contacts before it. A wire leg of
-    an Or takes one column. Pins start again from the rail. If no contact is past AE, only a
-    vertical wire is, so return the last contact in column AE, where that wire starts.
-    """
-    in_ae: list[_Leaf] = []
-
-    def term(node: _Term, col: int) -> int:
-        if isinstance(node, _Leaf):
-            if col >= _CONDITION_COLS:
-                raise _Found(node)
-            if col == _CONDITION_COLS - 1:
-                in_ae.append(node)
-            return col + 1
-        if node.parallel:
-            return max(term(leg, col) for leg in node.terms)
-        for part in node.terms:
-            col = term(part, col)
-        return col if node.terms else col + 1
-
-    def walk(node: _Fork, col: int) -> None:
-        for part in node.terms:
-            col = term(part, col)
-        for item in node.items:
-            if isinstance(item, _Fork):
-                walk(item, col)
-            else:
-                for _name, pin, _text in item.pins:
-                    term(pin, 0)
-
-    try:
-        walk(fork, 0)
-    except _Found as found:
-        return found.leaf
-    return in_ae[-1] if in_ae else None
-
-
-class _Found(Exception):
-    def __init__(self, leaf: _Leaf) -> None:
-        self.leaf = leaf
-
-
 def _first_with_line(branch: _Branch) -> Any:
     """Return the first condition or instruction under *branch* that has a source line."""
     for condition in branch.conditions:
@@ -399,9 +351,7 @@ def _layout_message(exc: LayoutError) -> str:
     if exc.code == Code.LAYOUT_TOO_WIDE:
         return _TOO_WIDE
     if exc.code == Code.LAYOUT_TOO_TALL:
-        found = _ROWS_NEEDED.search(str(exc))
-        rows = found.group(1) if found is not None else "more than 32"
-        return f"This rung draws {rows} rows, and CLICK allows 32. Split it into smaller rungs."
+        return f"This rung draws {exc.rows} rows, and CLICK allows 32. Split it into smaller rungs."
     if exc.code == Code.LAYOUT_NOP_SPLIT:
         return _NOP_SPLIT
     if exc.code == Code.LAYOUT_CANNOT_DRAW:
@@ -411,29 +361,34 @@ def _layout_message(exc: LayoutError) -> str:
 
 
 # ---- laddercodec objects ----
-def _lc_term(term: _Term, stand_ins: _StandIns | None) -> Any:
+def _lc_term(term: _Term, stand_ins: _StandIns | None, leaves: dict[int, _Leaf]) -> Any:
+    """Return laddercodec's term for *term*, and add each of its contacts to *leaves*."""
     if isinstance(term, _Group):
-        terms = tuple(_lc_term(part, stand_ins) for part in term.terms)
+        terms = tuple(_lc_term(part, stand_ins, leaves) for part in term.terms)
         return Parallel(terms) if term.parallel else Series(terms)
     if isinstance(term.cell, _RoughCell):
         assert stand_ins is not None
-        return stand_ins.contact(term.cell.text)
-    return term.cell
+        contact = stand_ins.contact(term.cell.text)
+    else:
+        contact = term.cell
+    leaves.setdefault(id(contact), term)
+    return contact
 
 
-def _lc_branch(fork: _Fork, stand_ins: _StandIns | None) -> Branch:
+def _lc_branch(fork: _Fork, stand_ins: _StandIns | None, leaves: dict[int, _Leaf]) -> Branch:
     outputs: list[Box | Branch] = []
     for item in fork.items:
         if isinstance(item, _Fork):
-            outputs.append(_lc_branch(item, stand_ins))
+            outputs.append(_lc_branch(item, stand_ins, leaves))
             continue
-        pins = {name: _lc_term(term, stand_ins) for name, term, _text in item.pins}
+        pins = {name: _lc_term(term, stand_ins, leaves) for name, term, _text in item.pins}
         cell = item.cell
         if isinstance(cell, _RoughCell):
             assert stand_ins is not None
             cell = stand_ins.box(cell.text, item.source, item.pins)
         outputs.append(Box(cell, pins))
-    return Branch(tuple(_lc_term(term, stand_ins) for term in fork.terms), tuple(outputs))
+    terms = tuple(_lc_term(term, stand_ins, leaves) for term in fork.terms)
+    return Branch(terms, tuple(outputs))
 
 
 def _has_rough(fork: _Fork) -> bool:

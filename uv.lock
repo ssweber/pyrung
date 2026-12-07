@@ -193,11 +193,11 @@ wheels = [
 
 [[package]]
 name = "laddercodec"
-version = "0.8.1"
+version = "0.10.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e1/9f/3b5a5657c3bc6ffbc5b35693394bf9e10c840aad1157f0ca1a034a264661/laddercodec-0.8.1.tar.gz", hash = "sha256:fcb46076fa370908e66b6a649722b85f5fd176ae422ec9d6aee51e374597370f", size = 3361521, upload-time = "2026-12-05T14:37:20.368Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/85/63/2c60a8ab9422ee20b9c51024c97029b1ca9283317789c0a900dd10dcd324/laddercodec-0.10.0.tar.gz", hash = "sha256:cd8771fab5b0c305249aebf4eb848c820960b2d76fe1c32f5f4f4548fbfd4e9e", size = 3365583, upload-time = "2026-12-06T14:09:20.689Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1f/96/318ea6a829f3c917259ee7be930548e8777611ed6756bd0adabf9cb0ae2c/laddercodec-0.8.1-py3-none-any.whl", hash = "sha256:a655302158eb1689fa3d54cf54c7d6caec1c94650b830b9cf5545f2e2f7f0263", size = 422590, upload-time = "2026-12-05T14:37:18.825Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/a2/67516c3fe287734457ed33333ca981ed71df956f4eb45d0129d9ec451117/laddercodec-0.10.0-py3-none-any.whl", hash = "sha256:9527209251882e2f0b75303867ef89b799c9c80d373bc636770b5acf62ef1ecc", size = 424128, upload-time = "2026-12-06T14:09:18.708Z" },
 ]
 
 [[package]]
@@ -592,7 +592,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "executing", specifier = ">=2.2.0" },
-    { name = "laddercodec", specifier = ">=0.8.1" },
+    { name = "laddercodec", specifier = ">=0.10.0" },
     { name = "pyclickplc", specifier = ">=0.13.0" },
     { name = "pymodbus", specifier = ">=3.12,<4" },
     { name = "pyrsistent", specifier = ">=0.20.0" },

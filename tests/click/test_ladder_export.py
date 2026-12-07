@@ -1587,7 +1587,7 @@ def _with_extra_finding(monkeypatch, program_name: str):
         captured=False,
         row=0,
         column=31,
-        message="row 0 from 0, column AF: this input has no wire.",
+        message="row 1, column AF: this input has no wire.",
         program=program_name,
     )
     monkeypatch.setattr(_exporter, "check", lambda project: [*real_check(project), extra])
