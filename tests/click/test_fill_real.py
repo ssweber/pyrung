@@ -150,7 +150,7 @@ def _filled_text(program: Program) -> str:
         (-0.0, "fill(0.0,TXT1..TXT4)", "0000.0000000"),
         (3.14159265, "fill(3.141593,TXT1..TXT4)", "3333.1415930"),
         (1.2345678, "fill(1.234568,TXT1..TXT4)", "1111.2345680"),
-        (12345678.0, "fill(12345680.0,TXT1..TXT4)", "11112345680.0000000"),
+        (12345678.0, "fill(1.234568E+07,TXT1..TXT4)", "11112345680.0000000"),
     ],
 )
 def test_pyrung_runs_the_constant_that_the_export_writes(value, token, text):
