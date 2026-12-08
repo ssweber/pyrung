@@ -1,9 +1,14 @@
 {
-  "extraKnownMarketplaces": {
-    "bob": { "source": { "source": "github", "repo": "ssweber/bob" } }
-  },
   "enabledPlugins": {
     "astral@astral-sh": true,
     "bob@bob": true
+  },
+  "extraKnownMarketplaces": {
+    "bob": {
+      "source": {
+        "source": "github",
+        "repo": "ssweber/bob"
+      }
+    }
   }
 }
