@@ -35,20 +35,28 @@ Specs that later work needs are kept beside this file:
   of ulps in a CLICK's power function. Each is a known difference. The item that moves them to the conformance page is
   under "Small fixes".
 - **A pointer is refused as an operand in an expression, and `math()` of a pointer alone stays** (Sam, 2026-12-03).
-  Sam believes that a CLICK Math takes no pointer. He goes by pyrung's CLICK check, and no PLC reading shows it.
-  The finding `POINTER_OUTSIDE_COPY` stays as it is.
+  A CLICK Math takes no pointer (Sam, 2026-12-03). That is Sam's statement, not a PLC reading. So the import needs no
+  warning for a Math with a pointer. The finding `POINTER_OUTSIDE_COPY` stays as it is.
+- **A form that CLICK accepts but runs in a surprising way is accepted, run as CLICK runs it, and warned about**
+  (Sam, 2026-12-04). pyrung does not refuse it. This covers code written in pyrung and imported code. Two examples:
+  - a Fill of a Real into TXT, which writes past its range
+  - a `sum()` across the X banks
 
-## After 0.21.1
+## After 0.22.0
 
-These branches come next. The orchestrator planned them on 2026-11-28. [nothing]
+These branches come next.
+- **Review the laddercodec export with Sam.** Sam asked to stop after the whole export milestone and assess it
+  together (Sam, 2026-12-05). The milestone is done. The open choices are under "laddercodec and pyclickplc". [Sam]
+- **Require laddercodec 0.10.0,** under "laddercodec and pyclickplc". [nothing]
 - **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
-  The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass.
+  The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass. The
+  orchestrator planned this on 2026-11-28. [nothing]
 
-Then comes the order that the plan and Sam set on 2026-11-20.
-1. Export through laddercodec (plan step 5), under "laddercodec and pyclickplc".
-2. The CLICK re-run in section 2.
-3. Console commands for every change, in section 4.
-4. float32 Real stores, the per-PLC definitions table, the history API and `calc()` into a pointer destination, in
+Then comes the order that the plan and Sam set on 2026-11-20. Its first step, the export through laddercodec (plan
+step 5), is done.
+1. The CLICK re-run in section 2.
+2. Console commands for every change, in section 4.
+3. float32 Real stores, the per-PLC definitions table, the history API and `calc()` into a pointer destination, in
    section 5.
 
 Then `how()`, after the recording core (section 3). The items are in "how(): after the recording core". The extra
@@ -211,10 +219,21 @@ and a copy past the end of the DD bank (`pending="PASTBANK"`, no fix planned).
 - **Re-run the cases that changed since a CLICK confirmed them.** [PLC] The run goes through clicknick's PLC queue
   (Sam, 2026-11-17). Only items that need wiring, input override, a power cycle or a person stay for Sam.
   bob/main-runner exports conformance groups as main-only projects for the queue. `uv run python
-  devtools/conf_status.py` lists the cases. On 2026-11-28 they were in parts copy, math, system, follow_values and
-  follow_extra.
+  devtools/conf_status.py` lists the cases. On 2026-12-07 they were in these parts:
+  - copy, math, control and system
+  - follow_flags, follow_values, follow_timing and follow_extra
+  - follow4_reads, follow5_reads, follow5_order and follow7_reads
+  - modbus_raw
+  Notes on them:
   - Most are `to_text()` cases. Their export now writes only the flag that the source has, which changed their hashes.
   - `word_store/word_literals` lost its 70000 halves, because the export refuses them now.
+  - `txt_bytes/hex_constant` (part follow7_reads) has never run on a CLICK. The part needs a new paste first.
+- **Paste these subroutines into the CLICK again before the next hardware round.** The export through laddercodec
+  changed their text. [CLICK]
+  - Conf_System and Conf_ModbusRaw, for the layout (#195).
+  - The subroutines that hold Real constants, because the export now spells a Real as CLICK saves it (3E+38). They are
+    AggMore, Faults, Numeric, PasteRisk, StoreProbe, CopyMore, FlagProbe, MathMore, RealBits and RealSum, plus one
+    more that the notes do not name. `conf_status.py` should show each as "changed since it was confirmed".
 
 ## 3. The recording core
 
@@ -278,6 +297,30 @@ the VS Code extension release together. [nothing, with a joint release]
 - **A link refusal carries a reason a client can read.** ClickNick decides that a link waits by matching the
   text `unknown tag` or `no rung uses` in pyrung's refusal. Give the refusal a stable reason code, so that no client matches on message
   text.
+- **Input cards (Sam, 2026-12-04).** Sam's idea: "a simple way to say now x1 is attached to an input card, it'll
+  go to Low/High when not forced. Then patch will work correctly." Today a patched input stays on, because nothing
+  writes an input back. Sam put this with this step.
+  - What a card does:
+    - A patch or `.value =` on an attached input lasts one scan, then the card's level returns.
+    - A force holds the input. After the force ends, the card's level returns.
+    - A sensor that stays on changes the card's level.
+  - How it would be built. Each card is one plant rung, `copy(level_tag, X1)`, at the head of
+    `plc._synthesis.plant`.
+  - A prototype in scratch matched plain stepping on long runs, history replay and the compiled kernel. No jit file
+    changes. The scripts are in `C:/Users/Sam/AppData/Local/Temp/tmp.9J7WzRso1f/`.
+  - What must change:
+    - The harness replaces the whole plant (harness.py:422, 1131), so it must keep the cards.
+    - `fork()` must carry the cards.
+    - `how()`'s working fork takes the cards off and steers card levels.
+  - Proposed names, not approved: `attach`, `detach`, `set_level` and `attached`. Alternatives are `wire` or `card`.
+  - Open for Sam:
+    - Is X attached by default? The investigation says no. 8 tests set an X once and expect it to stay, and TagMap
+      names are not covered.
+    - Does a new level show in the same scan or the next one?
+    - What does how() print?
+    - What happens when a `link=` and a card share an input?
+  - Because it fits this step, a card would also be a console command.
+  - Docs are wrong today. testing.md:120-124 and learn/testing.md:140-142 say a patch lasts one scan.
 - **`unforce` on a tag with no force says "Internal adapter error".** `remove_force` raises `KeyError`
   (input_overrides.py:557-558). `_cmd_unforce` (console.py:195) does not catch it, so adapter.py:328 reports an
   internal error. The same review saw `step 3` report "now at scan 4004" at tip 4003 (console.py ~335-339). That one
@@ -416,6 +459,14 @@ Sam agreed to these on 2026-11-15. The gate fixes are step 0 above.
 - **Case tables and shared builders** only in files that change anyway.
 - **Two copy-family tests are loose.** test_copy_family_validation.py does not pin the converter caret's text. No test
   covers a `send()` of a TXT range from an even start, such as `source=txt.select(2, 3)`.
+- **Five fuzz patterns raise `IndexError`** in tests/fuzz/patterns.py. They do so for a tag set with a timer or a
+  counter but no internal Bool and no writable number. A reviewer called them directly, and no one knows whether the
+  fuzzer can reach that tag set. The likely cause is `_default_output`, which takes element 0 of an empty list
+  (2026-12-03). [nothing]
+- **Conformance cases for the clock registers.** No case covers a block copy of SD21..SD26, a Copy from `SD[DS1]` or
+  a sum or pack over SC bits. Once they exist, `_SC40Window` in test_flag_probe.py may go (2026-12-03). [PLC]
+- **tests/click/test_undecoded.py imports `CSV_HEADER` from `laddercodec.csv.contract`.** laddercodec exports it
+  publicly, so import it from `laddercodec`. [nothing]
 - **Pilot's internal tests** retire gradually as the idiom corpus grows (1,121 tests never call `how()`).
 - **Tidy the conformance suite, don't rebuild it** (Sam, 2026-11-10). The checklist in `tests/conformance/AGENTS.md`
   becomes data the report reads, each case names its subject, and a few new cases cover untested rules. The
@@ -425,24 +476,61 @@ Sam agreed to these on 2026-11-15. The gate fixes are step 0 above.
 
 Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 
-- **laddercodec as a dependency.** Validation runs on laddercodec 0.5.1. The rest follows the plan's order (Sam,
-  2026-11-16). [nothing]
-  - Export through laddercodec (plan step 5), first in Sam's order under "After 0.21.1". laddercodec 0.5.0 has `csv_rows()`, a
-    public `CSV_HEADER`, and `write_bundle()` and `read_bundle()` for `main.csv` plus `subroutines/<name>.csv`. When
-    pyrung moves to `write_bundle()`, delete the `_2` suffix code in click/ladder/types.py. It never fires, because
-    `Program.subroutines` is a dict keyed by name.
-  - Import reads laddercodec's objects (plan step 6).
+- **laddercodec as a dependency.** pyrung requires laddercodec 0.8.1. The rest follows the plan's order (Sam,
+  2026-11-16).
+  - The export goes through laddercodec (plan step 5, #185-#196, done 2026-12-06). laddercodec writes each cell's
+    text, and its `lay_out()` lays out each rung. Every export runs `check()`, and `write_bundle()` writes a normal
+    export. A small plain writer stays for the conformance stand-ins and for rows that a probe edits after the export.
+  - Whether the import reads through laddercodec (plan step 6) is a decision for later (Sam, 2026-12-07). Sam's
+    concern is that the import must take what a CLICK drew, even a rung that was never syntax-checked. laddercodec's
+    reader is strict.
   Where pyrung and laddercodec disagree, the case is logged and the fix goes into laddercodec (Sam,
   2026-11-17). This replaces "the refusal wins". The pyrung sections of
   laddercodec's `csv-format.md` move here.
-- **The comment length rule moves to laddercodec.** [nothing]
-  - laddercodec 0.6.0's `check()` reports `comment-too-long` for a rung comment over 1400 encoded bytes. The finding
-    names the rung and says how many bytes to cut. A character outside ASCII takes 4 to 16 of those bytes.
-  - Require laddercodec 0.6.0 (pyrung requires 0.5.1). Then delete pyrung's own 1400-character check in `comment()`
-    (`_MAX_COMMENT_LENGTH` in src/pyrung/core/program/context/_rung.py), so that only laddercodec holds the rule.
-  - laddercodec `main` #193 (ad7cd3f4, not released) accepts a Fill into TXT of one cp1252 table character other than
-    NUL. Require the release that carries it, so that `fill("€", ...)` exports. Then update "A Fill of a
-    Windows-1252 character into TXT" under "Shelved".
+- **Next: require laddercodec 0.10.0.** laddercodec 0.9.0 added `LayoutError.rows` for a rung that is too tall and
+  `LayoutError.term` for one that is too wide. `term` is the user's Contact object. laddercodec 0.10.0 makes its
+  messages count rungs and rows from 1. Its fields stay 0-based. [nothing]
+  - Use `term` and `rows` in src/pyrung/click/ladder/layout.py. Map `term` back to the leaf's path and line. Then
+    delete `_past_ae()` and the "needs N rows" parsing (`_ROWS_NEEDED`).
+  - `_CELL_PREFIX` in src/pyrung/click/ladder/_exporter.py strips "row N from 0" from a `check()` message. Change it
+    or drop it. laddercodec's rung numbers count CLICK rungs after the split, so they can differ from pyrung's rung
+    paths. A split rung and items on the rail both do that.
+  - 0.9.0 also changed how a Fill of a Real is spelled (3E+38, as Copy writes it). Check whether that changes any
+    conformance CSV. If it does, those subroutines go on the paste list in section 2.
+- **The allow= policy** (Sam, 2026-12-05). Sam agreed with five kinds of finding as the direction. Each later step
+  comes to Sam before it changes behaviour. [Sam]
+  - The five kinds:
+    - The dialog refuses the form. The export always refuses it.
+    - CLICK's Syntax Check flags it. The export refuses it, and `allow=` writes it.
+    - It runs in a surprising way. The export writes it and warns, and `allow=` silences the warning.
+    - It has no CLICK address. The export always refuses it.
+    - A pyrung rule refuses it. The export refuses it, and `allow=` writes it.
+  - The rule is that a real export writes only cells that laddercodec builds with no `allow=`.
+  - Step 2, an unmapped tag refused in every cell, landed in #189. The later steps:
+    - 3. Make the rough export of `validate=False` a private hook that only validation uses. Check its callers first
+      (devtools/build_release_assets.py:68 and ClickNick's mock_project.py:265).
+    - 4. One table of the five kinds in findings.py. It replaces `_REFUSED_WHEN_ALLOWED`, `warn_only`,
+      `export_ignores_allow` and the TXT special case, with no change in behaviour.
+    - 5. Retire or reroute the 3 Math paste probes.
+    - 6. Turn the rule on. About 17 tests flip. An `allow=` that names a code of the first or fourth kind raises
+      `ValueError`.
+    - 7. Mark the `check()` codes of the second kind.
+  - Warn mode shows these findings as hints, and the export refuses them even with `allow=`:
+    - `CLK_PTR_BLOCK_OFFSET`
+    - `CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED`, including a `shift()` or `search()` over a pointer range such as
+      `c.select(ds[1], ds[2])`
+    - a drum event that is not an address
+    - a refused `math()` expression
+    - `toggle(immediate(C2))` gets the hint immediate-coil-not-y, and `toggle(immediate(X2))` gets
+      bank-not-allowed. Allowing either still fails on immediate-coil-not-y.
+  - The export's refusal list and `_REFUSED_WHEN_ALLOWED` are two separate lists.
+  - A lowercase name such as `ds3` or `x1` exports as typed. No CLICK has read it.
+  - A program whose last rung is a bare `end_early()` fails the export's round-trip check ("output object count
+    mismatch: expected 2, got 1").
+- **Points for the review with Sam** (under "After 0.22.0"). [Sam]
+  - A contact writes `X001.immediate` and a coil or toggle writes `immediate(Y001)`. Sam's reason was "one is
+    accessing, the other is applying", and he did not claim it is the best spelling (Sam, 2026-12-05).
+  - When to take 0.10.0 (above).
 - **Add a `.python-version` file that holds 3.14.** pyclickplc added one. A fresh venv otherwise picks
   CPython 3.15, where the docs build fails because pyyaml has no wheel. Then the `UV_PYTHON` lines in
   .claude/bob/profile.md can go. [nothing]
@@ -460,6 +548,48 @@ All [nothing] unless marked.
   because two tags have the name.
 - **An import never shows `mapping.structure_warnings`.** So a group that imports as separate tags does so silently.
 - **An import can write mixed defaults as `auto(start=5, step=-5)`.** The values are right, but hard to read.
+- **A Copy with its own `termination_code` imports to code that fails.** A hand-made CSV cell
+  `copy(15,TXT1,termination_code=$0D)` imports as `copy(15, TXT1, termination_code="\r")`. `copy()` takes no such
+  keyword, so the build raises `TypeError`. `copy(Fh,TXT1,termination_code=$0D)` does the same. Checked on main
+  2026-12-07. Only a hand-made CSV has this form.
+- **A program that reads the clock as SD21 can't export.** It reads SD21 in a contact and block-copies SD21..SD26.
+  The import turns it into `system.rtc.month` plus `sd.select(21, 26)`, and the export refuses that with
+  `CLK_ADDRESS_IDENTITY_CONFLICT`. `allow=` exports it. A ClickNick user reported it on 2026-12-03, and it reproduces
+  with a made-up program on 130f1e4. Sam has not asked for a fix. [Sam]
+- **Import warnings point at api.py, not at the caller's line.** The `stacklevel` differs from warning to warning in
+  click/codegen/analyzer.py. `skip_file_prefixes` would fix it, but it needs Python 3.12.
+- **The DAP launch notice lists `undecoded()` rungs but not `raw()` ones** (dap/handlers/lifecycle_launch.py).
+- **A bare `convert=to_text` raises `AttributeError`** ("'function' object has no attribute 'mode'"). `to_binary`
+  works without brackets. laddercodec never writes the bare form, so this matters least.
+- **`to_text(hex=<count>)` has no upper limit.** `to_text(hex=40)` exports a constant of 40 digits, and laddercodec
+  accepts it. A CLICK reading of the Copy field's limit would set one. [CLICK]
+- **`patch()` and `force()` accept a name that no tag has,** and change nothing. An example is "SD21", which is now
+  `rtc.month`. clicky asked that they raise (2026-12-03). First check what relies on it. That may be names that a
+  program makes later, the soft PLC or DAP. It was offered to Sam as its own change. [Sam]
+  - A force or patch by the CLICK nickname of a system point, such as `_RTC_New_Month`, says "Unknown tag". The
+    address and the pyrung name work. Low priority.
+- **Review the build refusals of forms that CLICK accepts** against Sam's ruling on surprising forms (under "Standing
+  rulings").
+- **Text-past-bank messages say that CLICK's Copy refuses text past TXT1000 (OBJ-003).** For a hex constant no one
+  has typed it in CLICK to confirm it.
+- **Validation reports a bad immediate edge or compare twice** on a rung with a branch under it. `out()` has done the
+  same for longer. The export is refused either way. Also, the type hints of the pin methods do not list
+  `immediate()`.
+- **`run()` and `step()` disagree on a rung that turns on SC50** (`system.sys.cmd_mode_stop`). With `math(ds[1] + 1,
+  ds[1])`, SC50 on at DS1 == 50 and a copy of SC11, 200 `step()` calls end at scan 149 and `run(200)` ends at scan
+  200. That breaks "equal stepping or decline". Checked on main 2026-12-07.
+- **Two bank sets in one program.** `CompiledPLC` fills the pointer array of one set only, DS included.
+- **The jit declines every pointer into SC or SD.** It could skip the decline when a pointer's choices reach no
+  system slot.
+- **A DAP test failed once in CI** (3.11, #171, 2026-12-03).
+  `test_data_breakpoint_hit_condition_triggers_on_every_nth_change` failed at its second continue. Two causes are
+  possible, and neither is proved:
+  - `handle_request()` sends queued events before its response, so a fast stop lands in the messages that the test
+    throws away.
+  - `on_continue()` starts no worker while the last one is still ending, so a continue sent right after a stop is
+    lost. This one would also affect VS Code users.
+- **devtools/click_step_probe.py still says Guided Paste.** ClickNick's name for it is now Ladder > Compare with >
+  Folder..., and its window is Review Changes.
 - **An export can take a hand-written block for the bank that has its name.** With `TagMap({L[1]: ds[101]})`, where
   `L` is `Block("T", ...)`, a false T1 row or a second `CLK_NICKNAME_TOO_LONG` finding can appear. Skip a slot whose
   tag is mapped to another address, by the TagMap or by `_hw_alias`.
@@ -517,23 +647,6 @@ All [nothing] unless marked.
   class would make it say "receive". Use `isinstance`.
 - **`ladder_to_pyrung()` raises `ValueError` on every XD and YD operand,** such as `copy(DS1,YD5)`, which the export
   writes. `_OPERAND_PREFIXES` (click/codegen/constants.py) has no XD or YD.
-- **A rung over CLICK's 32 rows can export.** pyrung's Click export counts one row for each CSV row. In CLICK many
-  boxes are taller than one row. On 2026-11-18 the export of `plc_stores` wrote a rung of 17 CSV rows, a Fill and
-  16 Copies. laddercodec counted 34 rows, and its `encode()` refused the rung. The bob/hw-split branch split that
-  rung in the case.
-  - `_LadderExporter._assert_rung_height` in `src/pyrung/click/ladder/_exporter.py` refuses a rung of more than 32
-    CSV rows. 17 Copies into DS pass that check and make a rung of 34 rows.
-  - laddercodec stores each box's height in its instruction's `cell_params()["visual_rows"]`:
-    - 2 rows for every Copy-family box (copy, block copy, fill, pack and unpack), whatever the destination. Search
-      and a timed coil are also 2 rows.
-    - 3 rows for Send, Receive, Email, Home, Position and Velocity, and for a debounce or flasher coil.
-    - One row for each pin, plus 1, for a Timer, Counter, Shift or Drum. A Timer with no reset pin is 2 rows, and
-      pyrung writes it as 1 CSV row.
-  - The height check should take each box's height from that list, or ask laddercodec for it.
-  - `estimate_steps` in `src/pyrung/click/ladder/steps.py` estimates program steps and counts no rows.
-  - laddercodec's main refuses a rung of more than 32 rows in `read_csv`, `write_csv`, `read_bundle`, `csv_rows`
-    and `write_bundle`, and its `check()` reports `layout-too-tall` (laddercodec 12a42d9, #120). pyrung's export
-    does not go through laddercodec yet. Until it does, `_assert_rung_height` is pyrung's only guard.
 - **The graph panel's slice ignores the call-site rule.** Sam's coordinating session ruled on 2026-11-18, under Sam's
   rule that the views should not surprise a user, that the panel should match the console.
   - The panel computes its slice in JS (`computeSliceLocal`, graphPanel.js) over the graph of the active file. So it
@@ -570,7 +683,7 @@ All [nothing] unless marked.
 - **reload NB3.** A leg-only edit fires at most once on the reload scan. Put legs into the `_match_sites` identity.
 - **A stuck-bit false positive** on a For over a constant-fed count.
 - **Leftovers from the timing work.** `pilot_events(And(...))`. Block `_tag_cache`. "X False via OTE". A raising
-  opaque avoid escaping lockstep. `run_for(1.0)` at dt 0.1 takes 11 scans. `_set_time_mode` mid-run replay. Realtime
+  opaque avoid escaping lockstep. `_set_time_mode` mid-run replay. Realtime
   dt as a Fraction. DAP Memory shows `_frac` in ns.
 - **The loop corpus's bookkeeping.** Its ~70k checked scans can prop up `fold_check.vacuous()`.
   `production_constants` is re-run under `--fold-check` (fold_check.py:1459). `PARTS_THAT_DECLINE` records only the
@@ -606,6 +719,13 @@ All [nothing] unless marked.
 - **`simplified()` orders every subroutine rung after all of main** (simplified.py:495-497). A subroutine called
   from rung 1 that writes Y should resolve before rung 2 reads Y. No run has shown a wrong answer yet.
 
+## CompiledPLC writes read-only system registers
+
+- `CompiledPLC` lets a rung write a read-only system register, such as `copy(1, sd[21])`. `PLC` refuses it on every path, including a long `run_for`.
+- Sam ruled on 2026-12-04 to leave it and note it. No user builds a `CompiledPLC`, and PLC's long-run path already declines such programs.
+- A strict xfail in `tests/click/test_system_slots.py::test_a_write_to_a_read_only_register_is_refused[compiled]` marks the gap.
+- Fixing it means a check at every kind of write in the kernel codegen, plus a rollback of the scan's partial writes.
+
 ## Jit: fault flags as hook keys
 
 The fault flags are hook keys (`_HOOK_KEYS` at scan_trace.py:1819, `_HOOK_CELLS` at coast_run.py:953), so a trace in
@@ -628,7 +748,7 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
 - **CLICK v4 send and receive forms.** Their questions go into laddercodec's Send and Receive grids. No CLICK has been read at request time when the DS register of a `device_id` holds an ID out of range, as in a `send()` to `ModbusRtuTarget(..., device_id=DriveId)` with DriveId holding 300. pyrung passes the value on as it is.
 - **An undecoded marker inside a For loop.** `ladder_to_pyrung()` refuses laddercodec's undecoded marker between `for()` and `next()`. pyrung drops every rung after a marker when it builds the program. Inside a For loop that is wrong, because the stop would apply only on the scans that run the loop. To reproduce, put laddercodec's `marker_rung()` (laddercodec.undecoded) between a `for()` rung and its `next()` in a main.csv, as tests/click/test_undecoded.py builds its CSVs, and import it. Support needs an "end the scan" stop in every place that handles a subroutine return. Build it only if a user's project hits it.
 - **What a program loses after an undecoded marker.** The rungs after the marker are in the generated source but not in `Program`. So a breakpoint on one does not bind, and `check()`, coverage and the DataView don't see them. Import a project with a marker and set a breakpoint below it.
-- **A Fill of a Windows-1252 character into TXT.** `fill("€", txt.select(1, 2))` builds, runs and stores 80h in each TXT. The export refuses it. `fill("é", ...)` is refused the same way, with laddercodec's hint to write its `$hh` code, which no pyrung form takes. laddercodec will accept these Fills, because CLICK's editor saves them, and then the export writes them. The CLICK round that would read what a CLICK stores for the Fill of `€` is shelved, so pyrung keeps assuming 80h.
+- **A Fill of a Windows-1252 character into TXT.** `fill("€", txt.select(1, 2))` builds, runs and stores 80h in each TXT. The export writes it as `fill("€",TXT1..TXT2)`, and `fill("é", ...)` the same way (checked on main 2026-12-07). The CLICK round that would read what a CLICK stores for the Fill of `€` is shelved, so pyrung keeps assuming 80h.
 - **A TXT Copy of a character that cp1252 lacks.** pyrung refuses `copy("Ā", TXT1)` at build, and laddercodec's kept_text accepts any character from U+0001 to U+FFFF. The two need not agree (standing ruling).
 - **`copy("é", TXT1)` exports quoted,** as `copy("é",TXT1)`. No CLICK has read what it stores. Export the copy with `pyrung_to_ladder()` and read its row.
 - **A bare TXT initial value with an edge space.** CLICK trims spaces, tabs, VT and FF at both ends of a bare value, and keeps a quoted value as written (`clicknick-wt/buildbot/jobs/csv-import/RESULTS.md:102-106`). `TagMap.from_nickname_file()` loads a bare ` a` as `" "`, where CLICK loads `a`. pyclickplc's `read_csv` does not say whether a cell was quoted.
@@ -656,10 +776,10 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
 - **Validation passes two forms that the export refuses.** They are a `send()` or `receive()` with `target="plc"`, and `fill(5, txt.select(1, 1))`.
 - **No validation finding for a character that cp1252 lacks** in a comment or a unit, as in `Int("A1", comment="温")` mapped to DS1. Writing the nickname CSV raises, and its message names the address. The ladder export passes. A nickname such as `温度` gets a `TagMap.warnings` entry only.
 - **The blockcopy-of-one hint gives two fixes that disagree.** For `blockcopy(ds.select(1, 1), ds.select(5, 5))` it prints laddercodec's advice ("Write an end above DS1") and then pyrung's ("Use copy() for one register").
-- **Two subroutine names that differ only in case.** With "Pump" and "pump" in one program, the export writes `subroutines/Pump.csv` and then `subroutines/pump.csv`, and on Windows the second file overwrites the first. laddercodec's `write_bundle()` and CLICK 4.00 (GUI-036) refuse the pair.
 - **CLICK import of a Break, Continue or For/Next that CLICK refuses** (C000B, C000C, C010F, C0110, C010D). Edit an exported CSV to hold a Break with no contact, or one outside a loop. `ladder_to_pyrung()` imports it, and the generated code raises "break_loop() works only inside a forloop" with no CLICK code.
 - **A fraction constant exported into DH or YD.** CLICK accepts `copy(1.5, DH1)`. No conformance case records what it stores, though docs/dialects/click.md says that a CLICK drops the fraction.
-- **A Real of 1e7 and up is not spelled as CLICK saves it.** CLICK saves 123456789.0 as `1.234568E+08` (`%.7G`), and `click_real_literal` writes `123456800.0`. A change moves the hashes of the conformance cases that hold such constants, in copy/test_copy_more.py, copy/test_real_text.py, copy/test_real_bits.py, copy/test_word_floor.py, math/test_agg_more.py, math/test_math_more.py and math/test_math_terms.py.
+- **A compare contact does not spell a Real of 1e7 and up as a Copy does.** Copy and Math now write 123456789.0 as `1.234568E+08`, as CLICK saves it. A compare contact still writes `DF4>123456800.0` (checked on main 2026-12-07). No CLICK has read how it saves a Real in a compare. laddercodec keeps a compare's Real as typed.
+- **A whole Real constant in a Math is spelled differently from CLICK.** CLICK saves `1E5` in a Math as the integer `W100000`, and laddercodec writes `F100000.0` on purpose. laddercodec acknowledged the gap and keeps it (2026-12-05).
 - **Text stores.** A text into a logical block mapped mid-bank stops at the block end with CLK_TEXT_PAST_BLOCK, where a CLICK counts on into the bank. `Msg = Block("Msg", TagType.CHAR, 1, 3)` mapped onto `txt.select(10, 12)`, with `copy("ABCDE", Msg[1])`, shows it. Two more cases are open, with no example on file. They are a text store in a structure field past the structure, and an import round trip of a compare across a UDT boundary or onto padding.
 - **The weak `_pyrung_hw_slot`** frees with the bank when the TagMap and ClickBlocks are dropped, and a store then faults. To reproduce, drop the TagMap and the ClickBlocks while a PLC runs, collect garbage, then step a scan that stores to the mapped tag.
 - **CircuitPython codegen corners.** A Char whose name holds a newline gives "unterminated string literal". The codegen never writes `_rand.N`, so a rung that reads a `randint()`'s `.tag` sees only its default. Its validation has no immediate checks, so a contact on an InputBlock element, or a coil on an OutputBlock element, gets no finding. Two `ClickBlocks()` calls give one bank two arrays, so after `copy(22, ds2[ptr])`, `copy(ds[ptr], Seen)` gives 22 in the core and 0 in code.py.
@@ -713,6 +833,27 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
   it, and how() suggests the annotation without adding it. It suggests only when the logic is faster than a person
   can act. Printing a plant as its coil (B7) needs real T addresses, picked by the pane's snippet export. Still to
   name: a non-Bool rule's bit kind (`__set1__` proposed). See memory `project_clicknick_plant_pane`.
+- **A new structures API** (Sam, 2026-12-06). Not decided or scheduled. [Sam]
+  - Drop `clone()`. A structure becomes a class that inherits a base, as in `class PumpType(UDT): ...`.
+  - Calling the class makes tags: `Pump = PumpType(count=3)`, `GreenTimer = Timer()` and `T1 = Timer("T1")`.
+  - The name comes from the assignment, or it is passed explicitly.
+  - It is a clean break with no alias. One regex moves the about 900 uses of `Timer.clone` and `Counter.clone`.
+  - The traps:
+    - A name taken from the assignment fails for a tuple, an argument or a comprehension.
+    - A function that makes a structure makes duplicate names. Perhaps a duplicate structure name should raise.
+    - `Timer` is live tags today (`Timer[n]` in operands.py and in the emitter).
+    - The nickname importer builds classes at runtime (click/tag_map/_nickname_io.py).
+    - The codegen needs a rule for naming the class and the instance (`PumpType` and `Pump`).
+    - One-off equipment takes one more line.
+- **Faster project builds.** A read-only agent timed a copy of a 1188-rung project on 2026-12-03, under load. No
+  build step took over 1.1 s. ClickNick's own save is about 75% of a rebuild after a save, so no pyrung change is
+  asked for now. The leads, none built:
+  - `PLC()` repeats the walk over the program's tags (`_iter_tags_and_edge_names` in runner.py, kept per PLC). A
+    throwaway cache took the project's test run from 60.9 s to 45.4 s. That is an upper limit, and a real cache must
+    keep each PLC isolated.
+  - `check()` looks back over all earlier rungs (return_guards.py:90). That takes 6.4 s for 2000 rungs in one main.
+  - `_capture_source` line lookups take up to 0.3 s.
+  - ClickNick imports the CSVs twice.
 - **qev**, labqoat's small local decision model. Exploration only.
 - **Task programs** (CLICK's interrupts as named blocks with a `.when()` trigger) and **ASCII send/receive**. Both
   were designed in April 2026 and never built. The notes are in git history (`scratchpad/interrupt-plan.md` and

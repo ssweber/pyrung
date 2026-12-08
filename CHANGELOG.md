@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.23.0 (2026-12-08)
+
+Upgrade if you export programs to CLICK. The export now refuses more cells that CLICK can't paste, even when you allow their finding. It also writes constants, contacts and addresses as CLICK saves them. `run_for()` no longer runs an extra scan. Read Behaviour changes first, because a test that counts scans, or that looks for a finding in `report.hints`, may fail. pyrung now needs laddercodec 0.10.0 or later.
 
 ### Behaviour changes
 
@@ -21,28 +23,26 @@
   Pass the scan time in seconds, such as `dt=0.010`.
 - An export now refuses any cell that uses a tag in an unmapped Block, even when `CLK_BANK_UNRESOLVED` is allowed (0.22.0 wrote the tag's name).
   Map the Block to CLICK addresses in the TagMap.
-- Validation in warn mode now reports `CLK_BANK_UNRESOLVED` as a warning (0.22.0 reported a hint).
-  If a test looks for it in `report.hints`, look in `report.warnings`.
 - An export now refuses a `math()` formula that CLICK's Math dialog refuses, even when you allow its finding (0.22.0 wrote the formula).
   Rewrite the formula as the finding's hint says.
-- Validation in warn mode now reports a refused `math()` formula as a warning (0.22.0 reported a hint).
-  If a test looks for it in `report.hints`, look in `report.warnings`.
 - An export now refuses a `send()` whose `source` or `remote_start` CLICK's Send dialog refuses, such as bits sent to a register, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
   Move the operand to a bank that the finding's hint lists.
-- Validation in warn mode now reports that `send()` finding as a warning (0.22.0 reported a hint).
-  If a test looks for it in `report.hints`, look in `report.warnings`.
 - An export now refuses a drum event built with `And()` or `Or()`, even when you allow `not-an-address` (0.22.0 wrote the cell).
   Copy the condition into a C bit and use that bit as the event.
-- An export now refuses a `time_event_drum()` whose accumulator is not a TD address, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
+- An export now refuses a `time_event_drum()`, or a `time_drum()` with a tag preset, whose accumulator is not a TD address. It refuses the drum even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
   Map the accumulator to a TD address.
-- An export now refuses a `time_drum()` that has a tag preset and an accumulator that is not a TD address, even when you allow `bank-not-allowed` (0.22.0 wrote the cell).
-  Map the accumulator to a TD address.
-- Validation in warn mode now reports every finding on these drums as a warning (0.22.0 reported hints).
-  If a test looks for one in `report.hints`, look in `report.warnings`.
 - An export now refuses a `debounce()`, `flasher()` or `timed()` whose unit CLICK's Out dialog lacks, such as hours, even when you allow `coil-time-unit` (0.22.0 wrote the cell).
   Use the unit that the finding's hint names, and scale the preset.
-- Validation in warn mode now reports `coil-time-unit`, and every other finding on the same coil, as a warning (0.22.0 reported hints).
-  If a test looks for it in `report.hints`, look in `report.warnings`.
+- An export now refuses a `raw()` box whose text it can't read, such as `raw("Email", "0x1")` (0.22.0 wrote the text).
+  Import the box from CLICK again, or export with `validate=False`.
+- Validation in warn mode now reports these findings as warnings (0.22.0 reported hints):
+  - `CLK_BANK_UNRESOLVED`
+  - a `math()` formula that CLICK's Math dialog refuses
+  - a `send()` operand that CLICK's Send dialog refuses
+  - every finding on the drums above
+  - `coil-time-unit`, and every other finding on the same coil
+
+  If a test looks for one in `report.hints`, look in `report.warnings`.
 - The export now counts each box at the height CLICK draws it, such as 2 rows for Copy or Search and 3 for Send, Receive or a debounce coil. It refuses a rung over 32 rows (0.22.0 counted CSV rows).
   Split the rung into smaller rungs.
 - A long rung comment no longer stops a program from building (0.22.0 raised `ValueError` past 1400 characters). The CLICK export refuses a comment over the 1400 bytes that CLICK stores.
@@ -68,8 +68,7 @@
 - `rewind()` and `history.at_or_before_timestamp()` now find the right scan for a PLC whose `initial_state` clock did not start at 0.
 - The export now writes an immediate contact as `X001.immediate`, as a CLICK does (0.22.0 wrote `immediate(X001)`). The import reads both.
 - A `copy()` to or from `xd0u` or `yd0u` now exports with an empty TagMap (0.22.0 refused it).
-- The export now writes a real constant in a Copy or a Fill as a CLICK saves it, such as `3E+38` or `1.234568E+07` (0.22.0 wrote `3.0E+38` and `12345680.0`).
-- The export now writes a real constant in a Math formula as a CLICK saves it, such as `3E+38` (0.22.0 wrote `3.0E+38`).
+- The export now writes a real constant in a Copy, a Fill or a Math formula as a CLICK saves it, such as `3E+38` or `1.234568E+07` (0.22.0 wrote `3.0E+38` and `12345680.0`).
 - The export now writes a Math constant such as `1/3` as `3.333333E-01`, so CLICK keeps all 7 digits (0.22.0 refused it).
 - The export now writes a Send or Receive remote start such as `X1` as `X001` (0.22.0 wrote `X1`). A CLICK runs both the same.
 - The export now writes a Modbus TCP IP without leading zeros, such as `10.0.0.5`, as CLICK's IP box saves it (0.22.0 wrote `010.000.000.005`).
