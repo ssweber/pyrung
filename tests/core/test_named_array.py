@@ -1,9 +1,7 @@
-"""Tests for @named_array.
+"""Tests for NamedArray subclasses.
 
-Note: ``cast(Any, ...)`` is used throughout because ty does not yet infer
-the return type of class decorators.  @named_array replaces the class with a
-``_NamedArrayRuntime`` instance, but ty still sees the original class.
-Tracking issue: https://github.com/astral-sh/ty/issues/143
+The tests read the tags through ``cast(Any, ...)``. ty reads ``Slot.Cmd`` from the class
+body, where ``Cmd = 0`` is an int. On the instance that attribute is a tag or a Block.
 """
 
 from __future__ import annotations
@@ -207,7 +205,7 @@ def test_named_array_allows_underscored_field_names():
     assert alarms[1].val.name == "Alarm_val"
 
 
-def test_named_array_clone_produces_independent_copy_with_new_name():
+def test_named_array_each_call_makes_its_own_tags():
     class TaskType(NamedArray, base_type=Int, stride=3):
         call = auto()
         init = 0
@@ -215,8 +213,8 @@ def test_named_array_clone_produces_independent_copy_with_new_name():
 
     Task = TaskType(count=2)
 
-    Pump = cast(Any, Task).clone("Pump")
-    Valve = cast(Any, Task).clone("Valve")
+    Pump = cast(Any, TaskType("Pump", count=2))
+    Valve = cast(Any, TaskType("Valve", count=2))
 
     assert Pump.name == "Pump"
     assert Valve.name == "Valve"
@@ -235,14 +233,14 @@ def test_named_array_clone_produces_independent_copy_with_new_name():
     assert task[1].call.name == "Task1_call"
 
 
-def test_named_array_clone_allows_count_and_stride_override():
+def test_named_array_call_overrides_the_stride_of_the_class():
     class TaskType(NamedArray, base_type=Int, stride=3):
         call = auto()
         init = 0
 
     Task = TaskType(count=2)
 
-    Pump = cast(Any, Task).clone("Pump", count=3, stride=2)
+    Pump = cast(Any, TaskType("Pump", count=3, stride=2))
 
     assert Pump.count == 3
     assert Pump.stride == 2
@@ -267,8 +265,8 @@ def test_named_array_skips_classvar_fields():
 
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("val",)
-    with pytest.raises(AttributeError):
-        _ = alarms._meta
+    # A ClassVar is not a field. It stays an attribute of the class.
+    assert alarms._meta == 123
 
 
 def test_named_array_count_one_returns_livetag_from_getattr():
@@ -410,14 +408,3 @@ def test_named_array_always_number_default_is_false():
     task = cast(Any, Task)
     assert task.always_number is False
     assert task.call.name == "Task_call"
-
-
-def test_named_array_always_number_clone_preserves_flag():
-    class TaskType(NamedArray, base_type=Int):
-        call = auto()
-
-    Task = TaskType(always_number=True)
-
-    Job = cast(Any, Task).clone("Job")
-    assert Job.call.name == "Job1_call"
-    assert Job.always_number is True

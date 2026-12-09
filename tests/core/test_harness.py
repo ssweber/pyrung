@@ -1729,8 +1729,6 @@ class TestTriggerValidation:
                 State: Int = Field(choices=STATE_CHOICES)
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:MISSING")
 
-            Bad = BadType()
-
     def test_non_numeric_without_choices_raises(self):
         with pytest.raises(ValueError, match="has no choices map"):
 
@@ -1738,16 +1736,12 @@ class TestTriggerValidation:
                 State: Int
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
 
-            Bad = BadType()
-
     def test_trigger_on_bool_enable_raises(self):
         with pytest.raises(ValueError, match="not valid for BOOL"):
 
             class BadType(UDT):
                 En: Bool
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="En:1")
-
-            Bad = BadType()
 
     def test_int_literal_without_choices_is_valid(self):
         class ValidType(UDT):
@@ -1827,8 +1821,6 @@ class TestNormallyClosedLink:
             class BadType(UDT):
                 State: Int
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="~State")
-
-            Bad = BadType()
 
     def test_on_a_non_bool_flat_tag_raises(self):
         State = Int("NcState")

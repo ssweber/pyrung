@@ -1,9 +1,7 @@
-"""Tests for @udt and shared structured utilities.
+"""Tests for UDT subclasses and the structure helpers that they share.
 
-Note: ``cast(Any, ...)`` is used throughout because ty does not yet infer
-the return type of class decorators.  @udt replaces the class with a
-``_StructRuntime`` instance, but ty still sees the original class.
-Tracking issue: https://github.com/astral-sh/ty/issues/143
+The tests read the tags through ``cast(Any, ...)``. ty takes a field's annotation, such
+as ``Int``, as the type of ``Alarm.id``. With count > 1 that attribute is a Block.
 """
 
 from __future__ import annotations
@@ -196,7 +194,7 @@ def test_udt_allows_underscored_fields():
     assert alarms[1].val.name == "Alarm_val"
 
 
-def test_udt_clone_produces_independent_copy_with_new_name():
+def test_udt_each_call_makes_its_own_tags():
     class TaskType(UDT):
         call: Bool
         init: Bool
@@ -204,8 +202,8 @@ def test_udt_clone_produces_independent_copy_with_new_name():
 
     Task = TaskType(count=3)
 
-    Pump = cast(Any, Task).clone("Pump")
-    Valve = cast(Any, Task).clone("Valve")
+    Pump = TaskType(count=3)
+    Valve = TaskType(count=3)
 
     assert Pump.name == "Pump"
     assert Valve.name == "Valve"
@@ -231,8 +229,8 @@ def test_udt_skips_classvar_fields():
 
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("val",)
-    with pytest.raises(AttributeError):
-        _ = alarms._meta
+    # A ClassVar is not a field. It stays an attribute of the class.
+    assert alarms._meta == 123
 
 
 def test_udt_count_one_returns_livetag_from_getattr():
@@ -273,24 +271,13 @@ def test_udt_count_one_getitem_supports_only_index_one():
         _ = alarm[2]
 
 
-def test_udt_count_one_clone_preserves_count():
+def test_udt_calls_of_one_class_take_their_own_count():
     class DeviceType(UDT):
         total: Int
 
     Device = DeviceType()
 
-    Pump = cast(Any, Device).clone("Pump")
-    assert Pump.total.name == "Pump_total"
-    assert Pump[1].total is Pump.total
-
-
-def test_udt_clone_allows_count_override():
-    class DeviceType(UDT):
-        total: Int
-
-    Device = DeviceType()
-
-    Pump = cast(Any, Device).clone("Pump", count=3)
+    Pump = DeviceType(count=3)
     assert Pump.count == 3
     assert Pump[1].total.name == "Pump1_total"
     assert Pump[3].total.name == "Pump3_total"
@@ -337,17 +324,6 @@ def test_udt_always_number_has_no_effect_when_count_greater_than_one():
     alarms = cast(Any, Alarm)
     assert alarms[1].id.name == "Alarm1_id"
     assert alarms[3].id.name == "Alarm3_id"
-
-
-def test_udt_always_number_clone_preserves_flag():
-    class DeviceType(UDT):
-        total: Int
-
-    Device = DeviceType(always_number=True)
-
-    Pump = cast(Any, Device).clone("Pump")
-    assert Pump.total.name == "Pump1_total"
-    assert Pump.always_number is True
 
 
 def test_udt_always_number_default_is_false():

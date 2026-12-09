@@ -152,8 +152,6 @@ def test_udt_rejects_invalid_annotation():
         class BadType(UDT):
             value: list[int]
 
-        Bad = BadType(count=1)
-
 
 @pytest.mark.parametrize(
     ("op", "expected_operand"),
@@ -182,5 +180,3 @@ def test_named_array_rejects_invalid_base_type():
 
         class BadType(NamedArray, base_type=list[int]):
             value = 0
-
-        Bad = BadType(count=1)

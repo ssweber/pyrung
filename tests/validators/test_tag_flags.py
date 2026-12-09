@@ -147,15 +147,13 @@ class TestStructureFlags:
         assert status.fields["Value"].external is False
         assert status.fields["Mode"].external is True
 
-    def test_clone_preserves_flags(self):
+    def test_call_sets_the_structure_flags(self):
         class CmdType(UDT):
             Speed: Int
 
         Cmd = CmdType(external=True, public=True)
-
-        Cmd2 = CmdType(external=True, public=True)
-        assert Cmd2.external is True
-        assert Cmd2.public is True
+        assert Cmd.external is True
+        assert Cmd.public is True
 
 
 # ===========================================================================

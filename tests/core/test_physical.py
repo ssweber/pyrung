@@ -246,16 +246,12 @@ class TestTagFields:
                 Enable: Bool
                 Running_Fb: Bool = Field(physical=motor_fb, link="Missing")
 
-            BadLink = BadLinkType()
-
     def test_linked_bool_requires_physical_timing_or_profile(self):
         with pytest.raises(ValueError, match="linked BOOL feedback"):
 
             class BadFeedbackType(UDT):
                 Enable: Bool
                 Running_Fb: Bool = Field(link="Enable")
-
-            BadFeedback = BadFeedbackType()
 
     def test_profile_without_link_rejects_tag(self):
         with pytest.raises(ValueError, match="ramp requires link"):
@@ -266,8 +262,6 @@ class TestTagFields:
 
             class BadProfileType(UDT):
                 Temp: Real = Field(physical=temp_sensor)
-
-            BadProfile = BadProfileType()
 
     def test_bool_with_ramp_allowed_tag(self):
         tag = Bool("Fb", physical=temp_sensor, link="En")

@@ -66,10 +66,6 @@ class ConveyorIOType(UDT):
     )
 
 
-ConveyorIO = ConveyorIOType()
-
-
-ConveyorIO = cast(Any, ConveyorIO)
 conv = ConveyorIOType("Conv")
 
 
@@ -78,10 +74,6 @@ class SizeAnalogType(UDT):
     Threshold: Int = Field(default=100, public=True, min=0, max=4095, uom="counts")
 
 
-SizeAnalog = SizeAnalogType()
-
-
-SizeAnalog = cast(Any, SizeAnalog)
 Size = SizeAnalogType()
 
 

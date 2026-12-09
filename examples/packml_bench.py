@@ -201,10 +201,7 @@ class TaskTemplateType(NamedArray, base_type=Int, stride=20):
     _valstepisodd = 0
 
 
-TaskTemplate = TaskTemplateType(always_number=True)
-
-
-Task1 = TaskTemplateType("Task", always_number=True)
+Task1 =TaskTemplateType("Task", always_number=True)
 
 
 @subroutine("sm_map_val2_state")
