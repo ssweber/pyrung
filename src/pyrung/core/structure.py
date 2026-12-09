@@ -707,8 +707,9 @@ def named_array(
     return _decorator
 
 
-# One field as its class declares it: name, type, and the raw class attribute (a value,
-# a Field(), auto() or UNSET). The flags of the call fill in what a Field() leaves unset.
+# One field as its class declares it, as its name, its type and its raw class attribute.
+# The raw class attribute is a value, a Field(), auto() or UNSET. The flags of the call
+# fill in what a Field() leaves unset.
 _Declaration = tuple[str, TagType, object]
 
 
@@ -1109,8 +1110,8 @@ class _StructClass(_StructRuntime):
     """Base of `UDT`, `NamedArray`, `Timer` and `Counter`.
 
     Each subclass reads its fields from its class body once. Each call of the subclass
-    makes a new set of tags. The name comes from the first argument, or else from the
-    assignment that the call stands in.
+    makes a new set of tags. The name comes from the first argument. Without one, it
+    comes from the variable that the call is assigned to.
     """
 
     # The fields that a subclass declares, or None on a base class.
@@ -1128,6 +1129,12 @@ class _StructClass(_StructRuntime):
                     f"You cannot subclass {base.__name__}. It already declares its fields. "
                     f"Subclass {root.__name__} and declare every field in one class."
                 )
+        if kwargs and not issubclass(cls, NamedArray):
+            keywords = ", ".join(f"{key}=" for key in kwargs)
+            raise TypeError(
+                f"Only NamedArray takes {keywords}. Remove it from class {cls.__name__}, "
+                "or subclass NamedArray."
+            )
         declared = cls._declare(**kwargs)
         cls._pyrung_declared = declared
         # A field's default is a class attribute. Remove it so that an instance's
@@ -1153,7 +1160,7 @@ class _StructClass(_StructRuntime):
     ) -> tuple[_FieldSpec, ...]:
         """Build the fields, with each flag that a field's ``Field()`` leaves unset."""
         assert cls._pyrung_declared is not None
-        return _build_field_specs(
+        specs = _build_field_specs(
             cls._pyrung_declared,
             source=cls._pyrung_source,
             readonly=readonly,
@@ -1161,8 +1168,24 @@ class _StructClass(_StructRuntime):
             final=final,
             public=public,
         )
+        # A tag that is final and readonly raises only when something first reads it.
+        # This check raises at the call instead.
+        final_names = [spec.name for spec in specs if spec.final and spec.readonly]
+        if readonly and final_names:
+            names = ", ".join(final_names[:-1]) + " and " if len(final_names) > 1 else ""
+            verb = "are" if len(final_names) > 1 else "is"
+            raise ValueError(
+                f"{cls.__name__}'s {names}{final_names[-1]} {verb} final, and a final tag "
+                "cannot be readonly. Drop readonly=."
+            )
+        return specs
 
     def __class_getitem__(cls, item: object) -> Any:
+        if cls._pyrung_declared is None:
+            raise TypeError(
+                f"{cls.__name__}[{item!r}] indexes a base class. Subclass {cls.__name__}, "
+                "then call the subclass to make the tags."
+            )
         raise TypeError(
             f"{cls.__name__}[{item!r}] indexes the class. A class holds no tags. "
             f'Make the tags first with T = {cls.__name__}("T"), then write T[{item!r}].'
@@ -1353,8 +1376,8 @@ class _DoneAccStruct(_StructClass, _DoneAccRuntime, _base=True, metaclass=_OldIn
         self._set_slot_overrides(nicknames, comments)
 
 
-# Retentive follows CLICK's banks: T and TD keep nothing across STOP -> RUN, and CT and
-# CTD keep their values. ``T = Timer("T", count=500)`` makes a pool the size of CLICK's.
+# Retentive follows CLICK's banks. T and TD lose their values at STOP -> RUN, and CT and
+# CTD keep theirs. ``T = Timer("T", count=500)`` makes a pool the size of CLICK's.
 
 
 class Timer(_DoneAccStruct):

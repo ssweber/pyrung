@@ -398,7 +398,8 @@ def _iter_tags_and_edge_names(
     (``block[n]``). The rest are slots that scans and analyses asked for. A runner built
     later must not know more than a runner built first.
     *every_tag*, when given, also collects each Tag object that the walk meets. It can
-    hold two tags of one name.
+    hold two tags of one name. It leaves out the tags that a ``map_to`` put in a block,
+    because a rung that names the block does not use them.
     """
     from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
     from pyrung.core.memory_block import (
@@ -446,7 +447,12 @@ def _iter_tags_and_edge_names(
             if on_the_rungs and isinstance(current, Block):
                 if current_id not in held_back:
                     held_back[current_id] = current
-                    queue.extend(current._mapped_tags.values())
+                    if every_tag is None:
+                        queue.extend(current._mapped_tags.values())
+                    else:
+                        found_by_name.update(
+                            (tag.name, tag) for tag in current._mapped_tags.values()
+                        )
                 continue
             if current_id in visited:
                 continue

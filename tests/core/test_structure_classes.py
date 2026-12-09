@@ -281,6 +281,14 @@ def test_timer_call_applies_its_flags_to_each_field() -> None:
     assert Batch.CU.final is True
 
 
+@pytest.mark.parametrize(
+    ("cls", "names"), [(Timer, "EN and TT are final"), (Counter, "CU and CD are final")]
+)
+def test_readonly_timer_or_counter_raises_at_the_call(cls: Any, names: str) -> None:
+    with pytest.raises(ValueError, match=f"{cls.__name__}'s {names}.*Drop readonly="):
+        cls("Fill", readonly=True)
+
+
 def test_old_timer_and_counter_forms_still_work() -> None:
     assert isinstance(Timer[1], InstanceView)
     assert Timer[1].Done.name == "Timer_Done"
@@ -359,9 +367,15 @@ def test_name_must_be_a_string() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("cls", [PumpType, SlotType, UDT, NamedArray])
+@pytest.mark.parametrize("cls", [PumpType, SlotType])
 def test_indexing_the_class_says_to_make_the_tags_first(cls: Any) -> None:
     with pytest.raises(TypeError, match=rf'T = {cls.__name__}\("T"\)'):
+        cls[1]
+
+
+@pytest.mark.parametrize("cls", [UDT, NamedArray])
+def test_indexing_a_base_class_says_to_subclass_it(cls: Any) -> None:
+    with pytest.raises(TypeError, match=f"Subclass {cls.__name__}, then call the subclass"):
         cls[1]
 
 
@@ -426,10 +440,10 @@ def test_a_bad_declaration_raises_at_the_class() -> None:
             count: Int
 
 
-def test_udt_class_refuses_a_class_keyword() -> None:
-    with pytest.raises(TypeError):
+def test_udt_class_refuses_the_named_array_keywords() -> None:
+    with pytest.raises(TypeError, match="Only NamedArray takes base_type=, stride="):
 
-        class PumpType(UDT, base_type=Int):
+        class PumpType(UDT, base_type=Int, stride=2):
             Running: Bool
 
 
@@ -512,6 +526,20 @@ def test_program_accepts_one_structure_used_many_times() -> None:
             out(Pump[2].Cmd)
         with rung(Fill.TT):
             out(Lamp)
+
+
+def test_program_ignores_structures_mapped_onto_a_block_that_it_only_ranges_over() -> None:
+    ds = Block("DS", TagType.INT, 1, 20)
+    first = SlotType("Slot")
+    second = SlotType("Slot")
+    first.map_to(ds.select(1, 3))
+    second.map_to(ds.select(4, 6))
+    assert ds._mapped_tags
+    Clear = Bool("Clear")
+
+    with Program():
+        with rung(Clear):
+            fill(0, ds.select(10, 12))
 
 
 def test_program_rejects_the_old_timer_beside_a_new_timer_of_the_same_name() -> None:
