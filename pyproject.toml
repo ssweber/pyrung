@@ -44,7 +44,7 @@ dependencies = [
     "pymodbus>=3.12,<4",
     "executing>=2.2.0",
     "tomlkit>=0.13.3",
-    "laddercodec>=0.10.0",
+    "laddercodec>=0.11.0",
 ]
 
 

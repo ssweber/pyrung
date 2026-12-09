@@ -79,9 +79,6 @@ CLICK_HELPER_SYMBOLS: tuple[str, ...] = (
     "pyrung.click.ClickValidationReport",
     "pyrung.click.ClickFinding",
     "pyrung.click.ValidationMode",
-    "pyrung.click.CLICK_STEP_LIMIT",
-    "pyrung.click.StepEstimate",
-    "pyrung.click.estimate_steps",
 )
 
 

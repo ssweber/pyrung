@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
-from laddercodec import Code
+from laddercodec import STEP_LIMIT, Code, steps
 
 from pyrung.core.validation.walker import ProgramLocation, walk_program
 
@@ -129,7 +129,7 @@ def _iter_instruction_sites(program: Program) -> list[tuple[Any, ProgramLocation
     return sites
 
 
-#: Above this share of CLICK's limit, an estimate within its error may not fit.
+#: Above this share of CLICK's limit, a count within its error may not fit.
 _STEP_LIMIT_NEAR = 0.95
 
 
@@ -365,16 +365,24 @@ def _owners(location: ProgramLocation, verdicts: _Verdicts) -> list[tuple[Family
     return found
 
 
-def _evaluate_step_limit(bundle: Any, mode: ValidationMode) -> list[ClickFinding]:
-    """Return a CLK_STEP_LIMIT finding if the estimated steps exceed or near CLICK's 8000."""
-    from pyrung.click.ladder.steps import CLICK_STEP_LIMIT, estimate_steps
+def _evaluate_step_limit(
+    programs: list[tuple[str, list[Any]]], mode: ValidationMode
+) -> list[ClickFinding]:
+    """Return a CLK_STEP_LIMIT finding if the program's steps exceed or near CLICK's 8000.
 
-    estimate = estimate_steps(bundle)
-    if estimate.total <= CLICK_STEP_LIMIT * _STEP_LIMIT_NEAR:
+    laddercodec's ``steps()`` counts the CLICK rungs in *programs*, main first, as
+    ``lay_out_program()`` returns them.
+    """
+    from pyrung.click.ladder._exporter import click_project
+
+    count = steps(click_project(programs))
+    if count.total <= STEP_LIMIT * _STEP_LIMIT_NEAR:
         return []
-    over = estimate.total > CLICK_STEP_LIMIT
-    largest = sorted(estimate.subroutines.items(), key=lambda kv: -kv[1])[:3]
-    parts = [f"main {estimate.main}", *(f"{name} {steps}" for name, steps in largest)]
+    over = count.total > STEP_LIMIT
+    main_name = programs[0][0]
+    subroutines = [(name, n) for name, n in count.programs.items() if name != main_name]
+    largest = sorted(subroutines, key=lambda kv: -kv[1])[:3]
+    parts = [f"main {count.programs[main_name]}", *(f"{name} {n}" for name, n in largest)]
     verb = "exceeds" if over else "is near"
     severity: FindingSeverity = "error" if mode == "strict" else ("warning" if over else "hint")
     return [
@@ -382,13 +390,13 @@ def _evaluate_step_limit(bundle: Any, mode: ValidationMode) -> list[ClickFinding
             code=CLK_STEP_LIMIT,
             severity=severity,
             message=(
-                f"The program needs about {estimate.total} steps, and that {verb} CLICK's "
-                f"limit of {CLICK_STEP_LIMIT}. Steps by part: {', '.join(parts)}."
+                f"The program needs about {count.total} steps, and that {verb} CLICK's "
+                f"limit of {STEP_LIMIT}. Steps by part: {', '.join(parts)}."
             ),
             location="program",
             suggestion=(
-                "Split the program into separate CLICK projects, or remove rungs. pyrung's "
-                "estimate is within about 1% of CLICK's count."
+                "Split the program into separate CLICK projects, or remove rungs. laddercodec "
+                "counts the steps, and CLICK's Program Size can differ slightly."
             ),
         )
     ]
@@ -482,11 +490,10 @@ def validate_click_program(
     context = Context(program, facts, instruction_sites, tag_map, mode, resolver)
     for check in _phase("program"):
         findings.extend(check.run(context))
-    laid_out = _laid_out(program, tag_map)
-    if laid_out is not None:
-        bundle, programs = laid_out
+    programs = _laid_out(program, tag_map)
+    if programs is not None:
         findings.extend(_evaluate_nop_no_coil(programs, mode))
-        findings.extend(_evaluate_step_limit(bundle, mode))
+        findings.extend(_evaluate_step_limit(programs, mode))
 
     findings.extend(_evaluate_text_pairs(leaves, mode))
     findings.extend(_evaluate_text_with_nul(instruction_sites, leaves))

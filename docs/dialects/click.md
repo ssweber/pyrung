@@ -483,7 +483,17 @@ In the default mode (`mode="warn"`), most findings are hints. A finding that the
 
 ### Program steps
 
-A CLICK project holds at most 8,000 program steps. `estimate_steps(pyrung_to_ladder(logic, mapping))` estimates a program's count, and validation reports `CLK_STEP_LIMIT` as a program nears or passes the limit. Export still writes such a program, with the finding as a `UserWarning`.
+A CLICK project holds at most 8,000 program steps. Validation reports `CLK_STEP_LIMIT` when a program passes 95% of the limit (a hint) or the limit itself (a warning). The export still writes such a program, with the finding as a `UserWarning`. laddercodec counts the steps. CLICK's Program Size can differ by a few steps.
+
+To read the count of an exported program, give the folder to laddercodec:
+
+```python
+import laddercodec
+
+pyrung_to_ladder(logic, mapping).write("out")
+count = laddercodec.steps(laddercodec.read_bundle("out"))
+print(count.total, count.programs)
+```
 
 ### Pointers into a block mapped at an offset
 

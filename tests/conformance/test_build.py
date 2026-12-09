@@ -9,7 +9,7 @@ from dataclasses import replace
 import pytest
 
 from pyrung.click import ClickBlocks
-from pyrung.click.ladder import estimate_steps, pyrung_to_ladder
+from pyrung.click.ladder._exporter import program_steps
 from pyrung.conformance import (
     Case,
     CaseResult,
@@ -178,8 +178,7 @@ def test_the_export_of_a_fixed_scan_part_names_the_setting(
 def test_each_part_apart_fits_a_click_project(part: str) -> None:
     build = suite.build(part)
     assert set(build.names) == set(suite.APART_PARTS[part].groups)
-    estimate = estimate_steps(pyrung_to_ladder(build.program, build.tag_map, validate=False))
-    assert estimate.total <= suite.PART_STEP_BUDGET
+    assert program_steps(build.tag_map, build.program).total <= suite.PART_STEP_BUDGET
 
 
 @pytest.mark.parametrize(
@@ -204,9 +203,9 @@ def test_each_follow_part_pastes_under_the_rung_limit(part: str, tmp_path) -> No
 @pytest.mark.parametrize("part", sorted(suite.PARTS))
 def test_each_part_fits_a_click_project(part: str) -> None:
     build = suite.build(part)
-    estimate = estimate_steps(pyrung_to_ladder(build.program, build.tag_map, validate=False))
-    assert estimate.total <= suite.PART_STEP_BUDGET, (
-        f"part {part} estimates {estimate.total} steps, over {suite.PART_STEP_BUDGET}: "
+    count = program_steps(build.tag_map, build.program)
+    assert count.total <= suite.PART_STEP_BUDGET, (
+        f"part {part} needs about {count.total} steps, over {suite.PART_STEP_BUDGET}: "
         "move a group to another part"
     )
 

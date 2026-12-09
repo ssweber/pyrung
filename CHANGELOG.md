@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.24.0 (2026-12-09)
+
+Upgrade if your program uses `Timer[1]`, `Counter[1]`, `clone()`, `@udt` or `@named_array`, or if you validate programs for CLICK. A structure is now a class that you call, and `udt`, `named_array` and `clone()` are gone. `TagMap.validate()` now fails on every program the export would refuse, in both modes. The step count comes from laddercodec. Read Behaviour changes first, because most programs that use structures need a small edit. pyrung now needs laddercodec 0.11.0 or later.
 
 ### What's new
 
@@ -19,7 +21,7 @@
 
 ### Behaviour changes
 
-- `TagMap.validate()` now fails on a program that the export would refuse, in both modes. Each such finding is in `report.errors` (in warn mode 0.23.0 reported it as a hint or a warning). These include:
+- `TagMap.validate()` now fails on a program that the export would refuse, in both modes. Each such finding is in `report.errors` (0.23.0 put it in `report.hints` or `report.warnings` in warn mode). These include:
   - a pointer into a block mapped at an offset, and a pointer range such as `c.select(ds[1], ds[2])`
   - a range that is not consecutive addresses in one bank
   - a constant that a hex register or the end of TXT cannot hold
@@ -37,17 +39,23 @@
 - `allow=` now raises `ValueError` when it names `CLK_COPY_RANGE_NOT_CONSECUTIVE`, `CLK_BANK_UNRESOLVED`, `CLK_MATH_FLOOR_DIV` or any other code the export never writes (0.23.0 accepted the code, and the export then failed). The message names the code.
   Fix the finding, and remove the code from `allow=`.
 - `@udt` and `@named_array` are gone.
-  Subclass `UDT` or `NamedArray` and call the subclass. The name comes from the variable you assign the call to, so `@udt class Pump` becomes `class PumpType(UDT)` and `Pump = PumpType()`. A named array's type and stride go on the class line, as in `class SlotType(NamedArray, base_type=Int, stride=2)`.
+  Subclass `UDT` or `NamedArray` and call the subclass. The name comes from the variable you assign the call to, so `@udt class Pump` becomes `class PumpType(UDT)` and `Pump = PumpType()`. `count=` goes on the call. A named array's type and stride go on the class line, as in `class SlotType(NamedArray, base_type=Int, stride=2)`. If you do not assign the call to a variable, pass the name, as in `PumpType("Pump")`.
 - `Timer.clone()` and `Counter.clone()` are gone.
   Call the class with the same arguments: `Timer.clone("T", count=500)` becomes `Timer("T", count=500)`.
 - `Timer[1]` and `Counter[1]` now raise `TypeError` (0.23.0 returned the tags of one shared timer named `Timer`).
   Make the timer first with `T = Timer("T")`, then write `T[1]`.
 - `Program()` now raises when two different structures in it have the same name (0.23.0 built it, and both structures wrote the same tags).
   Give each structure its own name.
-- A flag passed to the call (`readonly`, `external`, `final`, `public`) now reaches each field that its `Field()` leaves unset (0.23.0's `clone()` marked no field). `Counter("Batch", public=True)` marks every field of `Batch` public, and the nickname CSV adds `[public]` to their rows. `Timer(readonly=True)` and `Counter(readonly=True)` now raise.
-  If you passed a flag to mark only some fields, put it in those fields' `Field()` instead.
-- Code that `ladder_to_pyrung()` generates now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`, because each structure reads its name from its own line of source.
+- A flag passed to the call (`readonly`, `external`, `final`, `public`) now reaches each field that its `Field()` leaves unset (0.23.0's `clone()` marked no field). `Counter("Batch", public=True)` marks every field of `Batch` public, and the nickname CSV adds `[public]` to their rows.
+  To mark only some fields, put the flag in those fields' `Field()`.
+- `Timer(readonly=True)` and `Counter(readonly=True)` now raise (0.23.0's `clone()` accepted the flag and marked no field).
+  Drop `readonly=`.
+- Code that `ladder_to_pyrung()` generates uses the class forms, and it now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`.
   Write the code to a `.py` file and run or import that file.
+- `estimate_steps()`, `StepEstimate` and `CLICK_STEP_LIMIT` are gone from `pyrung.click` and `pyrung.click.ladder`.
+  To count the steps of an exported program, write it with `bundle.write(folder)` and call `laddercodec.steps(laddercodec.read_bundle(folder))`. The limit is `laddercodec.STEP_LIMIT`.
+- The step count in `CLK_STEP_LIMIT` now comes from laddercodec, which counts a Math by the length of its addresses as CLICK does. A program near the limit can gain or lose the finding.
+  If a test matches the count in the finding's text, update the number.
 
 ### Fixes
 
@@ -55,7 +63,7 @@
 
 ### Performance
 
-- `TagMap.validate()`, `pyrung_to_ladder()` and `PLC()` take less time on a large program. On the largest program we time, `TagMap.validate()` takes about half the time that 0.23.0 took.
+- `TagMap.validate()`, `pyrung_to_ladder()` and `PLC()` take less time on a large program. On a program of about 3,800 rungs, `TagMap.validate()` takes about half the time that 0.23.0 took.
 
 ## v0.23.0 (2026-12-08)
 

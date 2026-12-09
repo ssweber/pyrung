@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from laddercodec import CSV_HEADER, Code, End, Finding, Project, Return, check
+from laddercodec import CSV_HEADER, Code, End, Finding, Project, Return, StepCount, check, steps
 from laddercodec import Program as LcProgram
 from laddercodec import Rung as LcRung
 
@@ -99,20 +99,34 @@ def build_ladder_bundle(
     )
 
 
-def lay_out_program(
-    tag_map: TagMap, program: Program
-) -> tuple[LadderBundle, list[tuple[str, list[LcRung]]]]:
+def lay_out_program(tag_map: TagMap, program: Program) -> list[tuple[str, list[LcRung]]]:
     """Lay out *program* as ``build_ladder_bundle(..., validate=False)`` does, for validation.
 
-    Return the bundle and each program's name with its CLICK rungs, main first. The bundle's
-    rows come from ``layout._cell_rows()``, which keeps some rows with no contact and no box
-    that the export leaves out. Raise ``LadderExportError`` for each rung that the export refuses, apart
-    from a rung that only ``csv_rows()`` would refuse.
+    Return each program's name with its CLICK rungs, main first. Raise ``LadderExportError``
+    for each rung that the export refuses, apart from a rung that only ``csv_rows()`` would
+    refuse.
     """
     exporter = _LadderExporter(tag_map=tag_map, program=program)
     exporter._cells_only = True
-    bundle = exporter.export(validate=False)
-    return bundle, exporter._programs
+    exporter.export(validate=False)
+    return exporter._programs
+
+
+def click_project(programs: list[tuple[str, list[LcRung]]]) -> Project:
+    """Return *programs*, main first, as one laddercodec ``Project``."""
+    (main_name, main_rungs), *subroutines = programs
+    return Project(
+        main=LcProgram(main_name, 1, main_rungs),
+        subroutines=[
+            LcProgram(name, index, rungs)
+            for index, (name, rungs) in enumerate(subroutines, start=2)
+        ],
+    )
+
+
+def program_steps(tag_map: TagMap, program: Program) -> StepCount:
+    """Return laddercodec's count of the CLICK program steps that *program* exports to."""
+    return steps(click_project(lay_out_program(tag_map, program)))
 
 
 # ---- Orchestrator ----
@@ -204,17 +218,11 @@ class _LadderExporter(
                 subroutine_sources.append((subroutine_name, tuple(sources)))
                 programs.append((subroutine_name, self._take_lc_rungs()))
 
-            project = Project(
-                main=LcProgram(programs[0][0], 1, [rung for rung, _, _ in programs[0][1]]),
-                subroutines=[
-                    LcProgram(name, index, [rung for rung, _, _ in drawn])
-                    for index, (name, drawn) in enumerate(programs[1:], start=2)
-                ],
-            )
+            self._programs = [(name, [rung for rung, _, _ in drawn]) for name, drawn in programs]
+            project = click_project(self._programs)
             if validate:
                 self._check_subroutine_names()
                 self._check_project(project, programs, allow)
-            self._programs = [(name, [rung for rung, _, _ in drawn]) for name, drawn in programs]
             summary = self._build_summary()
             self._give_precheck_warnings(pending)
             written = (tuple(main_rows), tuple(subroutine_rows))
@@ -265,17 +273,20 @@ class _LadderExporter(
         """Refuse the export for each finding of laddercodec's ``check()`` not in *allow*.
 
         ``check()`` reads the whole program. It finds a comment that CLICK can't store and a
-        For loop that CLICK refuses, among others. A contact that feeds only a NOP is left
-        out. Validation warns about it as CLK_NOP_NO_COIL, and CLICK keeps the rung.
+        For loop that CLICK refuses, among others. Two findings are left out, because
+        validation warns about each and the export still writes:
+
+        - a contact that feeds only a NOP (CLK_NOP_NO_COIL), which CLICK keeps;
+        - a project over CLICK's step limit (CLK_STEP_LIMIT), which can be split into parts.
         """
         allowed = {str(code) for code in allow}
         allowed.update(str(lc) for code in allow for lc in _CHECK_CODES.get(code, ()))
         # _main_name() gives main a name that no subroutine has, so each name finds one place.
         place_of = {name: place for place, (name, _drawn) in enumerate(programs)}
         for finding in check(project):
-            place = place_of[finding.program or programs[0][0]]
-            if finding.code == Code.CONTACT_FEEDS_ONLY_NOP:
+            if finding.code in (Code.CONTACT_FEEDS_ONLY_NOP, Code.TOO_MANY_STEPS):
                 continue
+            place = place_of[finding.program or programs[0][0]]
             # laddercodec's encode() refuses a comment that is too long, so allow= can't
             # lift it.
             if finding.code != Code.COMMENT_TOO_LONG and str(finding.code) in allowed:

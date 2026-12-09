@@ -1,26 +1,18 @@
-"""estimate_steps: CLICK program-step costs measured on CLICK Programming Software.
+"""The CLICK program steps of pyrung's export, as laddercodec's ``steps()`` counts them.
 
-Each case is a probe rung of ``devtools/click_step_probe.py`` with the step count that
-CLICK reported for it (2026-10-29).
+Each probe rung has the step count that CLICK Programming Software reported for it
+(2026-10-29).
 """
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 
 import pytest
+from laddercodec import STEP_LIMIT, read_bundle, steps
 
-from pyrung.click import (
-    CLICK_STEP_LIMIT,
-    ClickBlocks,
-    LadderBundle,
-    TagMap,
-    estimate_steps,
-    nop,
-    pyrung_to_ladder,
-)
-from pyrung.click.ladder._exporter import lay_out_program
+from pyrung.click import ClickBlocks, TagMap, nop, pyrung_to_ladder
+from pyrung.click.ladder._exporter import lay_out_program, program_steps
 from pyrung.click.validation import CLK_STEP_LIMIT, validate_click_program
 from pyrung.core import (
     Counter,
@@ -56,7 +48,7 @@ MAIN_BASE = 3  # Main with only END.
 def _steps(body: Callable[[], None]) -> int:
     with Program(strict=False) as program:
         body()
-    return estimate_steps(pyrung_to_ladder(program, TagMap([]), validate=False)).total
+    return program_steps(TagMap([]), program).total
 
 
 def _contact_out():
@@ -128,8 +120,9 @@ def _fill():
 
 
 def _long_formula():
+    # A Math costs more for each digit of an address, so the probe's addresses stay.
     with rung(x[1]):
-        math((ds[1] * ds[2] + ds[3]) / ds[4], ds[5])
+        math((ds[33] * ds[34] + ds[35]) / ds[36], ds[37])
 
 
 def _rise_real_formula():
@@ -159,17 +152,13 @@ def _for_next():
         (_two_copies, 12),
         (_fill, 5),
         (_long_formula, 10),
+        (_rise_real_formula, 7),
         (_for_next, 10),
     ],
     ids=lambda v: getattr(v, "__name__", str(v)).lstrip("_"),
 )
 def test_rung_costs_match_click(body: Callable[[], None], measured: int):
     assert _steps(body) == MAIN_BASE + measured
-
-
-def test_real_constant_formula_rounds_up():
-    # CLICK reported 7; the operand-and-operator rule gives one more.
-    assert _steps(_rise_real_formula) == MAIN_BASE + 8
 
 
 def test_subroutine_costs_its_base_and_rungs():
@@ -186,25 +175,23 @@ def test_subroutine_costs_its_base_and_rungs():
 
     with Program(strict=False) as program:
         body()
-    estimate = estimate_steps(pyrung_to_ladder(program, TagMap([]), validate=False))
+    count = program_steps(TagMap([]), program)
     # Main: END 3 + call rung 2.  Sub: base 4 (with its closing RET) + 2 + 2.
-    assert estimate.main == 5
-    assert estimate.subroutines == {"Sub": 8}
-    assert estimate.unmeasured == ()
+    assert count.programs == {"Main Program": 5, "Sub": 8}
+    assert count.unmeasured == ()
 
 
 def test_a_conditional_end_costs_one_step():
-    # A CLICK read 46 steps for a project with two conditional ENDs. The estimate
-    # gives 46 when each END costs 1.
+    # A CLICK read 46 steps for a project with two conditional ENDs, which is 1 for each END.
     def body():
         with rung(x[1]):
             end_early()
 
     with Program(strict=False) as program:
         body()
-    estimate = estimate_steps(pyrung_to_ladder(program, TagMap([]), validate=False))
-    assert estimate.main == MAIN_BASE + 2
-    assert estimate.unmeasured == ()
+    count = program_steps(TagMap([]), program)
+    assert count.programs == {"Main Program": MAIN_BASE + 2}
+    assert count.unmeasured == ()
 
 
 def _rungs_of_copies(n: int) -> Program:
@@ -225,17 +212,18 @@ def test_step_limit_finding():
 
     over = validate_click_program(_rungs_of_copies(1700), TagMap([]))
     (finding,) = [f for f in over.warnings if f.code == CLK_STEP_LIMIT]
-    assert f"{CLICK_STEP_LIMIT}" in finding.message
+    assert f"{STEP_LIMIT}" in finding.message
     assert "8503" in finding.message
 
 
-def test_export_over_the_step_limit_warns_and_still_writes():
+def test_export_over_the_step_limit_warns_and_still_writes(tmp_path):
     with pytest.warns(
         UserWarning,
         match=r"\[CLK_STEP_LIMIT\] warning\n  The program needs about 8503 steps, and that exceeds",
     ):
         bundle = pyrung_to_ladder(_rungs_of_copies(1700), TagMap([]))
-    assert estimate_steps(bundle).total == 8503
+    bundle.write(tmp_path)
+    assert steps(read_bundle(tmp_path)).total == 8503
 
 
 def test_the_step_limit_warns_even_when_allowed():
@@ -283,40 +271,22 @@ def _boxes_with_pins() -> Program:
     return program
 
 
-def _without_box_free_rows(bundle: LadderBundle) -> list[list[tuple[str, ...]]]:
-    """Return each scope's rows without the rows that hold no contact and no box."""
-
-    def free(row: tuple[str, ...]) -> bool:
-        return row[0] == "" and row[-1] == "" and all(cell in ("", "|") for cell in row[1:-1])
-
-    scopes = [bundle.main_rows, *(rows for _name, rows in bundle.subroutine_rows)]
-    return [[tuple(row) for row in rows if not free(row)] for rows in scopes]
-
-
-@pytest.mark.parametrize("mapped", [True, False], ids=["mapped", "unmapped"])
-def test_validation_layout_gives_the_export_estimate(mapped: bool):
-    # Validation lays the program out without writing CSV rows. The export leaves out some rows
-    # with no contact and no box, which validation's rows keep. Without a tag map, the export
-    # draws stand-in cells for the timers and counters.
+def test_validation_counts_the_steps_of_the_written_export(tmp_path):
+    # Validation lays the program out without writing CSV rows. Its count must equal the
+    # count of the files that the export writes.
     program = _boxes_with_pins()
-    tag_map = TagMap([])
-    if mapped:
-        tag_map = TagMap(
-            {
-                Tmr.Done: b.t[1],
-                Tmr.Acc: b.td[1],
-                Ctr.Done: b.ct[1],
-                Ctr.Acc: b.ctd[1],
-                Down.Done: b.ct[2],
-                Down.Acc: b.ctd[2],
-            },
-            include_system=False,
-        )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        exported = pyrung_to_ladder(program, tag_map, validate=False)
-    laid_out, programs = lay_out_program(tag_map, program)
+    tag_map = TagMap(
+        {
+            Tmr.Done: b.t[1],
+            Tmr.Acc: b.td[1],
+            Ctr.Done: b.ct[1],
+            Ctr.Acc: b.ctd[1],
+            Down.Done: b.ct[2],
+            Down.Acc: b.ctd[2],
+        },
+        include_system=False,
+    )
+    pyrung_to_ladder(program, tag_map, validate=False).write(tmp_path)
 
-    assert _without_box_free_rows(laid_out) == _without_box_free_rows(exported)
-    assert estimate_steps(laid_out) == estimate_steps(exported)
-    assert [name for name, _rungs in programs] == ["Main Program", "Sub"]
+    assert program_steps(tag_map, program) == steps(read_bundle(tmp_path))
+    assert [name for name, _rungs in lay_out_program(tag_map, program)] == ["Main Program", "Sub"]
