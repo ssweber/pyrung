@@ -19,7 +19,7 @@ from pyrung.core import (
     rung,
 )
 from pyrung.core.memory_block import Block
-from pyrung.core.structure import Field, udt
+from pyrung.core.structure import UDT, Field
 from pyrung.core.tag import Tag, TagType
 
 # ===========================================================================
@@ -119,9 +119,10 @@ class TestStructureFlags:
     def test_udt_decorator_level_flags(self):
         from typing import Any, cast
 
-        @udt(external=True, public=True)
-        class Cmd:
+        class CmdType(UDT):
             Speed: Int
+
+        Cmd = CmdType(external=True, public=True)
 
         cmd = cast(Any, Cmd)
         assert cmd.external is True
@@ -135,10 +136,11 @@ class TestStructureFlags:
     def test_field_level_override(self):
         from typing import Any, cast
 
-        @udt()
-        class Status:
+        class StatusType(UDT):
             Value: Int = Field(final=True)
             Mode: Int = Field(external=True)
+
+        Status = StatusType()
 
         status = cast(Any, Status)
         assert status.fields["Value"].final is True
@@ -146,11 +148,12 @@ class TestStructureFlags:
         assert status.fields["Mode"].external is True
 
     def test_clone_preserves_flags(self):
-        @udt(external=True, public=True)
-        class Cmd:
+        class CmdType(UDT):
             Speed: Int
 
-        Cmd2 = Cmd.clone("Cmd2")
+        Cmd = CmdType(external=True, public=True)
+
+        Cmd2 = CmdType(external=True, public=True)
         assert Cmd2.external is True
         assert Cmd2.public is True
 

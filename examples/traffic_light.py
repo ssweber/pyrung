@@ -12,12 +12,12 @@ import os
 
 from pyrung import (
     PLC,
+    UDT,
     Bool,
     Char,
     Counter,
     Int,
     IntBlock,
-    rung,
     Timer,
     blockcopy,
     copy,
@@ -25,7 +25,7 @@ from pyrung import (
     on_delay,
     program,
     rise,
-    udt,
+    rung,
 )
 
 # ---------------------------------------------------------------------------
@@ -39,8 +39,7 @@ YellowTimer = Timer.clone("YellowTimer")
 RedTimer = Timer.clone("RedTimer")
 
 
-@udt()
-class Car:
+class CarType(UDT):
     # Car counter: rising-edge sensor
     Sensor: Bool
     CountReset: Bool
@@ -48,6 +47,9 @@ class Car:
     # Speed history log (5 slots, newest at DS1)
     SpeedIn: Int
     LogEnable: Bool
+
+
+Car = CarType()
 
 
 CarCounter = Counter.clone("CarCounter")

@@ -478,12 +478,13 @@ class TestTagDefaultSeeding:
 
     def test_named_array_symbol_default_normalizes_to_scalar(self):
         """default=NamedArray.FIELD should store the field's scalar default."""
-        from pyrung import Int, named_array
+        from pyrung import Int, NamedArray
 
-        @named_array(Int, stride=2, readonly=True)
-        class SortState:
+        class SortStateType(NamedArray, base_type=Int, stride=2):
             IDLE = 0
             RUNNING = 1
+
+        SortState = SortStateType(readonly=True)
 
         state = Int("State", choices=SortState, default=SortState.IDLE)
         assert state.default == 0

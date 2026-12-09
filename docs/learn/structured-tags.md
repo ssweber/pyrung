@@ -22,12 +22,12 @@ Up to now, each bin had its own separate tags: `BinASensor`, `BinAAcc`, `BinBSen
 pyrung builds a flat tag name from the structure. `Bin[1].Sensor` is how Python reaches the tag, and the tag's real name is `Bin1_Sensor`. On CLICK that name is a flat nickname. On Rockwell it's a real UDT member. Your Python stays the same either way.
 
 ```python
-from pyrung import udt, Bool, Counter, Program, rung, PLC, out, count_up
+from pyrung import UDT, Bool, Counter, Program, rung, PLC, out, count_up
 
-@udt(count=2)
-class Bin:
+class BinType(UDT):
     Sensor: Bool
     Full: Bool
+Bin = BinType(count=2)
 
 BinACounter = Counter.clone("BinACounter")
 BinBCounter = Counter.clone("BinBCounter")
@@ -75,12 +75,12 @@ When all fields share the same type (like a group of Int fields for one sensor),
 The state constants from [Lesson 7](state-machines.md), four `Int` tags initialized once and never written, are really a read-only named array:
 
 ```python
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+SortState = SortStateType(readonly=True)
 
 State = Int(choices=SortState)
 ```

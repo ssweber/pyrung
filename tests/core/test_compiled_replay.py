@@ -13,6 +13,7 @@ from pyrung.core import (
     Char,
     CompiledPLC,
     Int,
+    NamedArray,
     Program,
     SystemState,
     TagType,
@@ -23,7 +24,6 @@ from pyrung.core import (
     fill,
     latch,
     math,
-    named_array,
     on_delay,
     out,
     rise,
@@ -337,10 +337,11 @@ def test_applied_block_patch_materializes_on_every_compiled_pre_scan_path(
 def test_compiled_plc_preserves_named_array_range_identity_and_shape(
     blockless: bool,
 ) -> None:
-    @named_array(Int, count=2, stride=4)
-    class ReplayRow:
+    class ReplayRowType(NamedArray, base_type=Int, stride=4):
         first = 7
         second = 0
+
+    ReplayRow = ReplayRowType(count=2)
 
     enabled = Bool("ReplayRowCopyEnabled")
 
@@ -393,10 +394,11 @@ def test_compiled_plc_preserves_named_array_range_identity_and_shape(
 def test_compiled_plc_specialized_fill_is_visible_to_same_scan_copy(
     blockless: bool,
 ) -> None:
-    @named_array(Int, stride=3)
-    class FillRow:
+    class FillRowType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    FillRow = FillRowType()
 
     observed = Int("FillRowObserved")
 
@@ -423,10 +425,11 @@ def test_compiled_plc_specialized_fill_is_visible_to_same_scan_copy(
 def test_compiled_plc_sparse_reversed_specialized_search_keeps_address_parity(
     blockless: bool,
 ) -> None:
-    @named_array(Int, count=2, stride=3)
-    class SearchRow:
+    class SearchRowType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    SearchRow = SearchRowType(count=2)
 
     result = Int("SearchRowResult")
     found = Bool("SearchRowFound")
@@ -461,10 +464,11 @@ def test_compiled_plc_sparse_reversed_specialized_search_keeps_address_parity(
 
 
 def test_compile_kernel_caches_specialized_static_range_layout(monkeypatch) -> None:
-    @named_array(Int, count=50, stride=3)
-    class CachedRows:
+    class CachedRowsType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    CachedRows = CachedRowsType(count=50)
 
     selected = CachedRows.instance_select(1, 50)
     range_type = type(selected)
@@ -662,10 +666,11 @@ def test_kernel_subroutine_copy_converter_scalar_char_fanout_uses_live_tags() ->
 
 
 def test_blockless_specialized_char_range_supports_sequential_copy_converter() -> None:
-    @named_array(Char, stride=2)
-    class NamedChars:
+    class NamedCharsType(NamedArray, base_type=Char, stride=2):
         char1 = ""
         char2 = ""
+
+    NamedChars = NamedCharsType()
 
     source = Int("NamedCharsSource", default=12)
 

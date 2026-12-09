@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from pyrung.core import Bool, Char, Dint, Int, Real, TagType, Word, named_array, udt
+from pyrung.core import UDT, Bool, Char, Dint, Int, NamedArray, Real, TagType, Word
 from pyrung.core.tag import LiveTag
 
 
@@ -72,10 +72,11 @@ def test_tag_type_class_allows_mapping_choices():
 
 
 def test_tag_type_class_allows_struct_runtime_choices():
-    @udt(readonly=True)
-    class SortState:
+    class SortStateType(UDT):
         IDLE: Int = 0  # ty: ignore[invalid-assignment]
         DETECTING: Int = 1  # ty: ignore[invalid-assignment]
+
+    SortState = SortStateType(readonly=True)
 
     tag = Int("Mode", choices=cast(Any, SortState))
 
@@ -83,9 +84,10 @@ def test_tag_type_class_allows_struct_runtime_choices():
 
 
 def test_tag_type_class_rejects_multi_instance_struct_choices():
-    @udt(count=2)
-    class SortState:
+    class SortStateType(UDT):
         IDLE: Int = 0  # ty: ignore[invalid-assignment]
+
+    SortState = SortStateType(count=2)
 
     with pytest.raises(TypeError, match="its count is 1"):
         Int("Mode", choices=cast(Any, SortState))
@@ -110,13 +112,14 @@ def test_unnamed_tag_type_class_outside_namespace_raises(factory):
 
 
 def test_udt_resolves_primitive_and_string_annotations():
-    @udt(count=1)
-    class Values:
+    class ValuesType(UDT):
         flag: bool
         total: int
         ratio: float
         text: str
         wide: Word
+
+    Values = ValuesType(count=1)
 
     values = cast(Any, Values)
     assert values.flag.type == TagType.BOOL
@@ -127,13 +130,15 @@ def test_udt_resolves_primitive_and_string_annotations():
 
 
 def test_named_array_resolves_primitive_and_string_base_types():
-    @named_array(int, count=1)
-    class IntData:
+    class IntDataType(NamedArray, base_type=int):
         value = 0
 
-    @named_array("REAL", count=1)
-    class RealData:
+    IntData = IntDataType(count=1)
+
+    class RealDataType(NamedArray, base_type="REAL"):
         value = 0.0
+
+    RealData = RealDataType(count=1)
 
     int_data = cast(Any, IntData)
     real_data = cast(Any, RealData)
@@ -144,9 +149,10 @@ def test_named_array_resolves_primitive_and_string_base_types():
 def test_udt_rejects_invalid_annotation():
     with pytest.raises(TypeError, match="is not a tag type"):
 
-        @udt(count=1)
-        class Bad:
+        class BadType(UDT):
             value: list[int]
+
+        Bad = BadType(count=1)
 
 
 @pytest.mark.parametrize(
@@ -174,6 +180,7 @@ def test_char_comparison_normalizes_empty_string(op, expected_operand):
 def test_named_array_rejects_invalid_base_type():
     with pytest.raises(TypeError, match="is not a tag type"):
 
-        @named_array(list[int], count=1)
-        class Bad:
+        class BadType(NamedArray, base_type=list[int]):
             value = 0
+
+        Bad = BadType(count=1)

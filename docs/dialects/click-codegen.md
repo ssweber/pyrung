@@ -68,10 +68,10 @@ mapping = TagMap({})
 With `nickname_csv=` pointing to a CSV that has named-array markers:
 
 ```python
-@named_array(Int, count=2)
-class Channel:
+class ChannelType(NamedArray, base_type=Int):
     Id = 0
     Val = 0
+Channel = ChannelType(count=2)
 
 # in the program:
 copy(Channel[1].Id, Channel[2].Val)
@@ -94,10 +94,10 @@ This works for both dense and sparse layouts. The range length must be an exact 
 For UDTs (fields spanning different memory banks), per-field `map_to` is emitted:
 
 ```python
-@udt(count=2)
-class Motor:
+class MotorType(UDT):
     Running: Bool = False
     Speed: Int = 0
+Motor = MotorType(count=2)
 
 mapping = TagMap([
     Motor.Running.map_to(c.select(101, 102)),

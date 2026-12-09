@@ -18,28 +18,28 @@ from typing import Any, cast
 
 from pyrung import (
     PLC,
+    UDT,
     And,
     Bool,
     Counter,
     Field,
     Harness,
     Int,
+    NamedArray,
     Or,
     Physical,
-    rung,
     Timer,
     branch,
     comment,
     copy,
     count_up,
     latch,
-    named_array,
     on_delay,
     out,
     program,
     reset,
     rise,
-    udt,
+    rung,
 )
 from pyrung.click import ClickBlocks, TagMap
 
@@ -50,8 +50,7 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 # ---------------------------------------------------------------------------
 
 
-@udt()
-class ConveyorIO:
+class ConveyorIOType(UDT):
     Motor: Bool = Field(public=True)
     MotorFb: Bool = Field(
         external=True,
@@ -67,18 +66,23 @@ class ConveyorIO:
     )
 
 
+ConveyorIO = ConveyorIOType()
+
+
 ConveyorIO = cast(Any, ConveyorIO)
-conv = ConveyorIO.clone("Conv")
+conv = ConveyorIOType("Conv")
 
 
-@udt()
-class SizeAnalog:
+class SizeAnalogType(UDT):
     Reading: Int = Field(min=0, max=4095, uom="counts")
     Threshold: Int = Field(default=100, public=True, min=0, max=4095, uom="counts")
 
 
+SizeAnalog = SizeAnalogType()
+
+
 SizeAnalog = cast(Any, SizeAnalog)
-Size = SizeAnalog.clone("Size")
+Size = SizeAnalogType()
 
 
 # ---------------------------------------------------------------------------
@@ -102,12 +106,14 @@ IsLarge = Bool()
 CountReset = Bool(public=True)
 
 
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+
+
+SortState = SortStateType(readonly=True)
 
 
 SortState = cast(Any, SortState)

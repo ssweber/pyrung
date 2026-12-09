@@ -9,6 +9,7 @@ done bit and an accumulator.
 import pytest
 
 from pyrung.core import (
+    UDT,
     Bool,
     Counter,
     Dint,
@@ -22,7 +23,6 @@ from pyrung.core import (
     out,
     rise,
     rung,
-    udt,
 )
 
 
@@ -897,10 +897,11 @@ class TestCounterStructuralContract:
         Sensor = Bool("Sensor")
         Reset = Bool("Reset")
 
-        @udt()
-        class MyCounter:
+        class MyCounterType(UDT):
             Done: Bool  # noqa: F821
             Acc: Dint  # noqa: F821
+
+        MyCounter = MyCounterType()
 
         with Program() as logic:
             with rung(Sensor):
@@ -915,10 +916,11 @@ class TestCounterStructuralContract:
         Sensor = Bool("Sensor")
         Reset = Bool("Reset")
 
-        @udt()
-        class SmallCounter:
+        class SmallCounterType(UDT):
             Done: Bool  # noqa: F821
             Acc: Int  # noqa: F821
+
+        SmallCounter = SmallCounterType()
 
         with Program() as logic:
             with rung(Sensor):
@@ -933,10 +935,11 @@ class TestCounterStructuralContract:
         Sensor = Bool("Sensor")
         Reset = Bool("Reset")
 
-        @udt()
-        class BadDone:
+        class BadDoneType(UDT):
             Done: Int  # noqa: F821
             Acc: Dint  # noqa: F821
+
+        BadDone = BadDoneType()
 
         with Program():
             with rung(Sensor):
@@ -947,10 +950,11 @@ class TestCounterStructuralContract:
         Sensor = Bool("Sensor")
         Reset = Bool("Reset")
 
-        @udt()
-        class BadAcc:
+        class BadAccType(UDT):
             Done: Bool  # noqa: F821
             Acc: Real  # noqa: F821
+
+        BadAcc = BadAccType()
 
         with Program():
             with rung(Sensor):
@@ -1050,10 +1054,11 @@ class TestCounterStatusBits:
     def test_custom_udt_without_status_bits(self, runner_factory):
         """Custom UDT without CU/CD works without errors."""
 
-        @udt()
-        class MyCounter:
+        class MyCounterType(UDT):
             Done: bool
             Acc: int
+
+        MyCounter = MyCounterType()
 
         Sensor = Bool("Sensor")
         Reset = Bool("Reset")

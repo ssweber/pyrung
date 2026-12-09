@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from pyrung.core import Int, named_array
+from pyrung.core import Int, NamedArray
 
 if TYPE_CHECKING:
     from pyrung.core.structure import _NamedArrayRuntime
@@ -41,8 +41,7 @@ SLOT_STRIDE = 10
 DS_LAST = 4500
 
 
-@named_array(Int, count=1, stride=SLOT_STRIDE)
-class _SlotTemplate:
+class _SlotTemplateType(NamedArray, base_type=Int, stride=SLOT_STRIDE):
     Cmd = 0
     Scratch = 0
     Result1 = 0
@@ -52,6 +51,9 @@ class _SlotTemplate:
     Fired = 0
     ErrorCode = 0
     Ready = 0
+
+
+_SlotTemplate = _SlotTemplateType(count=1)
 
 
 _TEMPLATE: _NamedArrayRuntime = cast(Any, _SlotTemplate)

@@ -13,15 +13,16 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from pyrung.core import Block, BlockRange, Field, Int, Tag, TagType, auto, named_array
+from pyrung.core import Block, BlockRange, Field, Int, NamedArray, Tag, TagType, auto
 from pyrung.core.tag import LiveTag, MappingEntry
 
 
 def test_named_array_stride_creates_unmapped_gaps():
-    @named_array(Int, count=2, stride=4)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=4):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     assert alarms.stride == 4
@@ -31,10 +32,11 @@ def test_named_array_stride_creates_unmapped_gaps():
 
 
 def test_named_array_range_length_validation():
-    @named_array(Int, count=2, stride=3)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=3):
         id = Field()
         val = Field()
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     hardware = Block("HW", TagType.INT, 1, 20)
@@ -44,10 +46,11 @@ def test_named_array_range_length_validation():
 
 
 def test_named_array_interleaved_addresses_are_correct():
-    @named_array(Int, count=2, stride=3)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=3):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     hardware = Block("HW", TagType.INT, 1, 20)
@@ -73,9 +76,10 @@ def test_named_array_interleaved_addresses_are_correct():
 
 
 def test_named_array_width_one_emits_block_mapping():
-    @named_array(Int, count=3, stride=1)
-    class Single:
+    class SingleType(NamedArray, base_type=Int, stride=1):
         value = auto()
+
+    Single = SingleType(count=3)
 
     singles = cast(Any, Single)
     hardware = Block("HW", TagType.INT, 1, 20)
@@ -92,10 +96,11 @@ def test_named_array_width_one_emits_block_mapping():
 
 
 def test_named_array_width_greater_than_one_emits_tag_mappings():
-    @named_array(Int, count=2, stride=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=2):
         id = Field()
         val = Field()
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     hardware = Block("HW", TagType.INT, 1, 20)
@@ -110,15 +115,17 @@ def test_named_array_retentive_inherits_from_base_type():
     """Fields inherit retentive from the named_array base type."""
     from pyrung.core import Bool
 
-    @named_array(Int, count=1, stride=2)
-    class IntFields:
+    class IntFieldsType(NamedArray, base_type=Int, stride=2):
         speed = 0
         preset = 0
 
-    @named_array(Bool, count=1, stride=2)
-    class BoolFields:
+    IntFields = IntFieldsType(count=1)
+
+    class BoolFieldsType(NamedArray, base_type=Bool, stride=2):
         running = None
         alarm = None
+
+    BoolFields = BoolFieldsType(count=1)
 
     int_fields = cast(Any, IntFields)
     bool_fields = cast(Any, BoolFields)
@@ -132,10 +139,11 @@ def test_named_array_retentive_inherits_from_base_type():
 def test_named_array_retentive_explicit_field_overrides_base_type():
     """Field(retentive=...) overrides the base type default."""
 
-    @named_array(Int, count=1, stride=2)
-    class Setpoints:
+    class SetpointsType(NamedArray, base_type=Int, stride=2):
         speed = Field(retentive=False)  # override Int's default True
         pressure = 0  # inherits Int default True
+
+    Setpoints = SetpointsType(count=1)
 
     sp = cast(Any, Setpoints)
     assert sp.speed.retentive is False
@@ -147,9 +155,10 @@ def test_named_array_field_choices_and_readonly_thread_through_blocks_and_fields
         IDLE = 0
         RUN = 1
 
-    @named_array(Int, count=2, stride=1)
-    class DeviceStates:
+    class DeviceStatesType(NamedArray, base_type=Int, stride=1):
         mode = Field(choices=Mode, readonly=True)
+
+    DeviceStates = DeviceStatesType(count=2)
 
     states = cast(Any, DeviceStates)
     assert states.fields["mode"].choices == {0: "IDLE", 1: "RUN"}
@@ -161,10 +170,11 @@ def test_named_array_field_choices_and_readonly_thread_through_blocks_and_fields
 
 
 def test_named_array_decorator_readonly_defaults_and_field_override():
-    @named_array(Int, count=2, stride=2, readonly=True)
-    class DeviceStates:
+    class DeviceStatesType(NamedArray, base_type=Int, stride=2):
         mode = 0
         editable = Field(readonly=False)
+
+    DeviceStates = DeviceStatesType(count=2, readonly=True)
 
     states = cast(Any, DeviceStates)
     assert states.fields["mode"].readonly is True
@@ -178,16 +188,18 @@ def test_named_array_decorator_readonly_defaults_and_field_override():
 def test_named_array_auto_default_restricted_by_base_type():
     with pytest.raises(ValueError, match="works only on INT, DINT and WORD"):
 
-        @named_array("BOOL", count=2)
-        class _Alarm:
+        class _AlarmType(NamedArray, base_type="BOOL"):
             id = auto()
+
+        _Alarm = _AlarmType(count=2)
 
 
 def test_named_array_allows_underscored_field_names():
-    @named_array(Int, count=1, stride=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=2):
         _x = 0
         val = 0
+
+    Alarm = AlarmType(count=1)
 
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("_x", "val")
@@ -196,11 +208,12 @@ def test_named_array_allows_underscored_field_names():
 
 
 def test_named_array_clone_produces_independent_copy_with_new_name():
-    @named_array(Int, count=2, stride=3)
-    class Task:
+    class TaskType(NamedArray, base_type=Int, stride=3):
         call = auto()
         init = 0
         reset = 0
+
+    Task = TaskType(count=2)
 
     Pump = cast(Any, Task).clone("Pump")
     Valve = cast(Any, Task).clone("Valve")
@@ -223,10 +236,11 @@ def test_named_array_clone_produces_independent_copy_with_new_name():
 
 
 def test_named_array_clone_allows_count_and_stride_override():
-    @named_array(Int, count=2, stride=3)
-    class Task:
+    class TaskType(NamedArray, base_type=Int, stride=3):
         call = auto()
         init = 0
+
+    Task = TaskType(count=2)
 
     Pump = cast(Any, Task).clone("Pump", count=3, stride=2)
 
@@ -245,10 +259,11 @@ def test_named_array_clone_allows_count_and_stride_override():
 
 
 def test_named_array_skips_classvar_fields():
-    @named_array(Int, count=1, stride=1)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=1):
         _meta: ClassVar[int] = 123
         val = 0
+
+    Alarm = AlarmType(count=1)
 
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("val",)
@@ -257,9 +272,10 @@ def test_named_array_skips_classvar_fields():
 
 
 def test_named_array_count_one_returns_livetag_from_getattr():
-    @named_array(Int)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int):
         id = auto()
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert isinstance(alarm.id, LiveTag)
@@ -268,10 +284,11 @@ def test_named_array_count_one_returns_livetag_from_getattr():
 
 
 def test_named_array_count_one_map_to_succeeds():
-    @named_array(Int, stride=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=2):
         id = 0
         val = 0
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     hardware = Block("HW", TagType.INT, 1, 20)
@@ -285,10 +302,11 @@ def test_named_array_count_one_map_to_succeeds():
 
 
 def test_named_array_instance_returns_single_instance_range():
-    @named_array(Int, count=2, stride=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=2):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     selected = alarms.instance(1)
@@ -300,10 +318,11 @@ def test_named_array_instance_returns_single_instance_range():
 
 
 def test_named_array_instance_select_multiple_instances():
-    @named_array(Int, count=3, stride=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=2):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=3)
 
     alarms = cast(Any, Alarm)
     selected = alarms.instance_select(2, 3)
@@ -325,10 +344,11 @@ def test_named_array_instance_select_multiple_instances():
 
 
 def test_named_array_instance_works_with_sparse_layout():
-    @named_array(Int, count=2, stride=3)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=3):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     selected = alarms.instance(1)
@@ -338,10 +358,11 @@ def test_named_array_instance_works_with_sparse_layout():
 
 
 def test_named_array_instance_select_works_with_sparse_layout():
-    @named_array(Int, count=2, stride=3)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=3):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     selected = alarms.instance_select(1, 2)
@@ -356,10 +377,11 @@ def test_named_array_instance_select_works_with_sparse_layout():
 
 
 def test_named_array_always_number_forces_numbered_names_for_count_one():
-    @named_array(Int, stride=2, always_number=True)
-    class Task:
+    class TaskType(NamedArray, base_type=Int, stride=2):
         call = auto()
         done = 0
+
+    Task = TaskType(always_number=True)
 
     task = cast(Any, Task)
     assert task.call.name == "Task1_call"
@@ -368,10 +390,11 @@ def test_named_array_always_number_forces_numbered_names_for_count_one():
 
 
 def test_named_array_always_number_has_no_effect_when_count_greater_than_one():
-    @named_array(Int, count=2, stride=2, always_number=True)
-    class Task:
+    class TaskType(NamedArray, base_type=Int, stride=2):
         call = auto()
         done = 0
+
+    Task = TaskType(count=2, always_number=True)
 
     tasks = cast(Any, Task)
     assert tasks[1].call.name == "Task1_call"
@@ -379,9 +402,10 @@ def test_named_array_always_number_has_no_effect_when_count_greater_than_one():
 
 
 def test_named_array_always_number_default_is_false():
-    @named_array(Int)
-    class Task:
+    class TaskType(NamedArray, base_type=Int):
         call = auto()
+
+    Task = TaskType()
 
     task = cast(Any, Task)
     assert task.always_number is False
@@ -389,9 +413,10 @@ def test_named_array_always_number_default_is_false():
 
 
 def test_named_array_always_number_clone_preserves_flag():
-    @named_array(Int, always_number=True)
-    class Task:
+    class TaskType(NamedArray, base_type=Int):
         call = auto()
+
+    Task = TaskType(always_number=True)
 
     Job = cast(Any, Task).clone("Job")
     assert Job.call.name == "Job1_call"

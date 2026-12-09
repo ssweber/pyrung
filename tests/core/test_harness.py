@@ -6,6 +6,7 @@ import pytest
 
 from pyrung.core import (
     PLC,
+    UDT,
     Block,
     Bool,
     Char,
@@ -20,7 +21,6 @@ from pyrung.core import (
     latch,
     out,
     rung,
-    udt,
 )
 from pyrung.core.analysis.graph import PlanStatus
 from pyrung.core.harness import _parse_link_spec, format_link_spec, link_problem
@@ -40,42 +40,54 @@ ENCODER = Physical("Encoder", flasher_on="25ms", flasher_off="25ms")
 # --- Fixtures: UDTs ---
 
 
-@udt()
-class SimplePair:
+class SimplePairType(UDT):
     En: Bool
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="En")
 
 
-@udt()
-class AsymmetricValve:
+SimplePair = SimplePairType()
+
+
+class AsymmetricValveType(UDT):
     En: Bool
     Fb: Bool = Field(physical=SLOW_VALVE, link="En")
 
 
-@udt()
-class MultiFeedback:
+AsymmetricValve = AsymmetricValveType()
+
+
+class MultiFeedbackType(UDT):
     En: Bool
     Fb_Contact: Bool = Field(physical=LIMIT_SWITCH, link="En")
     Fb_Vacuum: Bool = Field(physical=FAST_SENSOR, link="En")
 
 
-@udt()
-class MixedDevice:
+MultiFeedback = MultiFeedbackType()
+
+
+class MixedDeviceType(UDT):
     En: Bool
     Fb_Contact: Bool = Field(physical=LIMIT_SWITCH, link="En")
     Fb_Temp: Real = Field(physical=TEMP_SENSOR, link="En", min=0, max=250, uom="degC")
 
 
-@udt()
-class RampDevice:
+MixedDevice = MixedDeviceType()
+
+
+class RampDeviceType(UDT):
     En: Bool
     Fb_Temp: Real = Field(physical=BURNER, link="En")
 
 
-@udt()
-class EncoderDevice:
+RampDevice = RampDeviceType()
+
+
+class EncoderDeviceType(UDT):
     En: Bool
     Fb_Pulse: Bool = Field(physical=ENCODER, link="En")
+
+
+EncoderDevice = EncoderDeviceType()
 
 
 # --- Helpers ---
@@ -1443,41 +1455,53 @@ class TestPlantOnASlotOnlyAPointerReaches:
 STATE_CHOICES = {0: "IDLE", 1: "RUNNING", 2: "SORTING"}
 
 
-@udt()
-class IntTriggerPair:
+class IntTriggerPairType(UDT):
     State: Int = Field(choices=STATE_CHOICES)
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
 
 
-@udt()
-class IntTriggerLiteral:
+IntTriggerPair = IntTriggerPairType()
+
+
+class IntTriggerLiteralType(UDT):
     State: Int
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:2")
 
 
-@udt()
-class MultiTrigger:
+IntTriggerLiteral = IntTriggerLiteralType()
+
+
+class MultiTriggerType(UDT):
     State: Int = Field(choices=STATE_CHOICES)
     RunFb: Bool = Field(physical=FAST_SENSOR, link="State:RUNNING")
     SortFb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
 
 
-@udt()
-class CharTriggerPair:
+MultiTrigger = MultiTriggerType()
+
+
+class CharTriggerPairType(UDT):
     Status: Char
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="Status:Y")
 
 
-@udt()
-class CharTriggerOutsideTable:
+CharTriggerPair = CharTriggerPairType()
+
+
+class CharTriggerOutsideTableType(UDT):
     Status: Char
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="Status:Ā")
 
 
-@udt()
-class IntTriggerAnalog:
+CharTriggerOutsideTable = CharTriggerOutsideTableType()
+
+
+class IntTriggerAnalogType(UDT):
     State: Int = Field(choices=STATE_CHOICES)
     Fb_Temp: Real = Field(physical=TEMP_SENSOR, link="State:SORTING", min=0, max=250, uom="degC")
+
+
+IntTriggerAnalog = IntTriggerAnalogType()
 
 
 def _make_trigger_plc(device_udt, en_field="State", dt=0.010):
@@ -1590,12 +1614,13 @@ class TestTriggerValueAutoharness:
         assert _fb(plc, dev[1].SortFb) is True
 
     def test_coexists_with_plain_bool_coupling(self):
-        @udt()
-        class Mixed:
+        class MixedType(UDT):
             En: Bool
             State: Int = Field(choices=STATE_CHOICES)
             BoolFb: Bool = Field(physical=FAST_SENSOR, link="En")
             TrigFb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
+
+        Mixed = MixedType()
 
         plc, dev = _make_trigger_plc(Mixed)
         plc._register_known_tag(dev[1].En)
@@ -1700,32 +1725,36 @@ class TestTriggerValidation:
     def test_invalid_choice_label_raises(self):
         with pytest.raises(ValueError, match="not found in choices"):
 
-            @udt()
-            class Bad:
+            class BadType(UDT):
                 State: Int = Field(choices=STATE_CHOICES)
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:MISSING")
+
+            Bad = BadType()
 
     def test_non_numeric_without_choices_raises(self):
         with pytest.raises(ValueError, match="has no choices map"):
 
-            @udt()
-            class Bad:
+            class BadType(UDT):
                 State: Int
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
+
+            Bad = BadType()
 
     def test_trigger_on_bool_enable_raises(self):
         with pytest.raises(ValueError, match="not valid for BOOL"):
 
-            @udt()
-            class Bad:
+            class BadType(UDT):
                 En: Bool
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="En:1")
 
+            Bad = BadType()
+
     def test_int_literal_without_choices_is_valid(self):
-        @udt()
-        class Valid:
+        class ValidType(UDT):
             State: Int
             Fb: Bool = Field(physical=LIMIT_SWITCH, link="State:2")
+
+        Valid = ValidType()
 
         assert Valid is not None
 
@@ -1746,10 +1775,12 @@ class TestTriggerValidation:
 # --- Normally-Closed (~) Links ---
 
 
-@udt()
-class NormallyClosedPair:
+class NormallyClosedPairType(UDT):
     En: Bool
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="~En")
+
+
+NormallyClosedPair = NormallyClosedPairType()
 
 
 class TestNormallyClosedLink:
@@ -1793,10 +1824,11 @@ class TestNormallyClosedLink:
     def test_on_a_non_bool_field_raises(self):
         with pytest.raises(ValueError, match="normally-closed BOOL enable"):
 
-            @udt()
-            class Bad:
+            class BadType(UDT):
                 State: Int
                 Fb: Bool = Field(physical=LIMIT_SWITCH, link="~State")
+
+            Bad = BadType()
 
     def test_on_a_non_bool_flat_tag_raises(self):
         State = Int("NcState")

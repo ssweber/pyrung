@@ -6045,18 +6045,20 @@ class TestMapBeforeProgram:
     )
     def test_text_window_round_trips_with_no_finding(self, tmp_path, addr, lit, expected):
         from pyrung.click.validation import CLK_TEXT_WINDOW_NOT_CONTIGUOUS, validate_click_program
-        from pyrung.core import Char, named_array, udt
+        from pyrung.core import UDT, Char, NamedArray
         from pyrung.core.condition import AllCondition
 
-        @named_array(Char, count=2, stride=3)
-        class Padded:
+        class PaddedType(NamedArray, base_type=Char, stride=3):
             a = ""
             b = ""
 
-        @udt(count=3)
-        class Rec:
+        Padded = PaddedType(count=2)
+
+        class RecType(UDT):
             a: Char
             b: Char
+
+        Rec = RecType(count=3)
 
         blocks = ClickBlocks()
         src_map = TagMap(

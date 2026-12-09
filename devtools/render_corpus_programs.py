@@ -27,6 +27,7 @@ from pyrung import (
     Counter,
     Dint,
     Int,
+    NamedArray,
     Or,
     Program,
     Real,
@@ -49,7 +50,6 @@ from pyrung import (
     forloop,
     latch,
     math,
-    named_array,
     off_delay,
     on_delay,
     out,
@@ -105,10 +105,11 @@ def _rows(kind: Any) -> Any:
     """Return a named array of two fields at stride 4.  Its ranges are not a slice of one block."""
     blank = "" if kind is Char else 0
 
-    @named_array(kind, count=2, stride=4)
-    class Row:
+    class RowType(NamedArray, base_type=kind, stride=4):
         first = blank
         second = blank
+
+    Row = RowType(count=2)
 
     return Row
 

@@ -8,10 +8,12 @@ import sys
 import pytest
 
 from pyrung.core import (
+    UDT,
     Bool,
     Field,
     InputBlock,
     Int,
+    NamedArray,
     OutputBlock,
     Physical,
     Program,
@@ -25,14 +27,12 @@ from pyrung.core import (
     forloop,
     latch,
     math,
-    named_array,
     out,
     return_early,
     rung,
     subroutine,
     system,
     toggle,
-    udt,
 )
 from pyrung.core.analysis import TagRole
 from pyrung.core.analysis.dataview import DataView, TagDetail, TagNameMatcher
@@ -784,10 +784,11 @@ class TestDetails:
 
 class TestDetailsStructures:
     def test_udt_tags_have_structure_info(self) -> None:
-        @udt()
-        class Motor:
+        class MotorType(UDT):
             Running: Bool
             Speed: Int
+
+        Motor = MotorType()
 
         enable = Bool("Enable")
 
@@ -804,10 +805,11 @@ class TestDetailsStructures:
         assert d.structure_field == "Running"
 
     def test_named_array_tags_have_structure_info(self) -> None:
-        @named_array(Int, count=2, stride=2)
-        class Zones:
+        class ZonesType(NamedArray, base_type=Int, stride=2):
             enabled = auto()
             value = 0
+
+        Zones = ZonesType(count=2)
 
         trigger = Bool("Trigger")
 
@@ -837,10 +839,11 @@ class TestStructures:
             assert s.kind in ("udt", "named_array")
 
     def test_udt_listed(self) -> None:
-        @udt()
-        class Pump:
+        class PumpType(UDT):
             Running: Bool
             Speed: Int = Field(min=0, max=100, uom="rpm")  # type: ignore[assignment]
+
+        Pump = PumpType()
 
         enable = Bool("Enable")
 
@@ -867,10 +870,11 @@ class TestStructures:
         assert speed_f.uom == "rpm"
 
     def test_named_array_listed(self) -> None:
-        @named_array(Int, count=3, stride=2)
-        class Slots:
+        class SlotsType(NamedArray, base_type=Int, stride=2):
             active = auto()
             value = 0
+
+        Slots = SlotsType(count=3)
 
         trigger = Bool("Trigger")
 
@@ -889,13 +893,15 @@ class TestStructures:
         assert len(slots_info.fields) == 2
 
     def test_structures_sorted_by_kind_then_name(self) -> None:
-        @named_array(Int, count=2, stride=1)
-        class Bbb:
+        class BbbType(NamedArray, base_type=Int, stride=1):
             x = auto()
 
-        @udt()
-        class Aaa:
+        Bbb = BbbType(count=2)
+
+        class AaaType(UDT):
             x: Bool
+
+        Aaa = AaaType()
 
         trigger = Bool("Trigger")
 
