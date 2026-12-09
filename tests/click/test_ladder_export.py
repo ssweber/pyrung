@@ -3196,12 +3196,12 @@ def test_one_register_fill_and_its_copy_store_alike(value):
 
 
 def test_one_register_fill_costs_what_the_copy_costs():
-    from pyrung.click.ladder.steps import estimate_steps
+    from pyrung.click.ladder._exporter import program_steps
 
     def total(build):
         with Program(strict=False) as logic:
             with rung(x[1]):
                 build()
-        return estimate_steps(pyrung_to_ladder(logic, TagMap())).total
+        return program_steps(TagMap(), logic).total
 
     assert total(lambda: fill(7, ds.select(5, 5))) == total(lambda: copy(7, ds[5]))

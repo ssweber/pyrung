@@ -476,9 +476,9 @@ PART_SCAN_LIMITS_MS: dict[str, int] = {
     "follow2_for": 2000,
 }
 
-#: Estimated CLICK steps a part may take (``estimate_steps``). This is CLICK's 8000 steps,
-#: less a margin for the error in the estimate and for the instructions that it has not
-#: measured.
+#: The CLICK steps that a part may take, as laddercodec's ``steps()`` counts them. This is
+#: CLICK's 8000 steps, less a margin for the error in the count and for the items that CLICK
+#: has not measured.
 PART_STEP_BUDGET = 7500
 
 #: Rungs that a ``follow_*`` or ``follow2_*`` part may export (``R,`` rows of the CSVs).
@@ -746,7 +746,7 @@ def build_main(entries: list[str]) -> ConformanceProgram:
         ValueError: The pick is refused (``pick``), or it takes more than
             ``PART_STEP_BUDGET`` CLICK steps.
     """
-    from pyrung.click.ladder import estimate_steps, pyrung_to_ladder
+    from pyrung.click.ladder._exporter import program_steps
 
     picked, only = pick(entries)
     names = {g.name for g in picked}
@@ -760,7 +760,7 @@ def build_main(entries: list[str]) -> ConformanceProgram:
         main=True,
         only=only,
     )
-    steps = estimate_steps(pyrung_to_ladder(program.program, program.tag_map, validate=False))
+    steps = program_steps(program.tag_map, program.program)
     if steps.total > PART_STEP_BUDGET:
         raise ValueError(
             f"The pick takes about {steps.total} CLICK steps, over the {PART_STEP_BUDGET} a "
@@ -806,11 +806,12 @@ def _print_layout(program: ConformanceProgram) -> None:
 
 
 def _export_main(program: ConformanceProgram, out_dir: str, spec: str) -> int:
-    from pyrung.click.ladder import estimate_steps, pyrung_to_ladder
+    from pyrung.click.ladder import pyrung_to_ladder
+    from pyrung.click.ladder._exporter import program_steps
 
     out = program.export(out_dir)
     bundle = pyrung_to_ladder(program.program, program.tag_map, validate=False)
-    steps = estimate_steps(bundle).total
+    steps = program_steps(program.tag_map, program.program).total
     rungs = sum(row[0] == "R" for row in bundle.main_rows)
     print(
         f"Wrote {out} (cases in main, layout {program.program_hash} in DS1, scans of at most "
