@@ -1,8 +1,8 @@
 """Specification tests for CMP_STATIC_ON_LEFT.
 
 Convention: the moving/computed value on the left, the expectation on the right,
-the operator pointing the way the value moves (``Timer.Acc >= Setpoint``, not
-``Setpoint <= Timer.Acc``).  "Dynamic" (belongs on the left) is any
+the operator pointing the way the value moves (``Fill.Acc >= Setpoint``, not
+``Setpoint <= Fill.Acc``).  "Dynamic" (belongs on the left) is any
 program-written tag, self-advancing register, or inline computed expression;
 "static" is a literal, an ``S.`` constant, or a never-written setpoint/external
 tag.  The verdict is driven by the writer-membership index; Math-derived

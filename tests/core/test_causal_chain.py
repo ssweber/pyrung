@@ -28,6 +28,8 @@ from pyrung.core.memory_block import Block, IntBlock
 from pyrung.core.program import rung
 from pyrung.core.tag import TagType
 
+Tmr = Timer("Timer")
+
 # ---------------------------------------------------------------------------
 # Worked example from spec
 # ---------------------------------------------------------------------------
@@ -386,7 +388,7 @@ class TestEdgeCases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=50)
+                on_delay(Tmr, preset=50)
 
         runner = PLC(logic, dt=0.010)
         runner.patch({"Enable": True})

@@ -89,6 +89,9 @@ from pyrung.core.program import (
     unpack_to_bits,
 )
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, _sc, ds, dd, dh, df, _xd, _yd, _xu, _yu, td, ctd, _sd, txt = ClickBlocks()
 
 # The tag maps below leave these blocks out, so their tags have a name and no address.
@@ -149,12 +152,12 @@ def _coil() -> None:
 
 def _timer() -> None:
     with rung(x[1]):
-        on_delay(Timer[1], preset=LEVELS[2])
+        on_delay(Tmr, preset=LEVELS[2])
 
 
 def _counter() -> None:
     with rung(x[1]):
-        count_up(Counter[1], preset=LEVELS[2]).reset(x[2])
+        count_up(Ctr, preset=LEVELS[2]).reset(x[2])
 
 
 def _copy() -> None:
@@ -334,10 +337,10 @@ def test_a_refused_cell_that_laddercodec_can_build_keeps_its_object():
 def _timer_counter_map() -> TagMap:
     return TagMap(
         [
-            Timer._blocks["Done"].map_to(t.select(1, 1)),
-            Timer._blocks["Acc"].map_to(td.select(1, 1)),
-            Counter._blocks["Done"].map_to(ct.select(1, 1)),
-            Counter._blocks["Acc"].map_to(ctd.select(1, 1)),
+            Tmr._blocks["Done"].map_to(t.select(1, 1)),
+            Tmr._blocks["Acc"].map_to(td.select(1, 1)),
+            Ctr._blocks["Done"].map_to(ct.select(1, 1)),
+            Ctr._blocks["Acc"].map_to(ctd.select(1, 1)),
         ],
         include_system=False,
     )
@@ -347,13 +350,13 @@ def _timers_and_counters() -> tuple[Program, TagMap]:
     mapping = _timer_counter_map()
     with Program() as logic:
         with rung(x[1]):
-            on_delay(Timer[1], preset=100).reset(x[2])
+            on_delay(Tmr, preset=100).reset(x[2])
         with rung(x[1]):
-            off_delay(Timer[1], preset=ds[1], unit="Ts")
+            off_delay(Tmr, preset=ds[1], unit="Ts")
         with rung(x[1]):
-            count_up(Counter[1], preset=5).down(x[3]).reset(x[2])
+            count_up(Ctr, preset=5).down(x[3]).reset(x[2])
         with rung(x[1]):
-            count_down(Counter[1], preset=-7).reset(x[2])
+            count_down(Ctr, preset=-7).reset(x[2])
     return logic, mapping
 
 
@@ -412,7 +415,7 @@ def test_an_allowed_timer_preset_refusal_writes_laddercodec_text():
     # laddercodec's text for the Timer.
     with Program() as logic:
         with rung(x[1]):
-            off_delay(Timer[1], preset=40000, unit="Th")
+            off_delay(Tmr, preset=40000, unit="Th")
     mapping = _timer_counter_map()
     with pytest.raises(LadderExportError, match="constant-out-of-range"):
         pyrung_to_ladder(logic, mapping)

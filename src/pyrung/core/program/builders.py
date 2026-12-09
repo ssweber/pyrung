@@ -668,8 +668,8 @@ class CountUpBuilder(_BuilderBase):
     """Builder for count_up instruction with chaining API.
 
     Supports optional .down() and required .reset() chaining:
-        count_up(Counter[1], preset=100).reset(reset_tag)
-        count_up(Counter[1], preset=50).down(down_cond).reset(reset_tag)
+        count_up(Parts, preset=100).reset(reset_tag)
+        count_up(Parts, preset=50).down(down_cond).reset(reset_tag)
     """
 
     def __init__(
@@ -788,7 +788,7 @@ class CountDownBuilder(_BuilderBase):
     """Builder for count_down instruction with chaining API.
 
     Supports required .reset() chaining:
-        count_down(Counter[1], preset=-25).reset(reset_tag)
+        count_down(Stock, preset=-25).reset(reset_tag)
     """
 
     def __init__(
@@ -878,8 +878,9 @@ def count_up(
     True.  Done is True while acc >= preset.
 
     Example:
+        Parts = Counter("Parts")
         with rung(PartSensor):
-            count_up(Counter[1], preset=100).reset(ResetBtn)
+            count_up(Parts, preset=100).reset(ResetBtn)
 
     A box with pins: it ends its rung. Requires .reset() chaining.
 
@@ -920,8 +921,9 @@ def count_down(
     ``copy()`` to count down to it.
 
     Example:
+        Stock = Counter("Stock")
         with rung(Dispense):
-            count_down(Counter[1], preset=-25).reset(Reload)
+            count_down(Stock, preset=-25).reset(Reload)
 
     A box with pins: it ends its rung. Requires .reset() chaining.
 
@@ -1097,11 +1099,12 @@ def on_delay(
     Accumulates time while rung is true.
 
     Example:
+        Warmup = Timer("Warmup")
         with rung(MotorRunning):
-            on_delay(Timer[1], preset=5000)                 # TON keyword
-            on_delay(Timer[1], 5000)                        # TON positional
-            on_delay(Timer[1], 5, "s")                      # TON 5 seconds
-            on_delay(Timer[1], preset=5000).reset(ResetBtn) # RTON
+            on_delay(Warmup, preset=5000)                 # TON keyword
+            on_delay(Warmup, 5000)                        # TON positional
+            on_delay(Warmup, 5, "s")                      # TON 5 seconds
+            on_delay(Warmup, preset=5000).reset(ResetBtn) # RTON
 
     Without .reset(), this is TON and remains composable in-rung.
     With .reset(), this is RTON, a box with pins, and it ends its rung.
@@ -1147,9 +1150,10 @@ def off_delay(
     then done bit goes False. Auto-resets when re-enabled.
 
     Example:
+        Coast = Timer("Coast")
         with rung(MotorCommand):
-            off_delay(Timer[2], preset=10000)
-            off_delay(Timer[2], 10, "s")       # 10 seconds
+            off_delay(Coast, preset=10000)
+            off_delay(Coast, 10, "s")       # 10 seconds
 
     Off-delay timers are composable in-rung (no pins, so they share their rung).
 
@@ -1248,8 +1252,10 @@ def debounce(
     false for the ``off`` time.  CLICK requires both sides.
 
     Example:
+        FullOn = Timer("FullOn")
+        FullOff = Timer("FullOff")
         with rung(LevelSwitch):
-            debounce(TankFull, on=(Timer[1], 500), off=(Timer[2], 200))
+            debounce(TankFull, on=(FullOn, 500), off=(FullOff, 200))
 
     Args:
         target: Bool tag driven by the coil.
@@ -1295,8 +1301,10 @@ def flasher(
     turns it off at once.
 
     Example:
+        BeaconOn = Timer("BeaconOn")
+        BeaconOff = Timer("BeaconOff")
         with rung(Alarm):
-            flasher(Beacon, on=(Timer[3], 500), off=(Timer[4], 500))
+            flasher(Beacon, on=(BeaconOn, 500), off=(BeaconOff, 500))
 
     Args:
         target: Bool tag driven by the coil.
@@ -1344,9 +1352,11 @@ def timed(
     ``preset`` and then follows the rung.
 
     Example:
+        HornTimer = Timer("HornTimer")
+        LampTimer = Timer("LampTimer")
         with rung(CallButton):
-            timed(Horn, Timer[5], 1000)
-            timed(Lamp, Timer[6], 3, "sec", maintained=True)
+            timed(Horn, HornTimer, 1000)
+            timed(Lamp, LampTimer, 3, "sec", maintained=True)
 
     Args:
         target: Bool tag driven by the coil.

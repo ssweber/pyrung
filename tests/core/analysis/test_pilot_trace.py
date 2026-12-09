@@ -610,7 +610,7 @@ def test_timer_done():
     steerable = compute_steerable(pdg, _known(logic), logic)
 
     tree = trace_back("y_Complete", True, {}, pdg, logic, steerable)
-    # Timer.Done is written by the timer instruction — trace should find
+    # The timer's Done is written by the timer instruction — trace should find
     # x_Start as the enable condition on that writer rung
     names = _steerable_names(tree)
     assert "x_Start" in names

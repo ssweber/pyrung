@@ -28,16 +28,19 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import join_continued, round_trip_logic, strip_pyrung_boilerplate
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 
 def _tag_map() -> TagMap:
     return TagMap(
         {
-            Timer[1].Done: t[1],
-            Timer[1].Acc: td[1],
-            Counter[1].Done: ct[1],
-            Counter[1].Acc: ctd[1],
+            Tmr.Done: t[1],
+            Tmr.Acc: td[1],
+            Ctr.Done: ct[1],
+            Ctr.Acc: ctd[1],
         },
         include_system=False,
     )
@@ -126,14 +129,14 @@ def _branches_only_3():
 def _box_with_pins():
     with Program() as p:
         with rung():
-            count_up(Counter[1], 5).down(c[4]).reset(c[2])
+            count_up(Ctr, 5).down(c[4]).reset(c[2])
     return p
 
 
 def _timer_pin():
     with Program() as p:
         with rung():
-            on_delay(Timer[1], 100).reset(c[2])
+            on_delay(Tmr, 100).reset(c[2])
     return p
 
 

@@ -56,6 +56,8 @@ from pyrung.core.harness import Harness
 from pyrung.core.physical import Physical
 from pyrung.core.runner import PLC
 
+BareCtr = Counter("Counter")
+
 # ---------------------------------------------------------------------------
 # Program fixtures
 # ---------------------------------------------------------------------------
@@ -170,7 +172,7 @@ def _gated_counter_program():
     """A counter whose gate is its own ``~Done``: Acc climbs to preset, then
     the Done bit drops the gate and Acc plateaus — a settling watched set."""
     Reset = Bool("Reset", external=True)
-    Ctr = Counter[1]
+    Ctr = BareCtr
     with Program() as prog:
         with rung(~Ctr.Done):
             count_up(Ctr, preset=3).reset(Reset)

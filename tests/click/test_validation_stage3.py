@@ -48,6 +48,8 @@ from pyrung.core.program import (
     time_drum,
 )
 
+Tmr = Timer("Timer")
+
 Timer2 = Timer("Timer2")
 
 
@@ -113,14 +115,14 @@ def test_r6_sc_subset_address_aware():
 def test_r7_timer_role_validation():
     def logic():
         with rung():
-            on_delay(Timer[1], preset=10)
+            on_delay(Tmr, preset=10)
             on_delay(Timer2, preset=10)
 
     prog = _build_program(logic)
     tag_map = TagMap(
         [
-            Timer[1].Done.map_to(t[1]),
-            Timer[1].Acc.map_to(td[1]),
+            Tmr.Done.map_to(t[1]),
+            Tmr.Acc.map_to(td[1]),
             Timer2.Done.map_to(c[1]),
             Timer2.Acc.map_to(td[2]),
         ],

@@ -34,6 +34,8 @@ from pyrung.core.analysis.pilot.incidents import DeviationIncident
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.runner import PLC
 
+Ctr = Counter("Counter")
+
 
 def _make_ctx(prog: Program, plc: PLC, **overrides: Any) -> SimpleNamespace:
     pdg = build_program_graph(prog)
@@ -280,8 +282,8 @@ class TestDoneBoundaryHypotheses:
         Out = Bool("Out")
         with Program() as prog:
             with rung(pulse):
-                count_up(Counter[1], preset=3).reset(rst)
-            with rung(Counter[1].Done):
+                count_up(Ctr, preset=3).reset(rst)
+            with rung(Ctr.Done):
                 out(Out)
 
         plc = PLC(prog, dt=0.010)

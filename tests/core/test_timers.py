@@ -33,6 +33,8 @@ from pyrung.core import (
     udt,
 )
 
+Tmr = Timer("Timer")
+
 Timer2 = Timer("Timer2")
 
 
@@ -99,7 +101,7 @@ class TestOnDelayTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -121,7 +123,7 @@ class TestOnDelayTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=50)  # 50ms preset
+                on_delay(Tmr, preset=50)  # 50ms preset
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -151,7 +153,7 @@ class TestOnDelayTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -175,7 +177,7 @@ class TestOnDelayTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -201,7 +203,7 @@ class TestOnDelayTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=1000)
+                on_delay(Tmr, preset=1000)
 
         runner = runner_factory(logic, dt=0.001)
         runner.patch({"Enable": True})
@@ -229,7 +231,7 @@ class TestOnDelayRTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -248,7 +250,7 @@ class TestOnDelayRTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -277,7 +279,7 @@ class TestOnDelayRTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -306,7 +308,7 @@ class TestOnDelayRTON:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=50).reset(ResetBtn)
+                on_delay(Tmr, preset=50).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -340,7 +342,7 @@ class TestOnDelayRTON:
             with rung(Enable):
                 latch(ResetBtn)
             with rung(Enable).continued():
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True, "ResetBtn": False})
@@ -424,7 +426,7 @@ class TestOffDelayTOF:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -444,7 +446,7 @@ class TestOffDelayTOF:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -470,7 +472,7 @@ class TestOffDelayTOF:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -494,7 +496,7 @@ class TestOffDelayTOF:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -522,7 +524,7 @@ class TestOffDelayTOF:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -559,7 +561,7 @@ class TestOffDelayPresetReachedUnderOneUnit:
         Enable = Bool("Enable")
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=preset, unit=unit)
+                off_delay(Tmr, preset=preset, unit=unit)
         return logic
 
     @staticmethod
@@ -668,10 +670,10 @@ class TestTimerIntegration:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=1000)
+                on_delay(Tmr, preset=1000)
 
             with rung(Enable):
-                copy(Timer[1].Acc, CapturedAcc)
+                copy(Tmr.Acc, CapturedAcc)
 
         runner = runner_factory(logic, dt=0.002)
         runner.patch({"Enable": False})
@@ -702,7 +704,7 @@ class TestTimerIntegration:
         with Program() as logic:
             with rung(Enable):
                 # Using default Tms - accumulator in milliseconds
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.025)
         runner.patch({"Enable": False})
@@ -731,14 +733,14 @@ class TestTimerIntegration:
         with Program() as logic:
             # Start delay: Motor must be on for 50ms before output
             with rung(Motor):
-                on_delay(Timer[1], preset=50)
+                on_delay(Tmr, preset=50)
 
             # Stop delay: Output stays on 50ms after motor stops
             with rung(Motor):
                 off_delay(Timer2, preset=50)
 
             # Output logic: TON done AND TOF done
-            with rung(Timer[1].Done, Timer2.Done):
+            with rung(Tmr.Done, Timer2.Done):
                 out(MotorOutput)
 
         runner = runner_factory(logic, dt=0.010)
@@ -775,9 +777,9 @@ class TestTimerIntegration:
         with Program() as logic:
             with rung(MotorRunning):
                 # 5000ms = 5 seconds (scaled down from 5 minutes for test)
-                on_delay(Timer[1], preset=5000)
+                on_delay(Tmr, preset=5000)
 
-            with rung(Timer[1].Done):
+            with rung(Tmr.Done):
                 out(PumpOutput)
 
         runner = runner_factory(logic, dt=1.0)
@@ -815,7 +817,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=preset)
+                on_delay(Tmr, preset=preset)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "preset": 50})
@@ -861,7 +863,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=preset)
+                off_delay(Tmr, preset=preset)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "preset": 50})
@@ -899,7 +901,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=preset).reset(ResetBtn)
+                on_delay(Tmr, preset=preset).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False, "preset": 50})
@@ -942,7 +944,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -973,7 +975,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=10.0)  # 10000ms per scan — reach max int quickly
         runner.patch({"Enable": False})
@@ -1008,7 +1010,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=50).reset(ResetBtn)
+                on_delay(Tmr, preset=50).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -1030,7 +1032,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=10.0)
         runner.patch({"Enable": False, "ResetBtn": False})
@@ -1063,7 +1065,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": False})
@@ -1087,7 +1089,7 @@ class TestTimerAccumulatorOverflow:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=50)
+                off_delay(Tmr, preset=50)
 
         runner = runner_factory(logic, dt=10.0)
         runner.patch({"Enable": False})
@@ -1128,7 +1130,7 @@ class TestTimerConditionTypeGuards:
         with Program():
             with rung(Enable):
                 with pytest.raises(TypeError, match="so it cannot be a condition by itself"):
-                    on_delay(Timer[1], preset=100).reset(ResetValue)
+                    on_delay(Tmr, preset=100).reset(ResetValue)
 
 
 class TestTimerStructuralContract:
@@ -1204,7 +1206,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], 100)
+                on_delay(Tmr, 100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True})
@@ -1217,7 +1219,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], 5, "s")
+                on_delay(Tmr, 5, "s")
 
         runner = runner_factory(logic, dt=1.0)
         runner.patch({"Enable": True})
@@ -1234,7 +1236,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], 10, "ms")
+                off_delay(Tmr, 10, "ms")
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True})
@@ -1247,7 +1249,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=2, unit="min")
+                on_delay(Tmr, preset=2, unit="min")
 
         runner = runner_factory(logic, dt=60.0)
         runner.patch({"Enable": True})
@@ -1263,7 +1265,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=1, unit="h")
+                on_delay(Tmr, preset=1, unit="h")
 
         runner = runner_factory(logic, dt=3600.0)
         runner.patch({"Enable": True})
@@ -1276,7 +1278,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], 100, "Tms")
+                on_delay(Tmr, 100, "Tms")
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True})
@@ -1289,7 +1291,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100)
+                on_delay(Tmr, preset=100)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True})
@@ -1303,7 +1305,7 @@ class TestPositionalAndUnitAliases:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], 100, "ms").reset(ResetBtn)
+                on_delay(Tmr, 100, "ms").reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.050)
         runner.patch({"Enable": True, "ResetBtn": False})
@@ -1318,7 +1320,7 @@ class TestPositionalAndUnitAliases:
         with Program():
             with rung(Enable):
                 with pytest.raises(ValueError, match="unknown time unit"):
-                    on_delay(Timer[1], 100, "furlongs")
+                    on_delay(Tmr, 100, "furlongs")
 
     def test_ambiguous_t_raises(self):
         """Bare 'T' raises ValueError for ambiguity."""
@@ -1327,7 +1329,7 @@ class TestPositionalAndUnitAliases:
         with Program():
             with rung(Enable):
                 with pytest.raises(ValueError, match="ambiguous"):
-                    on_delay(Timer[1], 100, "T")
+                    on_delay(Tmr, 100, "T")
 
 
 class TestTimerStatusBits:
@@ -1339,7 +1341,7 @@ class TestTimerStatusBits:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=30)
+                on_delay(Tmr, preset=30)
 
         runner = runner_factory(logic, dt=0.010)
 
@@ -1379,7 +1381,7 @@ class TestTimerStatusBits:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=50).reset(ResetBtn)
+                on_delay(Tmr, preset=50).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
 
@@ -1409,7 +1411,7 @@ class TestTimerStatusBits:
 
         with Program() as logic:
             with rung(Enable):
-                off_delay(Timer[1], preset=30)
+                off_delay(Tmr, preset=30)
 
         runner = runner_factory(logic, dt=0.010)
 
@@ -1463,17 +1465,19 @@ class TestTimerStatusBits:
 class TestRetentiveDefaults:
     """Built-in Timer/Counter fields follow CLICK's bank defaults.
 
-    T and TD are non-retentive, and CT and CTD are retentive. ``clone(retentive=...)`` overrides
+    T and TD are non-retentive, and CT and CTD are retentive. ``Timer(retentive=...)`` overrides
     the default.
     """
 
     def test_defaults_match_click_banks(self):
         from pyrung.core import Counter
 
-        assert Timer.Done.retentive is False
-        assert Timer.Acc.retentive is False
-        assert Counter.Done.retentive is True
-        assert Counter.Acc.retentive is True
+        timer = Timer("Timer")
+        counter = Counter("Counter")
+        assert timer.Done.retentive is False
+        assert timer.Acc.retentive is False
+        assert counter.Done.retentive is True
+        assert counter.Acc.retentive is True
 
     def test_clone_overrides_field_retentive(self):
         kept = Timer("KeptTimer", retentive={"Acc": True})

@@ -22,6 +22,9 @@ from pyrung.core import (
     time_drum,
 )
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 Counter2 = Counter("Counter2")
 Counter3 = Counter("Counter3")
 Counter4 = Counter("Counter4")
@@ -39,7 +42,7 @@ def test_count_up_missing_reset_raises() -> None:
     with pytest.raises(RuntimeError, match="count_up"):
         with Program():
             with rung(enable):
-                count_up(Counter[1], preset=5)
+                count_up(Ctr, preset=5)
 
 
 def test_count_down_missing_reset_raises() -> None:
@@ -292,7 +295,7 @@ def test_ton_allows_following_instruction_and_branch() -> None:
 
     with Program():
         with rung(enable):
-            on_delay(Timer[1], preset=5)
+            on_delay(Tmr, preset=5)
             out(light)
             with branch(mode):
                 out(branch_light)

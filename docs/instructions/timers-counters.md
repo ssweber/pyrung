@@ -9,17 +9,12 @@ For an introduction to the DSL vocabulary, see [Core Concepts](../getting-starte
 ```python
 from pyrung import Timer, Counter
 
-# Named instances — the 95% case for real programs
 OvenTimer   = Timer("OvenTimer")
 CycleTimer  = Timer("CycleTimer")
 PartCounter = Counter("PartCounter")
-
-# Anonymous instances — fine for throwaway simulation tests
-t = Timer[1]
-c = Counter[1]
 ```
 
-Use `Timer("Name")` for production code. `OvenTimer_Done` in a fault log tells you everything, and `Timer1_Done` tells you nothing.
+Name each timer after what it times. `OvenTimer_Done` in a fault log tells you what finished.
 
 Use `nicknames=` when the two field tags must keep an existing naming scheme:
 
@@ -30,7 +25,7 @@ HeatTimer = Timer(
 )
 ```
 
-Unspecified fields retain the normal `{name}_Done` or `{name}_Acc` name. Nickname overrides are supported on single-instance Timer and Counter clones.
+Unspecified fields retain the normal `{name}_Done` or `{name}_Acc` name. Nickname overrides are supported on a single Timer or Counter.
 
 A timer's `Done` and `Acc` reset on STOP->RUN. A counter's survive, as on a CLICK (the T and TD banks are non-retentive, CT and CTD retentive). Override either field with `retentive=`. This example makes a timer whose elapsed time survives a restart:
 
@@ -38,7 +33,7 @@ A timer's `Done` and `Acc` reset on STOP->RUN. A counter's survive, as on a CLIC
 CureTimer = Timer("CureTimer", retentive={"Acc": True})
 ```
 
-`comments=` gives either field a comment, exported to its address's row in the CLICK nickname file (single-instance clones only):
+`comments=` gives either field a comment, exported to its address's row in the CLICK nickname file (a single Timer or Counter only):
 
 ```python
 CureTimer = Timer("CureTimer", comments={"Acc": "Elapsed cure time"})

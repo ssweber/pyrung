@@ -54,7 +54,7 @@ from pyrung.click.codegen.utils import (
     _with_hex_text_convert,
 )
 from pyrung.click.system_mappings import SYSTEM_OPERAND_PATHS
-from pyrung.core.structure import AutoDefault
+from pyrung.core.structure import AutoDefault, Counter, Timer
 
 if TYPE_CHECKING:
     from pyrung.click.tag_map import OwnerInfo, StructuredImport, TagMap
@@ -876,6 +876,12 @@ def _scan_token_for_operands(
 _TC_NICK_SUFFIXES = ("_Done", "_Acc")
 
 
+def _builtin_retentive(kind: str, field_name: str) -> bool:
+    """Return whether a ``Timer`` or ``Counter`` field keeps its value at STOP -> RUN by default."""
+    structure = Timer if kind == "Timer" else Counter
+    return next(spec.retentive for spec in structure._field_specs_for() if spec.name == field_name)
+
+
 def _retentive_override(operand: str, logical_tag: Any) -> bool | None:
     """Return the tag's retentive setting when it differs from its bank's default, else None."""
     from pyclickplc.addresses import parse_address
@@ -898,10 +904,7 @@ def _conform_clone_to_addresses(
     from pyclickplc.addresses import parse_address
     from pyclickplc.banks import DEFAULT_RETENTIVE
 
-    from pyrung.core.structure import Counter, Timer
-
     for decl in collection.timer_counter_clones:
-        builtin = Timer if decl.kind == "Timer" else Counter
         for field_name, operand in (("Done", decl.done_operand), ("Acc", decl.acc_operand)):
             memory_type, index = parse_address(operand)
             logical = tag_by_hardware.get(operand)
@@ -919,7 +922,7 @@ def _conform_clone_to_addresses(
             if default and not retentive:
                 key = (memory_type.lower(), index)
                 collection.mapped_slot_settings.setdefault(key, {})["default"] = default
-            if retentive != builtin._blocks[field_name]._tag_at(1).retentive:
+            if retentive != _builtin_retentive(decl.kind, field_name):
                 decl.retentive[field_name] = retentive
             if comment:
                 decl.comments[field_name] = comment
@@ -1345,7 +1348,7 @@ def _ref_af_token(
         refs.used_expr_funcs.add("LiteralExpr")
 
     # For timer/counter instructions, strip the done_bit + accumulator args
-    # from the text before scanning refs — they're rendered as Timer[n]/Counter[n]
+    # from the text before scanning refs — they're rendered as a timer or counter name
     # and don't need tag-level imports.
     if func_name in {"on_delay", "off_delay", "count_up", "count_down"}:
         from pyrung.click.codegen.utils import _parse_af_args

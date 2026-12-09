@@ -1108,7 +1108,7 @@ class TestOutputReadThroughAPointer:
 def _readout_behind_a_pointer(*, cycle: bool, gated: bool, through_copy: bool) -> Callable[[], PLC]:
     """Build a PLC that displays a slow timer.
 
-    It runs ``math(Total - Timer.Acc, Cb[3])`` and reads the result as ``Cb[Jx]``.
+    It runs ``math(Total - Wait.Acc, Cb[3])`` and reads the result as ``Cb[Jx]``.
     """
 
     def make() -> PLC:

@@ -449,7 +449,7 @@ mapping = TagMap({
 report = mapping.validate(logic, mode="warn")
 ```
 
-Map a cloned `Timer` or `Counter` to its banks explicitly. The done bit goes to T or CT, the accumulator to TD or CTD:
+Map a `Timer` or `Counter` to its banks explicitly. The done bit goes to T or CT, the accumulator to TD or CTD:
 
 ```python
 OvenTimer = Timer("OvenTimer")

@@ -483,6 +483,8 @@ def _chained_builder_debug_script() -> str:
         "from pyrung.core import Block, Bool, Counter, PLC, Program, rung, TagType, Timer, count_down, count_up, on_delay, shift\n"
         "\n"
         "Counter2 = Counter('Counter2')\n"
+        "Ctr = Counter('Counter')\n"
+        "Tmr = Timer('Timer')\n"
         "\n"
         "Enable = Bool('Enable')\n"
         "Down = Bool('Down')\n"
@@ -492,7 +494,7 @@ def _chained_builder_debug_script() -> str:
         "\n"
         "with Program(strict=False) as prog:\n"
         "    with rung(Enable):\n"
-        "        cu_builder = count_up(Counter[1], preset=5)\n"
+        "        cu_builder = count_up(Ctr, preset=5)\n"
         "        cu_builder = cu_builder.down(Down)\n"
         "        cu_builder.reset(Reset)\n"
         "\n"
@@ -501,7 +503,7 @@ def _chained_builder_debug_script() -> str:
         "        cd_builder.reset(Reset)\n"
         "\n"
         "    with rung(Enable):\n"
-        "        timer_builder = on_delay(Timer[1], preset=50)\n"
+        "        timer_builder = on_delay(Tmr, preset=50)\n"
         "        timer_builder.reset(Reset)\n"
         "\n"
         "    with rung(Enable):\n"
@@ -1497,7 +1499,7 @@ def test_stepin_walks_chained_builder_substeps_with_friendly_labels_and_trace_li
     expected_path = os.path.normcase(os.path.normpath(os.path.abspath(str(script))))
 
     expected = [
-        ("Count Up", _line_number(script, "cu_builder = count_up(Counter[1], preset=5)")),
+        ("Count Up", _line_number(script, "cu_builder = count_up(Ctr, preset=5)")),
         ("Count Down", _line_number(script, "cu_builder = cu_builder.down(Down)")),
         ("Reset", _line_number(script, "cu_builder.reset(Reset)")),
         (
@@ -1507,7 +1509,7 @@ def test_stepin_walks_chained_builder_substeps_with_friendly_labels_and_trace_li
         ("Reset", _line_number(script, "cd_builder.reset(Reset)")),
         (
             "Enable",
-            _line_number(script, "timer_builder = on_delay(Timer[1], preset=50)"),
+            _line_number(script, "timer_builder = on_delay(Tmr, preset=50)"),
         ),
         ("Reset", _line_number(script, "timer_builder.reset(Reset)")),
         ("Data", _line_number(script, "shift_builder = shift(C.select(1, 3))")),
@@ -4315,7 +4317,7 @@ def test_trace_tag_groups_for_structured_tags(tmp_path: Path):
     tag_groups = body["tagGroups"]
     assert isinstance(tag_groups, dict)
 
-    # Counter[1] and Timer[1] are structured UDTs — they should produce groups
+    # Counter and Timer are structured UDTs — they should produce groups
     assert "Counter" in tag_groups
     assert "Timer" in tag_groups
     assert "Counter2" in tag_groups

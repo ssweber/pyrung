@@ -71,6 +71,9 @@ from pyrung.core.program import (
     unpack_to_words,
 )
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 Counter2 = Counter("Counter2")
 Timer2 = Timer("Timer2")
 
@@ -141,7 +144,7 @@ def _build_program_and_mapping():
 
         # R3: Retentive on-delay with reset pin
         with rung(Running):
-            on_delay(Timer[1], preset=250).reset(ShiftReset)
+            on_delay(Tmr, preset=250).reset(ShiftReset)
 
         # R4: Off-delay
         with rung(Running):
@@ -149,14 +152,14 @@ def _build_program_and_mapping():
 
         # R5: Count-up with reset pin
         with rung(Running):
-            count_up(Counter[1], preset=50).reset(Stop)
+            count_up(Ctr, preset=50).reset(Stop)
 
         # R6: Count-down with reset pin
         with rung(Running):
             count_down(Counter2, preset=-5).reset(ShiftReset)
 
         # R7: copy + Math + indirect copy + blockcopy + fill
-        with rung(Running, Timer[1].Done):
+        with rung(Running, Tmr.Done):
             copy(120, Source)
             math((Source * 2) + (Idx * 2) - 3, CalcOut)
             copy(ds[Idx], DstBlk[1])
@@ -233,7 +236,7 @@ def _build_program_and_mapping():
             copy(Idx, DstBlk[4])
             with branch(AutoMode):
                 copy(CalcOut, DstBlk[1])
-            with branch(Found, Counter[1].Done):
+            with branch(Found, Ctr.Done):
                 copy(FoundAddr, DstBlk[2])
             copy(Source, DstBlk[5])
 
@@ -293,13 +296,13 @@ def _build_program_and_mapping():
             # Internal bits (C)
             Found: c[1],
             # Timers
-            Timer[1].Done: t[1],
-            Timer[1].Acc: td[1],
+            Tmr.Done: t[1],
+            Tmr.Acc: td[1],
             Timer2.Done: t[2],
             Timer2.Acc: td[2],
             # Counters
-            Counter[1].Done: ct[1],
-            Counter[1].Acc: ctd[1],
+            Ctr.Done: ct[1],
+            Ctr.Acc: ctd[1],
             Counter2.Done: ct[2],
             Counter2.Acc: ctd[2],
             # Data (DS)

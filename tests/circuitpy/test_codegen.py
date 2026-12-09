@@ -103,6 +103,9 @@ from pyrung.core.expression import Expression, LiteralExpr, log
 from pyrung.core.instruction import Instruction
 from pyrung.core.system_points import system
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 Counter2 = Counter("Counter2")
 Timer2 = Timer("Timer2")
 Timer4 = Timer("Timer4")
@@ -411,8 +414,8 @@ class TestGenerateCircuitPyAPI:
     @pytest.mark.parametrize(
         ("value", "shown"),
         [
-            (lambda: Timer[1], "Timer[1]"),
-            (lambda: Timer, "Timer"),
+            (lambda: Tmr[1], "Timer[1]"),
+            (lambda: Tmr, "Timer"),
             (lambda: _Motor, "_Motor"),
             (lambda: _Motor[1], "_Motor[1]"),
             (lambda: _Pair, "_Pair"),
@@ -579,7 +582,7 @@ class TestGenerateCircuitPyAPI:
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=5, unit="Tms")
+                on_delay(Tmr, preset=5, unit="Tms")
                 run_function(fn, outs={"result": dest})
 
         source_code = generate_circuitpy(prog, hw, target_scan_ms=10.0).code
@@ -746,11 +749,11 @@ class TestInstructionCoverage:
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=5).reset(reset_tag)
+                on_delay(Tmr, preset=5).reset(reset_tag)
             with rung(Bool("Enable")):
                 off_delay(Timer2, preset=5)
             with rung(Bool("Enable")):
-                count_up(Counter[1], preset=2).reset(reset_tag)
+                count_up(Ctr, preset=2).reset(reset_tag)
             with rung(Bool("Enable")):
                 count_down(Counter2, preset=2).reset(reset_tag)
             with rung(Bool("Enable")):

@@ -35,6 +35,9 @@ from pyrung.core.validation.duplicate_out import (
     validate_conflicting_outputs,
 )
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 Counter2 = Counter("Counter2")
 Timer2 = Timer("Timer2")
 Timer3 = Timer("Timer3")
@@ -425,9 +428,9 @@ class TestTimerConflict:
     def test_shared_done_bit(self):
         with Program() as prog:
             with rung(ButtonA):
-                on_delay(Timer[1], preset=1000)
+                on_delay(Tmr, preset=1000)
             with rung(ButtonB):
-                on_delay(Timer[1], preset=2000)
+                on_delay(Tmr, preset=2000)
 
         report = validate_conflicting_outputs(prog)
         assert any(f.target_name == "Timer_Done" for f in report.findings)
@@ -435,9 +438,9 @@ class TestTimerConflict:
     def test_shared_accumulator(self):
         with Program() as prog:
             with rung(ButtonA):
-                on_delay(Timer[1], preset=1000)
+                on_delay(Tmr, preset=1000)
             with rung(ButtonB):
-                on_delay(Timer[1], preset=2000)
+                on_delay(Tmr, preset=2000)
 
         report = validate_conflicting_outputs(prog)
         assert any(f.target_name == "Timer_Acc" for f in report.findings)
@@ -452,9 +455,9 @@ class TestCounterConflict:
     def test_shared_accumulator(self):
         with Program() as prog:
             with rung(ButtonA):
-                count_up(Counter[1], preset=10).reset(ResetBtn)
+                count_up(Ctr, preset=10).reset(ResetBtn)
             with rung(ButtonB):
-                count_up(Counter[1], preset=20).reset(ResetBtn)
+                count_up(Ctr, preset=20).reset(ResetBtn)
 
         report = validate_conflicting_outputs(prog)
         assert any(f.target_name == "Counter_Acc" for f in report.findings)
@@ -462,9 +465,9 @@ class TestCounterConflict:
     def test_data_write_to_accumulator_is_not_duplicate_owner(self):
         with Program() as prog:
             with rung(ButtonA):
-                math(Counter[1].Acc + 5, Counter[1].Acc)
+                math(Ctr.Acc + 5, Ctr.Acc)
             with rung(ButtonB):
-                count_up(Counter[1], preset=10).reset(ResetBtn)
+                count_up(Ctr, preset=10).reset(ResetBtn)
 
         report = validate_conflicting_outputs(prog)
         assert not any(f.target_name == "Counter_Acc" for f in report.findings)
@@ -474,9 +477,9 @@ class TestAccumulatorDataWriteAllowed:
     def test_timer_acc_zero_copy_is_not_duplicate_owner(self):
         with Program() as prog:
             with rung(ButtonA):
-                copy(0, Timer[1].Acc)
+                copy(0, Tmr.Acc)
             with rung(ButtonB):
-                on_delay(Timer[1], preset=1000)
+                on_delay(Tmr, preset=1000)
 
         report = validate_conflicting_outputs(prog)
         assert not any(f.target_name == "Timer_Acc" for f in report.findings)

@@ -27,6 +27,8 @@ from pyrung.core.crossing import Cmp, Eq
 from pyrung.core.instruction.advance import AdvanceProfile
 from pyrung.core.validation._common import walk_instructions
 
+Ctr = Counter("Counter")
+
 
 def _only_profile(program: Program) -> AdvanceProfile | None:
     profiles = [
@@ -109,12 +111,12 @@ def test_edge_counter_requests_a_pulse_and_keeps_one_bounded_frontier() -> None:
     clock = Bool("clock", external=True)
     with Program() as program:
         with rung(rise(clock)):
-            count_up(Counter[1], preset=7).reset(reset)
+            count_up(Ctr, preset=7).reset(reset)
 
     profile = _only_profile(program)
     assert profile is not None
-    target = Eq(Counter[1].Done.name, frozenset((True,)))
-    snapshot = {Counter[1].Done.name: False, Counter[1].Acc.name: 2}
+    target = Eq(Ctr.Done.name, frozenset((True,)))
+    snapshot = {Ctr.Done.name: False, Ctr.Acc.name: 2}
     step = profile.plan(target, snapshot)
 
     assert step is not None
@@ -133,12 +135,12 @@ def test_level_counter_requests_a_pulse() -> None:
     clock = Bool("clock", external=True)
     with Program() as program:
         with rung(clock):
-            count_up(Counter[1], preset=7).reset(reset)
+            count_up(Ctr, preset=7).reset(reset)
 
     profile = _only_profile(program)
     assert profile is not None
-    target = Eq(Counter[1].Done.name, frozenset((True,)))
-    step = profile.plan(target, {Counter[1].Done.name: False, Counter[1].Acc.name: 2})
+    target = Eq(Ctr.Done.name, frozenset((True,)))
+    step = profile.plan(target, {Ctr.Done.name: False, Ctr.Acc.name: 2})
     assert step is not None
     assert step.pulse is not None
     assert step.holds == ()
@@ -149,17 +151,17 @@ def test_count_down_is_done_at_its_preset() -> None:
     clock = Bool("clock", external=True)
     with Program() as program:
         with rung(clock):
-            count_down(Counter[1], preset=4).reset(reset)
+            count_down(Ctr, preset=4).reset(reset)
 
     profile = _only_profile(program)
     assert profile is not None
-    target = Eq(Counter[1].Done.name, frozenset((True,)))
+    target = Eq(Ctr.Done.name, frozenset((True,)))
     # Staged above its preset: done once it counts down to 4.
-    snapshot = {Counter[1].Done.name: False, Counter[1].Acc.name: 6}
+    snapshot = {Ctr.Done.name: False, Ctr.Acc.name: 6}
     step = profile.plan(target, snapshot)
 
     assert step is not None
-    assert step.until == Cmp(Counter[1].Acc.name, "<=", 4)
+    assert step.until == Cmp(Ctr.Acc.name, "<=", 4)
     assert step.pulse is not None
     assert profile.linear is not None
     assert profile.linear.direction == -1
@@ -172,13 +174,13 @@ def test_count_down_tag_preset_boundary_reads_the_tag() -> None:
     preset = Dint("Preset", external=True)
     with Program() as program:
         with rung(clock):
-            count_down(Counter[1], preset=preset).reset(reset)
+            count_down(Ctr, preset=preset).reset(reset)
 
     profile = _only_profile(program)
     assert profile is not None
     assert profile.completion_boundary is not None
     assert profile.completion_boundary({}) == Cmp(
-        Counter[1].Acc.name, "<=", "Preset", bound_is_tag=True
+        Ctr.Acc.name, "<=", "Preset", bound_is_tag=True
     )
 
 
@@ -190,7 +192,7 @@ def test_a_negative_literal_preset_keeps_its_sign() -> None:
     reset = Bool("reset", external=True)
     timer = Timer("Neg")
     owners = (
-        (lambda: count_up(Counter[1], preset=-5).reset(reset), Counter[1]),
+        (lambda: count_up(Ctr, preset=-5).reset(reset), Ctr),
         (lambda: on_delay(timer, -5, "ms"), timer),
         (lambda: off_delay(timer, -5, "ms"), timer),
     )
@@ -206,11 +208,11 @@ def test_a_negative_literal_preset_keeps_its_sign() -> None:
     # A run agrees: the counter is done at Acc 0, before any count.
     with Program() as program:
         with rung(run):
-            count_up(Counter[1], preset=-5).reset(reset)
+            count_up(Ctr, preset=-5).reset(reset)
     plc = PLC(program, dt=0.010)
     plc.step()
-    assert plc.state.tags[Counter[1].Acc.name] == 0
-    assert plc.state.tags[Counter[1].Done.name] is True
+    assert plc.state.tags[Ctr.Acc.name] == 0
+    assert plc.state.tags[Ctr.Done.name] is True
 
 
 def test_plain_output_has_no_advance_profile() -> None:
