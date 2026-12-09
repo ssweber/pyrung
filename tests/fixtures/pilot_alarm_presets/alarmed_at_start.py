@@ -38,7 +38,7 @@ AtTarget = Bool("AtTarget", external=True)
 # useful domain value.  The timer reads this tag, so it is a steerable input,
 # but the program only exposes its default value of zero.
 WatchdogPresetMs = Int("WatchdogPresetMs")
-Watchdog = Timer.clone("Watchdog")
+Watchdog = Timer("Watchdog")
 
 
 with Program() as logic:

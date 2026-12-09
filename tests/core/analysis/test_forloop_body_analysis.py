@@ -48,7 +48,7 @@ Stop = Bool("Stop")
 Rst = Bool("Rst")
 Y = Bool("Y")
 A = Int("A")
-Ctr = Counter.clone("Ctr")
+Ctr = Counter("Ctr")
 
 
 def _body_rung_program() -> Program:
@@ -274,7 +274,7 @@ def test_how_counts_a_counter_inside_a_loop(conditioned: bool):
 
 
 def test_timer_in_body_rung_folds_like_stepping():
-    timer = Timer.clone("LoopT")
+    timer = Timer("LoopT")
     done = Bool("LoopDone")
 
     def build() -> Program:

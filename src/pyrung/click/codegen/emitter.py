@@ -499,7 +499,7 @@ def _emit_slot_aliases(
 
 
 def _emit_tc_clone_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit Timer.clone() / Counter.clone() declarations."""
+    """Emit Timer() / Counter() declarations."""
     for decl in collection.timer_counter_clones:
         nickname_items = ", ".join(
             f"{field_name!r}: {nickname!r}" for field_name, nickname in decl.nicknames.items()

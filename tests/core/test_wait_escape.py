@@ -36,7 +36,7 @@ class TestWaitWithoutEscape:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")  # never written → the program cannot supply it
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -61,7 +61,7 @@ class TestWaitWithoutEscape:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -86,7 +86,7 @@ class TestWaitWithoutEscape:
         Limit = Int("Limit")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -127,7 +127,7 @@ class TestWaitWithoutEscape:
         EnableLimit = Int("EnableLimit")  # never written → rests at 0
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):  # R1 timer
@@ -211,7 +211,7 @@ class TestWaitWithoutEscape:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -231,7 +231,7 @@ class TestWaitWithoutEscape:
         correctly flagged as one.
         """
         Step = Int("Step")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -257,7 +257,7 @@ class TestIdioms:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -278,7 +278,7 @@ class TestIdioms:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -298,7 +298,7 @@ class TestIdioms:
         Err = Int("Err")
         FB = Bool("FB")
         Temp = Int("S_Temp", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -322,7 +322,7 @@ class TestIdioms:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         with Program() as prog:
             with rung(Step == 1):
@@ -341,7 +341,7 @@ class TestIdioms:
         Step = Int("Step")
         Err = Int("Err")
         FB = Bool("FB")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
 
         from pyrung.core import fall
 

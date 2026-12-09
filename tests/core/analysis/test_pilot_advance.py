@@ -53,7 +53,7 @@ def _make_ctx(prog: Program, plc: PLC, **overrides: Any) -> SimpleNamespace:
 
 def _plain_timer_program() -> Program:
     run = Bool("run", external=True)
-    T = Timer.clone("T")
+    T = Timer("T")
     Out = Bool("Out")
     with Program() as prog:
         with rung(run):
@@ -84,7 +84,7 @@ class TestAdvanceIndex:
     def test_conflicting_owners_are_rejected_loudly(self):
         run_a = Bool("run_a", external=True)
         run_b = Bool("run_b", external=True)
-        timer = Timer.clone("Shared")
+        timer = Timer("Shared")
         with Program(strict=False) as prog:
             with rung(run_a):
                 on_delay(timer, 10, "ms")

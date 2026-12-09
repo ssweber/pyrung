@@ -742,7 +742,7 @@ def test_warn_mode_reports_a_drum_event_that_allow_lifts_as_a_hint():
     assert not report.warnings
 
 
-Delays = Timer.clone("Delays", count=4)
+Delays = Timer("Delays", count=4)
 
 
 def _delay_map() -> TagMap:

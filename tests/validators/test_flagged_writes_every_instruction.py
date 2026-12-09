@@ -480,8 +480,8 @@ def test_two_writes_to_a_final_tag_are_reported(case: Case) -> None:
 # The built-in Timer's EN and TT and Counter's CU and CD are final.  COIL_CONFLICTING_OUTPUT
 # judges a timer or counter that is used twice.  It allows callers that exclude each other,
 # so the final check does not count the status bits.
-ReuseT = Timer.clone("ReuseT")
-ReuseC = Counter.clone("ReuseC")
+ReuseT = Timer("ReuseT")
+ReuseC = Counter("ReuseC")
 ReuseState = Int("ReuseState")
 
 

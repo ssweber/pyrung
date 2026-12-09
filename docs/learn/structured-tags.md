@@ -29,8 +29,8 @@ class Bin:
     Sensor: Bool
     Full: Bool
 
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset  = Bool()
 
 with Program() as logic:

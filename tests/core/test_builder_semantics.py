@@ -22,15 +22,15 @@ from pyrung.core import (
     time_drum,
 )
 
-Counter2 = Counter.clone("Counter2")
-Counter3 = Counter.clone("Counter3")
-Counter4 = Counter.clone("Counter4")
-Counter5 = Counter.clone("Counter5")
-Counter6 = Counter.clone("Counter6")
-Counter7 = Counter.clone("Counter7")
-Counter8 = Counter.clone("Counter8")
-Timer2 = Timer.clone("Timer2")
-Timer3 = Timer.clone("Timer3")
+Counter2 = Counter("Counter2")
+Counter3 = Counter("Counter3")
+Counter4 = Counter("Counter4")
+Counter5 = Counter("Counter5")
+Counter6 = Counter("Counter6")
+Counter7 = Counter("Counter7")
+Counter8 = Counter("Counter8")
+Timer2 = Timer("Timer2")
+Timer3 = Timer("Timer3")
 
 
 def test_count_up_missing_reset_raises() -> None:

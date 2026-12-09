@@ -109,7 +109,7 @@ def _run(
 
 # -- Gap 1: scan time from integer ns -----------------------------------------
 
-Ton = Timer.clone("Ton")
+Ton = Timer("Ton")
 
 
 @pytest.mark.parametrize("uptime_s", [100_000, 1_000_000], ids=["28h", "11d"])

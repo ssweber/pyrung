@@ -45,8 +45,8 @@ from tests.conformance.rungs import test_rung_semantics, test_solve_order
 
 Go, A, B, P, Q, Y1, Y2 = (Bool(n) for n in ("Go", "A", "B", "P", "Q", "Y1", "Y2"))
 N = Int("N")
-Ct = Counter.clone("Ct")
-Tm = Timer.clone("Tm")
+Ct = Counter("Ct")
+Tm = Timer("Tm")
 
 
 def _row(reads=(), writes=()) -> SolveRow:

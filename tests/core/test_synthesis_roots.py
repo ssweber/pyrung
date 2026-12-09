@@ -582,7 +582,7 @@ def test_a_replayed_range_across_a_late_install_keeps_each_side() -> None:
 def test_a_replay_before_a_coupling_change_has_no_harness() -> None:
     """The replay runs the plant of the recording, not the one that today's harness describes."""
     enable, over, shown = Bool("Enable"), Bool("Over"), Real("Shown")
-    timer = Timer.clone("Tm")
+    timer = Timer("Tm")
     temp = Real(
         "Temp", physical=Physical("TempSensor", approach_to=100.0, approach_rate=5.0), link="Enable"
     )

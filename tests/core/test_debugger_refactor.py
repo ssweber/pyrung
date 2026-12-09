@@ -142,7 +142,7 @@ def test_forloop_handler_runs_no_iteration_for_a_non_finite_count() -> None:
 def _bare_body_edge_reset_program() -> Program:
     enable = Bool("Enable")
     x = Bool("X")
-    cnt = Counter.clone("Cnt")
+    cnt = Counter("Cnt")
 
     with Program(strict=False) as logic:
         with rung(enable):

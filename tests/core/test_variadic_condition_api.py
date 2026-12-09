@@ -18,8 +18,8 @@ from pyrung.core import (
     time_drum,
 )
 
-Counter2 = Counter.clone("Counter2")
-Counter3 = Counter.clone("Counter3")
+Counter2 = Counter("Counter2")
+Counter3 = Counter("Counter3")
 
 
 def test_count_up_down_and_reset_accept_variadic_grouped_conditions(runner_factory) -> None:

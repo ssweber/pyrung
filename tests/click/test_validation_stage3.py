@@ -48,7 +48,7 @@ from pyrung.core.program import (
     time_drum,
 )
 
-Timer2 = Timer.clone("Timer2")
+Timer2 = Timer("Timer2")
 
 
 def _build_program(fn):
@@ -781,7 +781,7 @@ class TestOutVariants:
     follow CLICK v4's Out dialog.
     """
 
-    Timers = Timer.clone("OutTimers", count=4)
+    Timers = Timer("OutTimers", count=4)
 
     def _map(self, *, bad_acc: bool = False, extra=()) -> TagMap:
         timers = self.Timers
@@ -889,8 +889,8 @@ def test_timer_done_and_acc_must_share_one_number():
     from pyrung import debounce
     from pyrung.click.validation import CLK_TIMER_PAIR_MISMATCH
 
-    split, other = Timer.clone("SplitTimer"), Timer.clone("OtherTimer")
-    paired = Timer.clone("PairedTimer")
+    split, other = Timer("SplitTimer"), Timer("OtherTimer")
+    paired = Timer("PairedTimer")
 
     def logic():
         with rung(Bool("In")):

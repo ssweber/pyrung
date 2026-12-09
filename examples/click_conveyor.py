@@ -89,12 +89,12 @@ SizeReading = Int()  # DS006 — analog size sensor value
 SizeThreshold = Int(public=True)  # DS007 — small/large cutoff
 
 # Timers — detection and diverter hold
-DetTimer = Timer.clone("DetTimer")  # T001 / TD001
-HoldTimer = Timer.clone("HoldTimer")  # T002 / TD002
+DetTimer = Timer("DetTimer")  # T001 / TD001
+HoldTimer = Timer("HoldTimer")  # T002 / TD002
 
 # Counters — per bin
-BinACounter = Counter.clone("BinACounter", public=True)  # CT001 / CTD001
-BinBCounter = Counter.clone("BinBCounter", public=True)  # CT002 / CTD002
+BinACounter = Counter("BinACounter", public=True)  # CT001 / CTD001
+BinBCounter = Counter("BinBCounter", public=True)  # CT002 / CTD002
 
 # ---------------------------------------------------------------------------
 # Click hardware mapping

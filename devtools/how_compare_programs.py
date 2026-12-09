@@ -153,7 +153,7 @@ def _add(group, name, build, *, fast=True, wall=None):
 
 def _mid_program(on_s):
     En = Bool("En")
-    T = Timer.clone("Tm")
+    T = Timer("Tm")
     Lost = Bool("Lost")
     with Program(strict=False) as p:
         with rung(En):
@@ -313,7 +313,7 @@ _add("midcount", "mid/bench drop under 1s/500ms", bench_dip(0))
 
 
 def _s1():
-    x, t, w, p = Bool("HX"), Bool("HT"), Timer.clone("HW"), Int("HP")
+    x, t, w, p = Bool("HX"), Bool("HT"), Timer("HW"), Int("HP")
     with Program(strict=False) as logic:
         with rung(FS):
             latch(x)
@@ -329,7 +329,7 @@ def _s1():
 
 
 def _s5():
-    step, t, w, p = Int("HS"), Bool("HT"), Timer.clone("HW"), Int("HP")
+    step, t, w, p = Int("HS"), Bool("HT"), Timer("HW"), Int("HP")
     with Program(strict=False) as logic:
         with rung(FS):
             copy(10, step)
@@ -345,7 +345,7 @@ def _s5():
 
 
 def _rt_first():
-    step, preset, w, t = Int("RtStep"), Int("RtPreset"), Timer.clone("RtW"), Bool("RtTarget")
+    step, preset, w, t = Int("RtStep"), Int("RtPreset"), Timer("RtW"), Bool("RtTarget")
     with Program(strict=False) as logic:
         with rung(FS):
             copy(40, step)
@@ -379,8 +379,8 @@ def _dwell(limit=0):
     to 8 if a watchdog finishes first.
     """
     sensor = Bool("HoldSensor", external=True)
-    stable_on, stable_off = Timer.clone("HoldStableOn"), Timer.clone("HoldStableOff")
-    on_wd, off_wd, run = Timer.clone("HoldOnWD"), Timer.clone("HoldOffWD"), Timer.clone("HoldRun")
+    stable_on, stable_off = Timer("HoldStableOn"), Timer("HoldStableOff")
+    on_wd, off_wd, run = Timer("HoldOnWD"), Timer("HoldOffWD"), Timer("HoldRun")
     state = Int("HoldState", default=6)
     lim = Int("HoldLimit", default=limit)
     with Program(strict=False) as prog:
@@ -406,8 +406,8 @@ def _dwell(limit=0):
 def _armed(release_needed):
     start, sensor = Bool("Start", external=True), Bool("Sensor", external=True)
     armed_, ready, lim = Bool("Armed"), Bool("Ready"), Int("Lim")
-    stable_on, stable_off = Timer.clone("StableOn"), Timer.clone("StableOff")
-    on_wd, off_wd, run = Timer.clone("OnWD"), Timer.clone("OffWD"), Timer.clone("RunT")
+    stable_on, stable_off = Timer("StableOn"), Timer("StableOff")
+    on_wd, off_wd, run = Timer("OnWD"), Timer("OffWD"), Timer("RunT")
     state = Int("St", default=6)
     gate = ready if release_needed else armed_
     with Program(strict=False) as prog:
@@ -436,7 +436,7 @@ def _armed(release_needed):
 
 def _timer_hold(lo=None, hi=None):
     """Build a program in which the 1 s run timer needs Speed above 3.  The program owns Lim."""
-    speed, run = Int("Speed", external=True), Timer.clone("Rn")
+    speed, run = Int("Speed", external=True), Timer("Rn")
     lim, target = Int("Lim", default=100), Bool("Target")
     with Program(strict=False) as prog:
         with rung(speed > 3):
@@ -461,7 +461,7 @@ def _two_routes(minutes):
     """
     fast, slow = Bool("Fast", external=True), Bool("Slow", external=True)
     danger, target = Bool("Danger"), Bool("Target")
-    t1, t2 = Timer.clone("LwT1"), Timer.clone("LwT2")
+    t1, t2 = Timer("LwT1"), Timer("LwT2")
     with Program(strict=False) as prog:
         with rung(fast):
             on_delay(t1, minutes, "min")
@@ -477,7 +477,7 @@ def _two_routes(minutes):
 
 
 def _hold_timer(preset, unit):
-    go, lamp, t1 = Bool("LwGo"), Bool("LwLamp"), Timer.clone("LwT1")
+    go, lamp, t1 = Bool("LwGo"), Bool("LwLamp"), Timer("LwT1")
     with Program(strict=False) as prog:
         with rung(go):
             on_delay(t1, preset=preset, unit=unit)
@@ -487,7 +487,7 @@ def _hold_timer(preset, unit):
 
 
 def _free_timer(preset, unit):
-    lamp, t1 = Bool("LwLamp"), Timer.clone("LwT1")
+    lamp, t1 = Bool("LwLamp"), Timer("LwT1")
     with Program(strict=False) as prog:
         with rung():
             on_delay(t1, preset=preset, unit=unit)
@@ -498,7 +498,7 @@ def _free_timer(preset, unit):
 
 def _chain(first, second, unit):
     go, lamp = Bool("LwGo"), Bool("LwLamp")
-    t1, t2 = Timer.clone("LwT1"), Timer.clone("LwT2")
+    t1, t2 = Timer("LwT1"), Timer("LwT2")
     with Program(strict=False) as prog:
         with rung(go):
             on_delay(t1, preset=first, unit=unit)
@@ -511,7 +511,7 @@ def _chain(first, second, unit):
 
 def _soak(seconds):
     start, run, done = Bool("LwStart", external=True), Bool("LwRun"), Bool("LwDone")
-    t1 = Timer.clone("LwSoak")
+    t1 = Timer("LwSoak")
     with Program(strict=False) as prog:
         with rung(start):
             latch(run)
@@ -525,7 +525,7 @@ def _soak(seconds):
 def _off_wait(minutes):
     go, t1, idle, seen = (
         Bool("LwGo", external=True),
-        Timer.clone("LwT1"),
+        Timer("LwT1"),
         Bool("LwIdle"),
         Bool("LwSeen"),
     )
@@ -549,7 +549,7 @@ def _harness_delay(on, off=None):
         Bool("Enable"),
         Bool("LwGo", external=True),
         Bool("LwHit"),
-        Timer.clone("LwT1"),
+        Timer("LwT1"),
     )
     with Program(strict=False) as prog:
         with rung(go):
@@ -568,7 +568,7 @@ def _pulse(on_s, off_s):
         Bool("Enable"),
         Bool("LwGo", external=True),
         Bool("LwHit"),
-        Timer.clone("LwT1"),
+        Timer("LwT1"),
     )
     with Program(strict=False) as prog:
         with rung(go):
@@ -1032,11 +1032,11 @@ _lw("longwait/pulse 8s", lambda: _pulse(8, 8), harness=True)
 def _dwell_scaled(scale):
     def make():
         sensor = Bool("HoldSensor", external=True)
-        stable_on, stable_off = Timer.clone("HoldStableOn"), Timer.clone("HoldStableOff")
+        stable_on, stable_off = Timer("HoldStableOn"), Timer("HoldStableOff")
         on_wd, off_wd, run = (
-            Timer.clone("HoldOnWD"),
-            Timer.clone("HoldOffWD"),
-            Timer.clone("HoldRun"),
+            Timer("HoldOnWD"),
+            Timer("HoldOffWD"),
+            Timer("HoldRun"),
         )
         state = Int("HoldState", default=6)
         with Program(strict=False) as prog:
@@ -1067,8 +1067,8 @@ def _soak_then(unit_value, unit):
     def make():
         sensor = Bool("HoldSensor", external=True)
         state = Int("HoldState", default=6)
-        prep = Timer.clone("LwPrep")
-        run = Timer.clone("HoldRun")
+        prep = Timer("LwPrep")
+        run = Timer("HoldRun")
         with Program(strict=False) as prog:
             with rung():
                 on_delay(prep, unit_value, unit)
@@ -1181,7 +1181,7 @@ def _goal_true_latch():
 
 
 def _goal_true_timer():
-    lamp, t1 = Bool("LwLamp"), Timer.clone("LwT1")
+    lamp, t1 = Bool("LwLamp"), Timer("LwT1")
     with Program(strict=False) as prog:
         with rung():
             on_delay(t1, 200, "ms")
@@ -1316,7 +1316,7 @@ _add("composite", "composite/dwell multi sensor", _comp_dwell_multi, fast=False)
 def _held_wait(first, second, unit, scans):
     def build():
         en, lamp = Bool("En"), Bool("Lamp")
-        t1, t2 = Timer.clone("Tw1"), Timer.clone("Tw2")
+        t1, t2 = Timer("Tw1"), Timer("Tw2")
         with Program(strict=False) as prog:
             with rung(en):
                 on_delay(t1, first, unit)
@@ -1344,7 +1344,7 @@ _add("truth", "truth/held chain 3+2 min no harness", _held_wait(3, 2, "min", 1))
 def _proof_watchdog():
     enable = Bool("En", external=True)
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
-    hit, watch = Bool("Hit"), Timer.clone("Watch")
+    hit, watch = Bool("Hit"), Timer("Watch")
     with Program(strict=False) as prog:
         with rung(enable, ~feedback):
             on_delay(watch, 3000)
@@ -1395,7 +1395,7 @@ def _enable_moved_mid_scan():
     """
     go, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms", off_delay="100ms"), link="En")
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as prog:
         with rung():
             reset(enable)
@@ -1421,7 +1421,7 @@ def _second_route_over_the_cap():
     go, enable, hit = Bool("Go", external=True), Bool("En", external=True), Bool("Hit")
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
     bits, index = Block("C", TagType.BOOL, 1, 2000), Int("Idx", default=1)
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as prog:
         with rung(go):
             copy(1, bits[index * 2 - 1])
@@ -1439,7 +1439,7 @@ def _second_route_over_the_cap():
 
 def _opaque_avoid_mid_coast(avoid_of):
     def build():
-        timer, bank = Timer.clone("T"), Block("B", TagType.INT, 1, 3)
+        timer, bank = Timer("T"), Block("B", TagType.INT, 1, 3)
         plain, index = Int("A"), Int("Idx", external=True, default=1)
         run, hit = Bool("Run", external=True), Bool("Hit")
         with Program(strict=False) as prog:
@@ -1545,7 +1545,7 @@ def _rescue_oscillator():
 
 def _rescue_wait_on_a_bit():
     """Go is blocked until the free-running timer first finishes and drops Block."""
-    timer, block, hit, go = Timer.clone("T"), Bool("Block"), Bool("Hit"), Bool("Go")
+    timer, block, hit, go = Timer("T"), Bool("Block"), Bool("Hit"), Bool("Go")
     with Program(strict=False) as prog:
         with rung(~timer.Done):
             out(block)
@@ -1567,7 +1567,7 @@ def _rescue_at_the_rung():
     """
     go, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms", off_delay="100ms"), link="En")
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as prog:
         with rung():
             reset(enable)
@@ -1680,7 +1680,7 @@ def _forloop_producer_envelope(make_count):
         count = make_count()
         start, door = Bool("Start", external=True), Bool("Door", external=True)
         run, alarm, done = Bool("Run"), Bool("Alarm"), Bool("Done")
-        timer = Timer.clone("Tr")
+        timer = Timer("Tr")
         with Program(strict=False) as prog:
             with rung():
                 with forloop(count):
@@ -1751,7 +1751,7 @@ def _timer_beside_rtc_copy():
     """
     en, hit = Bool("En", external=True), Bool("Hit")
     hour = Int("H")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.hour, hour)
@@ -1796,7 +1796,7 @@ def _negative_preset_counter(literal, *, stage):
         pulse, rst = Bool("Pulse", external=True), Bool("Rst", external=True)
         stage_in = Bool("Stage", external=True)
         preset = Int("Preset", default=-5)
-        ctr = Counter.clone("NegCtr")
+        ctr = Counter("NegCtr")
         with Program(strict=False) as prog:
             with rung(stage_in):
                 copy(-10, ctr.Acc)
@@ -1819,7 +1819,7 @@ def _negative_preset_on_delay(literal):
     def build():
         run = Bool("Run", external=True)
         preset = Int("Preset", default=-5)
-        timer = Timer.clone("NegTon")
+        timer = Timer("NegTon")
         with Program(strict=False) as prog:
             with rung(run):
                 on_delay(timer, -5 if literal else preset, "s")
@@ -1850,7 +1850,7 @@ for _kind, _literal in (("literal", True), ("tag", False)):
 def _accs_staged():
     """Load copies 6 into the count.  One more pulse takes it to 7, past its preset of 3."""
     load, pulse = Bool("Load", external=True), Bool("Pulse", external=True)
-    count, hit = Counter.clone("Cnt"), Bool("Hit")
+    count, hit = Counter("Cnt"), Bool("Hit")
     with Program(strict=False) as prog:
         with rung(load):
             copy(6, count.Acc)
@@ -1865,7 +1865,7 @@ def _accs_pair(offset):
     """Hit latches once count A is ahead of count B, which has counted twice."""
 
     def build():
-        a, b = Counter.clone("CntA"), Counter.clone("CntB")
+        a, b = Counter("CntA"), Counter("CntB")
         hit = Bool("Hit")
         with Program(strict=False) as prog:
             with rung(Bool("PulseA", external=True)):
@@ -1946,7 +1946,7 @@ def _off_delay_never_armed():
     action was found"), because the trace does not follow the profile's first step yet.  That
     stop is the expected answer until the trace does.
     """
-    go, timer = Bool("Go", external=True), Timer.clone("Tof")
+    go, timer = Bool("Go", external=True), Timer("Tof")
     with Program(strict=False) as prog:
         with rung(go):
             off_delay(timer, 3, "s")
@@ -1964,7 +1964,7 @@ def _counter_held_in_reset():
         Bool("Arm", external=True),
         Bool("Release", external=True),
     )
-    hold, count = Bool("Hold"), Counter.clone("HeldCtr")
+    hold, count = Bool("Hold"), Counter("HeldCtr")
     with Program(strict=False) as prog:
         with rung(arm):
             latch(hold)

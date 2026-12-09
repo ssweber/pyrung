@@ -135,7 +135,7 @@ _CLICK_BLOCKS: dict[str, _AddressableBlock] = {
 # Everything a test snippet might reference — pre-loaded into the exec namespace
 # A pool for tests that need more than one timer. The Out coil variants own one or two each.
 # It maps to T1..T10 and TD1..TD10 only when a source uses it.
-Timers = Timer.clone("Timers", count=10)
+Timers = Timer("Timers", count=10)
 
 _EXEC_NAMESPACE: dict[str, object] = {
     # Core types

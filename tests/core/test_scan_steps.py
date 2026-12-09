@@ -29,7 +29,7 @@ from pyrung.core import (
     time_drum,
 )
 
-Counter2 = Counter.clone("Counter2")
+Counter2 = Counter("Counter2")
 
 
 def test_scan_steps_yields_each_rung_and_commits_at_exhaustion():

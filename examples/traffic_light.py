@@ -34,9 +34,9 @@ from pyrung import (
 # Traffic light state: "g"reen, "y"ellow, "r"ed
 State = Char()
 
-GreenTimer = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer = Timer.clone("RedTimer")
+GreenTimer = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer = Timer("RedTimer")
 
 
 @udt()
@@ -50,7 +50,7 @@ class Car:
     LogEnable: Bool
 
 
-CarCounter = Counter.clone("CarCounter")
+CarCounter = Counter("CarCounter")
 
 # Memory blocks for speed history log.
 DS = IntBlock(1, 5)

@@ -20,9 +20,9 @@ from pyrung import Char, Timer, Program, rung, copy, on_delay
 State = Char()
 
 # Each phase gets a named timer
-GreenTimer  = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer    = Timer.clone("RedTimer")
+GreenTimer  = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer    = Timer("RedTimer")
 
 with Program() as logic:
     # Green for 3 seconds, then yellow

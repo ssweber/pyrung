@@ -61,7 +61,7 @@ def _momentary_program(with_alternate: bool) -> tuple[Program, object, dict[str,
     Cmd = Bool("Cmd", external=True)
     Slow = Bool("Slow", external=True)
     Step = Int("Step", default=1)
-    Dwell = Timer.clone("Dwell")
+    Dwell = Timer("Dwell")
     Filling = Bool("Filling")
 
     with Program(strict=False) as prog:
@@ -204,7 +204,7 @@ def _folded_wink_program() -> tuple[Program, object, object]:
     """A long TON coast whose middle band is clear again at the target."""
     Start = Bool("Start", external=True)
     Run = Bool("Run")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Mid = Bool("Mid")
     Target = Bool("Target")
     with Program(strict=False) as prog:
@@ -233,7 +233,7 @@ def test_opaque_avoid_is_endpoint_and_real_observed_scan_only() -> None:
     """An opaque callable has no compiled form, so scans in the loop stay narrow."""
     Start = Bool("Start", external=True)
     Run = Bool("Run")
-    Tmr = Timer.clone("OpaqueTmr")
+    Tmr = Timer("OpaqueTmr")
     Target = Bool("OpaqueTarget")
     with Program(strict=False) as prog:
         with rung(Or(Start, Run)):

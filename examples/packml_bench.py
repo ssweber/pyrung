@@ -177,8 +177,8 @@ LastHistorianId = Int()
 InitDone = Bool()
 TaskStepView = Int()
 
-StateTimer = Timer.clone("StateTimer")
-TaskTimer = Timer.clone("TaskTimer")
+StateTimer = Timer("StateTimer")
+TaskTimer = Timer("TaskTimer")
 
 
 @named_array(Int, stride=20, always_number=True)

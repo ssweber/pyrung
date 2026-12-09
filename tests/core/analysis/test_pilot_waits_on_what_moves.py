@@ -19,7 +19,7 @@ def _lands_on(plan: Any, goal: str) -> None:
 
 def _chain(*, first_running: bool, second_running: bool = False) -> tuple[PLC, Any]:
     enable, lamp = Bool("En"), Bool("Lamp")
-    first, second = Timer.clone("Tw1"), Timer.clone("Tw2")
+    first, second = Timer("Tw1"), Timer("Tw2")
     with Program(strict=False) as prog:
         with rung(enable):
             on_delay(first, 3, "min")

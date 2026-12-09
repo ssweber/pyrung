@@ -331,7 +331,7 @@ class TestProjectBasic:
         ExampleInput = Bool("ExampleInput")
         ExampleOutput = Bool("ExampleOutput")
         ExampleSetpoint = Int("ExampleSetpoint")
-        TagTimer = Timer.clone("TagTimer")
+        TagTimer = Timer("TagTimer")
 
         with Program() as logic:
             with rung(ExampleInput):

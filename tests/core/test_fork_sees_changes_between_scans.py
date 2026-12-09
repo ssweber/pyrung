@@ -83,7 +83,7 @@ def test_a_plan_that_how_trims_runs_on_the_set_clock(scans_before: int) -> None:
     """how() runs a plan again from its first scan when it drops temporary logic."""
     enable, hit = Bool("En", external=True), Bool("Hit")
     hour = Int("H")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.hour, hour)

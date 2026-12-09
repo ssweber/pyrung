@@ -17,7 +17,7 @@ from pyrung.core.debug_trace import RungTraceEvent
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.protocol import read_message
 
-Counter2 = Counter.clone("Counter2")
+Counter2 = Counter("Counter2")
 
 
 def _drain_messages(stream: io.BytesIO) -> list[dict[str, Any]]:
@@ -482,7 +482,7 @@ def _chained_builder_debug_script() -> str:
     return (
         "from pyrung.core import Block, Bool, Counter, PLC, Program, rung, TagType, Timer, count_down, count_up, on_delay, shift\n"
         "\n"
-        "Counter2 = Counter.clone('Counter2')\n"
+        "Counter2 = Counter('Counter2')\n"
         "\n"
         "Enable = Bool('Enable')\n"
         "Down = Bool('Down')\n"

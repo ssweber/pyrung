@@ -38,7 +38,7 @@ def _only_profile(program: Program) -> AdvanceProfile | None:
 
 
 def test_on_delay_describes_one_hold_to_the_accumulator_boundary() -> None:
-    timer = Timer.clone("WD")
+    timer = Timer("WD")
     run = Bool("run", external=True)
     with Program() as program:
         with rung(run):
@@ -65,7 +65,7 @@ def test_on_delay_describes_one_hold_to_the_accumulator_boundary() -> None:
 
 
 def test_off_delay_advances_while_its_enable_is_false() -> None:
-    timer = Timer.clone("TOF")
+    timer = Timer("TOF")
     run = Bool("run", external=True)
     with Program() as program:
         with rung(run):
@@ -82,7 +82,7 @@ def test_off_delay_advances_while_its_enable_is_false() -> None:
 
 
 def test_done_settlement_uses_the_visible_done_boundary() -> None:
-    timer = Timer.clone("Settle")
+    timer = Timer("Settle")
     run = Bool("run", external=True)
     with Program() as program:
         with rung(run):
@@ -188,7 +188,7 @@ def test_a_negative_literal_preset_keeps_its_sign() -> None:
 
     run = Bool("run", external=True)
     reset = Bool("reset", external=True)
-    timer = Timer.clone("Neg")
+    timer = Timer("Neg")
     owners = (
         (lambda: count_up(Counter[1], preset=-5).reset(reset), Counter[1]),
         (lambda: on_delay(timer, -5, "ms"), timer),
@@ -403,7 +403,7 @@ def test_shift_establishes_one_more_prefix_bit_then_retraces() -> None:
 
 
 def _off_delay_at_rest() -> tuple[Program, Timer, Bool]:
-    timer = Timer.clone("TOF")
+    timer = Timer("TOF")
     run = Bool("run", external=True)
     with Program() as program:
         with rung(run):

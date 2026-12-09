@@ -70,8 +70,8 @@ from pyrung.core.program import (
 from tests.click.drawing_rule import check_scope
 from tests.click.helpers import build_program, exec_with_source, normalize_csv
 
-Counter3 = Counter.clone("Counter3")
-Timer2 = Timer.clone("Timer2")
+Counter3 = Counter("Counter3")
+Timer2 = Timer("Timer2")
 
 
 def _header() -> tuple[str, ...]:

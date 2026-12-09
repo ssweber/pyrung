@@ -54,7 +54,7 @@ pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
 Enable, Hit, Tog = Bool("Enable"), Bool("Hit"), Bool("Tog")
 Shown = Real("Shown")
-T, Win = Timer.clone("T"), Timer.clone("Win")
+T, Win = Timer("T"), Timer("Win")
 
 _FRESH = itertools.count()
 
@@ -447,21 +447,21 @@ class TestCoastOverAMovingPlant:
 
 
 def _counter() -> Any:
-    counter = Counter.clone("C")
+    counter = Counter("C")
     with rung(Tog):
         count_up(counter, 99999).reset(Bool("R"))
     return counter.Acc
 
 
 def _down_counter() -> Any:
-    counter = Counter.clone("C")
+    counter = Counter("C")
     with rung(Tog):
         count_down(counter, -99999).reset(Bool("R"))
     return counter.Acc
 
 
 def _timer() -> Any:
-    timer = Timer.clone("Q")
+    timer = Timer("Q")
     with rung():
         on_delay(timer, 900, "s")
     return timer.Acc
@@ -945,7 +945,7 @@ def _behind_a_pointer(
             with rung(slots[index] >= 5):
                 latch(Hit)
             with rung(slots[index] >= 5):
-                on_delay(Timer.clone("Q"), 99, "s")
+                on_delay(Timer("Q"), 99, "s")
             with rung():
                 on_delay(T, 40, "s")
         plc = PLC(prog, dt=0.010)
@@ -979,7 +979,7 @@ def _copy_a_plant(slots: Any) -> None:
 
 
 def _copy_an_accumulator(slots: Any) -> None:
-    timer = Timer.clone("D")
+    timer = Timer("D")
     with rung():
         on_delay(timer, 90, "s")
     with rung():
@@ -1033,7 +1033,7 @@ class TestOutputReadThroughAPointer:
     def test_a_mapped_accumulator(self) -> None:
         def make() -> PLC:
             blocks = ClickBlocks()
-            timer = Timer.clone("D")
+            timer = Timer("D")
             timer.Acc.map_to(blocks.ds[5])
             with Program(strict=False) as prog:
                 with rung():
@@ -1057,7 +1057,7 @@ class TestOutputReadThroughAPointer:
         def make() -> PLC:
             slots = Block("Cb", TagType.INT, 1, 8)
             index = Int("Jx", default=1)
-            timer = Timer.clone("D")
+            timer = Timer("D")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(timer, 5, "s")
@@ -1117,7 +1117,7 @@ def _readout_behind_a_pointer(*, cycle: bool, gated: bool, through_copy: bool) -
         total = Int("TotalT", default=60)
         go = Bool("Go", default=True)
         toggle = Bool("Tog")
-        timer = Timer.clone("D")
+        timer = Timer("D")
         with Program(strict=False) as prog:
             if cycle:
                 with rung(~toggle):
@@ -1453,7 +1453,7 @@ class TestSlotFirstTouchedInsideTheRun:
         # Use a fresh block, and run the coast on it before any other PLC uses it. An earlier
         # PLC on the block would seed the slot.
         bank = Block(f"FreshBank{next(_FRESH)}", TagType.INT, 1, 400)
-        Delay = Timer.clone("Delay")
+        Delay = Timer("Delay")
 
         def make() -> PLC:
             with Program(strict=False) as prog:

@@ -11,7 +11,7 @@ from pyrung import PLC, Bool, Int, Program, Timer, copy, math, on_delay, rung
 from pyrung.core import compiled_run, jit_stats, scan_trace
 from pyrung.core.coast_run import coast_until
 
-T = Timer.clone("JsT")
+T = Timer("JsT")
 Go = Bool("JsGo")
 N = Int("JsN")
 FOLD_CHECK = getattr(compiled_run, "_fold_check_installed", False)

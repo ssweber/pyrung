@@ -29,7 +29,7 @@ from pyrung import (
 from pyrung.core.analysis.pilot import pilot_how
 from pyrung.core.runner import PLC
 
-T = Timer.clone("AT", count=4)
+T = Timer("AT", count=4)
 
 
 def _coil(verb: str, target: Bool) -> None:
@@ -103,7 +103,7 @@ def test_pilot_turns_the_coil_off(verb: str) -> None:
 
 @pytest.mark.parametrize("verb", ["toggle", "flasher", "timed", "maintained"])
 def test_pilot_counts_the_coil_edges(verb: str) -> None:
-    C = Counter.clone("AC")
+    C = Counter("AC")
     btn, y = Bool("Btn", external=True), Bool("Y")
     with Program(strict=False) as logic:
         with rung(btn):
@@ -121,7 +121,7 @@ def test_pilot_counts_the_coil_edges(verb: str) -> None:
     reason="PILOT's edge driver flips the input every scan, so a debounce never fires",
 )
 def test_pilot_counts_debounced_edges() -> None:
-    C = Counter.clone("AC")
+    C = Counter("AC")
     btn, y = Bool("Btn", external=True), Bool("Y")
     with Program(strict=False) as logic:
         with rung(btn):

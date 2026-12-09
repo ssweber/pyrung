@@ -44,7 +44,7 @@ def _fill_band_program() -> tuple[Program, object]:
     Lower = Real("Lower")
     HMI_on = Bool("HMI_on", external=True)
     Step = Int("Step", default=1)
-    Dwell = Timer.clone("Dwell")
+    Dwell = Timer("Dwell")
     Filling = Bool("Filling")
 
     with Program() as prog:
@@ -132,7 +132,7 @@ def _transient_stepper_program() -> tuple[Program, object, dict[str, object]]:
     SubOff = Bool("SubOff")
     SubOn = Bool("SubOn")
     SubFilling = Bool("SubFilling")
-    Dwell = Timer.clone("Dwell")
+    Dwell = Timer("Dwell")
     Filling = Bool("Filling")
 
     with Program() as prog:

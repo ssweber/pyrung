@@ -1567,7 +1567,7 @@ def test_long_runs_through_what_a_drum_answers_to_equal_stepping(kind: str) -> N
 @pytest.mark.parametrize("kind", DRUM_KINDS)
 def test_a_rung_returning_inside_a_long_run_writes_the_row_on_that_scan(kind: str) -> None:
     """The timer's Done brings the rung back inside the run, so the loop must leave its hold."""
-    late = Timer.clone("Late")
+    late = Timer("Late")
 
     def above() -> None:
         with rung(Bool("Start")):
@@ -1584,7 +1584,7 @@ def test_a_rung_returning_inside_a_long_run_writes_the_row_on_that_scan(kind: st
 @pytest.mark.parametrize("kind", DRUM_KINDS)
 def test_a_flag_cleared_inside_a_long_run_frees_the_drum_on_that_scan(kind: str) -> None:
     """A completed drum holds with nothing moving until a rung clears its flag mid-run."""
-    late = Timer.clone("Late")
+    late = Timer("Late")
 
     def above() -> None:
         with rung(Bool("Start")):

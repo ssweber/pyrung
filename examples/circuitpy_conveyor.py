@@ -81,12 +81,12 @@ SizeReading = Int()  # analog size sensor value
 SizeThreshold = Int()  # small/large cutoff
 
 # Timers — detection and diverter hold
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 # Counters — per bin
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 
 # ---------------------------------------------------------------------------
 # Logic

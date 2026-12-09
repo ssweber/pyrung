@@ -149,7 +149,7 @@ def test_a_window_in_a_branch_and_a_pin_is_checked_once_each():
 
     msg = Block("Msg", TagType.CHAR, 1, 2)
     hit, other, ok = Bool("Hit"), Bool("Other"), Bool("Ok")
-    cnt = Counter.clone("Cnt")
+    cnt = Counter("Cnt")
     with Program(strict=False) as prog:
         with rung(other):
             out(hit)
@@ -292,7 +292,7 @@ def test_a_window_on_a_box_rung_is_one_finding():
 
     msg = Block("Msg", TagType.CHAR, 1, 2)
     hit, ok, rst = Bool("Hit"), Bool("Ok"), Bool("Rst")
-    cnt, tmr, tmr2 = Counter.clone("Cnt"), Timer.clone("Tmr"), Timer.clone("Tmr2")
+    cnt, tmr, tmr2 = Counter("Cnt"), Timer("Tmr"), Timer("Tmr2")
     with Program(strict=False) as prog:
         with rung(msg[1] == "AB"):
             count_up(cnt, 5).reset(rst)

@@ -872,7 +872,7 @@ def _scan_token_for_operands(
 
 
 # Suffixes to strip from timer/counter nicknames so that
-# Timer.clone("OvenTimer") doesn't produce OvenTimer_Done_Done.
+# Timer("OvenTimer") doesn't produce OvenTimer_Done_Done.
 _TC_NICK_SUFFIXES = ("_Done", "_Acc")
 
 
@@ -933,7 +933,7 @@ def _register_timer_counter_clone(
     func_name: str,
     collection: _OperandCollection,
 ) -> None:
-    """Register a Timer.clone() / Counter.clone() declaration."""
+    """Register a Timer() / Counter() declaration."""
     parsed = _parse_operand_prefix(done_operand)
     if parsed is None:
         return

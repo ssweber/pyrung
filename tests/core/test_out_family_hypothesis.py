@@ -169,8 +169,8 @@ def test_debounce_follows_a_steady_input(levels, dt, unit, on_preset, off_preset
     logic = _build(
         lambda: debounce(
             Coil,
-            on=(Timer.clone("OfDbOn"), on_preset),
-            off=(Timer.clone("OfDbOff"), off_preset),
+            on=(Timer("OfDbOn"), on_preset),
+            off=(Timer("OfDbOff"), off_preset),
             unit=unit,
         )
     )
@@ -223,8 +223,8 @@ def test_flasher_alternates_and_restarts_with_an_on_phase(levels, dt, unit, on_p
     logic = _build(
         lambda: flasher(
             Coil,
-            on=(Timer.clone("OfFlOn"), on_preset),
-            off=(Timer.clone("OfFlOff"), off_preset),
+            on=(Timer("OfFlOn"), on_preset),
+            off=(Timer("OfFlOff"), off_preset),
             unit=unit,
         )
     )
@@ -277,7 +277,7 @@ def timed_model(
 def test_timed_pulses_for_the_preset(levels, dt, unit, preset, maintained):
     if unit == "sec":
         preset %= 8
-    logic = _build(lambda: timed(Coil, Timer.clone("OfTm"), preset, unit, maintained=maintained))
+    logic = _build(lambda: timed(Coil, Timer("OfTm"), preset, unit, maintained=maintained))
     seen = _drive(logic, dt, levels)
     assert [(t["OfCoil"], t["OfTm_Acc"]) for t in seen] == timed_model(
         levels, _per_scan(dt, unit), preset, maintained

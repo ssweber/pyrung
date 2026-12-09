@@ -35,7 +35,7 @@ from pyrung.core.validation.walker import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-Timer2 = Timer.clone("Timer2")
+Timer2 = Timer("Timer2")
 
 DS = Block("DS", TagType.INT, 1, 100)
 DD = Block("DD", TagType.DINT, 1, 100)

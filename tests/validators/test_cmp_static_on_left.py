@@ -108,7 +108,7 @@ class TestTier2Maybe:
 def _escalation_program() -> Program:
     """``Setpoint > Acc`` with the preset = Setpoint → escalates to TRUE_AT_RESET."""
     setpoint = Int("Setpoint", external=True)
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -121,7 +121,7 @@ def _escalation_program() -> Program:
 def _fallback_program() -> Program:
     """``LoLimit < Acc`` is false at reset, so it gets the flip advisory."""
     lo_limit = Int("LoLimit", default=5, readonly=True)  # static constant and preset
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -160,7 +160,7 @@ def _correct_forms_program() -> Program:
     calc_out = Int("CalcOut")
     calc_a = Int("CalcA")
     calc_b = Int("CalcB")
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung(out):

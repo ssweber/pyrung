@@ -591,7 +591,7 @@ class TestLivenessHypotheses:
         # One watchdog resets on ~Sensor (counts while True): the only resetting
         # polarity is False, so the hold drives Sensor->False while it is != False.
         Sensor = Bool("Sensor", external=True)
-        WD = Timer.clone("WD")
+        WD = Timer("WD")
         Err = Bool("Err")
         with Program() as prog:
             with rung():
@@ -631,8 +631,8 @@ class TestLivenessHypotheses:
         # this incident. Its remedy belongs to a later recorded occurrence, not
         # to a guessed complementary behavior category.
         Sensor = Bool("Sensor", external=True)
-        OffWD = Timer.clone("OffWD")  # resets on Sensor -> counts while False
-        OnWD = Timer.clone("OnWD")  # resets on ~Sensor -> counts while True
+        OffWD = Timer("OffWD")  # resets on Sensor -> counts while False
+        OnWD = Timer("OnWD")  # resets on ~Sensor -> counts while True
         Err = Bool("Err")
         with Program() as prog:
             with rung():
@@ -671,8 +671,8 @@ class TestLivenessHypotheses:
     def test_only_fired_watchdogs_proposed(self):
         S1 = Bool("S1", external=True)
         S2 = Bool("S2", external=True)
-        W1 = Timer.clone("W1")
-        W2 = Timer.clone("W2")
+        W1 = Timer("W1")
+        W2 = Timer("W2")
         E = Bool("E")
         with Program() as prog:
             with rung():
@@ -722,9 +722,9 @@ def _shaft_rotate_program() -> Program:
     ``RunDelay`` to reach ``Running``.
     """
     Rotate = Bool("x_Rotate", external=True)
-    SensorOffWD = Timer.clone("SensorOffWD")
-    SensorOnWD = Timer.clone("SensorOnWD")
-    RunDelay = Timer.clone("RunDelay")
+    SensorOffWD = Timer("SensorOffWD")
+    SensorOnWD = Timer("SensorOnWD")
+    RunDelay = Timer("RunDelay")
     Fault = Bool("Fault")
     Running = Bool("Running")
     with Program() as prog:
@@ -830,7 +830,7 @@ class TestShaftRotateLiveness:
         """A plain input map must not erase the watchdog reset operation."""
         physical = Bool("MappedRotate", external=True)
         contact = Bool("MappedRotateContact")
-        watchdog = Timer.clone("MappedRotateWD")
+        watchdog = Timer("MappedRotateWD")
         with Program() as program:
             with rung(physical):
                 out(contact)
@@ -879,8 +879,8 @@ def _conj_reset_target_program() -> Program:
     """
     A = Bool("A", external=True)
     B = Bool("B", external=True)
-    WD = Timer.clone("WD")
-    RunDelay = Timer.clone("RunDelay")
+    WD = Timer("WD")
+    RunDelay = Timer("RunDelay")
     Fault = Bool("Fault")
     Running = Bool("Running")
     with Program() as prog:
@@ -903,7 +903,7 @@ class TestMultiReadCorrections:
         # so a single lever can never satisfy it — the correction pairs both.
         A = Bool("A", external=True)
         B = Bool("B", external=True)
-        WD = Timer.clone("WD")
+        WD = Timer("WD")
         Err = Bool("Err")
         with Program() as prog:
             with rung():
@@ -944,7 +944,7 @@ class TestMultiReadCorrections:
         # declared choices, so ``Mode == 2`` resolves to the concrete value 2.
         Enable = Bool("Enable", external=True)
         Mode = Int("Mode", external=True, choices={1: "Idle", 2: "Run", 3: "Stop"})
-        WD = Timer.clone("WD")
+        WD = Timer("WD")
         Err = Bool("Err")
         with Program() as prog:
             with rung():
@@ -984,7 +984,7 @@ class TestMultiReadCorrections:
         A = Bool("A", external=True)
         Locked = Bool("Locked", readonly=True)  # a constant PILOT cannot steer
         Internal = Bool("Internal")
-        WD = Timer.clone("WD")
+        WD = Timer("WD")
         Err = Bool("Err")
         with Program() as prog:
             with rung(Locked):
@@ -1020,7 +1020,7 @@ class TestMultiReadCorrections:
         # cannot-hold correction is a single cheapest lever — not both.
         run1 = Bool("run1", external=True)
         run2 = Bool("run2", external=True)
-        T = Timer.clone("T")
+        T = Timer("T")
         Out = Bool("Out")
         with Program() as prog:
             with rung(And(run1, run2)):
@@ -1577,7 +1577,7 @@ def _oscillating_done_program() -> Program:
     """A complement-reset timer whose Done bit *pulses* — False -> True -> False
     each period — plus a latch that fires (and stays) the first time it does.
     The pens must record both Done transitions and the latch's single rise."""
-    T = Timer.clone("T")
+    T = Timer("T")
     Latched = Bool("Latched")
     with Program() as prog:
         with rung(~T.Done):

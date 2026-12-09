@@ -214,7 +214,7 @@ mapping = TagMap({
 `Timer` and `Counter` are built-in UDTs. Map them to CLICK hardware banks explicitly, just like any other block:
 
 ```python
-OvenTimer = Timer.clone("OvenTimer")
+OvenTimer = Timer("OvenTimer")
 
 mapping = TagMap([
     OvenTimer.Done.map_to(t[1]),
@@ -228,19 +228,19 @@ When importing ladder CSV with nicknames, a nickname on a T or CT address produc
 
 ```python
 # Without nickname → clone named after the operand, fields named after their addresses
-T1 = Timer.clone("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
+T1 = Timer("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
 on_delay(T1, preset=100)
 
 # With nickname {"T1": "OvenTimer"} → clone named after the nickname
-OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 on_delay(OvenTimer, preset=100)
 ```
 
 The clone is named after the T (done-bit) nickname, or after the TD/CTD nickname if the T has none.
 
-If the nickname already ends with `_Done` or `_Acc`, the suffix is stripped automatically. `"OvenTimer_Done"` becomes `Timer.clone("OvenTimer")`.
+If the nickname already ends with `_Done` or `_Acc`, the suffix is stripped automatically. `"OvenTimer_Done"` becomes `Timer("OvenTimer")`.
 
-The clone takes the retentive setting of its addresses. The built-in `Timer` and `Counter` already match CLICK's bank defaults (T and TD are non-retentive, CT and CTD are retentive). Only an address whose retentive setting differs from its bank default gets an override, such as `Timer.clone("T1", ..., retentive={'Acc': True})` for a TD set retentive.
+The clone takes the retentive setting of its addresses. The built-in `Timer` and `Counter` already match CLICK's bank defaults (T and TD are non-retentive, CT and CTD are retentive). Only an address whose retentive setting differs from its bank default gets an override, such as `Timer("T1", ..., retentive={'Acc': True})` for a TD set retentive.
 
 Condition references resolve through the clone. A rung conditioned on T1 renders as `OvenTimer.Done`:
 

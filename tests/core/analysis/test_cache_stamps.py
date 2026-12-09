@@ -67,7 +67,7 @@ def _preset_name(prog: Program) -> str:
 
 def test_advance_owners_follow_a_slot_rename():
     limits = _limit_block()
-    T1 = Timer.clone("T1")
+    T1 = Timer("T1")
     Go = Bool("Go")
     with Program() as prog:
         with rung(Go):

@@ -496,7 +496,7 @@ class TestEdgeOutsideProgram:
         """A run past a timer's run stops on the same scan as stepping."""
         from pyrung.core import PLC, Timer, on_delay
 
-        tmr = Timer.clone("Tmr")
+        tmr = Timer("Tmr")
         go = Bool("Go", external=True)
         lamp = Bool("Lamp")
         with Program(strict=False) as logic:

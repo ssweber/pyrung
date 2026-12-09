@@ -38,7 +38,7 @@ def _frame(finding):
 
 
 def _counter(done=ct[1], acc=ctd[1]):
-    counter = Counter.clone("Cn")
+    counter = Counter("Cn")
     return counter, [counter.Done.map_to(done), counter.Acc.map_to(acc)]
 
 
@@ -124,7 +124,7 @@ def test_a_bidirectional_counter_that_click_takes_has_no_findings():
 
 
 def test_an_unmapped_counter_names_the_counter():
-    (finding,) = _errors(lambda: count_up(Counter.clone("Cn"), preset=5).reset(x[2]))
+    (finding,) = _errors(lambda: count_up(Counter("Cn"), preset=5).reset(x[2]))
     assert finding.code == CLK_BANK_UNRESOLVED
     assert "for the counter at" in finding.message
 

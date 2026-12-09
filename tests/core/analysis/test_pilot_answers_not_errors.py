@@ -65,7 +65,7 @@ def test_assignment_warmed_reaches(warm: int) -> None:
 
 class TestArithmeticInARung:
     def _program(self) -> tuple[Program, Any, Any, Any]:
-        watch = Timer.clone("Watch")
+        watch = Timer("Watch")
         limit = Int("Limit", default=20)
         enable = Bool("Enable", external=True)
         hit = Bool("Hit")
@@ -86,7 +86,7 @@ class TestArithmeticInARung:
     @pytest.mark.parametrize("form", ["ge", "eq"])
     def test_a_tag_compared_with_arithmetic(self, form: str) -> None:
         """``Acc == Limit + 10`` once raised a TypeError from inside how()."""
-        watch = Timer.clone("Watch")
+        watch = Timer("Watch")
         limit = Int("Limit", default=20)
         hit = Bool("Hit")
         with Program(strict=False) as program:
@@ -190,7 +190,7 @@ class TestArithmeticInARung:
 
 class TestTargetForms:
     def _program(self) -> tuple[Program, Any, Any, Any]:
-        watch = Timer.clone("Watch")
+        watch = Timer("Watch")
         enable = Bool("Enable", external=True)
         other = Bool("Other", external=True)
         hit = Bool("Hit")
@@ -215,7 +215,7 @@ class TestTargetForms:
             list(pilot_events(PLC(program, dt=0.01), watch.Acc >= setpoint, max_scans=3000))
 
     def test_a_tag_operand_a_rung_reads_is_judged_live(self) -> None:
-        watch = Timer.clone("Watch")
+        watch = Timer("Watch")
         setpoint = Int("Sp", default=500)
         enable, hit = Bool("Enable", external=True), Bool("Hit")
         with Program(strict=False) as program:
@@ -446,7 +446,7 @@ class TestOpaqueAvoidGoesTrueMidCoast:
     """The violation comes and goes while a timer runs, with no input moving."""
 
     def _program(self) -> tuple[Program, Any, Any, Any, Any]:
-        timer = Timer.clone("T")
+        timer = Timer("T")
         bank = Block("B", TagType.INT, 1, 3)
         plain = Int("A")
         index = Int("Idx", external=True, default=1)

@@ -180,8 +180,8 @@ def resolve_default(spec: object, index: int) -> object:
 class DoneAccUDT(Protocol):
     """Any structured type with ``Done`` (Bool) and ``Acc`` (Int/Dint) fields.
 
-    Satisfied by ``Timer[1]``, ``Counter[1]``, ``Timer.clone("Name")``,
-    ``Counter.clone("Name")``, and any ``@udt()`` with matching fields.
+    Satisfied by ``Timer[1]``, ``Counter[1]``, ``Timer("Name")``,
+    ``Counter("Name")``, and any ``@udt()`` with matching fields.
     """
 
     @property

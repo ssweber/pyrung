@@ -120,7 +120,7 @@ def alarm_with_acknowledge() -> Any:
 def alarm_delayed_by_timer() -> Any:
     pressure = Real("Pressure", external=True, min=0.0, max=10.0)
     reset_pb = Bool("AlarmReset", external=True)
-    high = Timer.clone("HighFor")
+    high = Timer("HighFor")
     alarm = Bool("PressureAlarm")
     with Program() as prog:
         with rung(pressure > 7.5):
@@ -173,9 +173,9 @@ def push_on_push_off() -> Any:
 @idiom
 def cascaded_timers() -> Any:
     run = Bool("Run", external=True)
-    first = Timer.clone("Stage1")
-    second = Timer.clone("Stage2")
-    third = Timer.clone("Stage3")
+    first = Timer("Stage1")
+    second = Timer("Stage2")
+    third = Timer("Stage3")
     lamp = Bool("AllDone")
     with Program() as prog:
         with rung(run):
@@ -193,7 +193,7 @@ def cascaded_timers() -> Any:
 def retentive_timer_with_reset() -> Any:
     run = Bool("Running", external=True)
     clear = Bool("ClearHours", external=True)
-    hours = Timer.clone("RunTime")
+    hours = Timer("RunTime")
     service = Bool("ServiceDue")
     with Program() as prog:
         with rung(run):
@@ -206,7 +206,7 @@ def retentive_timer_with_reset() -> Any:
 @idiom
 def off_delay_fan() -> Any:
     heater = Bool("Heater", external=True)
-    cool = Timer.clone("CoolDown")
+    cool = Timer("CoolDown")
     fan = Bool("Fan")
     with Program() as prog:
         with rung(heater):
@@ -219,7 +219,7 @@ def off_delay_fan() -> Any:
 @idiom
 def self_resetting_pulse_timer() -> Any:
     enable = Bool("PulseEnable", external=True)
-    tick = Timer.clone("Tick")
+    tick = Timer("Tick")
     ticks = Int("TickCount")
     with Program() as prog:
         with rung(enable, ~tick.Done):
@@ -234,7 +234,7 @@ def self_resetting_pulse_timer() -> Any:
 @idiom
 def timer_acc_compared() -> Any:
     fill = Bool("FillValve", external=True)
-    elapsed = Timer.clone("FillTime")
+    elapsed = Timer("FillTime")
     half = Bool("HalfFull")
     full = Bool("Full")
     with Program() as prog:
@@ -251,7 +251,7 @@ def timer_acc_compared() -> Any:
 def timer_with_preset_tag() -> Any:
     start = Bool("CycleStart", external=True)
     preset = Int("CyclePreset", external=True, min=50, max=300)
-    dwell = Timer.clone("Dwell")
+    dwell = Timer("Dwell")
     done = Bool("DwellDone")
     with Program() as prog:
         with rung(start):
@@ -271,7 +271,7 @@ def gated_counter() -> Any:
     part = Bool("PartSensor", external=True)
     gate = Bool("GateOpen", external=True)
     clear = Bool("BatchClear", external=True)
-    batch = Counter.clone("Batch")
+    batch = Counter("Batch")
     full = Bool("BatchFull")
     with Program() as prog:
         with rung(part, gate):
@@ -286,7 +286,7 @@ def up_down_counter() -> Any:
     enter = Bool("CarIn", external=True)
     leave = Bool("CarOut", external=True)
     clear = Bool("LotClear", external=True)
-    lot = Counter.clone("Lot")
+    lot = Counter("Lot")
     full = Bool("LotFull")
     with Program() as prog:
         with rung(enter):
@@ -300,7 +300,7 @@ def up_down_counter() -> Any:
 def down_counter() -> Any:
     used = Bool("Dispense", external=True)
     refill = Bool("Refill", external=True)
-    stock = Counter.clone("Stock")
+    stock = Counter("Stock")
     empty = Bool("Empty")
     with Program() as prog:
         with rung(used):
@@ -314,7 +314,7 @@ def down_counter() -> Any:
 def counter_acc_bands() -> Any:
     pulse = Bool("Encoder", external=True)
     home = Bool("Home", external=True)
-    pos = Counter.clone("Position")
+    pos = Counter("Position")
     zone_a = Bool("ZoneA")
     zone_b = Bool("ZoneB")
     with Program() as prog:
@@ -333,7 +333,7 @@ def down_counter_staged_by_a_copy() -> Any:
     load = Bool("TrayLoad", external=True)
     pick = Bool("Pick", external=True)
     clear = Bool("TrayClear", external=True)
-    tray = Counter.clone("Tray")
+    tray = Counter("Tray")
     left = Dint("TrayLeft")
     empty = Bool("TrayEmpty")
     with Program() as prog:
@@ -354,7 +354,7 @@ def up_down_counter_shown() -> Any:
     enter = Bool("BinIn", external=True)
     leave = Bool("BinOut", external=True)
     clear = Bool("BinClear", external=True)
-    bins = Counter.clone("Bins")
+    bins = Counter("Bins")
     shown = Dint("BinsShown")
     full = Bool("BinsFull")
     with Program() as prog:
@@ -372,8 +372,8 @@ def timer_accs_compared_with_each_other() -> Any:
     """Two timers start together, rungs compare their Accs, and a copy reads one of them."""
     run = Bool("Run", external=True)
     hold = Bool("HoldTrail", external=True)
-    lead = Timer.clone("Lead")
-    trail = Timer.clone("Trail")
+    lead = Timer("Lead")
+    trail = Timer("Trail")
     shown = Int("LeadShown")
     with Program() as prog:
         with rung(run):
@@ -404,7 +404,7 @@ def integer_stepper() -> Any:
     step = Int("Step")
     up = Bool("MoveUp")
     down = Bool("MoveDown")
-    dwell = Timer.clone("TopDwell")
+    dwell = Timer("TopDwell")
     with Program() as prog:
         with rung(step == 0, rise(start)):
             copy(1, step)
@@ -446,7 +446,7 @@ def stepper_with_math_advance() -> Any:
 def char_state_machine() -> Any:
     call_button = Bool("CallButton", external=True)
     state = Char("LiftState")
-    ride = Timer.clone("Ride")
+    ride = Timer("Ride")
     with Program() as prog:
         with rung(state == "", call_button):
             copy("m", state)
@@ -607,7 +607,7 @@ def request_acknowledge_handshake() -> Any:
     busy = Bool("RobotBusy", external=True)
     request = Bool("PartRequest")
     waiting = Bool("Waiting")
-    timeout = Timer.clone("AckTimeout")
+    timeout = Timer("AckTimeout")
     fault = Bool("HandshakeFault")
     with Program() as prog:
         with rung(want, ~waiting, ~fault):
@@ -1022,7 +1022,7 @@ def valve_with_limit_switch_watchdog() -> Any:
     command = Bool("OpenCmd", external=True)
     valve = Bool("Valve")
     opened = Bool("ValveOpen", physical=Physical("ValveOpen", on_delay="200ms"), link="Valve")
-    stall = Timer.clone("Stall")
+    stall = Timer("Stall")
     fault = Bool("ValveFault")
     clear = Bool("FaultClear", external=True)
     with Program() as prog:
@@ -1558,7 +1558,7 @@ def off_delay_preset_written_below_the_timer() -> Any:
     """An off-delay timer reads its preset tag only while it times, after its rung goes false."""
     long = Bool("LongPurge", external=True)
     preset = Int("PurgeTime")
-    purge = Timer.clone("Purge")
+    purge = Timer("Purge")
     with Program() as prog:
         with rung(Bool("Burner", external=True)):
             off_delay(purge, preset)
@@ -1638,7 +1638,7 @@ def text_copy_skipped_on_a_bad_digit() -> Any:
 @idiom
 def count_compared_with_an_hmi_target() -> Any:
     """A rung compares a count staged past its preset with an HMI target that has no bounds."""
-    picks = Counter.clone("Picks")
+    picks = Counter("Picks")
     with Program() as prog:
         with rung(Bool("LoadPicks", external=True)):
             copy(5, picks.Acc)
@@ -1654,7 +1654,7 @@ def soak_time_compared_with_a_recipe_step() -> Any:
     """A rung compares a timer's Acc with the recipe time a pointer picks."""
     step = Int("SoakStep", external=True, min=1, max=3)
     times = Block("SoakTime", TagType.INT, 1, 3)
-    soak = Timer.clone("Soak")
+    soak = Timer("Soak")
     with Program() as prog:
         with rung(Bool("SoakRun", external=True)):
             on_delay(soak, 300)
@@ -1670,7 +1670,7 @@ def soak_time_compared_with_a_recipe_step() -> Any:
 @idiom
 def counts_compared_through_their_difference() -> Any:
     """A rung compares two counts through their difference, both past their presets."""
-    inbound, outbound = Counter.clone("Inbound"), Counter.clone("Outbound")
+    inbound, outbound = Counter("Inbound"), Counter("Outbound")
     with Program() as prog:
         with rung(Bool("InPulse", external=True)):
             count_up(inbound, 3).reset(Bool("InboundClear", external=True))
@@ -1686,7 +1686,7 @@ def counts_compared_through_their_difference() -> Any:
 @idiom
 def count_compared_with_another_plus_an_offset() -> Any:
     """A rung compares a count with another count plus a constant."""
-    fed, cut = Counter.clone("Fed"), Counter.clone("Cut")
+    fed, cut = Counter("Fed"), Counter("Cut")
     with Program() as prog:
         with rung(Bool("FeedPulse", external=True)):
             count_up(fed, 3).reset(Bool("FedClear", external=True))
@@ -1702,7 +1702,7 @@ def count_compared_with_another_plus_an_offset() -> Any:
 @idiom
 def three_counts_kept_in_order() -> Any:
     """A rung compares three counts in a chain, all past their presets."""
-    first, second, third = (Counter.clone(f"Stage{i}") for i in range(3))
+    first, second, third = (Counter(f"Stage{i}") for i in range(3))
     clear = Bool("StagesClear")
     with Program() as prog:
         with rung(Bool("StagePulse0", external=True)):
@@ -1721,7 +1721,7 @@ def three_counts_kept_in_order() -> Any:
 @idiom
 def count_with_a_preset_tag_compared_with_a_literal() -> Any:
     """An HMI sets a count's preset, and a rung compares the count with 3."""
-    batch = Counter.clone("Tray")
+    batch = Counter("Tray")
     with Program() as prog:
         with rung(Bool("TrayPulse", external=True)):
             count_up(batch, Dint("TraySize", external=True, min=2, max=5)).reset(
@@ -1847,7 +1847,7 @@ OPENING["count_compared_with_a_real_reading"] = ({"BinCount": 5, "BinReading": 5
 @idiom
 def shown_count_compared_with_an_hmi_count() -> Any:
     """A copy puts a count in a display tag, and a rung compares it with an HMI count."""
-    boxes = Counter.clone("Boxes")
+    boxes = Counter("Boxes")
     shown = Dint("BoxesShown")
     with Program() as prog:
         with rung(Bool("BoxPulse", external=True)):

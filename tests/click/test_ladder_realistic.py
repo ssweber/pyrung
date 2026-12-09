@@ -71,8 +71,8 @@ from pyrung.core.program import (
     unpack_to_words,
 )
 
-Counter2 = Counter.clone("Counter2")
-Timer2 = Timer.clone("Timer2")
+Counter2 = Counter("Counter2")
+Timer2 = Timer("Timer2")
 
 
 def _build_program_and_mapping():

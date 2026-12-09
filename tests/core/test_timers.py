@@ -33,11 +33,11 @@ from pyrung.core import (
     udt,
 )
 
-Timer2 = Timer.clone("Timer2")
+Timer2 = Timer("Timer2")
 
 
 def test_timer_clone_accepts_done_and_acc_nickname_overrides():
-    timer = Timer.clone(
+    timer = Timer(
         "OvenTimer",
         nicknames={"Done": "HeatingComplete", "Acc": "HeatingElapsedMs"},
     )
@@ -52,7 +52,7 @@ def test_timer_clone_nickname_overrides_flow_through_runtime_and_analysis(runner
     from pyrung.core.analysis.pilot.advance import build_advance_index
 
     enable = Bool("CustomTimerEnable")
-    timer = Timer.clone(
+    timer = Timer(
         "CustomTimer",
         nicknames={"Done": "HeatingComplete", "Acc": "HeatingElapsedMs"},
     )
@@ -75,7 +75,7 @@ def test_timer_clone_nickname_overrides_flow_through_runtime_and_analysis(runner
 
 def test_timer_clone_nickname_overrides_require_singleton():
     with pytest.raises(ValueError, match="require count=1"):
-        Timer.clone("Timers", count=2, nicknames={"Done": "TimerDone"})
+        Timer("Timers", count=2, nicknames={"Done": "TimerDone"})
 
 
 @pytest.mark.parametrize(
@@ -87,7 +87,7 @@ def test_timer_clone_nickname_overrides_require_singleton():
 )
 def test_timer_clone_rejects_invalid_nickname_overrides(nicknames, message):
     with pytest.raises(ValueError, match=message):
-        Timer.clone("InvalidTimer", nicknames=nicknames)
+        Timer("InvalidTimer", nicknames=nicknames)
 
 
 class TestOnDelayTON:
@@ -354,7 +354,7 @@ class TestOnDelayRTON:
         """RTON accumulator preserves value across STOP->RUN when retentive."""
         Enable = Bool("Enable")
         ResetBtn = Bool("ResetBtn")
-        kept = Timer.clone("Timer", retentive={"Acc": True})
+        kept = Timer("Timer", retentive={"Acc": True})
 
         with Program() as logic:
             with rung(Enable):
@@ -1476,28 +1476,28 @@ class TestRetentiveDefaults:
         assert Counter.Acc.retentive is True
 
     def test_clone_overrides_field_retentive(self):
-        kept = Timer.clone("KeptTimer", retentive={"Acc": True})
+        kept = Timer("KeptTimer", retentive={"Acc": True})
         assert kept.Acc.retentive is True
         assert kept.Done.retentive is False
-        pool = Timer.clone("KeptPool", count=3, retentive={"Acc": True})
+        pool = Timer("KeptPool", count=3, retentive={"Acc": True})
         assert pool[2].Acc.retentive is True
 
     def test_clone_rejects_unknown_retentive_field(self):
         with pytest.raises(ValueError, match="retentive only on Done and Acc, not on EN"):
-            Timer.clone("BadTimer", retentive={"EN": True})
+            Timer("BadTimer", retentive={"EN": True})
 
     def test_clone_sets_field_comments(self):
-        noted = Timer.clone("NotedTimer", comments={"Acc": "Elapsed cure time"})
+        noted = Timer("NotedTimer", comments={"Acc": "Elapsed cure time"})
         assert noted.Acc.comment == "Elapsed cure time"
         assert not noted.Done.comment
         with pytest.raises(ValueError, match="comment only on Done and Acc, not on EN"):
-            Timer.clone("BadTimer", comments={"EN": "x"})
+            Timer("BadTimer", comments={"EN": "x"})
         with pytest.raises(ValueError, match="comment overrides require count=1"):
-            Timer.clone("NotedPool", count=3, comments={"Acc": "x"})
+            Timer("NotedPool", count=3, comments={"Acc": "x"})
 
     def test_rton_time_resets_on_stop_run_unless_retentive(self, runner_factory):
         enable = Bool("RtonEnable")
-        plain, kept = Timer.clone("PlainRton"), Timer.clone("KeptRton", retentive={"Acc": True})
+        plain, kept = Timer("PlainRton"), Timer("KeptRton", retentive={"Acc": True})
         with Program() as logic:
             with rung(enable):
                 on_delay(plain, 1000).reset(Bool("RtonReset"))

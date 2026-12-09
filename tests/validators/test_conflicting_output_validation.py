@@ -35,11 +35,11 @@ from pyrung.core.validation.duplicate_out import (
     validate_conflicting_outputs,
 )
 
-Counter2 = Counter.clone("Counter2")
-Timer2 = Timer.clone("Timer2")
-Timer3 = Timer.clone("Timer3")
-Timer4 = Timer.clone("Timer4")
-Timer5 = Timer.clone("Timer5")
+Counter2 = Counter("Counter2")
+Timer2 = Timer("Timer2")
+Timer3 = Timer("Timer3")
+Timer4 = Timer("Timer4")
+Timer5 = Timer("Timer5")
 
 # ---------------------------------------------------------------------------
 # Helpers

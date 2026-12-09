@@ -56,7 +56,7 @@ def test_build_program_graph_extracts_simple_roles() -> None:
 
 
 def test_embedded_timer_conditions_and_calc_reads_are_extracted() -> None:
-    pdg_timer = Timer.clone("PdgTimer")
+    pdg_timer = Timer("PdgTimer")
     enable = Bool("Enable")
     reset = Bool("Reset")
     preset = Int("Preset")

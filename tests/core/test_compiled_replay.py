@@ -1160,7 +1160,7 @@ def test_a_math_write_to_a_read_only_system_tag_raises_in_a_run_as_in_stepping(
     # The kernel writes a system tag without the check that stepping makes. A program that
     # writes a read-only system tag must therefore stay off the kernel.
     go = Bool("RoSysGo")
-    timer = Timer.clone("RoSysT")
+    timer = Timer("RoSysT")
     with Program(strict=False) as program:
         with rung(go):
             on_delay(timer, 100)

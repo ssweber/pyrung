@@ -103,9 +103,9 @@ from pyrung.core.expression import Expression, LiteralExpr, log
 from pyrung.core.instruction import Instruction
 from pyrung.core.system_points import system
 
-Counter2 = Counter.clone("Counter2")
-Timer2 = Timer.clone("Timer2")
-Timer4 = Timer.clone("Timer4")
+Counter2 = Counter("Counter2")
+Timer2 = Timer("Timer2")
+Timer4 = Timer("Timer4")
 
 
 def _context_for_program(program: Program, hw: P1AM) -> CodegenContext:
@@ -644,7 +644,7 @@ class TestEdgeSiteMemory:
 
         y = Bool("Y")
         z = Bool("Z")
-        cnt = Counter.clone("Cnt")
+        cnt = Counter("Cnt")
         leg = Or(y, rise(z)) if edge else y
         with Program(strict=False) as prog:
             with rung():
@@ -870,7 +870,7 @@ class TestInstructionCoverage:
     def test_out_coil_variants_codegen_compiles(self):
         hw = P1AM()
         hw.slot(1, "P1-08SIM")
-        timers = Timer.clone("OutT", count=5)
+        timers = Timer("OutT", count=5)
         with Program(strict=False) as prog:
             with rung(Bool("Enable", default=True)):
                 toggle(Bool("Lamp"))
@@ -1121,7 +1121,7 @@ class TestInstructionCoverage:
         For-body box binds its legs the same way on each pass.
         """
         a, b, d, e = Bool("A"), Bool("B"), Bool("D"), Bool("E")
-        c1, c2, c3 = Counter.clone("C1"), Counter.clone("C2"), Counter.clone("C3")
+        c1, c2, c3 = Counter("C1"), Counter("C2"), Counter("C3")
         with Program(strict=False) as prog:
             with rung(a):
                 out(b)
@@ -3916,9 +3916,9 @@ class TestRuntimeSplit:
         c, ds, t, td, txt = blocks.c, blocks.ds, blocks.t, blocks.td, blocks.txt
 
         State = Char("State", default="r")
-        RedTimer = Timer.clone("RedTimer")
-        GreenTimer = Timer.clone("GreenTimer")
-        YellowTimer = Timer.clone("YellowTimer")
+        RedTimer = Timer("RedTimer")
+        GreenTimer = Timer("GreenTimer")
+        YellowTimer = Timer("YellowTimer")
         WalkRequest = Bool("WalkRequest")
         RxBusy, RxOk, RxErr = Bool("RxBusy"), Bool("RxOk"), Bool("RxErr")
         RxExCode = Int("RxExCode")
@@ -4165,7 +4165,7 @@ class TestEndEarly:
         from pyrung.core import Or, end_early
 
         scan, after, held = Int("Scan"), Int("After"), Bool("Held")
-        cnt = Counter.clone("Cnt")
+        cnt = Counter("Cnt")
         with Program(strict=False) as prog:
             with rung():
                 math(scan + 1, scan)

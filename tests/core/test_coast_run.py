@@ -60,8 +60,8 @@ def case(f):
 
 
 A = Bool("AdvA", external=True)
-T = Timer.clone("AdvT")
-T2 = Timer.clone("AdvT2")
+T = Timer("AdvT")
+T2 = Timer("AdvT2")
 X, Y, Z, Tmp, Idx = (Int(n) for n in "AdvX AdvY AdvZ AdvTmp AdvIdx".split())
 BX, BY, Hit = (Bool(n) for n in "AdvBX AdvBY AdvHit".split())
 R1 = Real("AdvR1")
@@ -354,7 +354,7 @@ def _count_while_forced() -> None:
         math(X + 1, X)
 
 
-InsideT = Timer.clone("InsideT")
+InsideT = Timer("InsideT")
 
 
 def _set_and_reset_inside_a_wait() -> None:
@@ -833,7 +833,7 @@ def test_a_saturated_timer_is_a_path_of_its_own() -> None:
     """The source is the same before and after the limit. What it moves is not."""
 
     def saturates() -> None:
-        T = Timer.clone("SatT")
+        T = Timer("SatT")
         with rung():
             on_delay(T, 100)
 

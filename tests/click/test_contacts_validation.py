@@ -43,8 +43,8 @@ from pyrung.core.program import Program, branch, rung
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
-_COUNTER = Counter.clone("Cn")
-_TIMER = Timer.clone("Tm")
+_COUNTER = Counter("Cn")
+_TIMER = Timer("Tm")
 _MAPS = [
     _COUNTER.Done.map_to(ct[1]),
     _COUNTER.Acc.map_to(ctd[1]),
@@ -517,7 +517,7 @@ def test_a_pointer_fact_in_a_loop_keeps_pyrungs_finding():
 
 
 def test_each_pointer_in_a_loop_keeps_its_own_advice():
-    other = Counter.clone("Cm")
+    other = Counter("Cm")
 
     def body():
         with rung(x[1]):

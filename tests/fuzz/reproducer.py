@@ -54,9 +54,9 @@ def _pool_decls(pool: TagPool) -> list[str]:
     for tag in pool.int_tags + pool.dint_tags + pool.real_tags + pool.word_tags + pool.char_tags:
         lines.append(_tag_decl(tag))
     for t in pool.timers:
-        lines.append(f'{t.name} = Timer.clone("{t.name}")')
+        lines.append(f'{t.name} = Timer("{t.name}")')
     for c in pool.counters:
-        lines.append(f'{c.name} = Counter.clone("{c.name}")')
+        lines.append(f'{c.name} = Counter("{c.name}")')
     if pool.int_block is not None:
         b = pool.int_block
         lines.append(f'{b.name} = Block("{b.name}", TagType.INT, {b.start}, {b.end})')

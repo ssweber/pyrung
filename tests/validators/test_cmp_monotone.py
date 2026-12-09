@@ -27,7 +27,7 @@ from pyrung.core.validation.report import check
 
 
 def _timer_eq_program() -> Program:
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -52,7 +52,7 @@ class TestEqOnTimer:
 
 
 def _reset_floor_program() -> Program:
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -69,7 +69,7 @@ class TestResetFloorExempt:
 
 
 def _timer_ne_program() -> Program:
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -91,7 +91,7 @@ def test_nonzero_inequality_asks_which_side_should_be_true():
 def _count_up_program() -> Program:
     out = Bool("Out", external=True)
     reset = Bool("Rst", external=True)
-    counter = Counter.clone("Ctr")
+    counter = Counter("Ctr")
     with Program(strict=False) as prog:
         with rung():
             count_up(counter, preset=10).reset(reset)
@@ -101,7 +101,7 @@ def _count_up_program() -> Program:
 
 
 def _count_down_program() -> Program:
-    counter = Counter.clone("Ctr")
+    counter = Counter("Ctr")
     out = Bool("Out", external=True)
     reset = Bool("Rst", external=True)
     with Program(strict=False) as prog:
@@ -126,7 +126,7 @@ class TestEqOnCounter:
 
 
 def _correct_program() -> Program:
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():

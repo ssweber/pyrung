@@ -3233,7 +3233,7 @@ class TestNicknameMerge:
             ladder_to_pyrung(csv_path, nickname_csv="foo.csv", nicknames={"X001": "a"})
 
     def test_named_timer(self):
-        """Timer with nickname emits Timer.clone() declaration."""
+        """Timer with nickname emits Timer() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
@@ -3250,7 +3250,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3285,7 +3285,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3338,7 +3338,7 @@ class TestNicknameMerge:
         code = ladder_to_pyrung(bundle, nicknames=source_nicknames)
 
         expected_arg = repr(expected_nicknames)
-        assert f'{clone_name} = Timer.clone("{clone_name}", nicknames={expected_arg})' in code
+        assert f'{clone_name} = Timer("{clone_name}", nicknames={expected_arg})' in code
 
         namespace = exec_with_source(code)
         nickname_path = tmp_path / "nicknames.csv"
@@ -3392,7 +3392,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(f"{expected_retentive})")
 
         namespace = exec_with_source(code)
@@ -3449,7 +3449,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(expected_comments)
         assert "td.slot(" not in code and "t.slot(" not in code
 
@@ -3459,7 +3459,7 @@ class TestNicknameMerge:
         assert pyclickplc.read_csv(out_path) == pyclickplc.read_csv(nick_path)
 
     def test_named_counter(self):
-        """Counter with nickname emits Counter.clone() declaration."""
+        """Counter with nickname emits Counter() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
@@ -3477,7 +3477,7 @@ class TestNicknameMerge:
             X002 = x[2]
 
             # --- Clones ---
-            PartCounter = Counter.clone("PartCounter", nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
+            PartCounter = Counter("PartCounter", nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3511,7 +3511,7 @@ class TestNicknameMerge:
         )
 
         assert (
-            'PartsComplete = Counter.clone("PartsComplete", '
+            'PartsComplete = Counter("PartsComplete", '
             "nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
         ) in code
 
@@ -3542,7 +3542,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            T1 = Timer.clone("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
+            T1 = Timer("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3597,7 +3597,7 @@ class TestNicknameMerge:
             Y001 = y[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([

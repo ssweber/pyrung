@@ -21,7 +21,7 @@ Enable, Walk, Lamp = Bool("KioEnable"), Bool("KioWalk"), Bool("KioLamp")
 Level, Local, Source = Int("KioLevel"), Int("KioLocal"), Int("KioSource")
 RxBusy, RxOk, RxErr, RxCode = Bool("KioRxBusy"), Bool("KioRxOk"), Bool("KioRxErr"), Int("KioRxCode")
 TxBusy, TxOk = Bool("KioTxBusy"), Bool("KioTxOk")
-Wait = Timer.clone("KioWait")
+Wait = Timer("KioWait")
 _LIVE = ModbusTcpTarget("kio", "127.0.0.1", port=502, device_id=1)
 
 

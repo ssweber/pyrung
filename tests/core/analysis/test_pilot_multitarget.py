@@ -228,8 +228,8 @@ def test_joint_timer_goals_have_independent_producer_guards():
 
     A = Bool("A", external=True)
     B = Bool("B", external=True)
-    First = Timer.clone("First")
-    Second = Timer.clone("Second")
+    First = Timer("First")
+    Second = Timer("Second")
     with Program() as prog:
         with rung(A):
             on_delay(First, 30, "ms")

@@ -145,7 +145,7 @@ class _TagDecl:
 
 @dataclass
 class _TimerCounterCloneDecl:
-    """A Timer.clone() / Counter.clone() declaration for codegen."""
+    """A Timer() / Counter() declaration for codegen."""
 
     var_name: str  # safe Python identifier (e.g. "OvenTimer" or "T1")
     kind: str  # "Timer" or "Counter"

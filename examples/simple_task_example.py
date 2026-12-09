@@ -34,7 +34,7 @@ class Task:
     Advance: Int
 
 
-StepTimer = Timer.clone("StepTimer")
+StepTimer = Timer("StepTimer")
 Valve1 = Bool()
 
 

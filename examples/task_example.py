@@ -39,8 +39,8 @@ class Task:
 
 # Rename Step1_Active to describe your actual step (e.g., FillTank, HomeAxis).
 Step1_Active = Bool()
-ElapsedTimer = Timer.clone("ElapsedTimer")
-StepTimer = Timer.clone("StepTimer")
+ElapsedTimer = Timer("ElapsedTimer")
+StepTimer = Timer("StepTimer")
 Valve1 = Bool()
 
 
