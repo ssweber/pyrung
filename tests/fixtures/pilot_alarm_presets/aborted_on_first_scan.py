@@ -18,7 +18,7 @@ ProcessStep = Int("FirstScanProcessStep", default=INITIAL)
 
 # No writer, nonzero default, or comparison supplies a useful preset value.
 WatchdogPresetMs = Int("FirstScanWatchdogPresetMs")
-Watchdog = Timer.clone("FirstScanWatchdog")
+Watchdog = Timer("FirstScanWatchdog")
 
 
 with Program() as logic:

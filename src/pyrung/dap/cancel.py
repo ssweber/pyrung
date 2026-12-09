@@ -1,9 +1,8 @@
 """Cooperative cancellation for long-running console commands.
 
-A console command that can run for a long time (``how``) polls a
-:class:`CancelToken` from inside the progress callback it already emits, and
-raises :class:`ConsoleCancelled` once a stop has been requested.  Cancellation
-is therefore exactly as responsive as the command's progress reporting.
+A console command that can run for a long time polls a :class:`CancelToken`.
+``how`` polls it from its progress callback and raises :class:`ConsoleCancelled`.
+The ``run`` loops poll it after each scan and end early, keeping the scans they ran.
 
 The token is *set* from outside the adapter's ``_state_lock`` — see
 ``LiveServer._handle``, which intercepts the ``stop`` verb before it would

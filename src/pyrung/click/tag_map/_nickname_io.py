@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import types
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -267,7 +268,7 @@ def tag_map_from_nickname_file(
             )
         physical_defs[tag_meta.physical] = physical
 
-    from pyrung.core import Field, named_array, udt
+    from pyrung.core import UDT, Field, NamedArray
 
     def physical_for_meta(tag_meta: TagMeta | None, *, owner_name: str) -> Physical | None:
         if tag_meta is None:
@@ -665,14 +666,14 @@ def tag_map_from_nickname_file(
             runtime_namespace: dict[str, object] = {"__module__": __name__}
             for field, _ in ordered_fields_with_offsets:
                 runtime_namespace[field] = Field(retentive=DEFAULT_RETENTIVE[spec.memory_type])
-            runtime_type = cast(type[Any], type(base_name, (), runtime_namespace))
+            runtime_type = types.new_class(
+                f"{base_name}Type",
+                (NamedArray,),
+                {"base_type": _tag_type_for_memory_type(spec.memory_type), "stride": stride},
+                lambda ns, body=runtime_namespace: ns.update(body),
+            )
             inferred_always_number = use_always_number and count == 1
-            runtime = named_array(
-                _tag_type_for_memory_type(spec.memory_type),
-                count=count,
-                stride=stride,
-                always_number=inferred_always_number,
-            )(runtime_type)
+            runtime = runtime_type(base_name, count=count, always_number=inferred_always_number)
             runtime._pyrung_click_bg_color = spec.bg_color
             runtime_blocks = runtime._blocks
 
@@ -746,10 +747,10 @@ def tag_map_from_nickname_file(
                     )
 
                 runtime_type = cast(
-                    type[Any],
+                    type[UDT],
                     type(
-                        base_name,
-                        (),
+                        f"{base_name}Type",
+                        (UDT,),
                         {
                             "__annotations__": runtime_annotations,
                             "__module__": __name__,
@@ -758,7 +759,7 @@ def tag_map_from_nickname_file(
                     ),
                 )
                 count = next(iter(logical_counts))
-                runtime = udt(count=count)(runtime_type)
+                runtime = runtime_type(base_name, count=count)
                 runtime_blocks = runtime._blocks
 
                 for spec, field_name in grouped_specs:

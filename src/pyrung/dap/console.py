@@ -301,7 +301,7 @@ def _cmd_speed(adapter: Any, expression: str) -> ConsoleResult:
     return ConsoleResult(f"Speed: {speed:g}x real time")
 
 
-@register("stop", usage="stop", group="execution", hint="(cancels a running analysis)")
+@register("stop", usage="stop", group="execution", hint="(ends a running run or how)")
 def _cmd_stop(adapter: Any, _expression: str) -> ConsoleResult:
     # Reaching this handler means we already hold ``_state_lock``, so by
     # definition nothing long-running is in flight. ``pyrung live`` intercepts
@@ -424,6 +424,7 @@ def _run_until(adapter: Any, rest: list[str]) -> ConsoleResult:
     deadline = None if cycles is not None else run_for_deadline(start_time, seconds, runner.dt)
     scans = 0
     hit_bp = False
+    stopped = False
     while not holds(runner.current_state):
         out_of_scans = cycles is not None and scans >= cycles
         out_of_time = deadline is not None and runner.current_state.timestamp >= deadline
@@ -437,10 +438,18 @@ def _run_until(adapter: Any, rest: list[str]) -> ConsoleResult:
         if adapter._current_rung_hits_breakpoint_locked():
             hit_bp = True
             break
+        if _stop_requested(adapter) and not holds(runner.current_state):
+            stopped = True
+            break
 
     elapsed = runner.current_state.timestamp - start_time
     scan_id = adapter._current_scan_id
-    outcome = " (breakpoint)" if hit_bp else f", {condition} is true"
+    if hit_bp:
+        outcome = " (breakpoint)"
+    elif stopped:
+        outcome = " (stopped)"
+    else:
+        outcome = f", {condition} is true"
     return ConsoleResult(
         f"Ran {scans} scan(s) ({elapsed:.3f}s elapsed), now at scan {scan_id}{outcome}",
         events=[("stopped", adapter._stopped_body("step"))],
@@ -491,19 +500,30 @@ def stop_if_scans_ran(adapter: Any) -> Iterator[None]:
         raise
 
 
+def _stop_requested(adapter: Any) -> bool:
+    # A run keeps the scans it already ran, so a stop ends it like a breakpoint does,
+    # not with an error. `pyrung live` sets the flag from outside the state lock.
+    cancel = getattr(adapter, "_cancel", None)
+    return cancel is not None and cancel.requested
+
+
 def _run_cycles(adapter: Any, runner: Any, cycles: int) -> ConsoleResult:
     if cycles < 1:
         raise adapter.DAPAdapterError("The scan count must be 1 or more.")
     scans = 0
     hit_bp = False
+    stopped = False
     for _ in range(cycles):
         _advance_one_full_scan(adapter)
         scans += 1
         if adapter._current_rung_hits_breakpoint_locked():
             hit_bp = True
             break
+        if _stop_requested(adapter):
+            stopped = True
+            break
     scan_id = adapter._current_scan_id
-    suffix = " (breakpoint)" if hit_bp else ""
+    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
     return ConsoleResult(
         f"Ran {scans} scan(s), now at scan {scan_id}{suffix}",
         events=[("stopped", adapter._stopped_body("step"))],
@@ -534,14 +554,18 @@ def _run_duration(adapter: Any, runner: Any, seconds: float) -> ConsoleResult:
     target_time = run_for_deadline(start_time, seconds, runner.dt)
     scans = 0
     hit_bp = False
+    stopped = False
     while runner.current_state.timestamp < target_time:
         _advance_one_full_scan(adapter)
         scans += 1
         if adapter._current_rung_hits_breakpoint_locked():
             hit_bp = True
             break
+        if _stop_requested(adapter):
+            stopped = True
+            break
     elapsed = runner.current_state.timestamp - start_time
-    suffix = " (breakpoint)" if hit_bp else ""
+    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
     return ConsoleResult(
         f"Ran {scans} scan(s) ({elapsed:.3f}s elapsed){suffix}",
         events=[("stopped", adapter._stopped_body("step"))],

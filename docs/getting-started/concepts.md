@@ -106,12 +106,12 @@ The full instruction set (branching, subroutines, shift registers, edge detectio
 
 ## Timers and counters
 
-`Timer` and `Counter` are built-in structured types. Each has a `.Done` bit and an `.Acc` accumulator. Use `Timer.clone("Name")` for named instances:
+`Timer` and `Counter` are built-in structured types. Each has a `.Done` bit and an `.Acc` accumulator. Use `Timer("Name")` for named instances:
 
 ```python
 from pyrung import Timer, Counter
 
-GreenTimer = Timer.clone("GreenTimer")
+GreenTimer = Timer("GreenTimer")
 
 with rung(State == "g"):
     on_delay(GreenTimer, preset=3000)  # 3000 ms (default unit)
@@ -122,7 +122,7 @@ The accumulator tracks progress in the unit you specify (milliseconds by default
 Counters count rising edges. Each time the rung goes True, the count goes up by one, however long the rung stays True:
 
 ```python
-PartCounter = Counter.clone("PartCounter")
+PartCounter = Counter("PartCounter")
 
 with rung(Sensor):
     count_up(PartCounter, preset=9999).reset(CountReset)
@@ -190,19 +190,19 @@ Both forms produce the same thing, a `Program` you pass to `PLC`.
 
 ## Structured tags (UDTs)
 
-When you have a group of related tags, a `@udt` keeps them organized:
+When you have a group of related tags, declare them in a subclass of `UDT`, then call the class to make the tags:
 
 ```python
-from pyrung import udt
+from pyrung import UDT
 
-@udt()
-class Motor:
+class MotorType(UDT):
     Running: Bool
     Speed: Int
     Fault: Bool
+Motor = MotorType()
 ```
 
-Access fields with dot notation:
+The structure takes its name from the variable, so its tags are `Motor_Running`, `Motor_Speed` and `Motor_Fault`. Access fields with dot notation:
 
 ```python
 with rung(Motor.Running):
@@ -212,10 +212,10 @@ with rung(Motor.Running):
 For multiple instances of the same structure, set `count`:
 
 ```python
-@udt(count=3)
-class Pump:
+class PumpType(UDT):
     Running: Bool
     Flow: Real
+Pump = PumpType(count=3)
 
 # Access by instance
 with rung(Pump[1].Running):

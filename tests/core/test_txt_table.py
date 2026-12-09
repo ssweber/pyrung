@@ -468,9 +468,7 @@ def test_the_ladder_export_warns_about_the_initial_value() -> None:
 
 
 @pytest.mark.parametrize(
-    "allow",
-    [(), (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)],
-    ids=["plain", "allowed"],
+    "allow", [(), (CLK_TXT_INITIAL_VALUE,)], ids=["plain", "other-code-allowed"]
 )
 def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, ...]) -> None:
     blocks = ClickBlocks()
@@ -482,6 +480,8 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     with pytest.raises(LadderExportError) as refused:
         pyrung_to_ladder(logic, mapping, allow=allow)
     assert _refused_message("\n") in str(refused.value)
+    with pytest.raises(ValueError, match="allow= names CLK_TXT_INITIAL_REFUSED"):
+        pyrung_to_ladder(logic, mapping, allow=(*allow, CLK_TXT_INITIAL_REFUSED))
 
 
 @pytest.mark.parametrize(

@@ -518,7 +518,7 @@ def test_plan_reachable_run_leaves_avoid_names_empty() -> None:
     the recording is faithful, not fabricated."""
     Cmd = Bool("Cmd2", external=True)
     Done = Bool("Done2")
-    Dwell = Timer.clone("Dwell2")
+    Dwell = Timer("Dwell2")
     with Program(strict=False) as prog:
         with rung(Cmd):
             on_delay(Dwell, 20, "ms")

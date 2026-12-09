@@ -165,17 +165,13 @@ def _emit(instruction: tuple, k: int) -> None:
         toggle(target)
     elif kind == "debounce":
         _, on, off, unit = instruction
-        debounce(
-            target, on=(Timer.clone(f"AgTa{k}"), on), off=(Timer.clone(f"AgTb{k}"), off), unit=unit
-        )
+        debounce(target, on=(Timer(f"AgTa{k}"), on), off=(Timer(f"AgTb{k}"), off), unit=unit)
     elif kind == "flasher":
         _, on, off, unit = instruction
-        flasher(
-            target, on=(Timer.clone(f"AgTa{k}"), on), off=(Timer.clone(f"AgTb{k}"), off), unit=unit
-        )
+        flasher(target, on=(Timer(f"AgTa{k}"), on), off=(Timer(f"AgTb{k}"), off), unit=unit)
     elif kind == "timed":
         _, preset, unit, maintained = instruction
-        timed(target, Timer.clone(f"AgTa{k}"), preset, unit, maintained=maintained)
+        timed(target, Timer(f"AgTa{k}"), preset, unit, maintained=maintained)
     elif kind == "for":
         _, count, leaves = instruction
         total = Int(f"AgLoop{k}")

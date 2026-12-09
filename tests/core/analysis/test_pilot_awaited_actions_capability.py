@@ -283,8 +283,8 @@ def _tide_gated_program() -> tuple[Program, dict[str, object]]:
     for s in range(1, 18):
         JT.slot(150 + s, default=s)
 
-    DwellTmr = Timer.clone("TG_DwellTmr")
-    FinishTmr = Timer.clone("TG_FinishTmr")
+    DwellTmr = Timer("TG_DwellTmr")
+    FinishTmr = Timer("TG_FinishTmr")
 
     with Program(strict=False) as logic:
         # operator + program-owned command producers (both via a const Ref)

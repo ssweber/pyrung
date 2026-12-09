@@ -70,8 +70,11 @@ from pyrung.core.program import (
 from tests.click.drawing_rule import check_scope
 from tests.click.helpers import build_program, exec_with_source, normalize_csv
 
-Counter3 = Counter.clone("Counter3")
-Timer2 = Timer.clone("Timer2")
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
+Counter3 = Counter("Counter3")
+Timer2 = Timer("Timer2")
 
 
 def _header() -> tuple[str, ...]:
@@ -189,7 +192,7 @@ def test_export_roundtrip_guard_rejects_missing_pin_row():
     logic, mapping = build_program(
         """
         with rung(X1):
-            on_delay(Timer[1], preset=100, unit="Tms").reset(X2)
+            on_delay(Tmr, preset=100, unit="Tms").reset(X2)
         """
     )
 
@@ -665,7 +668,7 @@ def test_builder_pin_rows_are_independent_continuations():
         """
         with Program() as p:
             with rung(X1):
-                count_up(Counter[1], preset=5).down(X2).reset(X3)
+                count_up(Ctr, preset=5).down(X2).reset(X3)
         """,
         """
         R,X001,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,count_up(CT1,CTD1,preset=5)
@@ -1165,7 +1168,7 @@ def test_tokens_cover_remaining_instruction_families_and_pin_rows():
         with rung(Enable):
             unpack_to_words(DWord, Words.select(1, 2), oneshot=True)
         with rung(Enable):
-            on_delay(Timer[1], preset=100).reset(TonReset)
+            on_delay(Tmr, preset=100).reset(TonReset)
         with rung(Enable):
             off_delay(Timer2, preset=50)
         with rung(Enable):
@@ -1218,8 +1221,8 @@ def test_tokens_cover_remaining_instruction_families_and_pin_rows():
             Bits: c.select(10, 41),
             Words: ds.select(300, 301),
             DWord: dd[1],
-            Timer[1].Done: t[1],
-            Timer[1].Acc: td[1],
+            Tmr.Done: t[1],
+            Tmr.Acc: td[1],
             TonReset: x[2],
             Timer2.Done: t[2],
             Timer2.Acc: td[2],
@@ -1695,7 +1698,7 @@ def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, me
     PLC(logic).step()  # The program still builds and runs.
 
     report = validate_click_program(logic, TagMap(include_system=False), mode="warn")
-    (finding,) = [f for f in report.warnings if f.code == code]
+    (finding,) = [f for f in report.errors if f.code == code]
     assert message in finding.message
     if code == "invalid-subroutine-name":
         assert finding.message.endswith(". Rename the subroutine.")
@@ -2919,7 +2922,7 @@ def test_a_pin_whose_or_joins_past_ae_names_the_pin_line():
     contacts = [c[101 + k] for k in range(30)]
     with Program(strict=False) as logic:
         with rung(x[1]):
-            on_delay(Timer[1], 100).reset(And(*contacts, Or(c[40], c[41])))  # pin past AE
+            on_delay(Tmr, 100).reset(And(*contacts, Or(c[40], c[41])))  # pin past AE
     # The Timer is not mapped, so only an export without the checks reaches the layout.
     with pytest.raises(LadderExportError) as exc_info:
         pyrung_to_ladder(logic, TagMap(include_system=False), validate=False)

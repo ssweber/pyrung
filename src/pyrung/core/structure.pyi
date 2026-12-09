@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from enum import IntEnum
 from typing import Any, Literal, Protocol
 
@@ -85,6 +85,8 @@ class DoneAccUDT(Protocol):
     @property
     def Acc(self) -> Tag: ...
 
+def names_shared_by_live_structures() -> frozenset[str]: ...
+
 class InstanceView:
     def __getattr__(self, field_name: str) -> Tag: ...
 
@@ -113,16 +115,6 @@ class _StructRuntime:
         public: bool = False,
         kind: Literal["udt", "named_array"] = "udt",
     ) -> None: ...
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _StructRuntime: ...
     @property
     def fields(self) -> dict[str, _FieldInfo]: ...
     @property
@@ -133,19 +125,6 @@ class _StructRuntime:
 class _DoneAccRuntime(_StructRuntime):
     Done: LiveTag
     Acc: LiveTag
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        nicknames: Mapping[str, str] | None = None,
-        retentive: Mapping[str, bool] | None = None,
-        comments: Mapping[str, str] | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _DoneAccRuntime: ...
 
 class _NamedArrayRuntime(_StructRuntime):
     type: TagType
@@ -164,39 +143,68 @@ class _NamedArrayRuntime(_StructRuntime):
         final: bool = False,
         public: bool = False,
     ) -> None: ...
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        stride: int | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _NamedArrayRuntime: ...
     def hardware_span(self, hw_start: int) -> tuple[int, int]: ...
     def map_to(self, target: BlockRange) -> list[MappingEntry]: ...
     def instance(self, index: int) -> BlockRange: ...
     def instance_select(self, start: int, end: int) -> BlockRange: ...
 
-def udt(
-    *,
-    count: int = 1,
-    always_number: bool = False,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> Callable[[type[Any]], _StructRuntime]: ...
-def named_array(
-    base_type: object,
-    *,
-    count: int = 1,
-    stride: int = 1,
-    always_number: bool = False,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> Callable[[type[Any]], _NamedArrayRuntime]: ...
+class UDT(_StructRuntime):
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class NamedArray(_NamedArrayRuntime):
+    def __init_subclass__(cls, *, base_type: object, stride: int = 1) -> None: ...
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        stride: int | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class _DoneAccStruct(_DoneAccRuntime):
+    @classmethod
+    def _field_specs_for(
+        cls,
+        *,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> tuple[_FieldSpec, ...]: ...
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        nicknames: Mapping[str, str] | None = None,
+        retentive: Mapping[str, bool] | None = None,
+        comments: Mapping[str, str] | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class Timer(_DoneAccStruct):
+    EN: LiveTag
+    TT: LiveTag
+
+class Counter(_DoneAccStruct):
+    CU: LiveTag
+    CD: LiveTag

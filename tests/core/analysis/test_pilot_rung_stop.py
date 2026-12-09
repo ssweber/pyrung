@@ -16,8 +16,8 @@ from pyrung.core.analysis.graph import PlanStatus
 from pyrung.core.analysis.pilot import pilot_events
 from pyrung.core.system_points import system
 
-StopTimer = Timer.clone("StopTimer")
-LampTimer = Timer.clone("LampTimer")
+StopTimer = Timer("StopTimer")
+LampTimer = Timer("LampTimer")
 Lamp = Bool("Lamp")
 Start, Arm, Done, Tick, Count, Kill = (
     Bool("Start"),

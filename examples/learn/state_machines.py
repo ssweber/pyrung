@@ -19,8 +19,8 @@ SizeThreshold = Int()
 
 # Internal
 IsLarge = Bool()
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 with Program() as logic:
     comment("IDLE to DETECTING: box arrives")

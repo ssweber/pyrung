@@ -15,7 +15,7 @@ StartCommand = Bool("RepeatedLandingStartCommand", external=True)
 EntryReady = Bool("RepeatedLandingEntryReady", default=True)
 ConfirmCommand = Bool("RepeatedLandingConfirmCommand", external=True)
 PresetMs = Int("RepeatedLandingPresetMs")
-Watchdog = Timer.clone("RepeatedLandingWatchdog")
+Watchdog = Timer("RepeatedLandingWatchdog")
 InterferenceArmed = Bool("RepeatedLandingInterferenceArmed", default=True)
 InterferenceLatched = Bool("RepeatedLandingInterferenceLatched")
 

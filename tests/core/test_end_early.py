@@ -39,8 +39,8 @@ Coil = Bool("Coil")
 En = Bool("En")
 Pulse = Bool("Pulse")
 Clear = Bool("Clear")
-Tmr = Timer.clone("Tmr")
-Cnt = Counter.clone("Cnt")
+Tmr = Timer("Tmr")
+Cnt = Counter("Cnt")
 
 RUNNERS = [PLC, CompiledPLC]
 

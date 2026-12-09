@@ -13,6 +13,7 @@ from pyrung.core import (
     Char,
     CompiledPLC,
     Int,
+    NamedArray,
     Program,
     SystemState,
     TagType,
@@ -23,7 +24,6 @@ from pyrung.core import (
     fill,
     latch,
     math,
-    named_array,
     on_delay,
     out,
     rise,
@@ -37,6 +37,8 @@ from pyrung.core import (
     to_text,
 )
 from tests.core.kernel_step import step_compiled_kernel
+
+Tmr = Timer("Timer")
 
 
 def _assert_states_equivalent(left: PLC | CompiledPLC, right: PLC | CompiledPLC) -> None:
@@ -337,10 +339,11 @@ def test_applied_block_patch_materializes_on_every_compiled_pre_scan_path(
 def test_compiled_plc_preserves_named_array_range_identity_and_shape(
     blockless: bool,
 ) -> None:
-    @named_array(Int, count=2, stride=4)
-    class ReplayRow:
+    class ReplayRowType(NamedArray, base_type=Int, stride=4):
         first = 7
         second = 0
+
+    ReplayRow = ReplayRowType(count=2)
 
     enabled = Bool("ReplayRowCopyEnabled")
 
@@ -393,10 +396,11 @@ def test_compiled_plc_preserves_named_array_range_identity_and_shape(
 def test_compiled_plc_specialized_fill_is_visible_to_same_scan_copy(
     blockless: bool,
 ) -> None:
-    @named_array(Int, stride=3)
-    class FillRow:
+    class FillRowType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    FillRow = FillRowType()
 
     observed = Int("FillRowObserved")
 
@@ -423,10 +427,11 @@ def test_compiled_plc_specialized_fill_is_visible_to_same_scan_copy(
 def test_compiled_plc_sparse_reversed_specialized_search_keeps_address_parity(
     blockless: bool,
 ) -> None:
-    @named_array(Int, count=2, stride=3)
-    class SearchRow:
+    class SearchRowType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    SearchRow = SearchRowType(count=2)
 
     result = Int("SearchRowResult")
     found = Bool("SearchRowFound")
@@ -461,10 +466,11 @@ def test_compiled_plc_sparse_reversed_specialized_search_keeps_address_parity(
 
 
 def test_compile_kernel_caches_specialized_static_range_layout(monkeypatch) -> None:
-    @named_array(Int, count=50, stride=3)
-    class CachedRows:
+    class CachedRowsType(NamedArray, base_type=Int, stride=3):
         first = 0
         second = 0
+
+    CachedRows = CachedRowsType(count=50)
 
     selected = CachedRows.instance_select(1, 50)
     range_type = type(selected)
@@ -662,10 +668,11 @@ def test_kernel_subroutine_copy_converter_scalar_char_fanout_uses_live_tags() ->
 
 
 def test_blockless_specialized_char_range_supports_sequential_copy_converter() -> None:
-    @named_array(Char, stride=2)
-    class NamedChars:
+    class NamedCharsType(NamedArray, base_type=Char, stride=2):
         char1 = ""
         char2 = ""
+
+    NamedChars = NamedCharsType()
 
     source = Int("NamedCharsSource", default=12)
 
@@ -712,7 +719,7 @@ def test_compiled_plc_matches_plc_for_patch_force_and_edge_memory() -> None:
         with rung(enable):
             latch(reset_tag)
         with rung(enable).continued():
-            on_delay(Timer[1], preset=50).reset(reset_tag)
+            on_delay(Tmr, preset=50).reset(reset_tag)
         with rung(rise(enable)):
             out(output)
 
@@ -793,7 +800,7 @@ def test_intra_rung_write_visible_to_timer_reset_in_compiled_kernel() -> None:
         with rung(Enable):
             latch(ResetBtn)
         with rung(Enable).continued():
-            on_delay(Timer[1], preset=100).reset(ResetBtn)
+            on_delay(Tmr, preset=100).reset(ResetBtn)
 
     plc = PLC(program, dt=0.010)
     compiled = CompiledPLC(program, dt=0.010)
@@ -1160,7 +1167,7 @@ def test_a_math_write_to_a_read_only_system_tag_raises_in_a_run_as_in_stepping(
     # The kernel writes a system tag without the check that stepping makes. A program that
     # writes a read-only system tag must therefore stay off the kernel.
     go = Bool("RoSysGo")
-    timer = Timer.clone("RoSysT")
+    timer = Timer("RoSysT")
     with Program(strict=False) as program:
         with rung(go):
             on_delay(timer, 100)

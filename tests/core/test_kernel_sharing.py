@@ -19,7 +19,7 @@ from pyrung.core.state import SystemState
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag
 
-T = Timer.clone("KsT")
+T = Timer("KsT")
 Go = Bool("KsGo")
 N = Int("KsN")
 Bank = Block("KsBank", TagType.INT, 1, 40)

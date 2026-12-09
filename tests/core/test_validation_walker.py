@@ -31,11 +31,13 @@ from pyrung.core.validation.walker import (
     walk_program,
 )
 
+Tmr = Timer("Timer")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-Timer2 = Timer.clone("Timer2")
+Timer2 = Timer("Timer2")
 
 DS = Block("DS", TagType.INT, 1, 100)
 DD = Block("DD", TagType.DINT, 1, 100)
@@ -428,7 +430,7 @@ class TestMissingFieldsCaptured:
 
         with Program() as prog:
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=100, unit="Ts")
+                on_delay(Tmr, preset=100, unit="Ts")
 
         facts = walk_program(prog)
         tu_facts = _facts_at(facts, "instruction.unit")

@@ -39,6 +39,9 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import exec_with_source, join_continued, rung_drawing
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 ENDS_ITS_RUNG = "has pins, so it ends its rung"
@@ -62,7 +65,7 @@ def _coil_before_drum() -> None:
 def _coil_before_rton() -> None:
     with rung(x[1]):
         out(y[1])
-        on_delay(Timer[1], preset=100, unit="Tms").reset(x[2])
+        on_delay(Tmr, preset=100, unit="Tms").reset(x[2])
 
 
 def _counter_in_branch_beside_coil() -> None:
@@ -70,7 +73,7 @@ def _counter_in_branch_beside_coil() -> None:
         with branch(x[2]):
             latch(c[1])
         with branch(x[3]):
-            count_up(Counter[1], preset=10).reset(x[4])
+            count_up(Ctr, preset=10).reset(x[4])
 
 
 def _shift_in_nested_branch() -> None:
@@ -84,7 +87,7 @@ def _shift_in_nested_branch() -> None:
 def _outputs_below_box() -> None:
     with rung(x[1]):
         with branch(x[6]):
-            count_up(Counter[1], preset=3).reset(x[4])
+            count_up(Ctr, preset=3).reset(x[4])
         out(y[2])
 
 
@@ -94,14 +97,14 @@ def _box_in_continued_rung_beside_coil() -> None:
     with rung(x[2]).continued():
         latch(c[9])
         with branch(x[7]):
-            count_up(Counter[1], preset=3).reset(x[4])
+            count_up(Ctr, preset=3).reset(x[4])
 
 
 def _trunk_written_before_box() -> None:
     with rung(c[5]):
         reset(c[5])
         with branch(x[2]):
-            count_up(Counter[1], preset=10).reset(x[4])
+            count_up(Ctr, preset=10).reset(x[4])
 
 
 def _box_in_forloop_body_rung_beside_coil() -> None:
@@ -138,14 +141,14 @@ def _rton_below_coil() -> None:
     with rung(x[1]):
         out(y[1])
     with rung(x[1]).continued():
-        on_delay(Timer[1], preset=100, unit="Tms").reset(x[2])
+        on_delay(Tmr, preset=100, unit="Tms").reset(x[2])
 
 
 def _counter_below_coil() -> None:
     with rung(x[1], x[2]):
         latch(c[1])
     with rung(x[1], x[3]).continued():
-        count_up(Counter[1], preset=10).reset(x[4])
+        count_up(Ctr, preset=10).reset(x[4])
 
 
 def _shift_below_coil() -> None:
@@ -157,10 +160,10 @@ def _shift_below_coil() -> None:
 
 def _wires_below_box() -> None:
     with rung(x[1], x[6]):
-        count_up(Counter[1], preset=3).reset(x[4])
+        count_up(Ctr, preset=3).reset(x[4])
     with rung(x[1]).continued():
         out(y[2])
-        with branch(Counter[1].Done):
+        with branch(Ctr.Done):
             out(y[3])
 
 
@@ -170,7 +173,7 @@ def _box_on_a_continued_wire() -> None:
     with rung(x[2]).continued():
         latch(c[9])
     with rung(x[2], x[7]).continued():
-        count_up(Counter[1], preset=3).reset(x[4])
+        count_up(Ctr, preset=3).reset(x[4])
     with rung(x[2]).continued():
         out(y[2])
 
@@ -180,12 +183,12 @@ def _box_reads_the_wire_above() -> None:
     with rung(c[5]):
         reset(c[5])
     with rung(c[5], x[2]).continued():
-        count_up(Counter[1], preset=10).reset(x[4])
+        count_up(Ctr, preset=10).reset(x[4])
 
 
 def _two_boxes() -> None:
     with rung(x[1], x[2]):
-        count_up(Counter[1], preset=3).reset(x[4])
+        count_up(Ctr, preset=3).reset(x[4])
     with rung(x[1]).continued():
         out(y[1])
     with rung(x[1], x[3]).continued():
@@ -198,7 +201,7 @@ def _no_trunk_contact() -> None:
     with rung():
         out(y[1])
     with rung(x[5]).continued():
-        count_up(Counter[1], preset=3).reset(x[4])
+        count_up(Ctr, preset=3).reset(x[4])
     with rung().continued():
         out(y[2])
 
@@ -210,12 +213,12 @@ def _box_in_a_subroutine() -> None:
         with rung(c[5]):
             reset(c[5])
         with rung(c[5], x[2]).continued():
-            count_up(Counter[1], preset=10).reset(x[4])
+            count_up(Ctr, preset=10).reset(x[4])
 
 
 def _box_alone_then_continued() -> None:
     with rung(Or(x[1], x[2])):
-        count_up(Counter[1], preset=10).down(x[3]).reset(x[4])
+        count_up(Ctr, preset=10).down(x[3]).reset(x[4])
     with rung(x[5]).continued():
         latch(c[1])
 
@@ -223,7 +226,7 @@ def _box_alone_then_continued() -> None:
 def _ton_beside_coil() -> None:
     with rung(x[1]):
         out(y[1])
-        on_delay(Timer[1], preset=100, unit="Tms")
+        on_delay(Tmr, preset=100, unit="Tms")
 
 
 WRITTEN: dict[str, Callable[[], None]] = {
@@ -248,16 +251,16 @@ def _box_in_its_only_branch() -> None:
     # that rung, with the same drawing and the same readings.
     with rung(x[1]):
         with branch(x[2]):
-            count_up(Counter[1], preset=10).reset(x[4])
+            count_up(Ctr, preset=10).reset(x[4])
 
 
 def _tag_map() -> TagMap:
     return TagMap(
         {
-            Timer[1].Done: t[1],
-            Timer[1].Acc: td[1],
-            Counter[1].Done: ct[1],
-            Counter[1].Acc: ctd[1],
+            Tmr.Done: t[1],
+            Tmr.Acc: td[1],
+            Ctr.Done: ct[1],
+            Ctr.Acc: ctd[1],
         },
         include_system=False,
     )
@@ -437,7 +440,7 @@ def test_bare_box_then_a_bare_row_in_a_forloop_body_round_trips():
     def shape() -> None:
         with rung(x[1]):
             with forloop(2):
-                count_up(Counter[1], preset=3).reset(x[4])
+                count_up(Ctr, preset=3).reset(x[4])
                 out(y[1])
 
     bundle = pyrung_to_ladder(_build(shape), _tag_map())

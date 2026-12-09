@@ -34,8 +34,11 @@ with rung(PushButton):
 ### `debounce` — follow the rung once it holds steady
 
 ```python
+FullOn = Timer("FullOn")
+FullOff = Timer("FullOff")
+
 with rung(LevelSwitch):
-    debounce(TankFull, on=(Timer[1], 500), off=(Timer[2], 200))
+    debounce(TankFull, on=(FullOn, 500), off=(FullOff, 200))
 ```
 
 `TankFull` turns on after the rung has been true for 500 ms. It turns off after the rung has been false for 200 ms. A shorter blip changes nothing. The off side takes one scan longer than an `off_delay` with the same preset. CLICK requires both sides.
@@ -43,8 +46,11 @@ with rung(LevelSwitch):
 ### `flasher` — blink while the rung is true
 
 ```python
+BeaconOn = Timer("BeaconOn")
+BeaconOff = Timer("BeaconOff")
+
 with rung(Alarm):
-    flasher(Beacon, on=(Timer[3], 500), off=(Timer[4], 500))
+    flasher(Beacon, on=(BeaconOn, 500), off=(BeaconOff, 500))
 ```
 
 The on phase starts when the rung goes true. When a phase reaches its preset, the other phase starts. When the rung goes false, `Beacon` turns off. The next time the rung is true, the coil starts again with an on phase. CLICK's editor rejects a constant preset of 0 or below. A register preset of 0 or below turns `Beacon` off and freezes both `Acc` values.
@@ -52,14 +58,17 @@ The on phase starts when the rung goes true. When a phase reaches its preset, th
 ### `timed` — on for a set time
 
 ```python
+HornTimer = Timer("HornTimer")
+LampTimer = Timer("LampTimer")
+
 with rung(CallButton):
-    timed(Horn, Timer[5], 1000)                        # exactly 1 s, even if the button is held
-    timed(Lamp, Timer[6], 3, "sec", maintained=True)   # at least 3 s, then follows the rung
+    timed(Horn, HornTimer, 1000)                       # exactly 1 s, even if the button is held
+    timed(Lamp, LampTimer, 3, "sec", maintained=True)  # at least 3 s, then follows the rung
 ```
 
 A rung edge starts the on time. The on time runs out whatever the rung does. An edge during the on time does not restart it. Without `maintained=True`, the rung must go false and true again before the next pulse. A preset of 0 or below gives no pulse.
 
-These coils never turn on their timer's `Done` bit. A contact on `Timer[3].Done` therefore does not tell you that a `flasher` or `timed` coil has finished. Read the coil itself, or compare the `Acc`. Only `toggle` accepts `immediate(...)`.
+These coils never turn on their timer's `Done` bit. A contact on `BeaconOn.Done` therefore does not tell you that a `flasher` or `timed` coil has finished. Read the coil itself, or compare the `Acc`. Only `toggle` accepts `immediate(...)`.
 
 Do not reuse a coil's timer elsewhere. An `on_delay` on the same timer is a conflicting-output finding, as it is in CLICK.
 

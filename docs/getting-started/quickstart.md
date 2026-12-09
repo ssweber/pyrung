@@ -20,9 +20,9 @@ from pyrung import Char, Timer, Program, rung, copy, on_delay
 State = Char()
 
 # Each phase gets a named timer
-GreenTimer  = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer    = Timer.clone("RedTimer")
+GreenTimer  = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer    = Timer("RedTimer")
 
 with Program() as logic:
     # Green for 3 seconds, then yellow
@@ -101,7 +101,7 @@ Timers accumulate across scans. `on_delay` with a 3000 ms preset and a 10 ms sca
 
 ## Next steps
 
-The [full traffic light example](https://github.com/ssweber/pyrung/blob/main/examples/traffic_light.py) builds on this with structured tags (`@udt`), car counting with edge detection, and a speed history log using `blockcopy`.
+The [full traffic light example](https://github.com/ssweber/pyrung/blob/main/examples/traffic_light.py) builds on this with structured tags (`UDT`), car counting with edge detection, and a speed history log using `blockcopy`.
 
 From here:
 

@@ -38,8 +38,8 @@ def _scenario(prefix: str, *, program_owned_guard: bool) -> Scenario:
     first_preset = Int(f"{prefix}FirstPresetMs")
     second_preset = Int(f"{prefix}SecondPresetMs")
     final_guard = Bool(f"{prefix}FinalGuard", external=not program_owned_guard)
-    first_completion = Timer.clone(f"{prefix}FirstCompletion")
-    second_completion = Timer.clone(f"{prefix}SecondCompletion")
+    first_completion = Timer(f"{prefix}FirstCompletion")
+    second_completion = Timer(f"{prefix}SecondCompletion")
 
     # The fixture factory selects between two declarative guard owners; the
     # generated rung bodies themselves contain no runtime Python branching.

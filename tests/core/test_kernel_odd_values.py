@@ -20,21 +20,25 @@ import pytest
 
 from pyrung import PLC, Program, Timer, copy, math, rung
 from pyrung.click import ClickBlocks
-from pyrung.core import Bool, Int, jit_stats, named_array, to_binary, to_text, udt
+from pyrung.core import UDT, Bool, Int, NamedArray, jit_stats, to_binary, to_text
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 
-@udt()
-class Motor:
+class MotorType(UDT):
     speed: Int
     run: Bool
 
 
-@named_array(Int, count=2, stride=2)
-class Pair:
+Motor = MotorType()
+
+
+class PairType(NamedArray, base_type=Int, stride=2):
     a = 0
     b = 0
+
+
+Pair = PairType(count=2)
 
 
 class Mode(enum.IntEnum):

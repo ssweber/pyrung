@@ -41,6 +41,9 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import pyrung_import_names
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -331,13 +334,13 @@ class TestProjectBasic:
         ExampleInput = Bool("ExampleInput")
         ExampleOutput = Bool("ExampleOutput")
         ExampleSetpoint = Int("ExampleSetpoint")
-        TagTimer = Timer.clone("TagTimer")
+        TagTimer = Timer("TagTimer")
 
         with Program() as logic:
             with rung(ExampleInput):
                 out(ExampleOutput)
             with rung(ExampleInput):
-                on_delay(Timer[1], preset=5000, unit="Tms")
+                on_delay(Tmr, preset=5000, unit="Tms")
             with rung(ExampleInput):
                 on_delay(TagTimer, preset=ExampleSetpoint, unit="Tms")
 
@@ -346,8 +349,8 @@ class TestProjectBasic:
                 ExampleInput: x[1],
                 ExampleOutput: y[1],
                 ExampleSetpoint: ds[1],
-                Timer[1].Done: t[1],
-                Timer[1].Acc: td[1],
+                Tmr.Done: t[1],
+                Tmr.Acc: td[1],
                 TagTimer.Done: t[2],
                 TagTimer.Acc: td[2],
             },
@@ -1483,10 +1486,10 @@ class TestTimerCounterInstructions:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=1000, unit="Tms")
+                on_delay(Tmr, preset=1000, unit="Tms")
 
         mapping = TagMap(
-            {Enable: x[1], Timer[1].Done: t[1], Timer[1].Acc: td[1]},
+            {Enable: x[1], Tmr.Done: t[1], Tmr.Acc: td[1]},
             include_system=False,
         )
         files = _project_from_program(logic, mapping, tmp_path)
@@ -1503,10 +1506,10 @@ class TestTimerCounterInstructions:
 
         with Program() as logic:
             with rung(Enable):
-                count_up(Counter[1], preset=10).reset(ResetCond)
+                count_up(Ctr, preset=10).reset(ResetCond)
 
         mapping = TagMap(
-            {Enable: x[1], ResetCond: x[2], Counter[1].Done: ct[1], Counter[1].Acc: ctd[1]},
+            {Enable: x[1], ResetCond: x[2], Ctr.Done: ct[1], Ctr.Acc: ctd[1]},
             include_system=False,
         )
         files = _project_from_program(logic, mapping, tmp_path)

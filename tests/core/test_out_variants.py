@@ -26,7 +26,7 @@ from pyrung.core import (
     toggle,
 )
 
-T = Timer.clone("OT", count=8)
+T = Timer("OT", count=8)
 In = Bool("In")
 
 

@@ -55,7 +55,7 @@ def _txt_initial_value_finding(
     if isinstance(loads, str):
         return ClickFinding(
             code=CLK_TXT_INITIAL_REFUSED,
-            severity="error",
+            severity=_route_severity(CLK_TXT_INITIAL_REFUSED, mode),
             message=(
                 f"{has} {loads} Leave the default blank, and copy {value!r} into {address} on "
                 "the first scan."

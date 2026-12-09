@@ -411,7 +411,7 @@ def _toggle_case() -> Program:
 
 
 def _debounce_case() -> Program:
-    on, off = Timer.clone("AnalysisDebOn"), Timer.clone("AnalysisDebOff")
+    on, off = Timer("AnalysisDebOn"), Timer("AnalysisDebOff")
     return _program_with_one_rung(
         lambda: debounce(Bool("DebValve"), on=(on, Int("DebOnPreset")), off=(off, 200), unit="ms"),
         Bool("DebInput"),
@@ -419,7 +419,7 @@ def _debounce_case() -> Program:
 
 
 def _flasher_case() -> Program:
-    on, off = Timer.clone("AnalysisFlashOn"), Timer.clone("AnalysisFlashOff")
+    on, off = Timer("AnalysisFlashOn"), Timer("AnalysisFlashOff")
     return _program_with_one_rung(
         lambda: flasher(Bool("FlashBeacon"), on=(on, 500), off=(off, Int("FlashOffPreset"))),
         Bool("FlashEnable"),
@@ -427,7 +427,7 @@ def _flasher_case() -> Program:
 
 
 def _timed_case() -> Program:
-    timer = Timer.clone("AnalysisTimed")
+    timer = Timer("AnalysisTimed")
     return _program_with_one_rung(
         lambda: timed(Bool("TimedHorn"), timer, Int("TimedPreset"), maintained=True),
         Bool("TimedEnable"),
@@ -435,7 +435,7 @@ def _timed_case() -> Program:
 
 
 def _on_delay_case() -> Program:
-    timer = Timer.clone("AnalysisTon")
+    timer = Timer("AnalysisTon")
     preset = Int("TonPreset")
     return _program_with_one_rung(
         lambda: on_delay(timer, preset=preset).reset(Bool("TonReset")),
@@ -444,7 +444,7 @@ def _on_delay_case() -> Program:
 
 
 def _off_delay_case() -> Program:
-    timer = Timer.clone("AnalysisTof")
+    timer = Timer("AnalysisTof")
     preset = Int("TofPreset")
     return _program_with_one_rung(
         lambda: off_delay(timer, preset=preset),
@@ -453,7 +453,7 @@ def _off_delay_case() -> Program:
 
 
 def _count_up_case() -> Program:
-    counter = Counter.clone("AnalysisCtu")
+    counter = Counter("AnalysisCtu")
     preset = Int("CtuPreset")
     return _program_with_one_rung(
         lambda: count_up(counter, preset=preset).down(Bool("CtuDown")).reset(Bool("CtuReset")),
@@ -462,7 +462,7 @@ def _count_up_case() -> Program:
 
 
 def _count_down_case() -> Program:
-    counter = Counter.clone("AnalysisCtd")
+    counter = Counter("AnalysisCtd")
     preset = Int("CtdPreset")
     return _program_with_one_rung(
         lambda: count_down(counter, preset=preset).reset(Bool("CtdReset")),
@@ -1279,8 +1279,8 @@ def test_fact_domains_cover_callbacks_receive_and_search() -> None:
     data = Block("DomainSearchData", TagType.INT, 1, 2)
     search_result = Int("DomainSearchResult")
     search_found = Bool("DomainSearchFound")
-    timer = Timer.clone("DomainTimer")
-    counter = Counter.clone("DomainCounter")
+    timer = Timer("DomainTimer")
+    counter = Counter("DomainCounter")
 
     with Program(strict=False) as logic:
         with rung(callback_enable):

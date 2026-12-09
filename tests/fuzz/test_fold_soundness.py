@@ -85,11 +85,11 @@ def _build(spec: dict):
 
     with Program(strict=False) as prog:
         if spec["src"] == "timer":
-            src = Timer.clone("Tmr")
+            src = Timer("Tmr")
             with rung(Enable):
                 on_delay(src, spec["preset"], "ms")
         else:
-            src = Counter.clone("Ctr")
+            src = Counter("Ctr")
             # A counter counts rising edges: the 100 ms clock ramps it.
             with rung(Enable, system.sys.clock_100ms):
                 count_up(src, spec["preset"]).reset(Reset)
@@ -216,11 +216,11 @@ def _build_stable(spec: dict):
 
     with Program(strict=False) as prog:
         if spec["src"] == "timer":
-            src = Timer.clone("Tmr")
+            src = Timer("Tmr")
             with rung(Enable):
                 on_delay(src, spec["preset"], "ms")
         else:
-            src = Counter.clone("Ctr")
+            src = Counter("Ctr")
             Reset = Bool("Reset", external=True)
             # A counter counts rising edges: the 100 ms clock ramps it.
             with rung(Enable, system.sys.clock_100ms):
@@ -337,10 +337,10 @@ def _build_composite(spec: dict):
     accs: list = []
     for i, kind in enumerate(spec["sources"]):
         if kind.startswith("timer"):
-            blocks.append(Timer.clone(f"T{i}"))
+            blocks.append(Timer(f"T{i}"))
             accs.append(blocks[-1].Acc)
         elif kind.startswith("counter"):
-            blocks.append(Counter.clone(f"C{i}"))
+            blocks.append(Counter(f"C{i}"))
             accs.append(blocks[-1].Acc)
         else:
             blocks.append(None)

@@ -41,8 +41,8 @@ PumpFb = Bool(
     link="PumpCmd",
 )
 
-FaultTimer = Timer.clone("FaultTimer")
-PumpFaultTimer = Timer.clone("PumpFaultTimer")
+FaultTimer = Timer("FaultTimer")
+PumpFaultTimer = Timer("PumpFaultTimer")
 
 AlarmBits = Block("AlarmBit", TagType.BOOL, 1, 2)
 AlarmInts = Block("AlarmInt", TagType.INT, 1, 2)

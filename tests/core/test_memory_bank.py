@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 
 from pyrung.core import (
+    UDT,
     Block,
     BlockRange,
     Bool,
@@ -28,7 +29,6 @@ from pyrung.core import (
     copy,
     out,
     rung,
-    udt,
 )
 from pyrung.core.memory_block import IndirectBlockRange
 from tests.conftest import evaluate_condition, evaluate_program
@@ -233,9 +233,10 @@ class TestBlock:
             IDLE = 0
             RUN = 1
 
-        @udt(count=3)
-        class Device:
+        class DeviceType(UDT):
             mode: Int = Field(choices=Mode, readonly=True)
+
+        Device = DeviceType(count=3)
 
         devices = cast(Any, Device)
         mode_block = devices.mode

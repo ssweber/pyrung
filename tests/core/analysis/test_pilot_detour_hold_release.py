@@ -123,10 +123,10 @@ def _door_cycle_program(
     At109 = Bool("HRel_At109")
     Trans = Bool("HRel_Trans")
 
-    PhaseTmr = Timer.clone("HRel_PhaseTmr")
-    PrematureHoldTmr = Timer.clone("HRel_PrematureHoldTmr")
-    RecoveryTmr = Timer.clone("HRel_RecoveryTmr")
-    FinishTmr = Timer.clone("HRel_FinishTmr")
+    PhaseTmr = Timer("HRel_PhaseTmr")
+    PrematureHoldTmr = Timer("HRel_PrematureHoldTmr")
+    RecoveryTmr = Timer("HRel_RecoveryTmr")
+    FinishTmr = Timer("HRel_FinishTmr")
 
     MaskIdx = Int("HRel_MaskIdx")
     StateMask = Int("HRel_StateMask")

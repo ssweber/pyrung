@@ -23,6 +23,7 @@ from pyrung.click.validation import (
     CLK_COPY_WIDE_CONSTANT,
     validate_click_program,
 )
+from pyrung.click.validation.findings import _NEVER_EXPORTED
 from pyrung.core import Word, randint, to_ascii, to_binary, to_text, to_value
 from pyrung.core.program import Program, blockcopy, copy, fill, math, out, rung
 from tests.click.helpers import exec_with_source, round_trip_logic
@@ -369,11 +370,9 @@ def test_a_number_constant_past_txt1000_is_refused():
     assert Code.TEXT_PAST_BANK in _codes(lambda: copy(-5, txt[1000]))
     with pytest.raises(LadderExportError, match=Code.TEXT_PAST_BANK):
         pyrung_to_ladder(_program(lambda: copy(-5, txt[1000])), TagMap())
-    # With laddercodec's code allowed, the export's own refusal is reached.
+    # Without the precheck, the export's own refusal is reached.
     with pytest.raises(LadderExportError, match=r"2-character constant, which runs past TXT1000"):
-        pyrung_to_ladder(
-            _program(lambda: copy(-5, txt[1000])), TagMap(), allow=(Code.TEXT_PAST_BANK,)
-        )
+        pyrung_to_ladder(_program(lambda: copy(-5, txt[1000])), TagMap(), validate=False)
 
 
 def test_a_fill_of_one_txt_with_a_number_is_refused():
@@ -426,14 +425,14 @@ def test_a_constant_that_fits_in_16_bits_exports_into_a_word(write, token):
 
 
 @pytest.mark.parametrize(
-    "write, constant, allow",
+    "write, constant",
     [
-        (lambda: copy(70000, dh[1]), 70000, ()),
-        (lambda: copy(65536, yd[1]), 65536, ()),
-        (lambda: copy(-32769, dh[1]), -32769, ()),
-        (lambda: copy(70000.5, dh[1]), 70000.5, ()),
-        (lambda: fill(70000, dh.select(1, 1)), 70000, ()),
-        (lambda: fill(70000, yd.select(1, 2)), 70000, ()),
+        (lambda: copy(70000, dh[1]), 70000),
+        (lambda: copy(65536, yd[1]), 65536),
+        (lambda: copy(-32769, dh[1]), -32769),
+        (lambda: copy(70000.5, dh[1]), 70000.5),
+        (lambda: fill(70000, dh.select(1, 1)), 70000),
+        (lambda: fill(70000, yd.select(1, 2)), 70000),
     ],
     ids=[
         "copy-70000-into-DH",
@@ -444,12 +443,12 @@ def test_a_constant_that_fits_in_16_bits_exports_into_a_word(write, token):
         "fill-YD",
     ],
 )
-def test_a_constant_past_16_bits_into_a_word_is_refused_even_when_allowed(write, constant, allow):
+def test_a_constant_past_16_bits_into_a_word_is_refused_without_the_precheck(write, constant):
     # Sam's ruling (2026-11-17), as for the hex Math: export once wrote 70000 as its low 16
     # bits (1170h), a different number from the one the program reads.
     assert CLK_COPY_WIDE_CONSTANT in _codes(write)
     with pytest.raises(LadderExportError, match=f"Constant {constant} does not fit in 16 bits"):
-        pyrung_to_ladder(_program(write), TagMap(), allow=(CLK_COPY_WIDE_CONSTANT, *allow))
+        pyrung_to_ladder(_program(write), TagMap(), validate=False)
 
 
 def test_a_constant_past_16_bits_into_a_word_mapped_to_dh_is_refused():
@@ -462,7 +461,7 @@ def test_a_constant_past_16_bits_into_a_word_mapped_to_dh_is_refused():
     report = validate_click_program(prog, tag_map, mode="strict")
     assert CLK_COPY_WIDE_CONSTANT in {f.code for f in report.errors}
     with pytest.raises(LadderExportError, match="Constant 70000 does not fit in 16 bits"):
-        pyrung_to_ladder(prog, tag_map, allow=(CLK_COPY_WIDE_CONSTANT,))
+        pyrung_to_ladder(prog, tag_map, validate=False)
 
 
 @pytest.mark.parametrize("value", [1.5, -1.5])
@@ -478,11 +477,11 @@ def test_a_fraction_copied_into_a_word_exports_as_written(bank, value):
 
 
 @pytest.mark.parametrize("value", [1.5, -1.5, 70000.5])
-def test_a_fraction_filled_into_a_range_of_words_is_refused_even_when_allowed(value):
+def test_a_fraction_filled_into_a_range_of_words_is_refused_without_the_precheck(value):
     write = lambda: fill(value, dh.select(1, 2))  # noqa: E731
     assert CLK_COPY_WIDE_CONSTANT in _codes(write)
     with pytest.raises(LadderExportError, match=f"Constant {value} is not an integer"):
-        pyrung_to_ladder(_program(write), TagMap(), allow=(CLK_COPY_WIDE_CONSTANT,))
+        pyrung_to_ladder(_program(write), TagMap(), validate=False)
 
 
 # --- CLICK's Copy answers ---------------------------------------------------------------
@@ -547,10 +546,12 @@ def test_a_copy_click_accepts_exports_and_imports(write, token):
         "exponential-integer",
     ],
 )
-def test_an_export_refusal_under_allow_names_the_validation_code(write, code):
+def test_an_export_refusal_past_the_check_names_the_validation_code(write, code):
     assert code in {f.code for f in _validation_findings(write)}
+    # allow= cannot name a code that the export never writes, so the precheck is skipped.
+    options = {"validate": False} if code in _NEVER_EXPORTED else {"allow": (code,)}
     with pytest.raises(LadderExportError, match=rf"{code}: "):
-        pyrung_to_ladder(_program(write), TagMap(), allow=(code,))
+        pyrung_to_ladder(_program(write), TagMap(), **options)
 
 
 def _validation_findings(write):

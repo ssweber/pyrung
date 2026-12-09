@@ -37,6 +37,8 @@ def pyrung_to_ladder(
         allow: Finding codes that the precheck lets through, for an export that
             knowingly carries what the CLICK editor refuses (the conformance
             suite's paste probes). The precheck still refuses the export for other findings.
+            A code that the export never writes, such as ``CLK_PTR_BLOCK_OFFSET``, raises
+            ``ValueError``.
 
     Returns:
         A LadderBundle containing main and subroutine row matrices.

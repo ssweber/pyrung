@@ -25,7 +25,7 @@ from ..fields import (
     render_preset,
 )
 from ..resolve import _ResolutionCache
-from .coils import immediate_call
+from .coils import immediate_call, immediate_target_refused
 
 _KINDS: dict[str, OutVariantKind] = {
     "ToggleInstruction": "toggle",
@@ -154,6 +154,11 @@ def _build(instruction: Any, exporter: Any) -> list[Any]:
     return marked_refusals(out_variant_cell(instruction, operand, timers))
 
 
+def _export_ignores_allow(refusal: Any, instruction: Any) -> bool:
+    """Return True if the export refuses *refusal* even when its code is allowed."""
+    return export_refuses(refusal, instruction) or immediate_target_refused(refusal, instruction)
+
+
 _ON_OFF_WORDS = {
     "target": "target",
     "on_acc": "on timer",
@@ -185,5 +190,5 @@ FAMILY = Family(
     replaced_codes={"CLK_OUT_UNIT_UNSUPPORTED": "coil-time-unit"},
     operands=_operands,
     call_text=_call,
-    export_ignores_allow=export_refuses,
+    export_ignores_allow=_export_ignores_allow,
 )

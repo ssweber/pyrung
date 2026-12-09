@@ -77,7 +77,7 @@ from pyrung.core.synthesis import bracket_lines
 
 def _timer_program():
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
     with Program() as prog:
         with rung(Enable):
@@ -125,7 +125,7 @@ def _role_program():
     ejection.
     """
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     State = Int("State", default=1)
     Target = Bool("Target")
     with Program() as prog:
@@ -145,7 +145,7 @@ def _free_timer_program():
     while the (independent) target still completes.
     """
     Input = Bool("Input", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Mirror = Bool("Mirror")
     Target = Bool("Target")
     with Program() as prog:

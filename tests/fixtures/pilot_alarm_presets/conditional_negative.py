@@ -20,7 +20,7 @@ PresetMs = Int(
 )
 Clear = Bool("ConditionalNegativeClear", external=True)
 Consequence = Bool("ConditionalNegativeConsequence")
-Watchdog = Timer.clone("ConditionalNegativeWatchdog")
+Watchdog = Timer("ConditionalNegativeWatchdog")
 
 
 with Program() as logic:

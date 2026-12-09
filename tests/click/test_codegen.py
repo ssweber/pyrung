@@ -57,6 +57,8 @@ from tests.click.helpers import (
     strip_pyrung_boilerplate,
 )
 
+Tmr = Timer("Timer")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -348,10 +350,10 @@ class TestTopologyAnalysis:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100, unit="Tms").reset(Reset)
+                on_delay(Tmr, preset=100, unit="Tms").reset(Reset)
 
         mapping = TagMap(
-            {Enable: x[1], Reset: x[2], Timer[1].Done: t[1], Timer[1].Acc: td[1]},
+            {Enable: x[1], Reset: x[2], Tmr.Done: t[1], Tmr.Acc: td[1]},
             include_system=False,
         )
         csv_path = _export_csv(logic, mapping, tmp_path)
@@ -1595,7 +1597,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    on_delay(Timer[1], preset=100, unit="Tms").reset(X2)
+                    on_delay(Tmr, preset=100, unit="Tms").reset(X2)
             """,
             """
             with rung(X001):
@@ -1609,7 +1611,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    on_delay(Timer[1], preset=5, unit="Ts")
+                    on_delay(Tmr, preset=5, unit="Ts")
             """,
             """
             with rung(X001):
@@ -1623,7 +1625,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    count_up(Counter[1], preset=10).down(X2).reset(X3)
+                    count_up(Ctr, preset=10).down(X2).reset(X3)
             """,
             """
             with rung(X001):
@@ -3233,11 +3235,11 @@ class TestNicknameMerge:
             ladder_to_pyrung(csv_path, nickname_csv="foo.csv", nicknames={"X001": "a"})
 
     def test_named_timer(self):
-        """Timer with nickname emits Timer.clone() declaration."""
+        """Timer with nickname emits Timer() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3250,7 +3252,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3272,7 +3274,7 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3285,7 +3287,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3331,14 +3333,14 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         bundle = pyrung_to_ladder(logic, mapping)
         code = ladder_to_pyrung(bundle, nicknames=source_nicknames)
 
         expected_arg = repr(expected_nicknames)
-        assert f'{clone_name} = Timer.clone("{clone_name}", nicknames={expected_arg})' in code
+        assert f"{clone_name} = Timer(nicknames={expected_arg})" in code
 
         namespace = exec_with_source(code)
         nickname_path = tmp_path / "nicknames.csv"
@@ -3371,7 +3373,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         csv_dir = tmp_path / "csv"
@@ -3392,7 +3394,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(f"{expected_retentive})")
 
         namespace = exec_with_source(code)
@@ -3428,7 +3430,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         csv_dir = tmp_path / "csv"
@@ -3449,7 +3451,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(expected_comments)
         assert "td.slot(" not in code and "t.slot(" not in code
 
@@ -3459,11 +3461,11 @@ class TestNicknameMerge:
         assert pyclickplc.read_csv(out_path) == pyclickplc.read_csv(nick_path)
 
     def test_named_counter(self):
-        """Counter with nickname emits Counter.clone() declaration."""
+        """Counter with nickname emits Counter() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
-                count_up(Counter[1], preset=10).reset(X2)
+                count_up(Ctr, preset=10).reset(X2)
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3477,7 +3479,7 @@ class TestNicknameMerge:
             X002 = x[2]
 
             # --- Clones ---
-            PartCounter = Counter.clone("PartCounter", nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
+            PartCounter = Counter(nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3501,7 +3503,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                count_up(Counter[1], preset=10).reset(X2)
+                count_up(Ctr, preset=10).reset(X2)
             """
         )
         bundle = pyrung_to_ladder(logic, mapping)
@@ -3511,8 +3513,7 @@ class TestNicknameMerge:
         )
 
         assert (
-            'PartsComplete = Counter.clone("PartsComplete", '
-            "nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
+            "PartsComplete = Counter(nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
         ) in code
 
         namespace = exec_with_source(code)
@@ -3529,7 +3530,7 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3542,7 +3543,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            T1 = Timer.clone("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
+            T1 = Timer(nicknames={'Done': 'T1', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3564,7 +3565,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         generated = ladder_to_pyrung(pyrung_to_ladder(logic, mapping))
@@ -3581,8 +3582,8 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
-            with rung(Timer[1].Done):
+                on_delay(Tmr, preset=100, unit="Tms")
+            with rung(Tmr.Done):
                 out(Y1)
             """,
             """
@@ -3597,7 +3598,7 @@ class TestNicknameMerge:
             Y001 = y[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -4224,7 +4225,7 @@ class TestStructuredCodegen:
         )
 
     def test_named_array_codegen(self, tmp_path: Path):
-        """Named array: codegen emits @named_array decorator and .map_to()."""
+        """Named array: codegen emits a NamedArray subclass, its call and .map_to()."""
         from pyclickplc.addresses import AddressRecord, get_addr_key
         from pyclickplc.banks import DataType
 
@@ -4298,8 +4299,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int" in code
+        assert "Channel = ChannelType(" in code
         assert "Channel[1].id" in code or "Channel[2].id" in code
         assert "ds.select(" in code
         assert "mapping = TagMap([" in code
@@ -4379,8 +4380,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=2)" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
+        assert "Channel = ChannelType(count=2)" in code
         assert "id = Field(retentive=False)" in code
         assert "Channel[1].id" in code or "Channel[2].id" in code
         assert "val =" not in code
@@ -4568,12 +4569,13 @@ class TestStructuredCodegen:
         Its field maps as one block entry; re-emitting it as a plain block would
         map the same hardware twice and raise a duplicate-name conflict on exec.
         """
-        from pyrung.core import named_array
+        from pyrung.core import NamedArray
+
+        class ArrType(NamedArray, base_type=Int):
+            f0 = 0
 
         Enable = Bool("Enable")
-        runtime = named_array(Int, count=1, stride=1)(
-            type("Arr", (), {"__module__": __name__, "f0": 0})
-        )
+        runtime = ArrType("Arr")
 
         with Program(strict=False) as logic:
             with rung(Enable):
@@ -4596,7 +4598,7 @@ class TestStructuredCodegen:
         assert "mapping" in ns
 
     def test_udt_codegen(self, tmp_path: Path):
-        """UDT: codegen emits @udt decorator and .map_to()."""
+        """UDT: codegen emits a UDT subclass, its call and .map_to()."""
         from pyclickplc.addresses import AddressRecord, get_addr_key
         from pyclickplc.banks import DataType
 
@@ -4669,8 +4671,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@udt(" in code
-        assert "class Motor:" in code
+        assert "class MotorType(UDT):" in code
+        assert "Motor = MotorType(" in code
         assert "Motor[1].running" in code
         assert "mapping = TagMap([" in code
         assert "Motor.running.map_to(" in code
@@ -4728,8 +4730,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@udt(" in code
-        assert "class Sts:" in code
+        assert "class StsType(UDT):" in code
+        assert "Sts = StsType(count=10)" in code
         assert "TagBitsA: Bool = False" in code
         assert "Sts.TagBitsA.map_to(c.select(1031, 1040))" in code
         assert "reset(Sts.TagBitsA.select(1, 10))" in code
@@ -5040,7 +5042,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=2)" in code
+        assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
+        assert "Channel = ChannelType(count=2)" in code
         assert "fill(0, Channel.instance_select(1, 2))" in code
 
     def test_sparse_named_array_backing_range_uses_instance_select(self, tmp_path: Path):
@@ -5131,7 +5134,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=3)" in code
+        assert "class SensorType(NamedArray, base_type=Int, stride=3):" in code
+        assert "Sensor = SensorType(count=2)" in code
         assert "fill(0, Sensor.instance_select(1, 2))" in code
 
     def test_partial_named_array_range_gets_comment(self, tmp_path: Path):
@@ -5330,7 +5334,7 @@ class TestStructuredCodegen:
 
         assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
         assert "Config1_timeout = ds[301]" in code
-        assert "@udt(" not in code
+        assert "(UDT):" not in code
         assert "Config.timeout" not in code
         assert "copy(Config1_timeout, Config1_timeout)" in code
 
@@ -5400,8 +5404,8 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         # Should have both structure and flat tags
-        assert "@named_array(" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int" in code
+        assert "Channel = ChannelType(" in code
         assert "ds.slot(200, name='FlatTag', retentive=False)" in code
         assert "FlatTag = ds[200]" in code
 
@@ -6045,18 +6049,20 @@ class TestMapBeforeProgram:
     )
     def test_text_window_round_trips_with_no_finding(self, tmp_path, addr, lit, expected):
         from pyrung.click.validation import CLK_TEXT_WINDOW_NOT_CONTIGUOUS, validate_click_program
-        from pyrung.core import Char, named_array, udt
+        from pyrung.core import UDT, Char, NamedArray
         from pyrung.core.condition import AllCondition
 
-        @named_array(Char, count=2, stride=3)
-        class Padded:
+        class PaddedType(NamedArray, base_type=Char, stride=3):
             a = ""
             b = ""
 
-        @udt(count=3)
-        class Rec:
+        Padded = PaddedType(count=2)
+
+        class RecType(UDT):
             a: Char
             b: Char
+
+        Rec = RecType(count=3)
 
         blocks = ClickBlocks()
         src_map = TagMap(

@@ -37,7 +37,7 @@ def test_unconfigured_external_zero_preset_remains_adjustable() -> None:
     diverted = 9
     state = Int("AuthorityExternalZeroState", default=initial)
     preset = Int("AuthorityExternalZeroPresetMs", external=True)
-    watchdog = Timer.clone("AuthorityExternalZeroWatchdog")
+    watchdog = Timer("AuthorityExternalZeroWatchdog")
 
     with Program() as logic:
         with rung(system.sys.first_scan):

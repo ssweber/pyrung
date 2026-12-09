@@ -7,7 +7,7 @@ profile data for Stage 3 (R6-R8).
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 from laddercodec import Code
 
@@ -204,8 +204,8 @@ def _evaluate_text_pairs(leaves: ConditionSites, mode: ValidationMode) -> list[C
 
     Only an inline expression has a text on both sides, such as
     ``LiteralExpr("A") == LiteralExpr("B")``. laddercodec cannot read such a cell, so pyrung
-    checks it. The export refuses the compare even when the finding is allowed, so warn
-    mode reports it as a warning.
+    checks it. The export refuses the compare even when the finding is allowed, so both
+    modes report it as an error.
     """
 
     from pyrung.click.ladder.translator import (
@@ -235,7 +235,7 @@ def _evaluate_text_pairs(leaves: ConditionSites, mode: ValidationMode) -> list[C
         findings.append(
             ClickFinding(
                 code=Code.INVALID_TEXT_CONSTANT.value,
-                severity="error" if mode == "strict" else "warning",
+                severity="error",
                 message=(
                     f"{render_condition(leaf)} at {location} compares two texts, and the CSV "
                     "reads it as two different compares."
@@ -244,6 +244,66 @@ def _evaluate_text_pairs(leaves: ConditionSites, mode: ValidationMode) -> list[C
                 suggestion=TEXT_PAIR_ADVICE,
             )
         )
+    return findings
+
+
+def _evaluate_text_with_nul(
+    instruction_sites: list[tuple[Any, ProgramLocation]], leaves: ConditionSites
+) -> list[ClickFinding]:
+    """Report a text constant that holds a NUL among other characters.
+
+    A NUL ends a CLICK text constant, so the export refuses such a text even when the finding
+    is allowed. Both modes report it as an error. A NUL on its own exports as ``$00``.
+    """
+    from pyrung.click.ladder.translator import BLANK_TEXT_CONSTANT
+    from pyrung.core.expression import ExprCompare, LiteralExpr
+    from pyrung.core.instruction.operands import operand_object
+    from pyrung.core.rung import dsl_call
+    from pyrung.core.storage import BLANK_CHAR
+    from pyrung.core.validation.render import render_condition
+    from pyrung.core.validation.walker import _instruction_fields
+
+    from .conditions import COMPARES, INDIRECT_COMPARES
+    from .resolve import _format_location, _instruction_location
+
+    def holds_nul(value: Any) -> TypeGuard[str]:
+        return isinstance(value, str) and len(value) > 1 and BLANK_CHAR in value
+
+    def finding(where: str, value: str, location: str) -> ClickFinding:
+        return ClickFinding(
+            code=Code.INVALID_TEXT_CONSTANT.value,
+            severity="error",
+            message=(
+                f"{where} at {location} holds the text {value!r}. A NUL ends a CLICK text "
+                "constant, so the text cannot hold a NUL among other characters."
+            ),
+            location=location,
+            suggestion=(
+                f"Write the blank character on its own (it exports as {BLANK_TEXT_CONSTANT})."
+            ),
+        )
+
+    findings: list[ClickFinding] = []
+    for instruction, base_location in instruction_sites:
+        for field in _instruction_fields(instruction) or ():
+            value = operand_object(getattr(instruction, field, None))
+            if holds_nul(value):
+                location = _instruction_location(base_location, f"instruction.{field}")
+                findings.append(finding(dsl_call(instruction), value, _format_location(location)))
+    for site in leaves.sites:
+        leaf = site.leaf
+        if isinstance(leaf, ExprCompare):
+            values = [
+                side.value for side in (leaf.left, leaf.right) if isinstance(side, LiteralExpr)
+            ]
+        elif isinstance(leaf, (*COMPARES, *INDIRECT_COMPARES)):
+            values = [leaf.value]
+        else:
+            continue
+        for value in values:
+            if holds_nul(value):
+                location = _format_location(site.location)
+                findings.append(finding(render_condition(leaf), value, location))
     return findings
 
 
@@ -423,6 +483,7 @@ def validate_click_program(
         findings.extend(_evaluate_step_limit(bundle, mode))
 
     findings.extend(_evaluate_text_pairs(leaves, mode))
+    findings.extend(_evaluate_text_with_nul(instruction_sites, leaves))
     for result in leaf_results:
         findings.extend(result.findings(pointer_advice.get(id(result))))
 

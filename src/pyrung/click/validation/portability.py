@@ -28,6 +28,7 @@ from .findings import (
     CLK_EXPR_ONLY_IN_MATH,
     CLK_FORLOOP_INNER_ONESHOT,
     CLK_FORLOOP_NESTING_DEPTH,
+    CLK_FORLOOP_NOT_ALONE,
     CLK_FORLOOP_RETURN_INSIDE,
     CLK_FUNCTION_CALL_NOT_PORTABLE,
     CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
@@ -35,6 +36,7 @@ from .findings import (
     CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED,
     CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED,
     CLK_MATH_FLOOR_DIV,
+    CLK_MODBUS_TARGET_NAME_ONLY,
     CLK_NESTED_CALL,
     CLK_NOP_NO_COIL,
     CLK_PTR_BLOCK_OFFSET,
@@ -615,6 +617,27 @@ def _evaluate_instruction_portability(
             )
         )
 
+    if (
+        instruction_type in {"ModbusSendInstruction", "ModbusReceiveInstruction"}
+        and instruction.raw_target is None
+    ):
+        # A target that is only a name serves the CircuitPython code generation. A CLICK
+        # needs the target's address.
+        location_text = _format_location(_instruction_location(base_location, "instruction.target"))
+        verb = "send" if instruction_type == "ModbusSendInstruction" else "receive"
+        findings.append(
+            ClickFinding(
+                code=CLK_MODBUS_TARGET_NAME_ONLY,
+                severity=_route_severity(CLK_MODBUS_TARGET_NAME_ONLY, mode),
+                message=(
+                    f"The {verb}() at {location_text} has target={instruction.target_name!r}, "
+                    f"which is only a name. A CLICK {verb}() needs the address of its target."
+                ),
+                location=location_text,
+                suggestion="Give the address with ModbusTcpTarget or ModbusRtuTarget.",
+            )
+        )
+
     if instruction_type == "UndecodedInstruction":
         from pyrung.click.undecoded import FIX_TEXT
 
@@ -672,6 +695,7 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
     for sub, rungs in scopes.items():
         for rung_index, rung in enumerate(rungs):
             location = rung_label(sub, rung_index)
+            findings.extend(_forloops_not_alone(rung, location, mode))
             for loop in _rung_instructions(rung):
                 if not isinstance(loop, ForLoopInstruction):
                     continue
@@ -731,6 +755,57 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                             suggestion="Use break_loop() to leave the loop, then return after it.",
                         )
                     )
+    return findings
+
+
+def _forloops_not_alone(rung: Any, location: str, mode: ValidationMode) -> list[ClickFinding]:
+    """Report each forloop() that shares its rung, in *rung* and in the rungs of its loops.
+
+    CLICK's For sits alone on its rung, so the export refuses a forloop() beside another
+    instruction or a branch(), and one inside a branch().
+    """
+    findings: list[ClickFinding] = []
+    seen: set[int] = set()
+    pending = [rung]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        own = current._instructions
+        if any(isinstance(i, ForLoopInstruction) for i in own) and (
+            len(own) != 1 or current._branches
+        ):
+            findings.append(
+                ClickFinding(
+                    code=CLK_FORLOOP_NOT_ALONE,
+                    severity=_route_severity(CLK_FORLOOP_NOT_ALONE, mode),
+                    message=(
+                        f"The forloop() at {location} shares its rung with another "
+                        "instruction or a branch(). CLICK's For sits alone on its rung."
+                    ),
+                    location=location,
+                    suggestion="Move the other instructions to a rung of their own.",
+                )
+            )
+        if any(
+            isinstance(i, ForLoopInstruction)
+            for branch in current._branches
+            for i in _rung_instructions(branch)
+        ):
+            findings.append(
+                ClickFinding(
+                    code=CLK_FORLOOP_NOT_ALONE,
+                    severity=_route_severity(CLK_FORLOOP_NOT_ALONE, mode),
+                    message=(
+                        f"A forloop() at {location} is inside a branch(). CLICK's For sits "
+                        "alone on its rung."
+                    ),
+                    location=location,
+                    suggestion="Move the forloop() to a rung of its own.",
+                )
+            )
+        pending.extend(iter_loop_body_rungs(_rung_instructions(current)))
     return findings
 
 
@@ -812,12 +887,12 @@ def _evaluate_subroutine_names(program: Any, mode: ValidationMode) -> list[Click
     """Report each subroutine name that CLICK refuses.
 
     The program still runs. The export refuses the name even when allowed, because it could
-    not write the subroutine's file. So warn mode reports it as a warning.
+    not write the subroutine's file. So both modes report it as an error.
     """
     return [
         ClickFinding(
             code=code,
-            severity="error" if mode == "strict" else "warning",
+            severity="error",
             message=message,
             location=f"subroutine '{name}'",
         )

@@ -154,7 +154,7 @@ def test_replay_capture_uses_shared_state_slab_and_restores_force_map(
 def test_sparse_replay_lands_as_stepped_across_recorded_events() -> None:
     enable = Bool("Enable", external=True)
     marker = Bool("Marker", external=True)
-    timer = Timer.clone("ReplayFoldTmr")
+    timer = Timer("ReplayFoldTmr")
     seen = Bool("Seen")
 
     with Program(strict=False) as program:
@@ -201,7 +201,7 @@ def test_sparse_replay_lands_as_stepped_across_recorded_events() -> None:
 
 
 def test_causal_slab_spans_intermediate_checkpoints_as_one_contiguous_window() -> None:
-    timer = Timer.clone("CheckpointSpanningSlabTmr")
+    timer = Timer("CheckpointSpanningSlabTmr")
 
     with Program(strict=False) as program:
         with rung():
@@ -232,7 +232,7 @@ def _cold_history_with_edits() -> tuple[PLC, dict[int, SystemState]]:
     enable = Bool("SlabWalkEnable", external=True)
     count = Int("SlabWalkCount")
     held = Int("SlabWalkHeld")
-    timer = Timer.clone("SlabWalkTmr")
+    timer = Timer("SlabWalkTmr")
 
     with Program(strict=False) as program:
         with rung():

@@ -26,7 +26,7 @@ execution:
   run <N | duration> | run until <expression> within <N | duration>
   speed [N|max]                                         (1 = real time; 0 or max = unpaced)
   step [N]
-  stop                                                  (cancels a running analysis)
+  stop                                                  (ends a running run or how)
 
 data:
   bounds [clear]                                        (runtime constraint log)

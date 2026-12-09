@@ -30,6 +30,7 @@ import pytest
 from pyrung import (
     PLC,
     Int,
+    NamedArray,
     Program,
     Timer,
     copy,
@@ -39,7 +40,6 @@ from pyrung import (
     latch,
     lsh,
     math,
-    named_array,
     out,
     pack_bits,
     pack_text,
@@ -76,6 +76,8 @@ from pyrung.core.instruction import (
 )
 from pyrung.core.instruction.operands import EachOperand
 from pyrung.core.rung import Rung
+
+Tmr = Timer("Timer")
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
@@ -122,7 +124,7 @@ OPERANDS: dict[str, Callable[[], Any]] = {
     # The scan never reads the bounds of a randint() with a Real bound.  The draw is 0.
     "randint with a Real bound": lambda: randint(df[1], ds[1] + None),
     "condition": lambda: ds[1] > 5,
-    "structure": lambda: Timer[1],
+    "structure": lambda: Tmr[1],
     "Bool tag": lambda: c[1],
     "Int tag": lambda: ds[1],
     "Dint tag": lambda: dd[1],
@@ -149,10 +151,12 @@ OPERANDS: dict[str, Callable[[], Any]] = {
 }
 
 
-@named_array(Int, count=2, stride=2)
-class Words:
+class WordsType(NamedArray, base_type=Int, stride=2):
     lo = 0
     hi = 0
+
+
+Words = WordsType(count=2)
 
 
 def _shift(bit_range: Any) -> None:
@@ -299,7 +303,7 @@ RULE_CASES: list[tuple[type[Instruction], dict[str, Callable[[], Any]]]] = [
     (UnpackToBitsInstruction, {"bit_block": lambda: immediate(y.select(1, 116))}),
     (UnpackToBitsInstruction, {"source": lambda: df[1], "bit_block": lambda: c.select(1, 32)}),
     (CopyInstruction, {"source": lambda: [c[1]], "target": lambda: c[3]}),
-    (CopyInstruction, {"source": lambda: Timer[1], "target": lambda: txt[3]}),
+    (CopyInstruction, {"source": lambda: Tmr[1], "target": lambda: txt[3]}),
     (CopyInstruction, {"source": lambda: [c[1]], "target": lambda: dd[3]}),
     (CopyInstruction, {"source": lambda: (1, 2), "target": lambda: ds[ds[100]]}),
     (FillInstruction, {"value": lambda: [c[1]], "dest": lambda: c.select(3, 4)}),
@@ -700,7 +704,7 @@ def test_every_rule_has_a_refused_case_and_a_running_case() -> None:
             "or a tag.",
         ),
         (
-            lambda: copy(ds[1], ds[1] + Timer[1]),
+            lambda: copy(ds[1], ds[1] + Tmr[1]),
             "copy() got the expression (DS1 + Timer[1]) as target. Pass one tag, or a pointer "
             "to one.",
         ),

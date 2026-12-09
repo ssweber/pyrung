@@ -240,6 +240,9 @@ class ProgramGraph:
     _upstream_slice_cache: dict[tuple[str, bool | str], frozenset[str]] | None = field(
         default=None, init=False, repr=False
     )
+    # Read by ``unconditional_write_before_read``, which fills both on its first call.
+    _implicit_writes_cache: frozenset[str] | None = field(default=None, init=False, repr=False)
+    _always_run_cache: frozenset[str] = field(default=frozenset(), init=False, repr=False)
 
     @classmethod
     def from_program(cls, program: Program) -> ProgramGraph:
@@ -624,7 +627,13 @@ class ProgramGraph:
         chain = self.def_use_chains.get(tag_name)
         if not chain:
             return False
-        if any(tag_name in node.implicit_writes for node in self.rung_nodes):
+        if self._implicit_writes_cache is None:
+            # Callers ask about every written tag, so a scan of the nodes per call is quadratic.
+            self._implicit_writes_cache = frozenset().union(
+                *(node.implicit_writes for node in self.rung_nodes)
+            )
+            self._always_run_cache = _always_run_subroutines(self)
+        if tag_name in self._implicit_writes_cache:
             return False
         entry_version = chain[0]
         if entry_version.defined_at is not None or entry_version.read_by:
@@ -645,7 +654,7 @@ class ProgramGraph:
         if node.scope == "main":
             return True
         sub = node.subroutine
-        if not node.guard_reads and sub in _always_run_subroutines(self):
+        if not node.guard_reads and sub in self._always_run_cache:
             return True
         return all(
             self.rung_nodes[ri].subroutine == sub

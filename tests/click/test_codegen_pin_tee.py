@@ -23,11 +23,13 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import bundle_logic, exec_with_source
 
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 _WIDTH = 33
 _HEADER = ("marker", *[f"c{i}" for i in range(_WIDTH - 2)], "AF")
-_TAG_MAP = TagMap({Counter[1].Done: ct[1], Counter[1].Acc: ctd[1]}, include_system=False)
+_TAG_MAP = TagMap({Ctr.Done: ct[1], Ctr.Acc: ctd[1]}, include_system=False)
 
 # (box factory, pins as (method, own contact index) in pin order)
 _SHARED = (c[1], c[2])  # shared parent contacts the pins tee off after
@@ -36,9 +38,9 @@ _ENABLE_TAIL = c[3]  # an enable-only contact past the tee
 
 def _box(kind: str):
     if kind == "count_up":
-        return count_up(Counter[1], 5)
+        return count_up(Ctr, 5)
     if kind == "count_down":
-        return count_down(Counter[1], 5)
+        return count_down(Ctr, 5)
     if kind == "shift":
         return shift(c.select(21, 28))
     if kind == "event_drum":

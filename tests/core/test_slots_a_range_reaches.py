@@ -18,6 +18,7 @@ import pytest
 from pyrung.click import ClickBlocks
 from pyrung.core import (
     PLC,
+    UDT,
     Block,
     Bool,
     Field,
@@ -32,7 +33,6 @@ from pyrung.core import (
     out,
     rung,
     subroutine,
-    udt,
 )
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.harness import Harness
@@ -279,9 +279,10 @@ def test_a_slot_with_limits_outside_the_range_is_not_watched() -> None:
 
 @pytest.mark.parametrize("touched", [False, True], ids=["untouched", "touched"])
 def test_a_field_with_limits_holds_when_a_range_writes_it(touched) -> None:
-    @udt(count=3)
-    class Motor:
+    class MotorType(UDT):
         Speed: Int = Field(max=5)
+
+    Motor = MotorType(count=3)
 
     if touched:
         assert Motor[1].Speed.max == 5
@@ -566,10 +567,11 @@ def test_a_plant_on_a_slot_no_rung_reaches_is_not_declared() -> None:
 
 @pytest.mark.parametrize("touched", [False, True], ids=["untouched", "touched"])
 def test_a_plant_on_a_field_a_range_reads_drives_it(touched) -> None:
-    @udt(count=2)
-    class Valve:
+    class ValveType(UDT):
         En: Bool
         Fb: Real = Field(physical=RAMP, link="En")
+
+    Valve = ValveType(count=2)
 
     if touched:
         assert Valve[1].Fb.physical is RAMP

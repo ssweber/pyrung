@@ -1,9 +1,7 @@
-"""Tests for @udt and shared structured utilities.
+"""Tests for UDT subclasses and the structure helpers that they share.
 
-Note: ``cast(Any, ...)`` is used throughout because ty does not yet infer
-the return type of class decorators.  @udt replaces the class with a
-``_StructRuntime`` instance, but ty still sees the original class.
-Tracking issue: https://github.com/astral-sh/ty/issues/143
+The tests read the tags through ``cast(Any, ...)``. ty takes a field's annotation, such
+as ``Int``, as the type of ``Alarm.id``. With count > 1 that attribute is a Block.
 """
 
 from __future__ import annotations
@@ -13,15 +11,16 @@ from typing import Any, ClassVar, cast
 
 import pytest
 
-from pyrung.core import Bool, Field, Int, Real, TagType, auto, udt
+from pyrung.core import UDT, Bool, Field, Int, Real, TagType, auto
 from pyrung.core.tag import LiveTag
 
 
 def test_udt_builds_blocks_with_correct_types():
-    @udt(count=3)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
         on: Bool
+
+    Alarm = AlarmType(count=3)
 
     alarms = cast(Any, Alarm)
     assert alarms.id.type == TagType.INT
@@ -29,10 +28,11 @@ def test_udt_builds_blocks_with_correct_types():
 
 
 def test_udt_uses_expected_tag_name_pattern():
-    @udt(count=3)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
         On: Bool
+
+    Alarm = AlarmType(count=3)
 
     alarms = cast(Any, Alarm)
     assert alarms[1].id.name == "Alarm1_id"
@@ -40,11 +40,12 @@ def test_udt_uses_expected_tag_name_pattern():
 
 
 def test_udt_literal_and_auto_defaults_resolve_per_instance():
-    @udt(count=3)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int = auto(start=10, step=5)
         val: int = 7
         Time: Int
+
+    Alarm = AlarmType(count=3)
 
     alarms = cast(Any, Alarm)
     assert alarms[1].id.default == 10
@@ -55,10 +56,11 @@ def test_udt_literal_and_auto_defaults_resolve_per_instance():
 
 
 def test_udt_retentive_policy_inherited_by_generated_tags():
-    @udt(count=2)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int = Field(retentive=True)
         On: Bool = Field(retentive=False)
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     assert alarms[1].id.retentive is True
@@ -68,11 +70,12 @@ def test_udt_retentive_policy_inherited_by_generated_tags():
 def test_udt_retentive_inherits_from_base_type():
     """Fields without explicit retentive inherit from their tag type."""
 
-    @udt(count=1)
-    class Sensor:
+    class SensorType(UDT):
         active: Bool  # Bool → retentive=False
         reading: Int  # Int → retentive=True
         hi_limit: Real  # Real → retentive=True
+
+    Sensor = SensorType(count=1)
 
     sensor = cast(Any, Sensor)
     assert sensor.active.retentive is False
@@ -83,10 +86,11 @@ def test_udt_retentive_inherits_from_base_type():
 def test_udt_retentive_explicit_overrides_type_default():
     """Field(retentive=...) overrides the type default."""
 
-    @udt(count=1)
-    class Sensor:
+    class SensorType(UDT):
         active: Bool = Field(retentive=True)
         reading: Int = Field(retentive=False)
+
+    Sensor = SensorType(count=1)
 
     sensor = cast(Any, Sensor)
     assert sensor.active.retentive is True  # overridden from Bool default False
@@ -98,9 +102,10 @@ def test_udt_field_choices_and_readonly_thread_through_blocks_and_fields():
         IDLE = 0
         RUN = 1
 
-    @udt(count=2)
-    class Device:
+    class DeviceType(UDT):
         mode: Int = Field(choices=Mode, readonly=True)
+
+    Device = DeviceType(count=2)
 
     device = cast(Any, Device)
     assert device.fields["mode"].choices == {0: "IDLE", 1: "RUN"}
@@ -112,10 +117,11 @@ def test_udt_field_choices_and_readonly_thread_through_blocks_and_fields():
 
 
 def test_udt_decorator_readonly_defaults_and_field_override():
-    @udt(count=2, readonly=True)
-    class Device:
+    class DeviceType(UDT):
         mode: Int
         editable: Int = Field(readonly=False)
+
+    Device = DeviceType(count=2, readonly=True)
 
     device = cast(Any, Device)
     assert device.fields["mode"].readonly is True
@@ -129,35 +135,40 @@ def test_udt_decorator_readonly_defaults_and_field_override():
 def test_udt_rejects_invalid_declarations():
     with pytest.raises(ValueError, match="count"):
 
-        @udt(count=0)
-        class _BadCount:
+        class _BadCountType(UDT):
             id: Int
+
+        _BadCount = _BadCountType(count=0)
 
     with pytest.raises(ValueError, match="At least one field"):
 
-        @udt(count=1)
-        class _NoFields:
+        class _NoFieldsType(UDT):
             pass
+
+        _NoFields = _NoFieldsType(count=1)
 
     with pytest.raises(TypeError, match="is not a tag type"):
 
-        @udt(count=1)
-        class _BadAnnotation:
+        class _BadAnnotationType(UDT):
             id: list[int]
+
+        _BadAnnotation = _BadAnnotationType(count=1)
 
 
 def test_udt_rejects_auto_default_for_non_numeric_type():
     with pytest.raises(ValueError, match="works only on INT, DINT and WORD"):
 
-        @udt(count=1)
-        class _BadAuto:
+        class _BadAutoType(UDT):
             flag: Bool = auto()
+
+        _BadAuto = _BadAutoType(count=1)
 
 
 def test_instance_view_validates_index_and_missing_attributes():
-    @udt(count=2)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     with pytest.raises(IndexError, match="has no instance"):
@@ -171,10 +182,11 @@ def test_instance_view_validates_index_and_missing_attributes():
 
 
 def test_udt_allows_underscored_fields():
-    @udt(count=1)
-    class Alarm:
+    class AlarmType(UDT):
         _x: Int = 0  # ty: ignore[invalid-assignment]
         val: Int = 1  # ty: ignore[invalid-assignment]
+
+    Alarm = AlarmType(count=1)
 
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("_x", "val")
@@ -182,15 +194,16 @@ def test_udt_allows_underscored_fields():
     assert alarms[1].val.name == "Alarm_val"
 
 
-def test_udt_clone_produces_independent_copy_with_new_name():
-    @udt(count=3)
-    class Task:
+def test_udt_each_call_makes_its_own_tags():
+    class TaskType(UDT):
         call: Bool
         init: Bool
         reset: Int = auto()
 
-    Pump = cast(Any, Task).clone("Pump")
-    Valve = cast(Any, Task).clone("Valve")
+    Task = TaskType(count=3)
+
+    Pump = TaskType(count=3)
+    Valve = TaskType(count=3)
 
     assert Pump.name == "Pump"
     assert Valve.name == "Valve"
@@ -208,21 +221,23 @@ def test_udt_clone_produces_independent_copy_with_new_name():
 
 
 def test_udt_skips_classvar_fields():
-    @udt(count=1)
-    class Alarm:
+    class AlarmType(UDT):
         _meta: ClassVar[int] = 123
         val: Int = 1  # ty: ignore[invalid-assignment]
 
+    Alarm = AlarmType(count=1)
+
     alarms = cast(Any, Alarm)
     assert alarms.field_names == ("val",)
-    with pytest.raises(AttributeError):
-        _ = alarms._meta
+    # A ClassVar is not a field. It stays an attribute of the class.
+    assert alarms._meta == 123
 
 
 def test_udt_count_one_returns_livetag_from_getattr():
-    @udt()
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert isinstance(alarm.id, LiveTag)
@@ -231,10 +246,11 @@ def test_udt_count_one_returns_livetag_from_getattr():
 
 
 def test_udt_count_one_naming_has_no_number():
-    @udt()
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
         On: Bool
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert alarm.id.name == "Alarm_id"
@@ -242,9 +258,10 @@ def test_udt_count_one_naming_has_no_number():
 
 
 def test_udt_count_one_getitem_supports_only_index_one():
-    @udt()
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert alarm[1].id is alarm.id
@@ -254,22 +271,13 @@ def test_udt_count_one_getitem_supports_only_index_one():
         _ = alarm[2]
 
 
-def test_udt_count_one_clone_preserves_count():
-    @udt()
-    class Device:
+def test_udt_calls_of_one_class_take_their_own_count():
+    class DeviceType(UDT):
         total: Int
 
-    Pump = cast(Any, Device).clone("Pump")
-    assert Pump.total.name == "Pump_total"
-    assert Pump[1].total is Pump.total
+    Device = DeviceType()
 
-
-def test_udt_clone_allows_count_override():
-    @udt()
-    class Device:
-        total: Int
-
-    Pump = cast(Any, Device).clone("Pump", count=3)
+    Pump = DeviceType(count=3)
     assert Pump.count == 3
     assert Pump[1].total.name == "Pump1_total"
     assert Pump[3].total.name == "Pump3_total"
@@ -280,10 +288,11 @@ def test_udt_clone_allows_count_override():
 
 
 def test_udt_count_one_fields_and_field_names():
-    @udt()
-    class Alarm:
+    class AlarmType(UDT):
         id: Int = 1  # ty: ignore[invalid-assignment]
         On: Bool = Field(retentive=True)
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert alarm.field_names == ("id", "On")
@@ -294,10 +303,11 @@ def test_udt_count_one_fields_and_field_names():
 
 
 def test_udt_always_number_forces_numbered_names_for_count_one():
-    @udt(always_number=True)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
         On: Bool
+
+    Alarm = AlarmType(always_number=True)
 
     alarm = cast(Any, Alarm)
     assert alarm.id.name == "Alarm1_id"
@@ -306,29 +316,21 @@ def test_udt_always_number_forces_numbered_names_for_count_one():
 
 
 def test_udt_always_number_has_no_effect_when_count_greater_than_one():
-    @udt(count=3, always_number=True)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
+
+    Alarm = AlarmType(count=3, always_number=True)
 
     alarms = cast(Any, Alarm)
     assert alarms[1].id.name == "Alarm1_id"
     assert alarms[3].id.name == "Alarm3_id"
 
 
-def test_udt_always_number_clone_preserves_flag():
-    @udt(always_number=True)
-    class Device:
-        total: Int
-
-    Pump = cast(Any, Device).clone("Pump")
-    assert Pump.total.name == "Pump1_total"
-    assert Pump.always_number is True
-
-
 def test_udt_always_number_default_is_false():
-    @udt()
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
+
+    Alarm = AlarmType()
 
     alarm = cast(Any, Alarm)
     assert alarm.always_number is False

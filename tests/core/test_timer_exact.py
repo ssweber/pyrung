@@ -99,7 +99,7 @@ def _ids(row: tuple[int, str, str]) -> str:
 
 
 def _on_delay_program(preset: int, unit: str) -> Program:
-    Ton = Timer.clone("Ton")
+    Ton = Timer("Ton")
     Scans = Dint("Scans", retentive=False)
     First = Dint("First", retentive=False)
     Seen = Bool("Seen", retentive=False)
@@ -116,7 +116,7 @@ def _on_delay_program(preset: int, unit: str) -> Program:
 
 def _off_delay_program(preset: int, unit: str) -> Program:
     """Build a program whose rung is true on scan 0 and false from scan 1 on."""
-    Tof = Timer.clone("Tof")
+    Tof = Timer("Tof")
     Scans = Dint("Scans", retentive=False)
     First = Dint("First", retentive=False)
     Seen = Bool("Seen", retentive=False)
@@ -516,7 +516,7 @@ def test_a_ratio_dt_stays_out_of_the_loop_however_short_the_run(dt: float) -> No
 @pytest.mark.parametrize("dt", [1 / 3, 1 / 60])
 def test_a_ratio_dt_leaves_the_loop_when_a_timer_starts(dt: float) -> None:
     """Idle scans may run in the loop, because no carry stops them yet.  A timer tick may not."""
-    Ton = Timer.clone("Ton")
+    Ton = Timer("Ton")
     Scans = Dint("Scans", retentive=False)
     with Program(strict=False) as prog:
         with rung():
@@ -671,7 +671,7 @@ def test_a_long_run_after_a_dt_change_keeps_the_time() -> None:
 )
 def test_a_reload_cuts_each_carry_to_below_a_unit_of_its_timer(build: Any, keys: list[str]) -> None:
     def program(unit: str) -> Program:
-        Ton, Other = Timer.clone("Ton"), Timer.clone("Other")
+        Ton, Other = Timer("Ton"), Timer("Other")
         with Program(strict=False) as prog:
             with rung():
                 build(Ton, Other, unit)
@@ -716,7 +716,7 @@ def _coil_program(build: Any) -> Program:
 @pytest.mark.parametrize("dt", DTS[2:])
 @pytest.mark.parametrize("engine", [_step_interpreter, _step_kernel])
 def test_debounce_turns_on_at_ceil_whichever_unit(engine: Any, dt: str) -> None:
-    OnT, OffT = Timer.clone("OnT"), Timer.clone("OffT")
+    OnT, OffT = Timer("OnT"), Timer("OffT")
 
     def seconds(target: Any) -> None:
         with rung():
@@ -733,7 +733,7 @@ def test_debounce_turns_on_at_ceil_whichever_unit(engine: Any, dt: str) -> None:
 
 @pytest.mark.parametrize("engine", [_step_interpreter, _step_kernel])
 def test_timed_coil_drops_at_ceil_in_seconds(engine: Any) -> None:
-    Pulse = Timer.clone("Pulse")
+    Pulse = Timer("Pulse")
     Scans = Dint("Scans", retentive=False)
     Target = Bool("Target", retentive=False)
     First = Dint("First", retentive=False)
@@ -751,7 +751,7 @@ def test_timed_coil_drops_at_ceil_in_seconds(engine: Any) -> None:
 
 @pytest.mark.parametrize("engine", [_step_interpreter, _step_kernel])
 def test_flasher_changes_phase_at_ceil_in_seconds(engine: Any) -> None:
-    OnT, OffT = Timer.clone("OnT"), Timer.clone("OffT")
+    OnT, OffT = Timer("OnT"), Timer("OffT")
     Scans = Dint("Scans", retentive=False)
     Target = Bool("Target", retentive=False)
     First = Dint("First", retentive=False)

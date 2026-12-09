@@ -69,8 +69,8 @@ N, Th, V, W, Z, Ptr, Since = (
     Int("Ptr"),
     Int("Since"),
 )
-T, T2 = Timer.clone("T"), Timer.clone("T2")
-C = Counter.clone("C")
+T, T2 = Timer("T"), Timer("T2")
+C = Counter("C")
 Bank = Block("Bank", TagType.INT, 1, 8)
 
 Body = Callable[[], None]

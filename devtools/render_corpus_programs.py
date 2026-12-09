@@ -27,6 +27,7 @@ from pyrung import (
     Counter,
     Dint,
     Int,
+    NamedArray,
     Or,
     Program,
     Real,
@@ -49,7 +50,6 @@ from pyrung import (
     forloop,
     latch,
     math,
-    named_array,
     off_delay,
     on_delay,
     out,
@@ -105,10 +105,11 @@ def _rows(kind: Any) -> Any:
     """Return a named array of two fields at stride 4.  Its ranges are not a slice of one block."""
     blank = "" if kind is Char else 0
 
-    @named_array(kind, count=2, stride=4)
-    class Row:
+    class RowType(NamedArray, base_type=kind, stride=4):
         first = blank
         second = blank
+
+    Row = RowType(count=2)
 
     return Row
 
@@ -178,33 +179,33 @@ def _timers() -> Iterator[tuple[str, Body]]:
     yield "off_delay(unit s)", lambda: off_delay_(Int("P"), "s")
 
 
-def on_delay_(preset: Any, unit: TimeUnitStr = "ms") -> Any:
-    return on_delay(Timer.clone("T"), preset, unit)
+def on_delay_(preset: Any, unit: TimeUnitStr = "ms", timer: Any = None) -> Any:
+    # A program that calls this twice passes one timer, because a program can hold only
+    # one structure named T.
+    return on_delay(timer if timer is not None else Timer("T"), preset, unit)
 
 
 def off_delay_(preset: Any, unit: TimeUnitStr = "ms") -> Any:
-    return off_delay(Timer.clone("T"), preset, unit)
+    return off_delay(Timer("T"), preset, unit)
 
 
 def _counters() -> Iterator[tuple[str, Body]]:
     for label, preset in (("literal", lambda: 5), ("Dint", lambda: Dint("Preset"))):
         yield (
             f"count_up(preset {label}, reset)",
-            lambda p=preset: count_up(Counter.clone("C"), p()).reset(Bool("Clear")),
+            lambda p=preset: count_up(Counter("C"), p()).reset(Bool("Clear")),
         )
         yield (
             f"count_up(preset {label}, down, reset)",
-            lambda p=preset: (
-                count_up(Counter.clone("C"), p()).down(Bool("Down")).reset(Bool("Clear"))
-            ),
+            lambda p=preset: count_up(Counter("C"), p()).down(Bool("Down")).reset(Bool("Clear")),
         )
         yield (
             f"count_down(preset {label}, reset)",
-            lambda p=preset: count_down(Counter.clone("C"), p()).reset(Bool("Clear")),
+            lambda p=preset: count_down(Counter("C"), p()).reset(Bool("Clear")),
         )
     yield (
         "count_down(preset -5, reset)",
-        lambda: count_down(Counter.clone("C"), -5).reset(Bool("Clear")),
+        lambda: count_down(Counter("C"), -5).reset(Bool("Clear")),
     )
 
 
@@ -585,20 +586,16 @@ def _drums() -> Iterator[tuple[str, Body]]:
 def _coil_variants() -> Iterator[tuple[str, Body]]:
     yield (
         "debounce(Int, literal)",
-        lambda: debounce(
-            Bool("Coil"), on=(Timer.clone("On"), Int("OnP")), off=(Timer.clone("Off"), 20)
-        ),
+        lambda: debounce(Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)),
     )
     yield (
         "flasher(Int, literal)",
-        lambda: flasher(
-            Bool("Coil"), on=(Timer.clone("On"), Int("OnP")), off=(Timer.clone("Off"), 20)
-        ),
+        lambda: flasher(Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)),
     )
-    yield "timed(Int)", lambda: timed(Bool("Coil"), Timer.clone("T"), Int("P"))
+    yield "timed(Int)", lambda: timed(Bool("Coil"), Timer("T"), Int("P"))
     yield (
         "timed(literal, maintained)",
-        lambda: timed(Bool("Coil"), Timer.clone("T"), 30, maintained=True),
+        lambda: timed(Bool("Coil"), Timer("T"), 30, maintained=True),
     )
 
 
@@ -813,6 +810,7 @@ def _conditions() -> Program:
 
 
 def _branches() -> Program:
+    timer = Timer("T")
     with Program(strict=False) as program:
         with rung(Bool("Start")):
             out(Bool("Main"))
@@ -821,11 +819,11 @@ def _branches() -> Program:
                 with branch(~Bool("B2")):
                     latch(Bool("Y2"))
             with branch(fall(Bool("E2"))):
-                on_delay_(20)
+                on_delay_(20, timer=timer)
         with rung(Bool("Run")):
-            on_delay_(20).reset(rise(Bool("Clear")))
+            on_delay_(20, timer=timer).reset(rise(Bool("Clear")))
         with rung(Bool("Count")):
-            count_up(Counter.clone("C"), 3).down(fall(Bool("Down"))).reset(Bool("Clear"))
+            count_up(Counter("C"), 3).down(fall(Bool("Down"))).reset(Bool("Clear"))
         with rung(rise(Bool("Start")), Bool("Main")):
             copy(1, Int("Seen"))
     return program

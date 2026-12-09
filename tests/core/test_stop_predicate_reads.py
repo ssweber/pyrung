@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
 Run = Bool("Run")
 Lamp = Bool("Lamp")
-T = Timer.clone("TraceT")
+T = Timer("TraceT")
 ACC = T.Acc.name  # in seconds: 20 at about scan 2000, inside SCANS
 
 SCANS = 5_000

@@ -302,9 +302,9 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
     has_udt = any(s.structure_type == "udt" for s in collection.structures)
     has_retentive_field = _structure_needs_field_import(collection)
     if has_named_array:
-        core_imports.append("named_array")
+        core_imports.append("NamedArray")
     if has_udt:
-        core_imports.append("udt")
+        core_imports.append("UDT")
     if has_retentive_field:
         core_imports.append("Field")
     if _structure_uses_auto(collection):
@@ -499,24 +499,22 @@ def _emit_slot_aliases(
 
 
 def _emit_tc_clone_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit Timer.clone() / Counter.clone() declarations."""
+    """Emit Timer() / Counter() declarations."""
     for decl in collection.timer_counter_clones:
         nickname_items = ", ".join(
             f"{field_name!r}: {nickname!r}" for field_name, nickname in decl.nicknames.items()
         )
-        nicknames_arg = f", nicknames={{{nickname_items}}}" if nickname_items else ""
+        nicknames_arg = f"nicknames={{{nickname_items}}}" if nickname_items else ""
         retentive_items = ", ".join(
             f"{field_name!r}: {value!r}" for field_name, value in decl.retentive.items()
         )
-        retentive_arg = f", retentive={{{retentive_items}}}" if retentive_items else ""
+        retentive_arg = f"retentive={{{retentive_items}}}" if retentive_items else ""
         comment_items = ", ".join(
             f"{field_name!r}: {comment!r}" for field_name, comment in decl.comments.items()
         )
-        comments_arg = f", comments={{{comment_items}}}" if comment_items else ""
-        lines.append(
-            f'{decl.var_name} = {decl.kind}.clone("{decl.var_name}"'
-            f"{nicknames_arg}{retentive_arg}{comments_arg})"
-        )
+        comments_arg = f"comments={{{comment_items}}}" if comment_items else ""
+        args = ", ".join(arg for arg in (nicknames_arg, retentive_arg, comments_arg) if arg)
+        lines.append(f"{decl.var_name} = {decl.kind}({args})")
 
 
 def _emit_plain_block_declarations(lines: list[str], collection: _OperandCollection) -> None:
@@ -576,7 +574,7 @@ def _emit_plain_block_decl(
 
 
 def _emit_structure_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit @named_array / @udt class declarations."""
+    """Emit each structure as a NamedArray or UDT subclass and the call that makes it."""
     for decl in collection.structures:
         if decl.structure_type == "named_array":
             _emit_named_array_decl(lines, decl, collection)
@@ -584,24 +582,26 @@ def _emit_structure_declarations(lines: list[str], collection: _OperandCollectio
             _emit_udt_decl(lines, decl, collection)
 
 
+def _emit_structure_call(lines: list[str], decl: _StructureDecl) -> None:
+    """Emit ``Pump = PumpType(...)``, which names the structure after its variable."""
+    parts: list[str] = []
+    if decl.count > 1:
+        parts.append(f"count={decl.count}")
+    if decl.always_number and decl.count == 1:
+        parts.append("always_number=True")
+    lines.append(f"{decl.name} = {decl.class_name}({', '.join(parts)})")
+
+
 def _emit_named_array_decl(
     lines: list[str],
     decl: _StructureDecl,
     collection: _OperandCollection,
 ) -> None:
-    """Emit a @named_array decorator + class."""
-    stride_part = ""
+    """Emit a NamedArray subclass and the call that makes the structure."""
+    bases = f"NamedArray, base_type={decl.base_type or 'Int'}"
     if decl.stride is not None and decl.stride > 1:
-        stride_part = f", stride={decl.stride}"
-    count_part = f"count={decl.count}" if decl.count > 1 else ""
-    always_number_part = ", always_number=True" if decl.always_number and decl.count == 1 else ""
-    deco_args = decl.base_type or "Int"
-    if count_part:
-        deco_args += f", {count_part}"
-    deco_args += stride_part
-    deco_args += always_number_part
-    lines.append(f"@named_array({deco_args})")
-    lines.append(f"class {decl.name}:")
+        bases += f", stride={decl.stride}"
+    lines.append(f"class {decl.class_name}({bases}):")
     type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(decl.base_type or "Int", True)
     for field_name, _type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
@@ -617,6 +617,7 @@ def _emit_named_array_decl(
         else:
             default_repr = _format_default(default)
             lines.append(f"    {field_name} = {default_repr}")
+    _emit_structure_call(lines, decl)
     _emit_structure_slot_metadata(lines, decl, collection)
     _emit_structure_slot_settings(lines, decl)
 
@@ -626,14 +627,8 @@ def _emit_udt_decl(
     decl: _StructureDecl,
     collection: _OperandCollection,
 ) -> None:
-    """Emit a @udt decorator + class."""
-    parts: list[str] = []
-    if decl.count > 1:
-        parts.append(f"count={decl.count}")
-    if decl.always_number and decl.count == 1:
-        parts.append("always_number=True")
-    lines.append(f"@udt({', '.join(parts)})")
-    lines.append(f"class {decl.name}:")
+    """Emit a UDT subclass and the call that makes the structure."""
+    lines.append(f"class {decl.class_name}(UDT):")
     for field_name, type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
         type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
@@ -649,6 +644,7 @@ def _emit_udt_decl(
         else:
             default_repr = _format_default(default)
             lines.append(f"    {field_name}: {type_name} = {default_repr}")
+    _emit_structure_call(lines, decl)
     _emit_structure_slot_metadata(lines, decl, collection)
     _emit_structure_slot_settings(lines, decl)
 
@@ -1204,7 +1200,7 @@ def _merge_timer_counter_args(
     done_bit_operand: str,
     collection: _OperandCollection,
 ) -> str | None:
-    """Merge done_bit + accumulator operands into a Timer/Counter clone reference.
+    """Merge done_bit + accumulator operands into a Timer or Counter reference.
 
     Returns the clone var_name, or None if the operand can't be parsed.
     """
@@ -1449,7 +1445,7 @@ def _render_af_token(
     if func_name == "search":
         return _render_search_token(args, kwargs, collection, nicknames, structured_map)
 
-    # Timer/counter instructions: merge done_bit + accumulator into Timer[n]/Counter[n]
+    # Timer/counter instructions: merge done_bit + accumulator into the timer or counter name
     if func_name in {"on_delay", "off_delay", "count_up", "count_down"} and len(args) >= 2:
         rendered_timer_counter = _render_timer_counter_call(
             py_func,

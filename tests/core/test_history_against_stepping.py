@@ -37,7 +37,7 @@ from tests import fold_check
 
 Run, Lamp = Bool("HsRun"), Bool("HsLamp")
 N, Hour, Second = Int("HsN"), Int("HsHour"), Int("HsSecond")
-T, T1 = Timer.clone("HsT"), Timer.clone("HsT1")
+T, T1 = Timer("HsT"), Timer("HsT1")
 
 RTC_A = datetime(2026, 3, 14, 15, 9, 26, 500000)
 RTC_B = datetime(2031, 7, 2, 4, 40, 1)

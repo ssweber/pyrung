@@ -1,13 +1,13 @@
 """Lesson 11: From Simulation to Hardware — docs/learn/hardware.md"""
 
 from pyrung import (
+    UDT,
     And,
     Bool,
     Counter,
     Int,
     Or,
     Program,
-    rung,
     Timer,
     branch,
     comment,
@@ -18,7 +18,7 @@ from pyrung import (
     out,
     reset,
     rise,
-    udt,
+    rung,
 )
 
 # -- Tags (full conveyor from lessons 3-9) --
@@ -44,18 +44,20 @@ State = Int()
 SizeReading = Int()
 SizeThreshold = Int()
 
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 
-@udt(count=2)
-class Bin:
+class BinType(UDT):
     Sensor: Bool
     Full: Bool
 
 
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+Bin = BinType(count=2)
+
+
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset = Bool()
 
 # -- Program --

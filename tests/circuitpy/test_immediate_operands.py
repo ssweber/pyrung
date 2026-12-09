@@ -467,7 +467,7 @@ def _pin_program(case: str, contact: Callable[[Any], Any]):
     """Return a program whose pin reads *contact* of input 1, and the tags that show its effect."""
     kind, pin = case.split()
     hw, x, _y = _hardware()
-    counter, timer = Counter.clone("Cn"), Timer.clone("Tm")
+    counter, timer = Counter("Cn"), Timer("Tm")
     on, off = Bool("On", default=True), Bool("Off")
     bits = Block("Bits", TagType.BOOL, 1, 4)
     step, acc, done = Int("Step", default=2), Int("Acc"), Bool("Done")
@@ -550,4 +550,4 @@ def test_an_int_tag_alone_is_no_pin_condition():
     with Program(strict=False):
         with rung():
             with pytest.raises(TypeError, match="cannot be a condition by itself"):
-                count_up(Counter.clone("Cn"), preset=5).reset(level)
+                count_up(Counter("Cn"), preset=5).reset(level)

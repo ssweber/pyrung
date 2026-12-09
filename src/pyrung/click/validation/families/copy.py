@@ -440,9 +440,14 @@ def _export_ignores_allow(refusal: Any, instruction: Any) -> bool:
     """Return True if the export refuses *refusal* even when its code is allowed.
 
     The export refuses a Fill of text with a quote among other characters, and a Fill of
-    one register with text of several characters. It has no form of either to write.
+    one register with text of several characters. It has no form of either to write. It
+    also refuses to_text(exponential=True), which laddercodec refuses for a source that is
+    not a Real. laddercodec would write suppress_zero in its place.
     """
     code = str(refusal.code)
+    converter = getattr(instruction, "convert", None)
+    if code == "option-not-offered" and converter is not None and converter.exponential:
+        return True
     if type(instruction).__name__ != "FillInstruction":
         return False
     parsed = instruction.value

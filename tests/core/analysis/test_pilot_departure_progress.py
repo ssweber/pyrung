@@ -49,7 +49,7 @@ def _knock_three_times_program():
         choices={at_door: "AtDoor", away: "Away", inside: "Inside"},
     )
     count = Int("Knock_Count")
-    away_tmr = Timer.clone("Knock_AwayTmr")
+    away_tmr = Timer("Knock_AwayTmr")
 
     with Program() as logic:
         with rung(channel == at_door, rise(knock)):

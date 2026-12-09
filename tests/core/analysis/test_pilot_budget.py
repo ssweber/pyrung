@@ -39,7 +39,7 @@ from pyrung.core.analysis.pilot.working_theory import TheoryTermination
 from pyrung.core.rung_firings import SearchQuestionRefused, UnrecordedScansError
 from pyrung.core.synthesis import Synthesis
 
-Slow = Timer.clone("Slow")
+Slow = Timer("Slow")
 Lamp = Bool("Lamp")
 y_Done = Bool("y_Done")
 Seen = Int("Seen")

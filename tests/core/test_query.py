@@ -424,7 +424,7 @@ class TestForkColdHot:
 
     def test_a_fork_of_a_compiled_run_reads_the_scans_the_run_left_unrecorded(self) -> None:
         Start, Every, Seen = Bool("FcStart"), Bool("FcEvery"), Bool("FcSeen")
-        Wait = Timer.clone("FcWait")
+        Wait = Timer("FcWait")
         with Program() as prog:
             with rung():
                 out(Every)

@@ -751,8 +751,10 @@ def test_text_constant_with_embedded_nul_rejected():
     with Program() as logic:
         with rung():
             copy("A\x00", txt.select(1, 2))
-    with pytest.raises(LadderExportError, match="holds a NUL"):
+    with pytest.raises(LadderExportError, match="invalid-text-constant"):
         pyrung_to_ladder(logic, TagMap())
+    with pytest.raises(LadderExportError, match="holds a NUL"):
+        pyrung_to_ladder(logic, TagMap(), validate=False)
 
 
 def test_blank_text_constants_import_as_nul():

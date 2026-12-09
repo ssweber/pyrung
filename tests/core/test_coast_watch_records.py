@@ -22,7 +22,7 @@ from tests.fold_check import compare_records, seed_records
 
 def _timer_tick() -> Program:
     """A tag that moves once in every hundred scans, from a timer that moves on each."""
-    Tmr = Timer.clone("WrTmr")
+    Tmr = Timer("WrTmr")
     Q = Int("WrQ")
     with Program(strict=False) as prog:
         with rung():
@@ -36,7 +36,7 @@ def _timer_tick() -> Program:
 
 def _real_tick() -> Program:
     """As :func:`_timer_tick`, a Real: its records are a run nothing can say."""
-    Tmr = Timer.clone("WrRealTmr")
+    Tmr = Timer("WrRealTmr")
     with Program(strict=False) as prog:
         with rung():
             on_delay(Tmr, 30000, "ms")
@@ -47,7 +47,7 @@ def _real_tick() -> Program:
 
 def _pulse() -> Program:
     """A Bool that flips for one scan in every ten, from a timer that resets itself."""
-    Tmr = Timer.clone("WrPulseTmr")
+    Tmr = Timer("WrPulseTmr")
     with Program(strict=False) as prog:
         with rung(~Tmr.Done):
             on_delay(Tmr, 100, "ms")
@@ -58,7 +58,7 @@ def _clock_mirror(contact: bool) -> Program:
     """A copy of the clock's second, which *contact* also reads through ``clock_1s``."""
     T = Bool("WrT")
     Sec = Int("WrSec")
-    Tmr = Timer.clone("WrClockTmr")
+    Tmr = Timer("WrClockTmr")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)

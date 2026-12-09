@@ -45,7 +45,7 @@ def _program() -> tuple[Program, object]:
     C = Bool("C")
     D = Bool("D")
     N = Int("N")
-    cnt = Counter.clone("Cnt")
+    cnt = Counter("Cnt")
     shared = rise(A)
     with Program(strict=False) as logic:
         with rung(shared, B):
@@ -105,7 +105,7 @@ class TestBindSites:
     def test_power_fields_are_the_rung_contact(self):
         A = Bool("A")
         B = Bool("B")
-        down = Counter.clone("Down")
+        down = Counter("Down")
         edge = rise(A)
         with Program(strict=False) as logic:
             with rung(edge):
@@ -560,12 +560,12 @@ def _every_memory_kind(*, preset: int = 10, jump_step: int = 1) -> Program:
     )
 
     A = Bool("A")
-    t = Timer.clone("Mt", count=5)
+    t = Timer("Mt", count=5)
     with Program(strict=False) as logic:
         with rung(A):
-            count_up(Counter.clone("Up"), preset=preset).down(Bool("Dn")).reset(Bool("R1"))
+            count_up(Counter("Up"), preset=preset).down(Bool("Dn")).reset(Bool("R1"))
         with rung(A):
-            count_down(Counter.clone("Down"), preset=-preset).reset(Bool("R2"))
+            count_down(Counter("Down"), preset=-preset).reset(Bool("R2"))
         with rung(A):
             out(Bool("Pulse"), oneshot=True)
         with rung(A):
@@ -667,7 +667,7 @@ class TestReloadInputMemory:
 
     def test_a_down_counters_count_input_is_its_rung(self):
         A = Bool("A")
-        ctr = Counter.clone("Cd")
+        ctr = Counter("Cd")
 
         def build(preset: int, reset: str) -> Program:
             with Program(strict=False) as logic:
@@ -719,8 +719,8 @@ class TestReloadInputMemory:
             "count_up": count_up,
             "out": out,
             "A": Bool("A"),
-            "ctr": Counter.clone("Ca"),
-            "ctr2": Counter.clone("Cb"),
+            "ctr": Counter("Ca"),
+            "ctr2": Counter("Cb"),
         }
         exec(compile(source, "input_memory.py", "exec"), namespace)
         return namespace["logic"]
@@ -751,7 +751,7 @@ class TestReloadInputMemory:
 
     def test_two_edited_sites_alike_are_dropped(self):
         A = Bool("A")
-        ctr = Counter.clone("Same")
+        ctr = Counter("Same")
 
         def build(preset: int) -> Program:
             with Program(strict=False) as logic:
@@ -1038,8 +1038,8 @@ class TestEdgeFrames:
     @staticmethod
     def _program() -> Program:
         A, B, C, D, E, F, G, H = (Bool(n) for n in "ABCDEFGH")
-        cnt = Counter.clone("FrameCnt")
-        body = Counter.clone("FrameBody")
+        cnt = Counter("FrameCnt")
+        body = Counter("FrameBody")
         with Program(strict=False) as logic:
             with rung(rise(A)):
                 out(G)

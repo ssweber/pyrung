@@ -21,8 +21,8 @@ from pyrung import Bool, Counter, Program, rung, PLC, count_up
 
 BinASensor  = Bool()
 BinBSensor  = Bool()
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset  = Bool()
 
 with Program() as logic:
@@ -59,7 +59,7 @@ If this looks familiar, it should. It's the same `.reset()` chain from the [rete
 Counters can also count in both directions. A `count_up` with a `.down()` chain becomes a bidirectional counter (CTUD). Boxes entering minus boxes leaving gives boxes currently in zone:
 
 ```python
-ZoneCounter = Counter.clone("ZoneCounter")
+ZoneCounter = Counter("ZoneCounter")
 
 count_up(ZoneCounter, preset=50) \
     .down(BoxLeavesSensor) \

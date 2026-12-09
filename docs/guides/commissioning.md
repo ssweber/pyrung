@@ -9,14 +9,14 @@ pyrung's commissioning workflow has four stages. Each builds on the last.
 Annotate your UDT fields with `physical=` to describe how feedback behaves, and `link=` to connect it to the command that drives it. The autoharness reads these annotations and synthesizes feedback patches in tests automatically.
 
 ```python
-@udt()
-class ConveyorIO:
+class ConveyorIOType(UDT):
     Motor: Bool = Field(public=True)
     MotorFb: Bool = Field(
         external=True,
         physical=Physical("MotorFb", on_delay="500ms", off_delay="200ms"),
         link="Motor",
     )
+ConveyorIO = ConveyorIOType()
 ```
 
 `physical=` describes timing, which is how long the real device takes to respond. `link=` tells the harness which command drives this feedback. Tag flags (`public`, `external`, `readonly`, `final`) declare intent and are enforced by ladder lints. Standalone tags can use `link=` too. This is useful for process-level physics like "diverter fires → box arrives at sensor."

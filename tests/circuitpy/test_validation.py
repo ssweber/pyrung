@@ -30,12 +30,14 @@ from pyrung.core import (
     subroutine,
 )
 
-Timer2 = Timer.clone("Timer2")
-Timer3 = Timer.clone("Timer3")
-Timer4 = Timer.clone("Timer4")
-Timer5 = Timer.clone("Timer5")
-Timer6 = Timer.clone("Timer6")
-Timer7 = Timer.clone("Timer7")
+Tmr = Timer("Timer")
+
+Timer2 = Timer("Timer2")
+Timer3 = Timer("Timer3")
+Timer4 = Timer("Timer4")
+Timer5 = Timer("Timer5")
+Timer6 = Timer("Timer6")
+Timer7 = Timer("Timer7")
 
 
 def _build_program(fn):
@@ -214,7 +216,7 @@ class TestTimerMillisecond:
 
         def logic():
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=10, unit="Tms").reset(reset_tag)
+                on_delay(Tmr, preset=10, unit="Tms").reset(reset_tag)
 
         prog = _build_program(logic)
         report = validate_circuitpy_program(prog, hw=hw, mode="warn")

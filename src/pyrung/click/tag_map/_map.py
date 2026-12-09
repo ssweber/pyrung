@@ -363,7 +363,9 @@ class TagMap:
 
         Args:
             program: The Program to validate.
-            mode: "warn" (findings as hints) or "strict" (findings as errors).
+            mode: "warn" (most findings as hints) or "strict" (findings as errors).
+                A finding that the export refuses even with ``allow=`` is an error in
+                both modes.
             profile: Optional hardware capability profile override.
 
         Returns:
@@ -836,8 +838,7 @@ class TagMap:
 
             if existing.kind != kind or existing.runtime is not runtime:
                 raise ValueError(
-                    f"Two structures have the name {name!r}. Give each udt or named_array its "
-                    "own name."
+                    f"Two structures have the name {name!r}. Give each structure its own name."
                 )
             return provenance
 

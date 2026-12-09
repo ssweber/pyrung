@@ -29,6 +29,8 @@ from tests.click.helpers import (
     strip_pyrung_boilerplate,
 )
 
+Tmr = Timer("Timer")
+
 pytestmark = pytest.mark.filterwarnings(r"ignore:\[CLK_NOP_NO_COIL\]")
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
@@ -90,7 +92,7 @@ def _nop_then_continued_timer() -> None:
     with rung():
         pass
     with rung(c[1], c[2]).continued():
-        on_delay(Timer[1], preset=100).reset(c[7])
+        on_delay(Tmr, preset=100).reset(c[7])
 
 
 def _continued_nop_after_output() -> None:
@@ -129,7 +131,7 @@ NOP_ALONE: dict[str, Callable[[], None]] = {
 
 
 def _tag_map() -> TagMap:
-    return TagMap({Timer[1].Done: t[1], Timer[1].Acc: td[1]}, include_system=False)
+    return TagMap({Tmr.Done: t[1], Tmr.Acc: td[1]}, include_system=False)
 
 
 def _build(shape: Callable[[], None]) -> Program:

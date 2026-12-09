@@ -84,6 +84,20 @@ def coil_cell(instruction: Any, target: str) -> Built:
     )
 
 
+def immediate_target_refused(refusal: Any, instruction: Any) -> bool:
+    """Return True if *refusal* refuses the bank of an immediate coil's target.
+
+    The export refuses an immediate target outside Y whatever allow= holds. laddercodec
+    names a bank that no coil writes, such as X, with bank-not-allowed. It does not name it
+    with immediate-coil-not-y.
+    """
+    return (
+        bool(instruction.target.immediate)
+        and str(refusal.code) == "bank-not-allowed"
+        and str(refusal.field).endswith((".operand", ".range_end"))
+    )
+
+
 def _build(instruction: Any, exporter: Any) -> list[Any]:
     """Return laddercodec's refusals of the coil that the export writes."""
     # The export refuses an immediate target outside Y itself. laddercodec gets the
@@ -112,6 +126,7 @@ FAMILY = Family(
     advice=_advice,
     ranges={name: ("target",) for name in _KINDS},
     call_text=immediate_call,
+    export_ignores_allow=immediate_target_refused,
     replaced_codes={
         "CLK_IMMEDIATE_COIL_TARGET_MUST_BE_Y": "immediate-coil-not-y",
         "CLK_IMMEDIATE_RANGE_MUST_BE_CONTIGUOUS": "CLK_COPY_RANGE_NOT_CONSECUTIVE",

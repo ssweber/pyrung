@@ -214,7 +214,7 @@ mapping = TagMap({
 `Timer` and `Counter` are built-in UDTs. Map them to CLICK hardware banks explicitly, just like any other block:
 
 ```python
-OvenTimer = Timer.clone("OvenTimer")
+OvenTimer = Timer("OvenTimer")
 
 mapping = TagMap([
     OvenTimer.Done.map_to(t[1]),
@@ -224,25 +224,25 @@ mapping = TagMap([
 
 #### Codegen from nicknames
 
-When importing ladder CSV with nicknames, a nickname on a T or CT address produces a named clone:
+When importing ladder CSV with nicknames, a nickname on a T or CT address produces a named timer or counter:
 
 ```python
-# Without nickname → clone named after the operand, fields named after their addresses
-T1 = Timer.clone("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
+# Without nickname → timer named after the operand, fields named after their addresses
+T1 = Timer(nicknames={'Done': 'T1', 'Acc': 'TD1'})
 on_delay(T1, preset=100)
 
-# With nickname {"T1": "OvenTimer"} → clone named after the nickname
-OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+# With nickname {"T1": "OvenTimer"} → timer named after the nickname
+OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 on_delay(OvenTimer, preset=100)
 ```
 
-The clone is named after the T (done-bit) nickname, or after the TD/CTD nickname if the T has none.
+The timer is named after the T (done-bit) nickname, or after the TD/CTD nickname if the T has none.
 
-If the nickname already ends with `_Done` or `_Acc`, the suffix is stripped automatically. `"OvenTimer_Done"` becomes `Timer.clone("OvenTimer")`.
+If the nickname already ends with `_Done` or `_Acc`, the suffix is stripped automatically. `"OvenTimer_Done"` becomes `OvenTimer = Timer(...)`.
 
-The clone takes the retentive setting of its addresses. The built-in `Timer` and `Counter` already match CLICK's bank defaults (T and TD are non-retentive, CT and CTD are retentive). Only an address whose retentive setting differs from its bank default gets an override, such as `Timer.clone("T1", ..., retentive={'Acc': True})` for a TD set retentive.
+Each timer or counter takes the retentive setting of its addresses. The built-in `Timer` and `Counter` already match CLICK's bank defaults (T and TD are non-retentive, CT and CTD are retentive). Only an address whose retentive setting differs from its bank default gets an override, such as `T1 = Timer(..., retentive={'Acc': True})` for a TD set retentive.
 
-Condition references resolve through the clone. A rung conditioned on T1 renders as `OvenTimer.Done`:
+Condition references resolve through the timer or counter. A rung conditioned on T1 renders as `OvenTimer.Done`:
 
 ```python
 with rung(OvenTimer.Done):
@@ -370,7 +370,7 @@ fill(0, RecipeProfile.instance_select(1, 2))
 <Config.Timeout:udt />
 ```
 
-The importer collects all `Base.Field:udt` ranges that share the same base name and assembles them into a single `@udt`. Field attribute ranges must have matching hardware span lengths across all attributes.
+The importer collects all `Base.Field:udt` ranges that share the same base name and assembles them into one `UDT` structure. Field attribute ranges must have matching hardware span lengths across all attributes.
 
 Bare dotted tags such as `<Motor.Speed>` are grouping-only and do not reconstruct a UDT.
 
@@ -408,7 +408,7 @@ for finding in (*report.errors, *report.warnings, *report.hints):
 Each finding prints like this:
 
 ```text
-[math-operand-bank] hint
+[math-operand-bank] error
  --> Main:R1
   |
   |  math((Count + Mask), Total)
@@ -425,15 +425,15 @@ Common findings:
 | Inline expression in condition | `(A + B) > 100` | Must use `math()` first |
 | `out` / `latch` / `reset` target | Any tag (`reset(DS1)`, `reset(TXT1)`) | Y, C or an SC bit that CLICK writes. `out`, `latch` and `reset` all take the same SC bits. A range that spans read-only SC bits passes as typed (`bank-not-allowed`, `not-writable`). Clear a register with `copy()` or `fill()` |
 | Whole-number constant in `math()` | Any. Hex mode cuts it to 16 bits, as a CLICK does | −2147483648..2147483647, and 0..65535 in hex mode (`math-constant-out-of-range`). In hex mode the export writes −32768..−1 as its 16 bits. The export rejects any constant outside these ranges, even when allowed |
-| Constant in `copy()` or `fill()` into a `Word` | Any | 0..65535 into DH, XD or YD (`CLK_COPY_WIDE_CONSTANT`). The export writes −32768..−1 as its 16 bits. A `copy()` may have a fraction, and a CLICK drops it (`copy(1.5, DH1)` stores 1). A `fill()` of several registers must be a whole number. The export rejects any other constant, even with `allow=` |
+| Constant in `copy()` or `fill()` into a `Word` | Any | 0..65535 into DH, XD or YD (`CLK_COPY_WIDE_CONSTANT`). The export writes −32768..−1 as its 16 bits. A `copy()` may have a fraction, and a CLICK drops it (`copy(1.5, DH1)` stores 1). A `fill()` of several registers must be a whole number. The export rejects any other constant, and `allow=` cannot name the code |
 | A bit in a `math()` formula (`c[1] + 5`) | Any Bool tag, read as 0 or 1 | A bit only inside `SUM` over a bit range (`math-operand-bank`). Write `c.select(1, 1).sum() + 5`, or copy the bit into a DS tag in a rung above. A CT bit has no SUM, so copy it into a DS tag |
 | Compare of a `Word` mapped to `DH`, `XD` or `YD` with a `DS`, `DD`, `DF`, `TD`, `CTD` or `SD` tag | Compares the values | Both sides hex, or a hex tag against a constant. Copy the `Word` into a `DS` tag first (`compare-mixed-types`, OBJ-007) |
 | Compare of text with a number (`txt[1] == 5`, `ds[1] == "A"`, `txt[1] == ds[1]`) | Runs the compare | Text on both sides, or a number on both sides (`compare-mixed-types`, OBJ-007). To compare a character's code, copy it into an `Int` with `convert=to_ascii` first |
 | Compare of a bit with `True` or `False` (`c[1] == True`) | Runs the compare | A contact. Write `c[1]` or `~c[1]` (`bank-not-allowed`) |
-| Range in `blockcopy()`, `fill()`, a pack or an unpack | Any tags, in any order | Consecutive addresses in one bank, in ascending order (`CLK_COPY_RANGE_NOT_CONSECUTIVE`). `y.select(1, 21)` skips Y017..Y020, so split it at Y016. The export rejects such a range even with `allow=` |
-| Range in `.sum()`, `.max()`, `.min()`, `.median()` or `.mean()` | Any tags, in any order | Consecutive addresses in one bank, in ascending order (`CLK_MATH_RANGE_NOT_CONTIGUOUS`, `CLK_MATH_RANGE_MIXED_BANKS`). Unlike a `blockcopy()` range, an aggregate may cross the gap between X or Y slots, such as `x.select(1, 21).sum()`. The export rejects a range that breaks the rule even with `allow=` |
+| Range in `blockcopy()`, `fill()`, a pack or an unpack | Any tags, in any order | Consecutive addresses in one bank, in ascending order (`CLK_COPY_RANGE_NOT_CONSECUTIVE`). `y.select(1, 21)` skips Y017..Y020, so split it at Y016. The export rejects such a range, and `allow=` cannot name the code |
+| Range in `.sum()`, `.max()`, `.min()`, `.median()` or `.mean()` | Any tags, in any order | Consecutive addresses in one bank, in ascending order (`CLK_MATH_RANGE_NOT_CONTIGUOUS`, `CLK_MATH_RANGE_MIXED_BANKS`). Unlike a `blockcopy()` range, an aggregate may cross the gap between X or Y slots, such as `x.select(1, 21).sum()`. The export rejects a range that breaks the rule, and `allow=` cannot name either code |
 | Text compare on a `Char` (`Name == "AB"`) | Compares the Chars that follow it in its block | The Chars must map to consecutive TXT addresses, in order (`CLK_TEXT_WINDOW_NOT_CONTIGUOUS`) |
-| Text `copy()` that runs past the end of its bank | Drops what runs past | Start it low enough to keep every character. If a constant runs past TXT1000 as written, such as `1.5` into TXT999, CLICK's Copy rejects it (`text-past-bank`). The export rejects it too, even with `allow=`. Both also reject `10` into TXT1000 with `to_binary`. That copy writes one character, but CLICK counts one TXT for each character of `10`. If the constant runs past TXT1000 only after conversion, such as `1.5` into TXT995, validation warns (`CLK_TEXT_PAST_BANK`). A register source gets the same warning. CLICK's Copy accepts both |
+| Text `copy()` that runs past the end of its bank | Drops what runs past | Start it low enough to keep every character. If a constant runs past TXT1000 as written, such as `1.5` into TXT999, CLICK's Copy rejects it (`text-past-bank`). The export rejects it too, and `allow=` cannot name the code. Both also reject `10` into TXT1000 with `to_binary`. That copy writes one character, but CLICK counts one TXT for each character of `10`. If the constant runs past TXT1000 only after conversion, such as `1.5` into TXT995, validation warns (`CLK_TEXT_PAST_BANK`). A register source gets the same warning. CLICK's Copy accepts both |
 | Text `copy()` that runs past the end of its block | Drops what runs past | A CLICK keeps writing into the bank past the block. Map the block onto more of the bank (`CLK_TEXT_PAST_BLOCK`) |
 | Real `fill()` into a block mapped onto part of TXT (`fill(1.5, Name.select(1, 4))`) | Writes the text past the range, and drops what runs past the block | A CLICK writes the whole text past the range, on into the bank past the block. Validation warns and says what pyrung drops (`CLK_FILL_REAL_PAST_RANGE`) |
 
@@ -469,6 +469,7 @@ A `forloop` exports as its For rung, one rung per body item, and `next()`. A bar
 
 CLICK allows:
 
+- a For alone on its rung (`CLK_FORLOOP_NOT_ALONE`). A `forloop()` cannot share its rung with another instruction or a `branch()`, or sit inside a `branch()`. The export rejects such a rung, and `allow=` cannot name the code
 - three levels of loops, counting the loops of a subroutine called inside a loop (`CLK_FORLOOP_NESTING_DEPTH`)
 - a one-shot only on the outermost For (`CLK_FORLOOP_INNER_ONESHOT`)
 - no `return_early()` between For and Next (`CLK_FORLOOP_RETURN_INSIDE`). Validation reports `end_early()` there with the same code. No one has tested whether a CLICK accepts an END between For and Next.
@@ -478,7 +479,7 @@ CLICK allows:
 
 A `DS` count is read as unsigned 16-bit, so -1 runs 65535 iterations. A `DD` count is signed, so -1 runs none. A count of 0 runs none.
 
-Findings are hints by default (`mode="warn"`). Use `mode="strict"` to treat hints as errors.
+In the default mode (`mode="warn"`), most findings are hints. A finding that the export refuses even with `allow=` is an error in both modes. Use `mode="strict"` to treat every finding as an error.
 
 ### Program steps
 
@@ -491,7 +492,7 @@ Blk = Block("Blk", TagType.INT, 1, 10)       # mapped onto ds.select(100, 109)
 copy(Blk[idx], dest)                         # CLK_PTR_BLOCK_OFFSET
 ```
 
-CLICK accepts only `DS[pointer]`. Validation reports `CLK_PTR_BLOCK_OFFSET`, and the ladder export rejects the program. The finding is a hint in the default mode and an error in strict mode. The export rejects the program in both modes. Add the offset in a `DS` tag and index the bank directly:
+CLICK accepts only `DS[pointer]`. Validation reports `CLK_PTR_BLOCK_OFFSET` as an error in both modes. The ladder export rejects the program, and `allow=` cannot name the code. Add the offset in a `DS` tag and index the bank directly:
 
 ```python
 math(idx + 99, Ptr)
@@ -532,7 +533,7 @@ For the consumer-facing CSV decode contract (files, row semantics, token formats
 
 To convert ladder CSV back into pyrung Python source, see [CLICK Python Codegen](click-codegen.md).
 
-A blank TXT holds NUL. A CLICK text constant writes one TXT per character, so `""` writes nothing. CLICK ends a quoted constant at NUL. A blank text constant (`""` or `"\x00"`, in `copy`, `fill`, a compare or a `search`) therefore exports as `$00`, CLICK's ASCII-code constant for NUL. `$00` imports back as the blank.
+A blank TXT holds NUL. A CLICK text constant writes one TXT per character, so `""` writes nothing. CLICK ends a quoted constant at NUL. A blank text constant (`""` or `"\x00"`, in `copy`, `fill`, a compare or a `search`) therefore exports as `$00`, CLICK's ASCII-code constant for NUL. `$00` imports back as the blank. A NUL among other characters, such as `"a\x00b"`, has no CLICK form. Validation reports it as an error in both modes (`invalid-text-constant`), and the export rejects it.
 
 ```python
 copy('say "hi"', txt[1])                                   # exports as copy("say "hi"",TXT1)
@@ -729,4 +730,4 @@ receive(
 | `ModbusRtuTarget` | Serial | Yes (pymodbus) | Not yet |
 | `str` (name only) | — | No (inert) | Yes (resolved via `ModbusClientConfig`) |
 
-When `target` is a `ModbusTcpTarget` or `ModbusRtuTarget`, communication runs asynchronously in a background worker pool. The scan loop stays synchronous. When `target` is a plain string, the instruction is inert during simulation and exists only for CircuitPython code generation.
+When `target` is a `ModbusTcpTarget` or `ModbusRtuTarget`, communication runs asynchronously in a background worker pool. The scan loop stays synchronous. When `target` is a plain string, the instruction is inert during simulation and exists only for CircuitPython code generation. The CLICK export rejects it (`CLK_MODBUS_TARGET_NAME_ONLY`), and `allow=` cannot name the code.

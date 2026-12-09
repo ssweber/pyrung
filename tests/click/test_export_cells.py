@@ -5,9 +5,10 @@ laddercodec object.
 When laddercodec cannot build the object, only an export that skips validation writes
 pyrung's own text for the cell. A checked export refuses the cell.
 
-A checked export refuses every cell that uses a tag with no CLICK address, even when
-CLK_BANK_UNRESOLVED is allowed. CLICK cannot paste such a cell. An export that skips
-validation writes the tag's name, such as Valves2, because validation reads its rows.
+A checked export refuses every cell that uses a tag with no CLICK address. CLICK cannot
+paste such a cell. allow= cannot name CLK_BANK_UNRESOLVED, and each cell refuses the tag on
+its own too. An export that skips validation writes the tag's name, such as Valves2,
+because validation reads its rows.
 """
 
 from __future__ import annotations
@@ -89,6 +90,9 @@ from pyrung.core.program import (
     unpack_to_bits,
 )
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, _sc, ds, dd, dh, df, _xd, _yd, _xu, _yu, td, ctd, _sd, txt = ClickBlocks()
 
 # The tag maps below leave these blocks out, so their tags have a name and no address.
@@ -149,12 +153,12 @@ def _coil() -> None:
 
 def _timer() -> None:
     with rung(x[1]):
-        on_delay(Timer[1], preset=LEVELS[2])
+        on_delay(Tmr, preset=LEVELS[2])
 
 
 def _counter() -> None:
     with rung(x[1]):
-        count_up(Counter[1], preset=LEVELS[2]).reset(x[2])
+        count_up(Ctr, preset=LEVELS[2]).reset(x[2])
 
 
 def _copy() -> None:
@@ -214,6 +218,18 @@ def _receive() -> None:
         )
 
 
+def _export_past_the_precheck(
+    logic: Program, mapping: TagMap, monkeypatch: pytest.MonkeyPatch
+) -> object:
+    """Run the checked export with its precheck skipped.
+
+    The precheck refuses CLK_BANK_UNRESOLVED whatever allow= holds. Skipping it shows that
+    each cell refuses an unmapped tag on its own, in case validation misses one.
+    """
+    monkeypatch.setattr(_LadderExporter, "_run_precheck", lambda self, allow=(): [])
+    return _LadderExporter(tag_map=mapping, program=logic).export(validate=True)
+
+
 @pytest.mark.parametrize(
     ("build", "name"),
     [
@@ -232,13 +248,13 @@ def _receive() -> None:
     ids=lambda value: value.__name__.lstrip("_") if callable(value) else None,
 )
 def test_a_checked_export_refuses_an_unmapped_tag_in_every_cell(
-    build: Callable[[], None], name: str
+    build: Callable[[], None], name: str, monkeypatch: pytest.MonkeyPatch
 ):
-    # CLICK cannot paste a cell that names no address, so allow= does not let it through.
+    # CLICK cannot paste a cell that names no address.
     with Program() as logic:
         build()
     with pytest.raises(LadderExportError, match=f"Tag '{name}' is not mapped"):
-        pyrung_to_ladder(logic, _timer_counter_map(), allow=[CLK_BANK_UNRESOLVED])
+        _export_past_the_precheck(logic, _timer_counter_map(), monkeypatch)
 
 
 def _pointer_copy_source() -> None:
@@ -261,17 +277,18 @@ def _pointer_compare() -> None:
     [_pointer_copy_source, _pointer_copy_dest, _pointer_compare],
     ids=lambda build: build.__name__.lstrip("_"),
 )
-def test_warn_mode_reports_an_unmapped_pointer_as_a_warning(build: Callable[[], None]):
-    # The export refuses the pointer even when every finding is allowed. So validation
-    # must report it, and report it as a warning, not as a hint that allow= could lift.
+def test_warn_mode_reports_an_unmapped_pointer_as_an_error(
+    build: Callable[[], None], monkeypatch: pytest.MonkeyPatch
+):
+    # The export refuses the pointer whatever allow= holds. So validation must report it,
+    # and report it as an error, not as a hint that allow= could lift.
     with Program() as logic:
         build()
     mapping = TagMap([], include_system=False)
     report = validate_click_program(logic, mapping, mode="warn")
-    assert CLK_BANK_UNRESOLVED in [f.code for f in report.warnings]
-    allow = {f.code for f in report.hints} | {CLK_BANK_UNRESOLVED}
+    assert CLK_BANK_UNRESOLVED in [f.code for f in report.errors]
     with pytest.raises(LadderExportError, match="Tag 'Levels1' is not mapped"):
-        pyrung_to_ladder(logic, mapping, allow=sorted(allow))
+        _export_past_the_precheck(logic, mapping, monkeypatch)
 
 
 def test_a_pointer_mapped_outside_ds_still_gets_pointer_not_ds():
@@ -292,13 +309,15 @@ BANK_C = Block("C", TagType.BOOL, 1, 5000)
 BANK_XD = Block("XD", TagType.WORD, 0, 8)
 
 
-def test_a_checked_export_refuses_a_bank_named_slot_past_the_bank():
+def test_a_checked_export_refuses_a_bank_named_slot_past_the_bank(
+    monkeypatch: pytest.MonkeyPatch,
+):
     # CLICK has DS1..DS4500, so DS9000 is not an address.
     with Program() as logic:
         with rung(x[1]):
             copy(BANK_DS[9000], ds[1])
     with pytest.raises(LadderExportError, match="Tag 'DS9000' is not mapped"):
-        pyrung_to_ladder(logic, TagMap([], include_system=False), allow=[CLK_BANK_UNRESOLVED])
+        _export_past_the_precheck(logic, TagMap([], include_system=False), monkeypatch)
 
 
 def test_a_bank_named_slot_inside_the_bank_is_written_as_its_address():
@@ -334,10 +353,10 @@ def test_a_refused_cell_that_laddercodec_can_build_keeps_its_object():
 def _timer_counter_map() -> TagMap:
     return TagMap(
         [
-            Timer._blocks["Done"].map_to(t.select(1, 1)),
-            Timer._blocks["Acc"].map_to(td.select(1, 1)),
-            Counter._blocks["Done"].map_to(ct.select(1, 1)),
-            Counter._blocks["Acc"].map_to(ctd.select(1, 1)),
+            Tmr._blocks["Done"].map_to(t.select(1, 1)),
+            Tmr._blocks["Acc"].map_to(td.select(1, 1)),
+            Ctr._blocks["Done"].map_to(ct.select(1, 1)),
+            Ctr._blocks["Acc"].map_to(ctd.select(1, 1)),
         ],
         include_system=False,
     )
@@ -347,13 +366,13 @@ def _timers_and_counters() -> tuple[Program, TagMap]:
     mapping = _timer_counter_map()
     with Program() as logic:
         with rung(x[1]):
-            on_delay(Timer[1], preset=100).reset(x[2])
+            on_delay(Tmr, preset=100).reset(x[2])
         with rung(x[1]):
-            off_delay(Timer[1], preset=ds[1], unit="Ts")
+            off_delay(Tmr, preset=ds[1], unit="Ts")
         with rung(x[1]):
-            count_up(Counter[1], preset=5).down(x[3]).reset(x[2])
+            count_up(Ctr, preset=5).down(x[3]).reset(x[2])
         with rung(x[1]):
-            count_down(Counter[1], preset=-7).reset(x[2])
+            count_down(Ctr, preset=-7).reset(x[2])
     return logic, mapping
 
 
@@ -412,7 +431,7 @@ def test_an_allowed_timer_preset_refusal_writes_laddercodec_text():
     # laddercodec's text for the Timer.
     with Program() as logic:
         with rung(x[1]):
-            off_delay(Timer[1], preset=40000, unit="Th")
+            off_delay(Tmr, preset=40000, unit="Th")
     mapping = _timer_counter_map()
     with pytest.raises(LadderExportError, match="constant-out-of-range"):
         pyrung_to_ladder(logic, mapping)
@@ -719,11 +738,12 @@ def test_a_checked_export_refuses_a_drum_that_laddercodec_cannot_build(build, co
     _DRUMS_REFUSED_UNDER_ALLOW.values(),
     ids=_DRUMS_REFUSED_UNDER_ALLOW.keys(),
 )
-def test_warn_mode_reports_a_drum_refused_under_allow_as_a_warning(build, code, text):
+def test_warn_mode_reports_a_drum_refused_under_allow_as_an_error(build, code, text):
     with Program(strict=False) as logic:
         build()
     report = validate_click_program(logic, TagMap(), mode="warn")
-    assert [f.code for f in report.warnings] == [code]
+    assert [f.code for f in report.errors] == [code]
+    assert not report.warnings
     assert not report.hints
 
 
@@ -742,7 +762,7 @@ def test_warn_mode_reports_a_drum_event_that_allow_lifts_as_a_hint():
     assert not report.warnings
 
 
-Delays = Timer.clone("Delays", count=4)
+Delays = Timer("Delays", count=4)
 
 
 def _delay_map() -> TagMap:
@@ -866,12 +886,13 @@ def test_a_checked_export_refuses_an_out_unit_that_click_lacks(write, text):
 @pytest.mark.parametrize(
     ("write", "text"), _UNITS_REFUSED_UNDER_ALLOW.values(), ids=_UNITS_REFUSED_UNDER_ALLOW.keys()
 )
-def test_warn_mode_reports_an_out_unit_that_click_lacks_as_a_warning(write, text):
+def test_warn_mode_reports_an_out_unit_that_click_lacks_as_an_error(write, text):
     with Program(strict=False) as logic:
         with rung(x[1]):
             write()
     report = validate_click_program(logic, _delay_map(), mode="warn")
-    assert [f.code for f in report.warnings] == ["coil-time-unit"]
+    assert [f.code for f in report.errors] == ["coil-time-unit"]
+    assert not report.warnings
     assert not report.hints
 
 

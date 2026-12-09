@@ -35,7 +35,7 @@ class TestTimerFastForward:
     def test_done_preset_extracted(self):
         """_classify_dimensions extracts constant done presets by tag name."""
         enable = Bool("Enable", external=True)
-        t = Timer.clone("T1")
+        t = Timer("T1")
 
         with Program(strict=False) as logic:
             with rung(enable):
@@ -57,7 +57,7 @@ class TestTimerAccumulatorAgainstItsPreset:
         enable = Bool("Enable", external=True)
         active_preset = Int("ActivePreset", final=True)
         copied_preset = Int("CopiedPreset")
-        t = Timer.clone("DynT")
+        t = Timer("DynT")
         output = Bool("Output")
 
         with Program(strict=False) as logic:
@@ -88,7 +88,7 @@ class TestAccumulatorThresholds:
         enable = Bool("AssignedTimerEnable", external=True)
         force = Bool("AssignedTimerForce", external=True)
         active_threshold = Int("AssignedTimerThreshold", final=True)
-        t = Timer.clone("AssignedThresholdTmr")
+        t = Timer("AssignedThresholdTmr")
         alarm = Bool("AssignedTimerAlarm")
 
         with Program(strict=False) as logic:
@@ -138,7 +138,7 @@ class TestAccumulatorThresholds:
     def test_non_threshold_accumulator_read_stays_explicit(self):
         enable = Bool("Enable", external=True)
         threshold = Int("SavedAccThreshold", final=True)
-        t = Timer.clone("SavedAccTmr")
+        t = Timer("SavedAccTmr")
         saved = Int("SavedAccValue")
         alarm = Bool("SavedAccAlarm")
 
@@ -173,7 +173,7 @@ class TestAccumulatorStartValues:
     """An Acc's domain has every value it starts from and every value it counts or times on to."""
 
     def test_down_counter_staged_by_a_copy(self):
-        tray = Counter.clone("StagedTray")
+        tray = Counter("StagedTray")
         with Program(strict=False) as logic:
             with rung(Bool("Load", external=True)):
                 copy(5, tray.Acc)
@@ -185,7 +185,7 @@ class TestAccumulatorStartValues:
 
     def test_timer_staged_by_a_math(self):
         recipe = Int("Recipe", external=True, min=1, max=2)
-        oven = Timer.clone("StagedOven")
+        oven = Timer("StagedOven")
         with Program(strict=False) as logic:
             with rung(Bool("Resume", external=True)):
                 math(recipe * 30, oven.Acc)
@@ -196,7 +196,7 @@ class TestAccumulatorStartValues:
         assert _stateful(logic)["StagedOven_Acc"] == tuple(range(61))
 
     def test_up_counter_with_a_down_input_crosses_its_preset_both_ways(self):
-        bins = Counter.clone("BothWays")
+        bins = Counter("BothWays")
         with Program(strict=False) as logic:
             with rung(Bool("BinIn", external=True)):
                 count_up(bins, 4).down(Bool("BinOut", external=True)).reset(
@@ -207,7 +207,7 @@ class TestAccumulatorStartValues:
         assert _stateful(logic)["BothWays_Acc"] == (0, 1, 2, 3, 4, 5)
 
     def test_acc_staged_with_no_list_of_values_has_no_domain(self):
-        first, second = Counter.clone("FirstCount"), Counter.clone("SecondCount")
+        first, second = Counter("FirstCount"), Counter("SecondCount")
         clear = Bool("CountClear", external=True)
         with Program(strict=False) as logic:
             with rung(Bool("Pulse", external=True)):
@@ -228,7 +228,7 @@ class TestComparedAccumulators:
     """Two Accs the rungs compare with each other share the values of their domains."""
 
     def test_both_domains_hold_a_common_value_between_split_points(self):
-        lead, trail = Timer.clone("PairLead"), Timer.clone("PairTrail")
+        lead, trail = Timer("PairLead"), Timer("PairTrail")
         run = Bool("PairRun", external=True)
         with Program(strict=False) as logic:
             with rung(run):
