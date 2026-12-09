@@ -55,7 +55,7 @@
 
 ### Performance
 
-- `TagMap.validate()` and `PLC()` take less time on a large program (about a quarter less on the largest program we time).
+- `TagMap.validate()`, `pyrung_to_ladder()` and `PLC()` take less time on a large program. On the largest program we time, `TagMap.validate()` takes about half the time that 0.23.0 took.
 
 ## v0.23.0 (2026-12-08)
 
