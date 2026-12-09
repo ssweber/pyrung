@@ -265,17 +265,20 @@ class _LadderExporter(
         """Refuse the export for each finding of laddercodec's ``check()`` not in *allow*.
 
         ``check()`` reads the whole program. It finds a comment that CLICK can't store and a
-        For loop that CLICK refuses, among others. A contact that feeds only a NOP is left
-        out. Validation warns about it as CLK_NOP_NO_COIL, and CLICK keeps the rung.
+        For loop that CLICK refuses, among others. Two findings are left out, because
+        validation warns about each and the export still writes:
+
+        - a contact that feeds only a NOP (CLK_NOP_NO_COIL), which CLICK keeps;
+        - a project over CLICK's step limit (CLK_STEP_LIMIT), which can be split into parts.
         """
         allowed = {str(code) for code in allow}
         allowed.update(str(lc) for code in allow for lc in _CHECK_CODES.get(code, ()))
         # _main_name() gives main a name that no subroutine has, so each name finds one place.
         place_of = {name: place for place, (name, _drawn) in enumerate(programs)}
         for finding in check(project):
-            place = place_of[finding.program or programs[0][0]]
-            if finding.code == Code.CONTACT_FEEDS_ONLY_NOP:
+            if finding.code in (Code.CONTACT_FEEDS_ONLY_NOP, Code.TOO_MANY_STEPS):
                 continue
+            place = place_of[finding.program or programs[0][0]]
             # laddercodec's encode() refuses a comment that is too long, so allow= can't
             # lift it.
             if finding.code != Code.COMMENT_TOO_LONG and str(finding.code) in allowed:
