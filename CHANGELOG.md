@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.24.0 (2026-12-09)
+
+Upgrade if you define timers, counters or structures, or if you validate programs for CLICK. A structure is now a class that you call, and `udt`, `named_array` and `clone()` are gone. `TagMap.validate()` now fails on every program the export would refuse, in both modes. The step count comes from laddercodec. Read Behaviour changes first, because most programs that use structures need a small edit. pyrung now needs laddercodec 0.11.0 or later.
 
 ### What's new
 
@@ -46,14 +48,12 @@
   Give each structure its own name.
 - A flag passed to the call (`readonly`, `external`, `final`, `public`) now reaches each field that its `Field()` leaves unset (0.23.0's `clone()` marked no field). `Counter("Batch", public=True)` marks every field of `Batch` public, and the nickname CSV adds `[public]` to their rows. `Timer(readonly=True)` and `Counter(readonly=True)` now raise.
   If you passed a flag to mark only some fields, put it in those fields' `Field()` instead.
-- Code that `ladder_to_pyrung()` generates now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`, because each structure reads its name from its own line of source.
+- Code that `ladder_to_pyrung()` generates uses the class forms, and it now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`, because each structure reads its name from its own line of source.
   Write the code to a `.py` file and run or import that file.
 - `estimate_steps()`, `StepEstimate` and `CLICK_STEP_LIMIT` are gone from `pyrung.click` and `pyrung.click.ladder`.
   To count the steps of an exported program, write it with `bundle.write(folder)` and call `laddercodec.steps(laddercodec.read_bundle(folder))`. The limit is `laddercodec.STEP_LIMIT`.
 - The step count in `CLK_STEP_LIMIT` now comes from laddercodec, which counts a Math by the length of its addresses as CLICK does. A program near the limit can gain or lose the finding.
   If a test matches the count in the finding's text, update the number.
-- pyrung now requires laddercodec 0.11.0 or later (it required 0.10.0).
-  Upgrade laddercodec with pyrung.
 
 ### Fixes
 
