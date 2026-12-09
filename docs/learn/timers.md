@@ -48,7 +48,7 @@ This reads: "While the entry sensor sees a box, accumulate time. While the senso
 
 !!! tip "Name your timers"
 
-    For real programs deploying to hardware, always name each timer after what it times. When `Timer1_Done` shows up in a fault log six months later, it tells you nothing. `HoldTimer_Done` tells you everything.
+    For real programs deploying to hardware, always name each timer after what it times. `HoldTimer_Done` in a fault log six months later tells you what timed out.
 
 !!! note "Unit aliases"
 

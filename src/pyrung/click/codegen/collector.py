@@ -728,7 +728,7 @@ def _enrich_with_ownership(
         _hw_address_name(entry.hardware): entry.logical for entry in structured_map.tags()
     }
 
-    # Make each Timer/Counter clone follow the retentive policy and the comments that its
+    # Make each Timer and Counter follow the retentive policy and the comments that its
     # addresses carry.
     _conform_clone_to_addresses(collection, structured_map, tag_by_hardware)
     clone_operands = {
@@ -918,7 +918,7 @@ def _conform_clone_to_addresses(
                 )
                 comment = structured_map._source_unmapped_comments.get((memory_type, index), "")
                 default = structured_map._source_unmapped_defaults.get((memory_type, index))
-            # clone() has no parameter for a default.
+            # the Timer or Counter call has no parameter for a default.
             if default and not retentive:
                 key = (memory_type.lower(), index)
                 collection.mapped_slot_settings.setdefault(key, {})["default"] = default
@@ -1364,7 +1364,7 @@ def _ref_af_token(
             remaining = [f"{k}={v}" for k, v in tc_kwargs]
             args_str = ",".join(remaining)
 
-    # Out coil variants: each phase's Done and Acc render as its Timer clone.
+    # Out coil variants: each phase's Done and Acc render as its Timer.
     if func_name in _OUT_VARIANT_TIMER_INSTRUCTIONS:
         from pyrung.click.codegen.utils import _out_variant_timer_pairs, _parse_af_args
 

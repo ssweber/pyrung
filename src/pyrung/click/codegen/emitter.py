@@ -1202,7 +1202,7 @@ def _merge_timer_counter_args(
     done_bit_operand: str,
     collection: _OperandCollection,
 ) -> str | None:
-    """Merge done_bit + accumulator operands into a Timer/Counter clone reference.
+    """Merge done_bit + accumulator operands into a Timer or Counter reference.
 
     Returns the clone var_name, or None if the operand can't be parsed.
     """
