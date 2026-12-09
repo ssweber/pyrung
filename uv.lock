@@ -193,8 +193,8 @@ wheels = [
 
 [[package]]
 name = "laddercodec"
-version = "0.10.1.dev11+6085497"
-source = { git = "https://github.com/ssweber/laddercodec.git?rev=608549711d174cef2755210f275950dae43a6410#608549711d174cef2755210f275950dae43a6410" }
+version = "0.10.1.dev13+3dd39ba"
+source = { git = "https://github.com/ssweber/laddercodec.git?rev=3dd39bab22e1f97c4865b411ead160c8151cf9aa#3dd39bab22e1f97c4865b411ead160c8151cf9aa" }
 
 [[package]]
 name = "markdown"
@@ -588,7 +588,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "executing", specifier = ">=2.2.0" },
-    { name = "laddercodec", git = "https://github.com/ssweber/laddercodec.git?rev=608549711d174cef2755210f275950dae43a6410" },
+    { name = "laddercodec", git = "https://github.com/ssweber/laddercodec.git?rev=3dd39bab22e1f97c4865b411ead160c8151cf9aa" },
     { name = "pyclickplc", specifier = ">=0.13.0" },
     { name = "pymodbus", specifier = ">=3.12,<4" },
     { name = "pyrsistent", specifier = ">=0.20.0" },
