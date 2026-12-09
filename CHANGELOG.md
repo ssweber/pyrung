@@ -13,11 +13,35 @@
 
 ## Unreleased
 
+### Behaviour changes
+
+
+- `TagMap.validate()` now fails on a program that the export would refuse, in both modes. Each such finding is in `report.errors` (in warn mode 0.23.0 reported it as a hint or a warning). These include:
+  - a pointer into a block mapped at an offset, and a pointer range such as `c.select(ds[1], ds[2])`
+  - a range that is not consecutive addresses in one bank
+  - a constant that a hex register or the end of TXT cannot hold
+  - `//` in `math()`, and a formula that CLICK's Math dialog refuses
+  - `immediate()` on a coil outside Y
+  - a tag with no CLICK address
+  - a drum event built with `And()` or `Or()`, and a subroutine name that CLICK refuses
+
+  If a test looks for one of these in `report.hints` or `report.warnings`, look in `report.errors`.
+
+  Validation also fails on three faults that 0.23.0 passed with no finding:
+  - a text constant with a NUL among other characters, such as `"a\x00b"`
+  - a `send()` or `receive()` whose target is only a name
+  - a `forloop()` that shares its rung with another instruction or a `branch()`, or that sits inside a `branch()`
+- `allow=` now raises `ValueError` when it names `CLK_COPY_RANGE_NOT_CONSECUTIVE`, `CLK_BANK_UNRESOLVED`, `CLK_MATH_FLOOR_DIV` or any other code the export never writes (0.23.0 accepted the code, and the export then failed). The message names the code.
+  Fix the finding, and remove the code from `allow=`.
+
 ### Fixes
+
 
 - `stop` in `pyrung live` now ends a running `run` and keeps the scans already run (0.23.0 ran every scan first).
 
+
 ### Performance
+
 
 - `TagMap.validate()` and `PLC()` take less time on a large program (about a quarter less on the largest program we time).
 

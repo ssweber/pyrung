@@ -50,6 +50,8 @@ CLK_STATUS_BIT_NOT_PORTABLE = "CLK_STATUS_BIT_NOT_PORTABLE"
 CLK_FORLOOP_NESTING_DEPTH = "CLK_FORLOOP_NESTING_DEPTH"
 CLK_FORLOOP_INNER_ONESHOT = "CLK_FORLOOP_INNER_ONESHOT"
 CLK_FORLOOP_RETURN_INSIDE = "CLK_FORLOOP_RETURN_INSIDE"
+CLK_FORLOOP_NOT_ALONE = "CLK_FORLOOP_NOT_ALONE"
+CLK_MODBUS_TARGET_NAME_ONLY = "CLK_MODBUS_TARGET_NAME_ONLY"
 CLK_NESTED_CALL = "CLK_NESTED_CALL"
 CLK_STEP_LIMIT = "CLK_STEP_LIMIT"
 CLK_TEXT_PAST_BANK = "CLK_TEXT_PAST_BANK"
@@ -87,6 +89,8 @@ __all__ += [
     "CLK_FORLOOP_NESTING_DEPTH",
     "CLK_FORLOOP_INNER_ONESHOT",
     "CLK_FORLOOP_RETURN_INSIDE",
+    "CLK_FORLOOP_NOT_ALONE",
+    "CLK_MODBUS_TARGET_NAME_ONLY",
     "CLK_NESTED_CALL",
     "CLK_STEP_LIMIT",
     "CLK_TEXT_PAST_BANK",
@@ -178,30 +182,51 @@ class ClickValidationReport:
         return ", ".join(parts) + "."
 
 
-_REFUSED_WHEN_ALLOWED = frozenset(
+# The export writes a program with one of these findings, so warn mode reports each one
+# as a warning. CLICK keeps a NOP that no coil shares, and its Syntax Check warns about it.
+# A missing hardware profile only skips the bank checks.
+_WARNINGS = frozenset({CLK_PROFILE_UNAVAILABLE, CLK_NOP_NO_COIL})
+
+
+# The codes of findings that the CLICK export refuses in every form, whatever allow= holds.
+# Validation reports each one as an error in both modes. check_allowed_codes() raises
+# ValueError for an allow= that names one. The export's precheck reads this set too.
+# A Family's export_ignores_allow covers a different case. It marks one laddercodec refusal
+# that the export refuses, when the export writes other refusals with the same code. An
+# Or() drum event is refused as not-an-address, and an allowed ~C5 event is written. So
+# not-an-address cannot go in this set.
+_NEVER_EXPORTED = frozenset(
     {
-        CLK_PROFILE_UNAVAILABLE,
-        CLK_NOP_NO_COIL,
+        CLK_PTR_BLOCK_OFFSET,
+        CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED,
+        CLK_TXT_INITIAL_REFUSED,
+        "immediate-coil-not-y",
+        # A constant that runs past TXT1000. CLICK's Copy refuses it.
         "text-past-bank",
+        # A range that is not consecutive addresses in one bank. CLICK has no list form.
         CLK_COPY_RANGE_NOT_CONSECUTIVE,
         CLK_MATH_RANGE_NOT_CONTIGUOUS,
         CLK_MATH_RANGE_MIXED_BANKS,
+        # A constant that a hex register cannot hold.
         CLK_COPY_WIDE_CONSTANT,
+        # CLICK has no // operator.
         CLK_MATH_FLOOR_DIV,
+        # A rung that laddercodec could not read from the CLICK project.
         "undecoded-rung",
+        # A tag with no CLICK address.
         CLK_BANK_UNRESOLVED,
+        # A send() or receive() target that has no address.
+        CLK_MODBUS_TARGET_NAME_ONLY,
+        # CLICK's For sits alone on its rung.
+        CLK_FORLOOP_NOT_ALONE,
     }
 )
 
 
 def _route_severity(code: str, mode: ValidationMode) -> FindingSeverity:
-    if mode == "strict":
+    if mode == "strict" or code in _NEVER_EXPORTED:
         return "error"
-    # The export refuses a Copy whose text runs past TXT1000 in every mode, so warn mode
-    # reports it as a warning, not a hint. A range that CLICK cannot hold, and a constant that
-    # a hex bank cannot hold, are refused the same way. So is a tag with no CLICK address,
-    # and a math() with //, which CLICK has no operator for.
-    if code in _REFUSED_WHEN_ALLOWED:
+    if code in _WARNINGS:
         return "warning"
     return "hint"
 
@@ -551,6 +576,11 @@ def check_allowed_codes(allow: Collection[str]) -> None:
     known = {value for name, value in globals().items() if name.startswith("CLK_")}
     known |= {code.value for code in Code}
     for name in allow:
+        if name in _NEVER_EXPORTED:
+            raise ValueError(
+                f"allow= names {name}. The CLICK export can never write a program with this "
+                f"finding. Fix the finding, and remove {name} from allow=."
+            )
         if name in known:
             continue
         replacement = _REMOVED_SHARED_CODES.get(name) or replaced_codes().get(name)

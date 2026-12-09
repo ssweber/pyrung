@@ -186,10 +186,10 @@ def test_a_range_of_scattered_tags_is_refused(write):
 
 
 @pytest.mark.parametrize("write", _SCATTERED_WRITES.values(), ids=_SCATTERED_WRITES.keys())
-def test_the_export_refuses_a_range_of_scattered_tags_even_when_allowed(write):
+def test_the_export_refuses_a_range_of_scattered_tags_without_the_precheck(write):
     prog, mapping = _scattered_program(write)
     with pytest.raises(LadderExportError, match=CLK_COPY_RANGE_NOT_CONSECUTIVE):
-        pyrung_to_ladder(prog, mapping, allow=[CLK_COPY_RANGE_NOT_CONSECUTIVE])
+        pyrung_to_ladder(prog, mapping, validate=False)
 
 
 @pytest.mark.parametrize(
@@ -314,7 +314,7 @@ def test_a_block_mapped_onto_descending_addresses_gets_the_mapping_advice():
         "of consecutive addresses."
     )
     with pytest.raises(LadderExportError, match=CLK_COPY_RANGE_NOT_CONSECUTIVE):
-        pyrung_to_ladder(prog, mapping, allow=[CLK_COPY_RANGE_NOT_CONSECUTIVE])
+        pyrung_to_ladder(prog, mapping, validate=False)
 
 
 # --- Pointers ---------------------------------------------------------------------------

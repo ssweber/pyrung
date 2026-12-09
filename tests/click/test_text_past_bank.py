@@ -2,8 +2,8 @@
 CLK_TEXT_PAST_BLOCK: one whose text runs past the end of a block mapped inside the
 bank, where pyrung stops and a CLICK writes on.
 
-laddercodec's ``text-past-bank`` refuses a constant copied past TXT1000, and export
-refuses it even when allowed. CLICK's Copy refuses it too (OBJ-003). CLICK's Copy accepts
+laddercodec's ``text-past-bank`` refuses a constant copied past TXT1000. The export
+refuses it without the precheck too, and allow= cannot name the code. CLICK's Copy refuses it too (OBJ-003). CLICK's Copy accepts
 a register source and saves no end address for it.  So any other store warns.
 
 CLICK's answers are in clicknick ``buildbot/jobs/copy-encodings/RESULTS.md`` and
@@ -119,23 +119,23 @@ def test_a_text_that_always_runs_past_the_bank_warns(store, message, suggestion)
         ),
     ],
 )
-def test_a_constant_that_runs_past_txt1000_is_refused_even_when_allowed(store, call, suggestion):
+def test_a_constant_that_runs_past_txt1000_is_refused_in_both_modes(store, call, suggestion):
     prog, mapping, report = _report(store)
     assert _found(report) == []
     (finding,) = _refused(report)
     assert finding.message.startswith(f"CLICK refuses {call} at ")
-    assert finding.severity == "warning"
+    assert finding.severity == "error"
     assert finding.suggestion == suggestion
     strict = validate_click_program(prog, mapping, mode="strict")
     assert [f.severity for f in _refused(strict)] == ["error"]
-    # Validation refuses the constant first. Once its code is allowed, the render refuses it.
-    refusals = (((), Code.TEXT_PAST_BANK), ((Code.TEXT_PAST_BANK,), r"runs past TXT1000\. CLICK"))
-    for allow, refusal in refusals:
+    # Validation refuses the constant first. Without the precheck, the render refuses it.
+    refusals = ((True, Code.TEXT_PAST_BANK), (False, r"runs past TXT1000\. CLICK"))
+    for validate, refusal in refusals:
         with warnings.catch_warnings():
             # The refusal comes with no warning before it.
             warnings.simplefilter("error")
             with pytest.raises(LadderExportError, match=refusal):
-                pyrung_to_ladder(prog, mapping, allow=allow)
+                pyrung_to_ladder(prog, mapping, validate=validate)
 
 
 @pytest.mark.parametrize(
@@ -191,7 +191,7 @@ def test_a_constant_counts_as_click_saves_it(store, refused):
     assert bool(_refused(report)) is refused
     if refused:
         with pytest.raises(LadderExportError, match=r"runs past TXT1000\. CLICK's Copy"):
-            pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+            pyrung_to_ladder(prog, mapping, validate=False)
     else:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -229,18 +229,18 @@ def test_a_copy_binary_is_refused_where_laddercodec_refuses_it(value):
             assert any(token in cell for row in bundle.main_rows for cell in row)
             continue
         (finding,) = _refused(report)
-        assert finding.severity == "warning"
+        assert finding.severity == "error"
         assert finding.suggestion == f"Start it at TXT{highest} or lower."
         with pytest.raises(LadderExportError, match=Code.TEXT_PAST_BANK):
             pyrung_to_ladder(prog, mapping)
         with pytest.raises(LadderExportError, match=r"Copy Binary .* past TXT1000\. CLICK's Copy"):
-            pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+            pyrung_to_ladder(prog, mapping, validate=False)
 
 
 def test_a_copy_binary_of_a_register_into_txt1000_exports():
     prog, mapping, report = _report(lambda level: copy(ds[1], txt[1000], convert=to_binary))
     assert _refused(report) == []
-    pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+    pyrung_to_ladder(prog, mapping)
 
 
 def test_a_copy_binary_past_txt1000_through_a_mapped_block_is_refused():
@@ -250,7 +250,7 @@ def test_a_copy_binary_past_txt1000_through_a_mapped_block_is_refused():
             copy(10, msg[4], convert=to_binary)
     mapping = TagMap([msg.map_to(txt.select(997, 1000))], include_system=False)
     with pytest.raises(LadderExportError, match="past TXT1000"):
-        pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+        pyrung_to_ladder(prog, mapping, validate=False)
 
 
 def test_a_real_counts_as_click_saves_it():
@@ -262,7 +262,7 @@ def test_a_real_counts_as_click_saves_it():
     )
     assert [f.code for f in report.errors] == [Code.TEXT_PAST_BANK]
     with pytest.raises(LadderExportError, match=r"12-character constant, which runs past TXT1000"):
-        pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK,))
+        pyrung_to_ladder(prog, mapping, validate=False)
 
 
 def test_a_constant_past_txt1000_through_a_mapped_block_is_refused():
@@ -276,7 +276,7 @@ def test_a_constant_past_txt1000_through_a_mapped_block_is_refused():
     (finding,) = _refused(report)
     assert finding.message.startswith("CLICK refuses copy('ABCDEFG', M1) at ")
     with pytest.raises(LadderExportError, match=r"runs past TXT1000\. CLICK's Copy"):
-        pyrung_to_ladder(prog, mapping, allow=(Code.TEXT_PAST_BANK, CLK_TEXT_PAST_BLOCK))
+        pyrung_to_ladder(prog, mapping, validate=False)
 
 
 @pytest.mark.parametrize(

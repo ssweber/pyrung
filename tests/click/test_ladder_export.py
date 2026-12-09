@@ -1695,7 +1695,7 @@ def test_the_export_refuses_a_subroutine_name_that_click_refuses(names, code, me
     PLC(logic).step()  # The program still builds and runs.
 
     report = validate_click_program(logic, TagMap(include_system=False), mode="warn")
-    (finding,) = [f for f in report.warnings if f.code == code]
+    (finding,) = [f for f in report.errors if f.code == code]
     assert message in finding.message
     if code == "invalid-subroutine-name":
         assert finding.message.endswith(". Rename the subroutine.")

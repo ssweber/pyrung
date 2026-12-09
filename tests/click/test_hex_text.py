@@ -47,10 +47,12 @@ def _program(value, target=None, **options) -> Program:
     return program
 
 
-def _export(program: Program, *, allow=()) -> LadderBundle:
+def _export(program: Program, *, allow=(), validate=True) -> LadderBundle:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return pyrung_to_ladder(program, TagMap({}, include_system=False), allow=allow)
+        return pyrung_to_ladder(
+            program, TagMap({}, include_system=False), allow=allow, validate=validate
+        )
 
 
 def _findings(program: Program) -> list[str]:
@@ -349,7 +351,7 @@ def test_the_last_txt_counts_the_constant_as_click_saves_it(value, highest):
     program = _program(value, txt[highest + 1], suppress_zero=False)
     assert Code.TEXT_PAST_BANK in _findings(program)
     with pytest.raises(LadderExportError, match="runs past TXT1000"):
-        _export(program, allow=(Code.TEXT_PAST_BANK,))
+        _export(program, validate=False)
 
 
 def test_text_that_loses_characters_past_txt1000_warns_and_exports():

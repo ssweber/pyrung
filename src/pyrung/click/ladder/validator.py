@@ -15,6 +15,7 @@ from pyrung.click.codegen.models import _AnalyzedRung, _PinInfo
 from pyrung.click.codegen.parser import _parse_rows
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.click.validation.findings import (
+    _NEVER_EXPORTED,
     CLK_FILL_REAL_PAST_RANGE,
     CLK_NESTED_CALL,
     CLK_NOP_NO_COIL,
@@ -22,7 +23,6 @@ from pyrung.click.validation.findings import (
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
-    CLK_TXT_INITIAL_REFUSED,
     CLK_TXT_INITIAL_VALUE,
 )
 from pyrung.core.condition import AllCondition, AnyCondition, Condition, text_window_of
@@ -67,9 +67,6 @@ class _ValidationMixin:
         report = self._tag_map.validate(self._program, mode="strict")
         # We intentionally fail on warnings and hints to keep export deterministic.
         findings = [*report.errors, *report.warnings, *report.hints]
-        # CLICK cannot take such a TXT initial value, and pyclickplc refuses to write it, so
-        # the export refuses it even when allowed.
-        refused = [f for f in findings if f.code == CLK_TXT_INITIAL_REFUSED]
         # The step count is the whole project's, and an estimate.  Rows over the limit
         # still render faithfully, so it warns instead of refusing.  These warn too:
         # - A text past its block, which a CLICK writes on into the bank.
@@ -97,13 +94,13 @@ class _ValidationMixin:
             if finding.code in warn_only
             and (finding.code == CLK_STEP_LIMIT or finding.code not in allow)
         ]
-        # A nested call is refused below, with its source location.
+        # A nested call is refused below, with its source location. The export refuses a
+        # finding in _NEVER_EXPORTED even when *allow* names it.
         findings = [
             f
             for f in findings
-            if f.code not in (*warn_only, CLK_NESTED_CALL, CLK_TXT_INITIAL_REFUSED, *allow)
+            if f.code in _NEVER_EXPORTED or f.code not in (*warn_only, CLK_NESTED_CALL, *allow)
         ]
-        findings += refused
         if findings:
             issues: list[Issue] = []
             for finding in findings:

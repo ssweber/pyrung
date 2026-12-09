@@ -114,8 +114,8 @@ class Family:
     # reads the refusal's field through :func:`default_place`.
     place: Callable[[Any], Place | None] | None = None
     # Return True if the export refuses a laddercodec refusal even when its code is allowed,
-    # from ``export_ignores_allow(refusal, instruction)``. Warn mode then reports the
-    # refusal as a warning. None means the export lets every refusal of the family through.
+    # from ``export_ignores_allow(refusal, instruction)``. Both modes then report the
+    # refusal as an error. None means the export lets every refusal of the family through.
     export_ignores_allow: Callable[[Any, Any], bool] | None = None
 
     def operands_of(self, instruction: Any) -> tuple[Operand, ...]:
@@ -404,7 +404,7 @@ def _not_a_range(text: str, rough: Callable[[], str]) -> Built:
 class _CellRefused:
     """A refusal of a cell that laddercodec won't build, even with the refused codes allowed.
 
-    The export then has nothing to write, so warn mode reports the refusal as a warning.
+    The export then has nothing to write, so both modes report the refusal as an error.
     """
 
     export_refuses = True
@@ -722,12 +722,10 @@ def _refusal(
     if refusal.click_id and refusal.click_id not in text:
         message += f" CLICK's error is {refusal.click_id}."
     severity = _route_severity(code, mode)
-    if (
-        severity == "hint"
-        and family.export_ignores_allow is not None
-        and family.export_ignores_allow(refusal, instruction)
+    if family.export_ignores_allow is not None and family.export_ignores_allow(
+        refusal, instruction
     ):
-        severity = "warning"
+        severity = "error"
     return _Refusal(
         code=code,
         severity=severity,

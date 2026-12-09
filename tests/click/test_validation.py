@@ -269,13 +269,15 @@ class TestExpressionInCondition:
 class TestIntTruthinessInCondition:
     def test_warn_mode_gives_hint(self):
         Step = Tag("Step", TagType.INT)
+        Light = Bool("Light")
 
         def logic():
             with rung(Step):
-                out(Bool("Light"))
+                out(Light)
 
         prog = _build_program(logic)
-        tag_map = TagMap(include_system=False)
+        # An unmapped tag would be an error of its own.
+        tag_map = TagMap([Step.map_to(ds[1]), Light.map_to(c[1])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
         assert any(f.code == CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED for f in report.hints)
@@ -297,13 +299,14 @@ class TestIntTruthinessInCondition:
 
     def test_dint_truthiness_gives_hint(self):
         Count = Tag("Count", TagType.DINT)
+        Light = Bool("Light")
 
         def logic():
             with rung(Count):
-                out(Bool("Light"))
+                out(Light)
 
         prog = _build_program(logic)
-        tag_map = TagMap(include_system=False)
+        tag_map = TagMap([Count.map_to(dd[1]), Light.map_to(c[1])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
         assert any(f.code == CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED for f in report.hints)
@@ -390,7 +393,7 @@ class TestExpressionInMath:
 
 
 class TestCalcModeMixedValidation:
-    def test_warn_mode_gives_warning_for_mixed_family_calc(self):
+    def test_warn_mode_gives_error_for_mixed_family_calc(self):
         a = Tag("A", TagType.INT)
         h = Tag("H", TagType.WORD)
         dest = Tag("Dest", TagType.INT)
@@ -406,7 +409,7 @@ class TestCalcModeMixedValidation:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.warnings)
+        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.errors)
 
     def test_strict_mode_gives_error_for_mixed_family_calc(self):
         a = Tag("A", TagType.INT)
@@ -470,7 +473,7 @@ class TestCalcModeMixedValidation:
 
 
 class TestFloorDivisionPortability:
-    def test_warn_mode_gives_warning_for_floor_div_in_calc(self):
+    def test_warn_mode_gives_error_for_floor_div_in_calc(self):
         a = Tag("A", TagType.INT)
         b = Tag("B", TagType.INT)
         dest = Tag("Dest", TagType.INT)
@@ -486,7 +489,7 @@ class TestFloorDivisionPortability:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == CLK_MATH_FLOOR_DIV for f in report.warnings)
+        assert any(f.code == CLK_MATH_FLOOR_DIV for f in report.errors)
 
     def test_strict_mode_gives_error_for_floor_div_in_calc(self):
         a = Tag("A", TagType.INT)
@@ -544,7 +547,7 @@ class TestCalcFuncModeMismatch:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.warnings)
+        assert any(f.code == Code.MATH_FUNCTION_MODE for f in report.errors)
 
     def test_sqrt_in_hex_mode_is_refused_at_build(self):
         """SQRT is decimal-only, so pyrung refuses it into a WORD tag when it builds."""
@@ -676,7 +679,7 @@ class TestCalcNestingDepth:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.errors)
 
     def test_strict_mode_gives_error(self):
         a = Tag("A", TagType.INT)
@@ -719,7 +722,7 @@ class TestCalcNestingDepth:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.errors)
 
     def test_flat_expression_no_finding(self):
         """Simple a + b has depth 0 — well within limits."""
@@ -762,9 +765,7 @@ class TestAbsMode:
         tag_map = TagMap([h.map_to(dh[1]), dest.map_to(dh[2])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(
-            f.code == Code.MATH_FUNCTION_MODE and "ABS" in f.message for f in report.warnings
-        )
+        assert any(f.code == Code.MATH_FUNCTION_MODE and "ABS" in f.message for f in report.errors)
 
     def test_abs_in_decimal_mode_no_finding(self):
         a = Tag("A", TagType.INT)
@@ -814,7 +815,7 @@ class TestRangeAggregateModes:
         tag_map = TagMap([V.map_to(ds.select(1, 4)), dest.map_to(ds[10])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.warnings)
+        assert any(f.code == Code.MATH_NESTING_DEPTH for f in report.errors)
 
 
 class TestRangeAggregateRules:
@@ -847,7 +848,7 @@ class TestRangeAggregateRules:
         )
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == "CLK_MATH_RANGE_NOT_CONTIGUOUS" for f in report.warnings)
+        assert any(f.code == "CLK_MATH_RANGE_NOT_CONTIGUOUS" for f in report.errors)
 
     def test_reversed_range_gives_finding(self):
         """OBJ-1014: a range must be ordered Low:High."""
@@ -877,7 +878,7 @@ class TestRangeAggregateRules:
         tag_map = TagMap({V[1]: ds[1], V[2]: sd[1], dest: ds[10]}, include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        codes = [f.code for f in report.warnings]
+        codes = [f.code for f in report.errors]
         assert "CLK_MATH_RANGE_MIXED_BANKS" in codes
         assert "CLK_MATH_RANGE_NOT_CONTIGUOUS" not in codes
 
@@ -903,7 +904,7 @@ class TestRangeAggregateRules:
         return _build_program(logic), tag_map
 
     @pytest.mark.parametrize("kind", ["sum", "max", "min", "median", "mean"])
-    def test_scattered_mapping_is_refused_by_the_export_even_when_allowed(self, kind):
+    def test_scattered_mapping_is_refused_by_the_export_without_the_precheck(self, kind):
         """The export wrote SUM ( DS1 : DS9 ), and CLICK read DS2 and the other registers
         between them too."""
         from pyrung.click import pyrung_to_ladder
@@ -915,9 +916,8 @@ class TestRangeAggregateRules:
         assert finding.message.startswith(f"pyrung cannot export W1..W4.{kind}() at ")
         assert "W1..W4 maps onto [DS1,DS3,DS7,DS9]." in finding.message
         assert finding.suggestion == "Map the tags to consecutive addresses in one bank."
-        for kwargs in ({"allow": (CLK_MATH_RANGE_NOT_CONTIGUOUS,)}, {"validate": False}):
-            with pytest.raises(LadderExportError, match=CLK_MATH_RANGE_NOT_CONTIGUOUS):
-                pyrung_to_ladder(prog, tag_map, **kwargs)
+        with pytest.raises(LadderExportError, match=CLK_MATH_RANGE_NOT_CONTIGUOUS):
+            pyrung_to_ladder(prog, tag_map, validate=False)
 
     @pytest.mark.parametrize(
         ("kind", "mapping", "code", "fact", "advice"),
@@ -975,9 +975,8 @@ class TestRangeAggregateRules:
         [finding] = [f for f in report.errors if f.code == code]
         assert fact in finding.message
         assert finding.suggestion == advice
-        for kwargs in ({"allow": (code,)}, {"validate": False}):
-            with pytest.raises(LadderExportError, match=code):
-                pyrung_to_ladder(prog, tag_map, **kwargs)
+        with pytest.raises(LadderExportError, match=code):
+            pyrung_to_ladder(prog, tag_map, validate=False)
 
     def test_an_x_range_across_a_slot_gap_still_exports(self):
         """X017..X020 do not exist, so the export assumes that SUM ( X001 : X021 ) reads 17 tags.
@@ -1030,7 +1029,7 @@ class TestRangeAggregateRules:
         tag_map = TagMap([dest.map_to(dd[1000])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MEDIAN_RANGE_TOO_LARGE for f in report.warnings)
+        assert any(f.code == Code.MEDIAN_RANGE_TOO_LARGE for f in report.errors)
 
     def test_median_range_at_1024_bytes_no_finding(self):
         dest = Tag("Dest", TagType.INT)
@@ -1072,7 +1071,7 @@ class TestRangeAggregateRules:
         tag_map = TagMap([dest.map_to(ds[1])], include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.warnings)
+        assert any(f.code == Code.MATH_OPERAND_BANK for f in report.errors)
 
     @staticmethod
     def _sum_findings(block, dest_type, dest_address):
@@ -1229,7 +1228,7 @@ class TestIndirectBlockRange:
         tag_map = TagMap(include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED for f in report.hints)
+        assert any(f.code == CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED for f in report.errors)
 
 
 # ---------------------------------------------------------------------------
@@ -1611,7 +1610,7 @@ class TestSuggestionContent:
         tag_map = TagMap(include_system=False)
 
         report = validate_click_program(prog, tag_map, mode="warn")
-        r5_findings = [f for f in report.hints if f.code == CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED]
+        r5_findings = [f for f in report.errors if f.code == CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED]
         assert r5_findings
         suggestion = r5_findings[0].suggestion
         assert suggestion is not None
@@ -2294,11 +2293,11 @@ class TestPointerBlockOffset:
         assert found[0].suggestion is not None
         assert "math(idx + 99, Ptr); copy(ds[Ptr], dest)" in found[0].suggestion
 
-    def test_offset_block_pointer_is_a_hint_in_warn_mode(self):
+    def test_offset_block_pointer_is_an_error_in_warn_mode(self):
         from pyrung.click.validation import CLK_PTR_BLOCK_OFFSET
 
         report = self._setup()
-        assert [f.code for f in report.hints if f.code == CLK_PTR_BLOCK_OFFSET]
+        assert [f.code for f in report.errors if f.code == CLK_PTR_BLOCK_OFFSET]
 
     def test_prebuilt_bank_pointer_is_not_flagged(self):
         from pyrung.click.validation import CLK_PTR_BLOCK_OFFSET
@@ -2381,7 +2380,7 @@ class TestPointerBlockOffsetCases:
 
         assert "copy(src, ds[Ptr])" in self._suggestion(_build_program(logic), tag_map)
 
-    def test_translator_raises_with_code_allowed(self):
+    def test_allow_refuses_the_code_and_the_translator_refuses_the_pointer(self):
         from pyrung.click import LadderExportError, pyrung_to_ladder
         from pyrung.click.validation import CLK_PTR_BLOCK_OFFSET
 
@@ -2389,8 +2388,11 @@ class TestPointerBlockOffsetCases:
         with Program(strict=False) as logic:
             with rung():
                 copy(other, blk[idx])
-        with pytest.raises(LadderExportError, match="CLK_PTR_BLOCK_OFFSET") as exc:
+        with pytest.raises(ValueError, match="allow= names CLK_PTR_BLOCK_OFFSET"):
             pyrung_to_ladder(logic, tag_map, allow=[CLK_PTR_BLOCK_OFFSET])
+        # The translator refuses the pointer even when the export skips validation.
+        with pytest.raises(LadderExportError, match="CLK_PTR_BLOCK_OFFSET") as exc:
+            pyrung_to_ladder(logic, tag_map, validate=False)
         text = str(exc.value)
         assert "math(idx + 99, Ptr)" in text
         assert "copy(src, ds[Ptr])" in text

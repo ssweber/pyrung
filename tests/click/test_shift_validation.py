@@ -111,12 +111,12 @@ def test_a_shift_over_a_block_mapped_to_descending_addresses_passes(reverse):
     assert bundle is not None
 
 
-def test_the_export_refuses_a_scattered_shift_even_under_allow():
+def test_the_export_refuses_a_scattered_shift_without_the_precheck():
     mappings = _MAPPED["scattered"]
     write = lambda: shift(_SCATTERED.select(1, 3)).clock(x[2]).reset(x[3])  # noqa: E731
     tag_map = TagMap(mappings, include_system=False)
     with pytest.raises(LadderExportError, match="CLK_COPY_RANGE_NOT_CONSECUTIVE"):
-        pyrung_to_ladder(_program(write), tag_map, allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",))
+        pyrung_to_ladder(_program(write), tag_map, validate=False)
 
 
 @pytest.mark.parametrize(
