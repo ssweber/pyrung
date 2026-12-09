@@ -1,4 +1,4 @@
-"""Click TagMap integration tests for @udt and @named_array."""
+"""Click TagMap integration tests for UDT and NamedArray structures."""
 
 from __future__ import annotations
 

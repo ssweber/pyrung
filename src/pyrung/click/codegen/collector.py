@@ -521,7 +521,7 @@ def _enrich_with_ownership(
         logical_block = entry.logical
         # A single-field, stride-1 named_array maps its field as one block entry
         # (see _NamedArrayRuntime.map_to). It is already declared via its
-        # @named_array/@udt class, so never re-emit it as a plain block — doing so
+        # NamedArray or UDT class, so never re-emit it as a plain block — doing so
         # would map the same hardware twice (duplicate-name conflict).
         if getattr(logical_block, "_pyrung_structure_kind", None) in ("named_array", "udt"):
             return None

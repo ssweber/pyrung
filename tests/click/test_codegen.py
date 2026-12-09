@@ -4730,7 +4730,7 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         assert "class StsType(UDT):" in code
-        assert "Sts = StsType()" in code
+        assert "Sts = StsType(count=10)" in code
         assert "TagBitsA: Bool = False" in code
         assert "Sts.TagBitsA.map_to(c.select(1031, 1040))" in code
         assert "reset(Sts.TagBitsA.select(1, 10))" in code
