@@ -1230,9 +1230,7 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
     _pyrung_stride: ClassVar[int]
 
     @classmethod
-    def _declare(
-        cls, *, base_type: object = UNSET, stride: int = 1
-    ) -> tuple[_Declaration, ...]:
+    def _declare(cls, *, base_type: object = UNSET, stride: int = 1) -> tuple[_Declaration, ...]:
         if base_type is UNSET:
             raise TypeError(
                 f"{cls.__name__} needs a base type. Write "
