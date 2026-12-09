@@ -1123,7 +1123,7 @@ class _StructClass(_StructRuntime):
             return
         for base in cls.__mro__[1:]:
             if base.__dict__.get("_pyrung_declared") is not None:
-                root = next(b for b in base.__mro__ if b.__dict__.get("_pyrung_declared") is None)
+                root = NamedArray if issubclass(base, NamedArray) else UDT
                 raise TypeError(
                     f"You cannot subclass {base.__name__}. It already declares its fields. "
                     f"Subclass {root.__name__} and declare every field in one class."

@@ -388,6 +388,11 @@ def test_a_structure_class_cannot_be_subclassed() -> None:
         class WideSlotType(SlotType):  # ty: ignore[missing-argument]
             Extra = 0
 
+    with pytest.raises(TypeError, match="You cannot subclass Timer. .* Subclass UDT"):
+
+        class SlowTimer(Timer):
+            Extra: Bool
+
 
 def test_named_array_needs_a_base_type() -> None:
     with pytest.raises(TypeError, match="needs a base type"):
