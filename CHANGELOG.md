@@ -15,20 +15,20 @@
 
 ### What's new
 
-- A structure is now a class that you call. Write `class PumpType(UDT): ...` and then `Pump = PumpType(count=3)`, or `Fill = Timer()`. The call takes its name from the variable that you assign it to.
+- A structure is now a class that you call. Write `class PumpType(UDT): ...` and then `Pump = PumpType(count=3)`, or `Fill = Timer()`. The structure takes its name from the variable that you assign the call to.
 
 ### Behaviour changes
 
 - `@udt` and `@named_array` are gone.
-  Subclass `UDT` or `NamedArray`, add `Type` to the class name, and call the class: `class PumpType(UDT): ...` then `Pump = PumpType(count=3)`. A named array's type and stride go on the class line, as in `class SlotType(NamedArray, base_type=Int, stride=2)`.
+  Subclass `UDT` or `NamedArray` and call the subclass. The name comes from the variable you assign the call to, so `@udt class Pump` becomes `class PumpType(UDT)` and `Pump = PumpType()`. A named array's type and stride go on the class line, as in `class SlotType(NamedArray, base_type=Int, stride=2)`.
 - `Timer.clone()` and `Counter.clone()` are gone.
   Call the class with the same arguments: `Timer.clone("T", count=500)` becomes `Timer("T", count=500)`.
 - `Timer[1]` and `Counter[1]` now raise `TypeError` (0.23.0 returned the tags of one shared timer named `Timer`).
   Make the timer first with `T = Timer("T")`, then write `T[1]`.
 - `Program()` now raises when two different structures in it have the same name (0.23.0 built it, and both structures wrote the same tags).
   Give each structure its own name.
-- The `readonly`, `external`, `final` and `public` arguments of a call now reach each field that its `Field()` leaves unset. So `Counter("Batch", public=True)` now marks `Batch_Done` and `Batch_Acc` public, and the nickname CSV adds `[public]` to their rows (0.23.0's `clone()` marked neither). `Timer(readonly=True)` and `Counter(readonly=True)` now raise.
-  Remove each flag that you did not mean for every field.
+- A flag passed to the call (`readonly`, `external`, `final`, `public`) now reaches each field that its `Field()` leaves unset (0.23.0's `clone()` marked no field). `Counter("Batch", public=True)` marks every field of `Batch` public, and the nickname CSV adds `[public]` to their rows. `Timer(readonly=True)` and `Counter(readonly=True)` now raise.
+  If you passed a flag to mark only some fields, put it in those fields' `Field()` instead.
 - Code that `ladder_to_pyrung()` generates now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`, because each structure reads its name from its own line of source.
   Write the code to a `.py` file and run or import that file.
 

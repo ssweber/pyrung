@@ -276,7 +276,10 @@ class _SelectedTagRange(BlockRange):
 
 # The live structures under each name, and the names that two live structures have shared.
 # Program() rejects two structures with one name in a program. When no two live structures
-# share a name, no program can hold two, and that check returns without walking the program.
+# share a name, no program can hold two, and `check_structure_names` returns without walking
+# the program. A name is never removed from _SHARED_NAMES, so a thread that adds one while
+# another reads the set cannot lose it. A copied or unpickled structure skips __init__ and is
+# not counted, so copy a structure by calling its class again.
 _LIVE_BY_NAME: dict[str, weakref.WeakSet[_StructRuntime]] = {}
 _SHARED_NAMES: set[str] = set()
 
@@ -290,10 +293,8 @@ def _note_live_structure(runtime: _StructRuntime) -> None:
 
 def names_shared_by_live_structures() -> frozenset[str]:
     """Return each name that two or more live structures have."""
-    shared = frozenset(name for name in tuple(_SHARED_NAMES) if len(_LIVE_BY_NAME[name]) > 1)
-    # A name leaves the set once the garbage collector frees all but one of its structures.
-    _SHARED_NAMES.intersection_update(shared)
-    return shared
+    # A name stops counting once the garbage collector frees all but one of its structures.
+    return frozenset(name for name in tuple(_SHARED_NAMES) if len(_LIVE_BY_NAME[name]) > 1)
 
 
 class _StructRuntime:
