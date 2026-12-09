@@ -707,7 +707,7 @@ def named_array(
     return _decorator
 
 
-# One field as its class declares it, as its name, its type and its raw class attribute.
+# Each declared field is a (name, type, raw class attribute) tuple.
 # The raw class attribute is a value, a Field(), auto() or UNSET. The flags of the call
 # fill in what a Field() leaves unset.
 _Declaration = tuple[str, TagType, object]
@@ -1132,7 +1132,7 @@ class _StructClass(_StructRuntime):
         if kwargs and not issubclass(cls, NamedArray):
             keywords = ", ".join(f"{key}=" for key in kwargs)
             raise TypeError(
-                f"Only NamedArray takes {keywords}. Remove it from class {cls.__name__}, "
+                f"Only NamedArray takes {keywords}. Remove them from class {cls.__name__}, "
                 "or subclass NamedArray."
             )
         declared = cls._declare(**kwargs)
