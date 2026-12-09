@@ -49,7 +49,7 @@ Timers accumulate time across scans. With a fixed `dt`, the math is exact:
 from pyrung import Bool, Timer, PLC, Program, rung, on_delay
 
 Enable   = Bool()
-MyTimer  = Timer.clone("MyTimer")
+MyTimer  = Timer("MyTimer")
 
 with Program() as logic:
     with rung(Enable):

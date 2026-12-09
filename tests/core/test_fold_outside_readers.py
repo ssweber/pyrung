@@ -52,7 +52,7 @@ A, F, G, Hit, Lamp, R, Y = (
     Bool("Y"),
 )
 Cmd, N, Q, Secs = Int("Cmd"), Int("N"), Int("Q"), Int("Secs")
-T, T2 = Timer.clone("T"), Timer.clone("T2")
+T, T2 = Timer("T"), Timer("T2")
 Bits = Block("Bits", TagType.BOOL, 1, 8)
 
 Body = Callable[[], None]

@@ -287,8 +287,8 @@ def test_forloop_rung_false_holds_body_timer_and_counter(runner_factory):
     # counter there keeps its Acc with its reset input on, because the body is not scanned.
     enable = Bool("Enable")
     rst = Bool("Rst")
-    timer = Timer.clone("T")
-    counter = Counter.clone("C")
+    timer = Timer("T")
+    counter = Counter("C")
 
     with Program() as logic:
         with rung(enable):

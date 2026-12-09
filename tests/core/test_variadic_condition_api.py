@@ -18,8 +18,11 @@ from pyrung.core import (
     time_drum,
 )
 
-Counter2 = Counter.clone("Counter2")
-Counter3 = Counter.clone("Counter3")
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
+Counter2 = Counter("Counter2")
+Counter3 = Counter("Counter3")
 
 
 def test_count_up_down_and_reset_accept_variadic_grouped_conditions(runner_factory) -> None:
@@ -31,7 +34,7 @@ def test_count_up_down_and_reset_accept_variadic_grouped_conditions(runner_facto
 
     with Program() as logic:
         with rung(enable):
-            count_up(Counter[1], preset=10).down(down_a, down_b).reset(reset_a, reset_b)
+            count_up(Ctr, preset=10).down(down_a, down_b).reset(reset_a, reset_b)
 
     runner = runner_factory(logic)
     runner.patch(
@@ -117,7 +120,7 @@ def test_on_delay_reset_accepts_variadic_conditions(runner_factory) -> None:
 
     with Program() as logic:
         with rung(enable):
-            on_delay(Timer[1], preset=100).reset(reset_a, reset_b)
+            on_delay(Tmr, preset=100).reset(reset_a, reset_b)
 
     runner = runner_factory(logic, dt=0.1)
     runner.patch({"Enable": True, "ResetA": False, "ResetB": False})

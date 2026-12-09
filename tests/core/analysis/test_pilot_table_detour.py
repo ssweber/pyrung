@@ -118,8 +118,8 @@ def _packml_table_detour_program() -> tuple[Program, dict[str, object]]:
     JumpIdx = Int("PackTbl_JumpIdx")
     JumpTarget = Int("PackTbl_JumpTarget")
 
-    HoldTmr = Timer.clone("PackTbl_HoldTmr")
-    CompleteTmr = Timer.clone("PackTbl_CompleteTmr")
+    HoldTmr = Timer("PackTbl_HoldTmr")
+    CompleteTmr = Timer("PackTbl_CompleteTmr")
 
     # Constant table region MT[200..340]:
     #   cfg disabled-state masks   MT[201..203] (all 0 here → nothing disabled)

@@ -139,8 +139,8 @@ def _auto_complete_command_program() -> tuple[Program, dict[str, object]]:
     CmdHoldRef = Int("AutoCmd_CmdHoldRef", readonly=True, default=HOLD_CMD)
     CmdUnholdRef = Int("AutoCmd_CmdUnholdRef", readonly=True, default=UNHOLD_CMD)
     CmdCompleteRef = Int("AutoCmd_CmdCompleteRef", readonly=True, default=COMPLETE_CMD)
-    HoldTmr = Timer.clone("AutoCmd_HoldTmr")
-    CompleteTmr = Timer.clone("AutoCmd_CompleteTmr")
+    HoldTmr = Timer("AutoCmd_HoldTmr")
+    CompleteTmr = Timer("AutoCmd_CompleteTmr")
 
     with Program() as logic:
         with rung(C_Start):
@@ -1127,7 +1127,7 @@ def test_subroutine_call():
 
 def test_timer_wait():
     x_Start = Bool("x_Start", external=True)
-    tmr = Timer.clone("T1")
+    tmr = Timer("T1")
     y_Complete = Bool("y_Complete")
 
     with Program() as logic:
@@ -1383,7 +1383,7 @@ def _deep_call_program():
     CurStep = Int("CurStep", default=1)
     Trans = Int("Trans")
     ValIsOdd = Int("ValIsOdd")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
 
     Output = Bool("Output")
 

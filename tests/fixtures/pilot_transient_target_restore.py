@@ -25,8 +25,8 @@ State = Int("TransientRestoreState", default=SOURCE)
 Advance = Bool("TransientRestoreAdvance", external=True)
 EarlyPresetMs = Int("TransientRestoreEarlyPresetMs")
 LaterPresetMs = Int("TransientRestoreLaterPresetMs")
-EarlyWatchdog = Timer.clone("TransientRestoreEarlyWatchdog")
-LaterWatchdog = Timer.clone("TransientRestoreLaterWatchdog")
+EarlyWatchdog = Timer("TransientRestoreEarlyWatchdog")
+LaterWatchdog = Timer("TransientRestoreLaterWatchdog")
 
 
 with Program() as logic:

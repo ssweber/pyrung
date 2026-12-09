@@ -11,8 +11,8 @@ class Bin:
     Full: Bool
 
 
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset = Bool()
 
 # --- Read-only structures ---

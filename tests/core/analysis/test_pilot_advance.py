@@ -34,6 +34,8 @@ from pyrung.core.analysis.pilot.incidents import DeviationIncident
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.runner import PLC
 
+Ctr = Counter("Counter")
+
 
 def _make_ctx(prog: Program, plc: PLC, **overrides: Any) -> SimpleNamespace:
     pdg = build_program_graph(prog)
@@ -53,7 +55,7 @@ def _make_ctx(prog: Program, plc: PLC, **overrides: Any) -> SimpleNamespace:
 
 def _plain_timer_program() -> Program:
     run = Bool("run", external=True)
-    T = Timer.clone("T")
+    T = Timer("T")
     Out = Bool("Out")
     with Program() as prog:
         with rung(run):
@@ -84,7 +86,7 @@ class TestAdvanceIndex:
     def test_conflicting_owners_are_rejected_loudly(self):
         run_a = Bool("run_a", external=True)
         run_b = Bool("run_b", external=True)
-        timer = Timer.clone("Shared")
+        timer = Timer("Shared")
         with Program(strict=False) as prog:
             with rung(run_a):
                 on_delay(timer, 10, "ms")
@@ -280,8 +282,8 @@ class TestDoneBoundaryHypotheses:
         Out = Bool("Out")
         with Program() as prog:
             with rung(pulse):
-                count_up(Counter[1], preset=3).reset(rst)
-            with rung(Counter[1].Done):
+                count_up(Ctr, preset=3).reset(rst)
+            with rung(Ctr.Done):
                 out(Out)
 
         plc = PLC(prog, dt=0.010)

@@ -23,8 +23,8 @@ StartCommand = Bool("AutonomousHazardStartCommand", external=True)
 EntryReady = Bool("AutonomousHazardEntryReady", default=True)
 FirstPresetMs = Int("AutonomousHazardFirstPresetMs")
 SecondPresetMs = Int("AutonomousHazardSecondPresetMs")
-FirstWatchdog = Timer.clone("AutonomousHazardFirstWatchdog")
-SecondWatchdog = Timer.clone("AutonomousHazardSecondWatchdog")
+FirstWatchdog = Timer("AutonomousHazardFirstWatchdog")
+SecondWatchdog = Timer("AutonomousHazardSecondWatchdog")
 
 
 with Program() as logic:

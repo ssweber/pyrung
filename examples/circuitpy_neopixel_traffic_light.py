@@ -5,9 +5,9 @@ from pyrung.circuitpy import P1AM, board, generate_circuitpy
 
 State = Char(default="r")  # r=red, g=green, y=yellow
 
-RedTimer = Timer.clone("RedTimer")
-GreenTimer = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
+RedTimer = Timer("RedTimer")
+GreenTimer = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
 
 
 with Program() as logic:

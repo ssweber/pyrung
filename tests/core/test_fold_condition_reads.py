@@ -144,7 +144,7 @@ class TestExtractConditionReads:
 def _bool_flip_program(preset_ms: int = 200) -> tuple[Program, Bool]:
     """An ordinary written Bool that flips true when a timer completes."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
     with Program() as prog:
         with rung(Enable):
@@ -161,7 +161,7 @@ def _clock_counter_program(preset: int = 100) -> tuple[Program, Counter]:
     advances it: one count per 100 ms.
     """
     Enable = Bool("Enable", external=True)
-    Ctr = Counter.clone("Ctr")
+    Ctr = Counter("Ctr")
     Reset = Bool("Reset", external=True)
     with Program(strict=False) as prog:
         with rung(Enable, system.sys.clock_100ms):
@@ -215,7 +215,7 @@ def _churn_plus_timer_program(preset_ms: int = 100_000) -> Program:
     Unprotected, X moves by a constant the scan loop checks: one unconditional
     ``math(X + 1, X)`` into an INT."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     X = Int("X")
     with Program() as prog:
         with rung():
@@ -288,7 +288,7 @@ def _timer_no_clock_program(preset_ms: int = 5_000) -> Program:
     """A foldable timer.  No rung reads any system clock — the clock bound must
     come purely from the run_until condition."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program() as prog:
         with rung(Enable):
             on_delay(Tmr, preset_ms, "ms")
@@ -329,7 +329,7 @@ class TestScanDerivedInCondition:
 
 def _timed_timer_program(preset_ms: int = 100_000) -> tuple[Program, Timer]:
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program() as prog:
         with rung(Enable):
             on_delay(Tmr, preset_ms, "ms")
@@ -359,7 +359,7 @@ class TestTimedAccumulatorEqualityHazard:
 # A coast trigger: its stop is where stepping would stop
 # ---------------------------------------------------------------------------
 
-_CoastT = Timer.clone("CoastT")
+_CoastT = Timer("CoastT")
 _Mirror = Int("CoastMirror")
 _Bank = Block("CoastBank", TagType.INT, 1, 4)
 _Idx = Int("CoastIdx", default=2)

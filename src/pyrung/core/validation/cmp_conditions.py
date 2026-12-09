@@ -8,7 +8,7 @@ expression-tree ``ExprCompare``:
   over complete declared or producer-derived domains. **warning** / **info**.
 
 * ``CMP_EQ_ON_MONOTONE`` — ``==`` / ``!=`` against a self-advancing register
-  (``Timer.Acc``, a counter accumulator).  The register steps by ``rate_per_scan``
+  (a timer's ``Acc``, a counter accumulator).  The register steps by ``rate_per_scan``
   each scan and can jump *over* the compared value between scans, so the equality
   may never latch.  **warning**.  The ``== 0`` / ``!= 0`` floor check is edge-safe and
   exempt.

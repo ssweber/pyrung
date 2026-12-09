@@ -34,7 +34,7 @@ Flip = Bool("Flip")
 Count = Int("Count")
 Noisy = Int("Noisy")
 Ramp = Real("Ramp")
-Delay = Timer.clone("Delay")
+Delay = Timer("Delay")
 TAGS = ("Go", "Flip", "Count", "Noisy", "Delay_Done", "Delay_Acc", "Ramp", "NeverWritten")
 
 

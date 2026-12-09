@@ -115,12 +115,12 @@ SortState = cast(Any, SortState)
 State = Int(choices=SortState, public=True)
 
 # Timers
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 # Counters
-BinACounter = Counter.clone("BinACounter", public=True)
-BinBCounter = Counter.clone("BinBCounter", public=True)
+BinACounter = Counter("BinACounter", public=True)
+BinBCounter = Counter("BinBCounter", public=True)
 
 # ---------------------------------------------------------------------------
 # Click hardware mapping

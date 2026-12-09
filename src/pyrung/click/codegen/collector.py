@@ -54,7 +54,7 @@ from pyrung.click.codegen.utils import (
     _with_hex_text_convert,
 )
 from pyrung.click.system_mappings import SYSTEM_OPERAND_PATHS
-from pyrung.core.structure import AutoDefault
+from pyrung.core.structure import AutoDefault, Counter, Timer
 
 if TYPE_CHECKING:
     from pyrung.click.tag_map import OwnerInfo, StructuredImport, TagMap
@@ -728,7 +728,7 @@ def _enrich_with_ownership(
         _hw_address_name(entry.hardware): entry.logical for entry in structured_map.tags()
     }
 
-    # Make each Timer/Counter clone follow the retentive policy and the comments that its
+    # Make each Timer and Counter follow the retentive policy and the comments that its
     # addresses carry.
     _conform_clone_to_addresses(collection, structured_map, tag_by_hardware)
     clone_operands = {
@@ -872,8 +872,14 @@ def _scan_token_for_operands(
 
 
 # Suffixes to strip from timer/counter nicknames so that
-# Timer.clone("OvenTimer") doesn't produce OvenTimer_Done_Done.
+# Timer("OvenTimer") doesn't produce OvenTimer_Done_Done.
 _TC_NICK_SUFFIXES = ("_Done", "_Acc")
+
+
+def _builtin_retentive(kind: str, field_name: str) -> bool:
+    """Return whether a ``Timer`` or ``Counter`` field keeps its value at STOP -> RUN by default."""
+    structure = Timer if kind == "Timer" else Counter
+    return next(spec.retentive for spec in structure._field_specs_for() if spec.name == field_name)
 
 
 def _retentive_override(operand: str, logical_tag: Any) -> bool | None:
@@ -898,10 +904,7 @@ def _conform_clone_to_addresses(
     from pyclickplc.addresses import parse_address
     from pyclickplc.banks import DEFAULT_RETENTIVE
 
-    from pyrung.core.structure import Counter, Timer
-
     for decl in collection.timer_counter_clones:
-        builtin = Timer if decl.kind == "Timer" else Counter
         for field_name, operand in (("Done", decl.done_operand), ("Acc", decl.acc_operand)):
             memory_type, index = parse_address(operand)
             logical = tag_by_hardware.get(operand)
@@ -915,11 +918,11 @@ def _conform_clone_to_addresses(
                 )
                 comment = structured_map._source_unmapped_comments.get((memory_type, index), "")
                 default = structured_map._source_unmapped_defaults.get((memory_type, index))
-            # clone() has no parameter for a default.
+            # the Timer or Counter call has no parameter for a default.
             if default and not retentive:
                 key = (memory_type.lower(), index)
                 collection.mapped_slot_settings.setdefault(key, {})["default"] = default
-            if retentive != builtin._blocks[field_name]._tag_at(1).retentive:
+            if retentive != _builtin_retentive(decl.kind, field_name):
                 decl.retentive[field_name] = retentive
             if comment:
                 decl.comments[field_name] = comment
@@ -933,7 +936,7 @@ def _register_timer_counter_clone(
     func_name: str,
     collection: _OperandCollection,
 ) -> None:
-    """Register a Timer.clone() / Counter.clone() declaration."""
+    """Register a Timer() / Counter() declaration."""
     parsed = _parse_operand_prefix(done_operand)
     if parsed is None:
         return
@@ -1345,7 +1348,7 @@ def _ref_af_token(
         refs.used_expr_funcs.add("LiteralExpr")
 
     # For timer/counter instructions, strip the done_bit + accumulator args
-    # from the text before scanning refs — they're rendered as Timer[n]/Counter[n]
+    # from the text before scanning refs — they're rendered as a timer or counter name
     # and don't need tag-level imports.
     if func_name in {"on_delay", "off_delay", "count_up", "count_down"}:
         from pyrung.click.codegen.utils import _parse_af_args
@@ -1361,7 +1364,7 @@ def _ref_af_token(
             remaining = [f"{k}={v}" for k, v in tc_kwargs]
             args_str = ",".join(remaining)
 
-    # Out coil variants: each phase's Done and Acc render as its Timer clone.
+    # Out coil variants: each phase's Done and Acc render as its Timer.
     if func_name in _OUT_VARIANT_TIMER_INSTRUCTIONS:
         from pyrung.click.codegen.utils import _out_variant_timer_pairs, _parse_af_args
 

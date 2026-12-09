@@ -76,14 +76,14 @@ MovingPositive = Bool("RouteMovingPositive")
 MovingNegative = Bool("RouteMovingNegative")
 PositionSeen = Bool("RoutePositionSeen")
 
-FirstWatchdog = Timer.clone("RouteFirstWatchdog")
-FirstTransitionDelay = Timer.clone("RouteFirstTransitionDelay")
-FirstDwell = Timer.clone("RouteFirstDwell")
-SecondWatchdog = Timer.clone("RouteSecondWatchdog")
-SecondTransitionDelay = Timer.clone("RouteSecondTransitionDelay")
-SecondDwell = Timer.clone("RouteSecondDwell")
-SettleDelay = Timer.clone("RouteSettleDelay")
-RecoveryCounter = Counter.clone("RouteRecoveryCounter")
+FirstWatchdog = Timer("RouteFirstWatchdog")
+FirstTransitionDelay = Timer("RouteFirstTransitionDelay")
+FirstDwell = Timer("RouteFirstDwell")
+SecondWatchdog = Timer("RouteSecondWatchdog")
+SecondTransitionDelay = Timer("RouteSecondTransitionDelay")
+SecondDwell = Timer("RouteSecondDwell")
+SettleDelay = Timer("RouteSettleDelay")
+RecoveryCounter = Counter("RouteRecoveryCounter")
 
 
 def _build(*, field_order: bool) -> Program:

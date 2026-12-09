@@ -22,7 +22,7 @@ def test_bootstrap_retries_an_intermediate_designation_before_reaching_target() 
     poised = Int("BootstrapIntermediatePoised", default=idle)
     state = Int("BootstrapIntermediateState", default=idle)
     preset = Int("BootstrapIntermediatePresetMs")
-    watchdog = Timer.clone("BootstrapIntermediateWatchdog")
+    watchdog = Timer("BootstrapIntermediateWatchdog")
 
     with Program() as logic:
         # Deliberately precedes the scan-0 producer/consumer chain: preserving

@@ -56,6 +56,8 @@ from pyrung.core.harness import Harness
 from pyrung.core.physical import Physical
 from pyrung.core.runner import PLC
 
+BareCtr = Counter("Counter")
+
 # ---------------------------------------------------------------------------
 # Program fixtures
 # ---------------------------------------------------------------------------
@@ -63,7 +65,7 @@ from pyrung.core.runner import PLC
 
 def _timer_program():
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
     with Program() as prog:
         with rung(Enable):
@@ -76,7 +78,7 @@ def _timer_program():
 def _role_program():
     """State starts at 1; a timer trips it 1 -> 2 on its own."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     State = Int("State", default=1)
     with Program() as prog:
         with rung(Enable):
@@ -89,7 +91,7 @@ def _role_program():
 def _dual_output_program():
     """A timer whose Done drives two coils on the SAME scan."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     A = Bool("A")
     B = Bool("B")
     with Program() as prog:
@@ -135,8 +137,8 @@ def _blink_program():
     """A self-resetting timer whose Done pulses periodically, plus a longer
     timer that reaches ``Target`` well after several blink pulses."""
     Enable = Bool("Enable", external=True)
-    Blink = Timer.clone("Blink")
-    Long = Timer.clone("Long")
+    Blink = Timer("Blink")
+    Long = Timer("Long")
     Target = Bool("Target")
     with Program() as prog:
         # ~Blink.Done re-enables the timer the scan after it completes, so
@@ -153,7 +155,7 @@ def _blink_program():
 def _free_timer_program():
     """A free-running timer reaches Target on its own; Input only mirrors."""
     Input = Bool("Input", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Mirror = Bool("Mirror")
     Target = Bool("Target")
     with Program() as prog:
@@ -170,7 +172,7 @@ def _gated_counter_program():
     """A counter whose gate is its own ``~Done``: Acc climbs to preset, then
     the Done bit drops the gate and Acc plateaus — a settling watched set."""
     Reset = Bool("Reset", external=True)
-    Ctr = Counter[1]
+    Ctr = BareCtr
     with Program() as prog:
         with rung(~Ctr.Done):
             count_up(Ctr, preset=3).reset(Reset)
@@ -214,8 +216,8 @@ def _two_stage_program():
     A two-hop transition chain: each stage is gated so the earlier copy cannot
     re-fire once its stage completes, and State settles at 3."""
     Enable = Bool("Enable", external=True)
-    TmrA = Timer.clone("TmrA")
-    TmrB = Timer.clone("TmrB")
+    TmrA = Timer("TmrA")
+    TmrB = Timer("TmrB")
     State = Int("State", default=1)
     with Program() as prog:
         with rung(Enable):
@@ -242,7 +244,7 @@ def _runaway_channel_program():
 def _static_channel_long_timer_program():
     """A channel that never moves while a long (foldable) timer runs."""
     Enable = Bool("Enable", external=True)
-    Long = Timer.clone("Long")
+    Long = Timer("Long")
     Chan = Int("Chan", default=5)
     with Program() as prog:
         # Written to a constant every scan so the tag materializes but never
@@ -526,7 +528,7 @@ class TestCrossingExactness:
         The coast must not treat ``X`` as frozen and skip its sequence.
         """
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         X = Int("X", default=1)
         Hit = Bool("Hit")
         with Program() as prog:
@@ -591,7 +593,7 @@ class TestPredicateBump:
         Enable = Bool("Enable", external=True)
         with Program() as prog:
             with rung(Enable):
-                on_delay(Timer.clone("Ramp"), 100_000)
+                on_delay(Timer("Ramp"), 100_000)
         plc = PLC(prog, dt=0.010)
         plc.patch({"Enable": True})
         plc.step()
@@ -874,7 +876,7 @@ class TestPenCondition:
 class TestCoastUnderPilotRungs:
     def test_a_stretch_stops_at_a_pilot_rungs_crossing(self):
         Input = Bool("HoldAwareInput", external=True)
-        Tmr = Timer.clone("HoldAwareTmr")
+        Tmr = Timer("HoldAwareTmr")
         Output = Bool("HoldAwareOutput")
         with Program() as program:
             with rung():

@@ -29,6 +29,9 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import round_trip_logic
 
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 _WIDTH = 33  # marker + 31 condition columns + AF
@@ -37,10 +40,10 @@ _WIDTH = 33  # marker + 31 condition columns + AF
 def _tag_map() -> TagMap:
     return TagMap(
         {
-            Timer[1].Done: t[1],
-            Timer[1].Acc: td[1],
-            Counter[1].Done: ct[1],
-            Counter[1].Acc: ctd[1],
+            Tmr.Done: t[1],
+            Tmr.Acc: td[1],
+            Ctr.Done: ct[1],
+            Ctr.Acc: ctd[1],
         },
         include_system=False,
     )
@@ -81,22 +84,22 @@ def _time_event_drum():
 
 def _on_delay_reset_or() -> None:
     with rung(c[1]):
-        on_delay(Timer[1], preset=100).reset(Or(c[6], c[7]))
+        on_delay(Tmr, preset=100).reset(Or(c[6], c[7]))
 
 
 def _count_up_down_or_then_reset() -> None:
     with rung(c[1]):
-        count_up(Counter[1], 5).down(Or(c[4], c[5])).reset(c[6])
+        count_up(Ctr, 5).down(Or(c[4], c[5])).reset(c[6])
 
 
 def _count_up_both_or() -> None:
     with rung(c[1]):
-        count_up(Counter[1], 5).down(Or(c[4], c[5])).reset(Or(c[6], c[7]))
+        count_up(Ctr, 5).down(Or(c[4], c[5])).reset(Or(c[6], c[7]))
 
 
 def _count_down_reset_or() -> None:
     with rung(c[1]):
-        count_down(Counter[1], 5).reset(Or(c[6], c[7]))
+        count_down(Ctr, 5).reset(Or(c[6], c[7]))
 
 
 def _shift_clock_or() -> None:

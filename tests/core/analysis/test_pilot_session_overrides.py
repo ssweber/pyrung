@@ -140,7 +140,7 @@ def test_a_force_that_helps_is_used() -> None:
 
 def test_a_pending_patch_counts_toward_the_plan_and_is_not_its_step() -> None:
     enable, hit = Bool("En"), Bool("Hit")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(enable):
             on_delay(wait, 3000)
@@ -239,7 +239,7 @@ def test_a_raise_on_a_scan_of_the_release_try_loses_that_try_not_the_answer() ->
 def test_a_force_that_only_ran_the_budget_out_still_gets_the_try_without_it() -> None:
     """The guarded loop declines a forced session, so the wait costs what the budget has."""
     enable, hit = Bool("En", external=True), Bool("Hit")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(enable):
             on_delay(wait, 3000)

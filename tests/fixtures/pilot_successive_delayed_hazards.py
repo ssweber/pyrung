@@ -11,8 +11,8 @@ SequenceState = Int("SuccessiveHazardSequenceState", default=IDLE)
 CompleteCommand = Bool("SuccessiveHazardCompleteCommand", external=True)
 FirstPresetMs = Int("SuccessiveHazardFirstPresetMs")
 SecondPresetMs = Int("SuccessiveHazardSecondPresetMs")
-FirstWatchdog = Timer.clone("SuccessiveHazardFirstWatchdog")
-SecondWatchdog = Timer.clone("SuccessiveHazardSecondWatchdog")
+FirstWatchdog = Timer("SuccessiveHazardFirstWatchdog")
+SecondWatchdog = Timer("SuccessiveHazardSecondWatchdog")
 
 
 with Program() as logic:

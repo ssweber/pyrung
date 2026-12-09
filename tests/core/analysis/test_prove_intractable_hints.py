@@ -130,8 +130,8 @@ class TestThresholdBlockerHints:
         enable_a = Bool("EnableA", external=True)
         enable_b = Bool("EnableB", external=True)
         shared_ts = Int("SharedWatchdogTs")
-        t_a = Timer.clone("SharedA")
-        t_b = Timer.clone("SharedB")
+        t_a = Timer("SharedA")
+        t_b = Timer("SharedB")
         alarm_a = Bool("SharedAlarmA")
         alarm_b = Bool("SharedAlarmB")
 
@@ -159,7 +159,7 @@ class TestThresholdBlockerHints:
         """Threshold tags used in other comparisons stay explicit."""
         enable = Bool("Enable", external=True)
         ts = Int("ComparedThreshold")
-        t = Timer.clone("ComparedTmr")
+        t = Timer("ComparedTmr")
         alarm = Bool("ComparedAlarm")
         mode = Bool("ThresholdMode")
 
@@ -184,7 +184,7 @@ class TestThresholdBlockerHints:
         """Data-flow reads can block absorption without forcing Intractable."""
         enable = Bool("Enable", external=True)
         threshold = Int("DataReadThreshold", final=True)
-        t = Timer.clone("DataReadTmr")
+        t = Timer("DataReadTmr")
         saved = Int("SavedValue")
         alarm = Bool("DataReadAlarm")
 

@@ -25,6 +25,8 @@ from pyrung.core import (
     udt,
 )
 
+Ctr = Counter("Counter")
+
 
 def _pulse(runner, name: str, times: int = 1) -> None:
     """Turn *name* on for one scan and off for one, *times* times."""
@@ -49,7 +51,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(PartSensor):
-                count_up(Counter[1], preset=5).reset(ResetBtn)
+                count_up(Ctr, preset=5).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"PartSensor": False, "ResetBtn": False})
@@ -80,7 +82,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=3).reset(ResetBtn)
+                count_up(Ctr, preset=3).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -105,7 +107,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=5).reset(ResetBtn)
+                count_up(Ctr, preset=5).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -130,7 +132,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=5).reset(ResetBtn)
+                count_up(Ctr, preset=5).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": True, "ResetBtn": False})
@@ -162,7 +164,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=1).reset(ResetBtn)
+                count_up(Ctr, preset=1).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": True, "ResetBtn": False})
@@ -178,7 +180,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=5).down(Down).reset(ResetBtn)
+                count_up(Ctr, preset=5).down(Down).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": True, "Down": False, "ResetBtn": False})
@@ -198,7 +200,7 @@ class TestCountUpInstruction:
 
         with Program() as logic:
             with rung(rise(Enter)):
-                count_up(Counter[1], preset=10).down(rise(Exit)).reset(ResetBtn)
+                count_up(Ctr, preset=10).down(rise(Exit)).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Enter": False, "Exit": False, "ResetBtn": False})
@@ -237,7 +239,7 @@ class TestCountUpInstruction:
             with rung(Enable):
                 latch(ResetBtn)
             with rung(Enable).continued():
-                count_up(Counter[1], preset=5).reset(ResetBtn)
+                count_up(Ctr, preset=5).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Enable": True, "ResetBtn": False})
@@ -257,7 +259,7 @@ class TestCountUpInstruction:
             with rung(Enable):
                 latch(Down)
             with rung(Enable).continued():
-                count_up(Counter[1], preset=5).down(Down).reset(ResetBtn)
+                count_up(Ctr, preset=5).down(Down).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Enable": True, "Down": False, "ResetBtn": False})
@@ -281,7 +283,7 @@ class TestCountDownInstruction:
 
         with Program() as logic:
             with rung(Dispense):
-                count_down(Counter[1], preset=5).reset(Reload)
+                count_down(Ctr, preset=5).reset(Reload)
 
         runner = runner_factory(logic)
         runner.patch({"Dispense": False, "Reload": False})
@@ -320,7 +322,7 @@ class TestCountDownInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_down(Counter[1], preset=3).reset(ResetBtn)
+                count_down(Ctr, preset=3).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -364,7 +366,7 @@ class TestCountDownInstruction:
 
         with Program() as logic:
             with rung(Trigger):
-                count_down(Counter[1], preset=10).reset(ResetBtn)
+                count_down(Ctr, preset=10).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -396,7 +398,7 @@ class TestCounterAccumulatorClamp:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=2147483647).reset(ResetBtn)
+                count_up(Ctr, preset=2147483647).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -422,7 +424,7 @@ class TestCounterAccumulatorClamp:
 
         with Program() as logic:
             with rung(Trigger):
-                count_down(Counter[1], preset=1).reset(ResetBtn)
+                count_down(Ctr, preset=1).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False})
@@ -449,7 +451,7 @@ class TestCounterAccumulatorClamp:
 
         with Program() as logic:
             with rung(Enable):
-                count_up(Counter[1], preset=2147483647).down(Down).reset(ResetBtn)
+                count_up(Ctr, preset=2147483647).down(Down).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Enable": False, "Down": False, "ResetBtn": False})
@@ -475,7 +477,7 @@ class TestCounterAccumulatorClamp:
 
         with Program() as logic:
             with rung(Up):
-                count_up(Counter[1], preset=2).down(Down).reset(ResetBtn)
+                count_up(Ctr, preset=2).down(Down).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Up": False, "Down": False, "ResetBtn": False})
@@ -519,12 +521,12 @@ class TestCounterIntegration:
         with Program() as logic:
             # Rung 1: Count up when DataTest == 1, reset when DataTest == 2
             with rung(DataTest == 1):
-                count_up(Counter[1], preset=10).reset(DataTest == 2)
+                count_up(Ctr, preset=10).reset(DataTest == 2)
 
             # Rung 2: When counter acc reaches 1, do operations (mid-scan!)
             # This rung should execute IN THE SAME SCAN as the counter increment
-            with rung(DataTest == 1, Counter[1].Acc == 1):
-                copy(Counter[1].Acc, CopiedCounterBeforeEnd)
+            with rung(DataTest == 1, Ctr.Acc == 1):
+                copy(Ctr.Acc, CopiedCounterBeforeEnd)
                 copy(10, Val2MultiplyInPlace)
                 # User note: In physical test, this was math operations (* 10 twice)
                 # We'll just copy values to verify execution
@@ -583,14 +585,14 @@ class TestCounterIntegration:
         with Program() as logic:
             # Rung 1: Count up on each rising edge of Trigger
             with rung(Trigger):
-                count_up(Counter[1], preset=5).reset(ResetBtn)
+                count_up(Ctr, preset=5).reset(ResetBtn)
 
             # Rung 2: Set flag if we see counter == 1
-            with rung(Counter[1].Acc == 1):
+            with rung(Ctr.Acc == 1):
                 latch(SawCounterAt1)
 
             # Rung 3: Set flag if we see counter == 2
-            with rung(Counter[1].Acc == 2):
+            with rung(Ctr.Acc == 2):
                 latch(SawCounterAt2)
 
         runner = runner_factory(logic)
@@ -633,14 +635,14 @@ class TestCounterIntegration:
         with Program() as logic:
             # Count parts
             with rung(rise(PartSensor)):
-                count_up(Counter[1], preset=100).reset(ResetButton)
+                count_up(Ctr, preset=100).reset(ResetButton)
 
             # Batch complete output
-            with rung(Counter[1].Done):
+            with rung(Ctr.Done):
                 out(BatchComplete)
 
             # Halfway indicator
-            with rung(Counter[1].Acc >= 50):
+            with rung(Ctr.Acc >= 50):
                 out(HalfwayLight)
 
         runner = runner_factory(logic)
@@ -687,7 +689,7 @@ class TestCounterIntegration:
         with Program() as logic:
             with rung(Step == 0):
                 with branch(AutoMode):
-                    count_up(Counter[1], preset=5).reset(ResetBtn)
+                    count_up(Ctr, preset=5).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Step": 0, "AutoMode": False, "ResetBtn": False})
@@ -723,7 +725,7 @@ class TestCounterIntegration:
         with Program() as logic:
             with rung(Enable):
                 with branch(Mode):
-                    count_down(Counter[1], preset=10).reset(ResetBtn)
+                    count_down(Ctr, preset=10).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Enable": False, "Mode": False, "ResetBtn": False})
@@ -764,7 +766,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=preset).reset(ResetBtn)
+                count_up(Ctr, preset=preset).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False, "preset": 5})
@@ -799,7 +801,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Trigger):
-                count_down(Counter[1], preset=preset).reset(ResetBtn)
+                count_down(Ctr, preset=preset).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False, "preset": -3})
@@ -840,7 +842,7 @@ class TestDynamicpresets:
 
         with Program() as logic:
             with rung(Trigger):
-                count_up(Counter[1], preset=preset).reset(ResetBtn)
+                count_up(Ctr, preset=preset).reset(ResetBtn)
 
         runner = runner_factory(logic)
         runner.patch({"Trigger": False, "ResetBtn": False, "preset": 100})
@@ -868,7 +870,7 @@ class TestCounterConditionTypeGuards:
         with Program():
             with rung(Enable):
                 with pytest.raises(TypeError, match="so it cannot be a condition by itself"):
-                    count_up(Counter[1], preset=5).reset(ResetValue)
+                    count_up(Ctr, preset=5).reset(ResetValue)
 
     def test_count_up_down_rejects_int_tag(self):
         Enable = Bool("Enable")
@@ -878,7 +880,7 @@ class TestCounterConditionTypeGuards:
         with Program():
             with rung(Enable):
                 with pytest.raises(TypeError, match="so it cannot be a condition by itself"):
-                    count_up(Counter[1], preset=5).down(DownValue).reset(Reset)
+                    count_up(Ctr, preset=5).down(DownValue).reset(Reset)
 
     def test_count_down_reset_rejects_int_tag(self):
         Enable = Bool("Enable")
@@ -887,7 +889,7 @@ class TestCounterConditionTypeGuards:
         with Program():
             with rung(Enable):
                 with pytest.raises(TypeError, match="so it cannot be a condition by itself"):
-                    count_down(Counter[1], preset=5).reset(ResetValue)
+                    count_down(Ctr, preset=5).reset(ResetValue)
 
 
 class TestCounterStructuralContract:
@@ -968,7 +970,7 @@ class TestCounterStatusBits:
 
         with Program() as logic:
             with rung(Sensor):
-                count_up(Counter[1], preset=3).reset(Reset)
+                count_up(Ctr, preset=3).reset(Reset)
 
         runner = runner_factory(logic)
 
@@ -999,7 +1001,7 @@ class TestCounterStatusBits:
 
         with Program() as logic:
             with rung(Sensor):
-                count_down(Counter[1], preset=3).reset(Reset)
+                count_down(Ctr, preset=3).reset(Reset)
 
         runner = runner_factory(logic)
 
@@ -1024,7 +1026,7 @@ class TestCounterStatusBits:
 
         with Program() as logic:
             with rung(Up):
-                count_up(Counter[1], preset=10).down(Down).reset(Reset)
+                count_up(Ctr, preset=10).down(Down).reset(Reset)
 
         runner = runner_factory(logic)
 

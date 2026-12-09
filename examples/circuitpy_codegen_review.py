@@ -70,10 +70,10 @@ StepDone = Bool()
 Found = Bool()
 
 # Timer/counter instances
-RTon = Timer.clone("RTon")
-Tof = Timer.clone("Tof")
-Ctu = Counter.clone("Ctu")
-Ctd = Counter.clone("Ctd")
+RTon = Timer("RTon")
+Tof = Timer("Tof")
+Ctu = Counter("Ctu")
+Ctd = Counter("Ctd")
 
 # Data tags
 Idx = Int(default=1)

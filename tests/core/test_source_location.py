@@ -34,11 +34,14 @@ from pyrung.core import (
 )
 from pyrung.core.instruction import ForLoopInstruction
 
-Counter2 = Counter.clone("Counter2")
-Counter3 = Counter.clone("Counter3")
-Counter4 = Counter.clone("Counter4")
-Counter5 = Counter.clone("Counter5")
-Timer2 = Timer.clone("Timer2")
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
+Counter2 = Counter("Counter2")
+Counter3 = Counter("Counter3")
+Counter4 = Counter("Counter4")
+Counter5 = Counter("Counter5")
+Timer2 = Timer("Timer2")
 
 
 def _line_no() -> int:
@@ -133,7 +136,7 @@ def test_builder_paths_capture_source_lines_for_branch_forloop_and_terminal_inst
 
         with rung(enable):
             count_up_line = _line_no() + 1
-            count_up(Counter[1], preset=5).reset(reset_cond)
+            count_up(Ctr, preset=5).reset(reset_cond)
 
         with rung(enable):
             count_down_line = _line_no() + 1
@@ -141,7 +144,7 @@ def test_builder_paths_capture_source_lines_for_branch_forloop_and_terminal_inst
 
         with rung(enable):
             on_delay_line = _line_no() + 1
-            on_delay(Timer[1], preset=50).reset(reset_cond)
+            on_delay(Tmr, preset=50).reset(reset_cond)
 
         with rung(enable):
             shift_line = _line_no() + 1

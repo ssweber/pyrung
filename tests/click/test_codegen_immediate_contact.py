@@ -146,7 +146,7 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
     assert ladder_to_pyrung_project(written, nickname_csv=nicknames) == expected
     main = expected["src/plc/main.py"]
     assert "~immediate(Guard)" in main
-    assert "Counter.clone" in expected["src/plc/tags.py"]
+    assert "= Counter(" in expected["src/plc/tags.py"]
     sub = next(text for path, text in expected.items() if path.endswith("_sub.py"))
     assert "immediate(Door" in sub
 
@@ -198,20 +198,20 @@ def test_text_and_comments_keep_the_suffix() -> None:
 
 _DRUM = "outputs=[C11,C12],pattern=[[1,0],[0,1]],current_step=DS1,completion_flag=C15"
 _BOXES: dict[str, str] = {
-    "on_delay": "on_delay(Timer[1], preset=100)",
-    "on_delay_reset": "on_delay(Timer[1], preset=100).reset(PIN)",
-    "off_delay": "off_delay(Timer[1], preset=100)",
-    "count_up": "count_up(Counter[1], preset=5).reset(PIN)",
-    "count_up_down": "count_up(Counter[1], preset=5).down(PIN).reset(PIN)",
-    "count_down": "count_down(Counter[1], preset=-5).reset(PIN)",
+    "on_delay": "on_delay(Tmr, preset=100)",
+    "on_delay_reset": "on_delay(Tmr, preset=100).reset(PIN)",
+    "off_delay": "off_delay(Tmr, preset=100)",
+    "count_up": "count_up(Ctr, preset=5).reset(PIN)",
+    "count_up_down": "count_up(Ctr, preset=5).down(PIN).reset(PIN)",
+    "count_down": "count_down(Ctr, preset=-5).reset(PIN)",
     "shift": "shift(C1..C4).clock(PIN).reset(PIN)",
     "event_drum": f"event_drum(events=[C13,C14],{_DRUM}).reset(PIN).jump(PIN, step=DS2).jog(PIN)",
     "time_drum": (
-        f"time_drum(presets=[100,200],accumulator=Timer[1].Acc,{_DRUM})"
+        f"time_drum(presets=[100,200],accumulator=Tmr.Acc,{_DRUM})"
         ".reset(PIN).jump(PIN, step=DS2).jog(PIN)"
     ),
     "time_event_drum": (
-        f"time_event_drum(presets=[100,200],events=[C13,C14],accumulator=Timer[1].Acc,{_DRUM})"
+        f"time_event_drum(presets=[100,200],events=[C13,C14],accumulator=Tmr.Acc,{_DRUM})"
         ".reset(PIN).jump(PIN, step=DS2).jog(PIN)"
     ),
     "toggle": "toggle(Y1)",

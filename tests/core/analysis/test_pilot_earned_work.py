@@ -118,7 +118,7 @@ def _step_chain_program():
     Trans = Bool("SC_Trans")
     Resetting = Bool("SC_Resetting")
     Done = Bool("SC_Done")
-    Dwell = Timer.clone("SC_Dwell")
+    Dwell = Timer("SC_Dwell")
 
     with Program() as logic:
         with rung(Mode == 15):

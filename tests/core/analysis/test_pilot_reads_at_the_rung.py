@@ -13,7 +13,7 @@ def _reset_at_the_top(*, go: bool) -> tuple[PLC, Any]:
     """Off when the timer's rung reads it, on when the plant does."""
     go_tag, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms", off_delay="100ms"), link="En")
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as prog:
         with rung():
             reset(enable)
@@ -68,7 +68,7 @@ def test_a_read_of_the_scans_entry_value_says_nothing_about_the_next_scan() -> N
         Bool("En"),
         Bool("Hit"),
     )
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as prog:
         with rung(clear):
             reset(enable)

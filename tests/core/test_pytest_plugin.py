@@ -85,7 +85,7 @@ class TestCoverageCollector:
     def test_collect_covers_a_long_compiled_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # A rung that fires only in the compiled middle of a run is not cold.
         def long_run(*, stepped: bool) -> PLC:
-            Slow = Timer.clone("Slow")
+            Slow = Timer("Slow")
             Once = Bool("Once")
             Never = Bool("Never")
             with Program() as logic:

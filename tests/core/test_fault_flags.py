@@ -159,8 +159,8 @@ _Found = Bool("Found")
 _Result = Int("SearchResult")
 _Neg = Real("Neg", default=-4.0)
 _RealSink = Real("RealSink")
-_Tmr = Timer.clone("FlagTmr")
-_Ctr = Counter.clone("FlagCtr")
+_Tmr = Timer("FlagTmr")
+_Ctr = Counter("FlagCtr")
 
 
 _FAULTS: dict[str, tuple[Any, Callable[[], object]]] = {

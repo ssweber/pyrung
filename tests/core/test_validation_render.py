@@ -15,7 +15,7 @@ def test_boolean_literal_comparisons_render_as_contacts() -> None:
 
 
 def test_structure_field_uses_its_source_access_path() -> None:
-    timer = Timer.clone("RenderTest_Timer")
+    timer = Timer("RenderTest_Timer")
     sensor = Bool("RenderTest_Sensor")
 
     assert timer.Done.name == "RenderTest_Timer_Done"
@@ -320,7 +320,7 @@ def _declared_timer(unit: str = "ms", reset=None):
             "_call_chained": (("reset", "reset_condition"),),
         },
     )
-    timer = Timer.clone("RenderTest_Delay")
+    timer = Timer("RenderTest_Delay")
     return (
         declared(timer.Done, timer.Acc, 100, None, reset, unit=unit),
         OnDelayInstruction(timer.Done, timer.Acc, 100, None, reset, unit=unit),
@@ -408,16 +408,16 @@ def test_a_debounce_flasher_or_timed_coil_shows_its_call() -> None:
         with rung():
             debounce(
                 Bool("RenderTest_A"),
-                on=(Timer.clone("RenderTest_On"), preset),
-                off=(Timer.clone("RenderTest_Off"), 200),
+                on=(Timer("RenderTest_On"), preset),
+                off=(Timer("RenderTest_Off"), 200),
             )
             flasher(
                 Bool("RenderTest_B"),
-                on=(Timer.clone("RenderTest_F1"), 5),
-                off=(Timer.clone("RenderTest_F2"), 6),
+                on=(Timer("RenderTest_F1"), 5),
+                off=(Timer("RenderTest_F2"), 6),
                 unit="sec",
             )
-            timed(Bool("RenderTest_C"), Timer.clone("RenderTest_P"), 3, maintained=True)
+            timed(Bool("RenderTest_C"), Timer("RenderTest_P"), 3, maintained=True)
     shown = [argument_span(instr, "on_preset") for instr in walk_instructions(program)]
     assert [text for text, _span in shown] == [
         "debounce(RenderTest_A, on=(RenderTest_On, RenderTest_Preset), off=(RenderTest_Off, 200))",

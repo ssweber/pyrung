@@ -118,8 +118,8 @@ def tag_pools(draw: st.DrawFn) -> TagPool:
     real_tags = [Real(f"R{i}") for i in range(n_real)]
     word_tags = [Word(f"W{i}") for i in range(n_word)]
     char_tags = [Char(f"Ch{i}") for i in range(n_char)]
-    timers = [Timer.clone(f"T{i}") for i in range(n_timer)]
-    counters = [Counter.clone(f"C{i}") for i in range(n_counter)]
+    timers = [Timer(f"T{i}") for i in range(n_timer)]
+    counters = [Counter(f"C{i}") for i in range(n_counter)]
 
     int_block = None
     if has_block:

@@ -57,6 +57,8 @@ from tests.click.helpers import (
     strip_pyrung_boilerplate,
 )
 
+Tmr = Timer("Timer")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -348,10 +350,10 @@ class TestTopologyAnalysis:
 
         with Program() as logic:
             with rung(Enable):
-                on_delay(Timer[1], preset=100, unit="Tms").reset(Reset)
+                on_delay(Tmr, preset=100, unit="Tms").reset(Reset)
 
         mapping = TagMap(
-            {Enable: x[1], Reset: x[2], Timer[1].Done: t[1], Timer[1].Acc: td[1]},
+            {Enable: x[1], Reset: x[2], Tmr.Done: t[1], Tmr.Acc: td[1]},
             include_system=False,
         )
         csv_path = _export_csv(logic, mapping, tmp_path)
@@ -1595,7 +1597,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    on_delay(Timer[1], preset=100, unit="Tms").reset(X2)
+                    on_delay(Tmr, preset=100, unit="Tms").reset(X2)
             """,
             """
             with rung(X001):
@@ -1609,7 +1611,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    on_delay(Timer[1], preset=5, unit="Ts")
+                    on_delay(Tmr, preset=5, unit="Ts")
             """,
             """
             with rung(X001):
@@ -1623,7 +1625,7 @@ class TestRoundTrip:
             """
             with Program() as p:
                 with rung(X1):
-                    count_up(Counter[1], preset=10).down(X2).reset(X3)
+                    count_up(Ctr, preset=10).down(X2).reset(X3)
             """,
             """
             with rung(X001):
@@ -3233,11 +3235,11 @@ class TestNicknameMerge:
             ladder_to_pyrung(csv_path, nickname_csv="foo.csv", nicknames={"X001": "a"})
 
     def test_named_timer(self):
-        """Timer with nickname emits Timer.clone() declaration."""
+        """Timer with nickname emits Timer() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3250,7 +3252,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3272,7 +3274,7 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3285,7 +3287,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3331,14 +3333,14 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         bundle = pyrung_to_ladder(logic, mapping)
         code = ladder_to_pyrung(bundle, nicknames=source_nicknames)
 
         expected_arg = repr(expected_nicknames)
-        assert f'{clone_name} = Timer.clone("{clone_name}", nicknames={expected_arg})' in code
+        assert f"{clone_name} = Timer(nicknames={expected_arg})" in code
 
         namespace = exec_with_source(code)
         nickname_path = tmp_path / "nicknames.csv"
@@ -3371,7 +3373,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         csv_dir = tmp_path / "csv"
@@ -3392,7 +3394,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(f"{expected_retentive})")
 
         namespace = exec_with_source(code)
@@ -3428,7 +3430,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         csv_dir = tmp_path / "csv"
@@ -3449,7 +3451,7 @@ class TestNicknameMerge:
         pyclickplc.write_csv(nick_path, source)
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
-        clone_line = next(line for line in code.splitlines() if "Timer.clone(" in line)
+        clone_line = next(line for line in code.splitlines() if "Timer(" in line)
         assert clone_line.endswith(expected_comments)
         assert "td.slot(" not in code and "t.slot(" not in code
 
@@ -3459,11 +3461,11 @@ class TestNicknameMerge:
         assert pyclickplc.read_csv(out_path) == pyclickplc.read_csv(nick_path)
 
     def test_named_counter(self):
-        """Counter with nickname emits Counter.clone() declaration."""
+        """Counter with nickname emits Counter() declaration."""
         _assert_codegen_full(
             """
             with rung(X1):
-                count_up(Counter[1], preset=10).reset(X2)
+                count_up(Ctr, preset=10).reset(X2)
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3477,7 +3479,7 @@ class TestNicknameMerge:
             X002 = x[2]
 
             # --- Clones ---
-            PartCounter = Counter.clone("PartCounter", nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
+            PartCounter = Counter(nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3501,7 +3503,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                count_up(Counter[1], preset=10).reset(X2)
+                count_up(Ctr, preset=10).reset(X2)
             """
         )
         bundle = pyrung_to_ladder(logic, mapping)
@@ -3511,8 +3513,7 @@ class TestNicknameMerge:
         )
 
         assert (
-            'PartsComplete = Counter.clone("PartsComplete", '
-            "nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
+            "PartsComplete = Counter(nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
         ) in code
 
         namespace = exec_with_source(code)
@@ -3529,7 +3530,7 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """,
             """
             \"\"\"Auto-generated pyrung program from laddercodec CSV.\"\"\"
@@ -3542,7 +3543,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            T1 = Timer.clone("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
+            T1 = Timer(nicknames={'Done': 'T1', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3564,7 +3565,7 @@ class TestNicknameMerge:
         logic, mapping = build_program(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
+                on_delay(Tmr, preset=100, unit="Tms")
             """
         )
         generated = ladder_to_pyrung(pyrung_to_ladder(logic, mapping))
@@ -3581,8 +3582,8 @@ class TestNicknameMerge:
         _assert_codegen_full(
             """
             with rung(X1):
-                on_delay(Timer[1], preset=100, unit="Tms")
-            with rung(Timer[1].Done):
+                on_delay(Tmr, preset=100, unit="Tms")
+            with rung(Tmr.Done):
                 out(Y1)
             """,
             """
@@ -3597,7 +3598,7 @@ class TestNicknameMerge:
             Y001 = y[1]
 
             # --- Clones ---
-            OvenTimer = Timer.clone("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([

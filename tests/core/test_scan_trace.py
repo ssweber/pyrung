@@ -83,7 +83,7 @@ from tests import fold_check
 RTC_START = datetime(2026, 3, 14, 15, 9, 26, 500000)
 BURSTS = (1, 1, 2, 1, 3, 7, 1, 1, 97, 1, 2, 1, 317, 1, 1, 5, 1)
 
-T, T1, T2, T3 = (Timer.clone(name) for name in ("TrT", "TrT1", "TrT2", "TrT3"))
+T, T1, T2, T3 = (Timer(name) for name in ("TrT", "TrT1", "TrT2", "TrT3"))
 Cnt = CounterBlock.clone("TrC")
 Hit, Run, Rst, Lamp, Lamp2, DrumDone = (
     Bool(name) for name in ("TrHit", "TrRun", "TrRst", "TrLamp", "TrLamp2", "TrDrumDone")

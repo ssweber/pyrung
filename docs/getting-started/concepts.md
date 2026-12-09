@@ -106,12 +106,12 @@ The full instruction set (branching, subroutines, shift registers, edge detectio
 
 ## Timers and counters
 
-`Timer` and `Counter` are built-in structured types. Each has a `.Done` bit and an `.Acc` accumulator. Use `Timer.clone("Name")` for named instances:
+`Timer` and `Counter` are built-in structured types. Each has a `.Done` bit and an `.Acc` accumulator. Use `Timer("Name")` for named instances:
 
 ```python
 from pyrung import Timer, Counter
 
-GreenTimer = Timer.clone("GreenTimer")
+GreenTimer = Timer("GreenTimer")
 
 with rung(State == "g"):
     on_delay(GreenTimer, preset=3000)  # 3000 ms (default unit)
@@ -122,7 +122,7 @@ The accumulator tracks progress in the unit you specify (milliseconds by default
 Counters count rising edges. Each time the rung goes True, the count goes up by one, however long the rung stays True:
 
 ```python
-PartCounter = Counter.clone("PartCounter")
+PartCounter = Counter("PartCounter")
 
 with rung(Sensor):
     count_up(PartCounter, preset=9999).reset(CountReset)

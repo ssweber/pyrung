@@ -474,7 +474,7 @@ def test_a_real_that_overflows_in_the_loop_matches_stepping(start):
 
     def build():
         r = Real("R", default=1.0)
-        tmr = Timer.clone("Tmr")
+        tmr = Timer("Tmr")
         with Program() as program:
             with rung():
                 on_delay(tmr, 100_000, "ms")

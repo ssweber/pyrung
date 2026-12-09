@@ -652,7 +652,7 @@ class TestPLCHow:
 
 def _timer_program() -> tuple[Program, Bool, Timer, Bool]:
     Enable = Bool("Enable", external=True)
-    T1 = Timer.clone("T1")
+    T1 = Timer("T1")
     Output = Bool("Output")
     with Program() as prog:
         with rung(Enable):
@@ -665,7 +665,7 @@ def _timer_program() -> tuple[Program, Bool, Timer, Bool]:
 def _counter_program() -> tuple[Program, Bool, Counter, Bool]:
     Trigger = Bool("Trigger", external=True)
     Reset = Bool("Reset", external=True)
-    C1 = Counter.clone("C1")
+    C1 = Counter("C1")
     Output = Bool("Output")
     with Program() as prog:
         with rung(rise(Trigger)):

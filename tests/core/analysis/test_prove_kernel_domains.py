@@ -32,8 +32,8 @@ class TestKernelDomainDiscovery:
         enable = Bool("Enable", external=True)
         h1 = Int("H1", min=0, max=100)
         h2 = Int("H2", min=0, max=100)
-        t1 = Timer.clone("T1")
-        t2 = Timer.clone("T2")
+        t1 = Timer("T1")
+        t2 = Timer("T2")
         flag = Bool("Flag")
 
         with Program(strict=False) as logic:

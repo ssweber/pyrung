@@ -30,8 +30,8 @@ EntryReady = Bool("ProgressHazardEntryReady", default=True)
 ConfirmCommand = Bool("ProgressHazardConfirmCommand", external=True)
 FirstPresetMs = Int("ProgressHazardFirstPresetMs")
 SecondPresetMs = Int("ProgressHazardSecondPresetMs")
-FirstWatchdog = Timer.clone("ProgressHazardFirstWatchdog")
-SecondWatchdog = Timer.clone("ProgressHazardSecondWatchdog")
+FirstWatchdog = Timer("ProgressHazardFirstWatchdog")
+SecondWatchdog = Timer("ProgressHazardSecondWatchdog")
 
 
 with Program() as logic:

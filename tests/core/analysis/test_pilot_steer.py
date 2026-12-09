@@ -53,7 +53,7 @@ def _follow_program() -> Program:
 def _stage_program(target_val: int) -> Program:
     """A channel register Stage jumps to *target_val* when a timer fires."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Stage = Int("Stage", default=0)
     with Program() as prog:
         with rung(Enable):
@@ -65,7 +65,7 @@ def _stage_program(target_val: int) -> Program:
 
 def _timer_program() -> Program:
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
     with Program() as prog:
         with rung(Enable):
@@ -78,9 +78,9 @@ def _timer_program() -> Program:
 def _competing_coast_program() -> Program:
     """Global target and world departure both precede a slow heading."""
     Enable = Bool("CompetingEnable", external=True)
-    GlobalTmr = Timer.clone("CompetingGlobalTmr")
-    DepartureTmr = Timer.clone("CompetingDepartureTmr")
-    HeadingTmr = Timer.clone("CompetingHeadingTmr")
+    GlobalTmr = Timer("CompetingGlobalTmr")
+    DepartureTmr = Timer("CompetingDepartureTmr")
+    HeadingTmr = Timer("CompetingHeadingTmr")
     Goal = Bool("CompetingGoal")
     State = Int("CompetingState", default=3)
     with Program() as prog:

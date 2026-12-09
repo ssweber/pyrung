@@ -16,8 +16,8 @@ def _rendezvous_program() -> tuple[Program, Bool]:
     EnableB = Bool("EnableB", external=True)
     InitA = Bool("InitA")
     InitB = Bool("InitB")
-    TmrA = Timer.clone("TmrA")
-    TmrB = Timer.clone("TmrB")
+    TmrA = Timer("TmrA")
+    TmrB = Timer("TmrB")
     Output = Bool("Output")
 
     @subroutine("RendezvousSfcA")

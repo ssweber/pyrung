@@ -166,7 +166,7 @@ WideSlot = Slot.clone("WideSlot", stride=5)
 `clone()` accepts optional flag overrides. `None` (the default) inherits from the parent:
 
 ```python
-BinACounter = Counter.clone("BinACounter", public=True)
+BinACounter = Counter("BinACounter", public=True)
 ```
 
 Available flags: `readonly`, `external`, `final`, `public`. See [Tag flags](#tag-flags) for details.
@@ -336,7 +336,7 @@ class SortState:
 `clone()` inherits flags from the parent but accepts overrides:
 
 ```python
-BinACounter = Counter.clone("BinACounter", public=True)
+BinACounter = Counter("BinACounter", public=True)
 ```
 
 ### CLICK comment convention

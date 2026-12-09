@@ -42,7 +42,7 @@ class TestThresholdAbsorptionIndirectCopy:
 
     def test_shadow_copy_concrete_agrees(self):
         run = Bool("Run", external=True)
-        t1 = Timer.clone("ShadowTmrV")
+        t1 = Timer("ShadowTmrV")
         shadow = Int("Shadow")
         midpoint = Bool("MidpointFlag")
 
@@ -212,8 +212,8 @@ class TestFastForwardChainedTimers:
 
     def test_chained_timer_concrete_agrees(self):
         run = Bool("Run", external=True)
-        t1 = Timer.clone("Chain1V")
-        t2 = Timer.clone("Chain2V")
+        t1 = Timer("Chain1V")
+        t2 = Timer("Chain2V")
         both = Bool("Both")
 
         with Program(strict=False) as logic:

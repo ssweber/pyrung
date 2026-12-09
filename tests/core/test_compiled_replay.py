@@ -38,6 +38,8 @@ from pyrung.core import (
 )
 from tests.core.kernel_step import step_compiled_kernel
 
+Tmr = Timer("Timer")
+
 
 def _assert_states_equivalent(left: PLC | CompiledPLC, right: PLC | CompiledPLC) -> None:
     left_state = left.current_state
@@ -712,7 +714,7 @@ def test_compiled_plc_matches_plc_for_patch_force_and_edge_memory() -> None:
         with rung(enable):
             latch(reset_tag)
         with rung(enable).continued():
-            on_delay(Timer[1], preset=50).reset(reset_tag)
+            on_delay(Tmr, preset=50).reset(reset_tag)
         with rung(rise(enable)):
             out(output)
 
@@ -793,7 +795,7 @@ def test_intra_rung_write_visible_to_timer_reset_in_compiled_kernel() -> None:
         with rung(Enable):
             latch(ResetBtn)
         with rung(Enable).continued():
-            on_delay(Timer[1], preset=100).reset(ResetBtn)
+            on_delay(Tmr, preset=100).reset(ResetBtn)
 
     plc = PLC(program, dt=0.010)
     compiled = CompiledPLC(program, dt=0.010)
@@ -1160,7 +1162,7 @@ def test_a_math_write_to_a_read_only_system_tag_raises_in_a_run_as_in_stepping(
     # The kernel writes a system tag without the check that stepping makes. A program that
     # writes a read-only system tag must therefore stay off the kernel.
     go = Bool("RoSysGo")
-    timer = Timer.clone("RoSysT")
+    timer = Timer("RoSysT")
     with Program(strict=False) as program:
         with rung(go):
             on_delay(timer, 100)

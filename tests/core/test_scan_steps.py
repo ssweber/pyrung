@@ -29,7 +29,10 @@ from pyrung.core import (
     time_drum,
 )
 
-Counter2 = Counter.clone("Counter2")
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
+Counter2 = Counter("Counter2")
 
 
 def test_scan_steps_yields_each_rung_and_commits_at_exhaustion():
@@ -306,13 +309,13 @@ def test_scan_steps_debug_emits_chained_builder_substeps_with_substep_only_trace
 
     with Program(strict=False) as logic:
         with rung(enable):
-            count_up(Counter[1], preset=5).down(down).reset(reset)
+            count_up(Ctr, preset=5).down(down).reset(reset)
 
         with rung(enable):
             count_down(Counter2, preset=5).reset(reset)
 
         with rung(enable):
-            on_delay(Timer[1], preset=50).reset(reset)
+            on_delay(Tmr, preset=50).reset(reset)
 
         with rung(enable):
             shift(bits.select(1, 4)).clock(clock).reset(reset)
@@ -397,7 +400,7 @@ def test_scan_steps_debug_instruction_helper_trace_reads_at_box_entry():
         with rung(enable):
             latch(reset)
         with rung(enable).continued():
-            on_delay(Timer[1], preset=50).reset(reset)
+            on_delay(Tmr, preset=50).reset(reset)
 
     runner = PLC(logic, dt=0.010)
     runner.patch({"Enable": True, "Reset": False})

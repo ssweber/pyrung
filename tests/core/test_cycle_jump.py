@@ -152,7 +152,7 @@ Count = Int("CycCount")
 Sec = Int("CycSec")
 Hit = Bool("CycHit")
 Ramp = Real("CycRamp")
-T = Timer.clone("CycT")
+T = Timer("CycT")
 
 
 def _timer_flip() -> None:
@@ -187,7 +187,7 @@ def _real_flip() -> None:
 Small = Int("CycSmall")
 Counted = Bool("CycCounted")
 Clear = Bool("CycClear")
-C = Counter.clone("CycC")
+C = Counter("CycC")
 
 
 Quiet = Real("CycQuiet")
@@ -488,7 +488,7 @@ def _counting_run(mode: str, monkeypatch: pytest.MonkeyPatch) -> tuple[int, list
 
     monkeypatch.setattr(cycle_jump, "predict", counted)
     moving = Dint("CycMoving")
-    timer = Timer.clone("CycAsked")
+    timer = Timer("CycAsked")
     with Program(strict=False) as program:
         with rung(~timer.Done):
             on_delay(timer, 1000)

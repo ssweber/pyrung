@@ -180,7 +180,7 @@ def test_one_raising_member_of_a_union_is_enough() -> None:
 def test_a_check_raising_only_on_a_coasted_endpoint_reaches_the_caller() -> None:
     Start = Bool("Start", external=True)
     Run = Bool("Run")
-    Tmr = Timer.clone("RaisesLateTmr")
+    Tmr = Timer("RaisesLateTmr")
     Target = Bool("RaisesLateTarget")
     with Program(strict=False) as prog:
         with rung(Or(Start, Run)):
@@ -491,12 +491,12 @@ def test_a_bare_callable_that_raises_on_the_baseline_denies_no_hold() -> None:
 def _dwell_program(limit_from=None, limit_to=None, watching=None):
     """A sensor must be held on, then off, or a watchdog takes state 6 to 8 instead of 7."""
     sensor = Bool("HoldSensor", external=True)
-    stable_on = Timer.clone("HoldStableOn")
-    stable_off = Timer.clone("HoldStableOff")
-    on_wd = Timer.clone("HoldOnWD")
-    off_wd = Timer.clone("HoldOffWD")
-    run = Timer.clone("HoldRun")
-    settle = Timer.clone("HoldSettle")
+    stable_on = Timer("HoldStableOn")
+    stable_off = Timer("HoldStableOff")
+    on_wd = Timer("HoldOnWD")
+    off_wd = Timer("HoldOffWD")
+    run = Timer("HoldRun")
+    settle = Timer("HoldSettle")
     state = Int("HoldState", default=6)
     limit = Int("HoldLimit", default=0 if limit_from is None else limit_from)
     with Program(strict=False) as prog:
@@ -605,11 +605,11 @@ def _armed_dwell(release_needed: bool):
     armed = Bool("Armed")
     ready = Bool("Ready")
     lim = Int("Lim")
-    stable_on = Timer.clone("StableOn")
-    stable_off = Timer.clone("StableOff")
-    on_wd = Timer.clone("OnWD")
-    off_wd = Timer.clone("OffWD")
-    run = Timer.clone("RunT")
+    stable_on = Timer("StableOn")
+    stable_off = Timer("StableOff")
+    on_wd = Timer("OnWD")
+    off_wd = Timer("OffWD")
+    run = Timer("RunT")
     state = Int("St", default=6)
     gate = ready if release_needed else armed
     with Program(strict=False) as prog:
@@ -730,11 +730,11 @@ def test_a_check_is_not_asked_about_a_real_input_put_back_at_rest() -> None:
     sensor = Bool("HoldSensor", external=True)
     recipe = Int("Recipe", external=True)
     shown = Int("RecipeShown")
-    stable_on = Timer.clone("HoldStableOn")
-    stable_off = Timer.clone("HoldStableOff")
-    on_wd = Timer.clone("HoldOnWD")
-    off_wd = Timer.clone("HoldOffWD")
-    run = Timer.clone("HoldRun")
+    stable_on = Timer("HoldStableOn")
+    stable_off = Timer("HoldStableOff")
+    on_wd = Timer("HoldOnWD")
+    off_wd = Timer("HoldOffWD")
+    run = Timer("HoldRun")
     state = Int("HoldState", default=6)
     with Program(strict=False) as prog:
         with rung():
@@ -860,7 +860,7 @@ def test_a_check_raising_only_with_a_hold_on_reaches_the_caller() -> None:
 def _start_then_wait():
     """Start runs a timer that latches Target.  Phase is 0 before the first scan, then 1."""
     start = Bool("Start", external=True)
-    delay = Timer.clone("Delay")
+    delay = Timer("Delay")
     target = Bool("Target")
     phase = Int("Phase")
     rate = Int("Rate", external=True)
@@ -963,7 +963,7 @@ def _route_with_no_hold():
 
 
 def _route_by_waiting():
-    delay = Timer.clone("Delay")
+    delay = Timer("Delay")
     target = Bool("Target")
     with Program(strict=False) as prog:
         with rung():
@@ -1021,7 +1021,7 @@ def _same_plan(plan, without) -> None:
 def _rate_on_speed():
     """Speed above 3 must be applied for a 1 s timer that drives Target."""
     speed = Int("Speed", external=True)
-    run = Timer.clone("Rn")
+    run = Timer("Rn")
     target = Bool("Target")
     with Program(strict=False) as prog:
         with rung(speed > 3):
@@ -1082,7 +1082,7 @@ def _entry_preset():
     """The first scan latches X.  A timer with no preset resets X on the next scan."""
     x = Bool("HX")
     target = Bool("HT")
-    wait = Timer.clone("HW")
+    wait = Timer("HW")
     preset = Int("HP")
     first_scan = system.sys.first_scan
     with Program(strict=False) as prog:
@@ -1103,7 +1103,7 @@ def _entry_step():
     """As above, with the entry scan's work on a step that a later rung puts back."""
     step = Int("HS")
     target = Bool("HT")
-    wait = Timer.clone("HW")
+    wait = Timer("HW")
     preset = Int("HP")
     first_scan = system.sys.first_scan
     with Program(strict=False) as prog:

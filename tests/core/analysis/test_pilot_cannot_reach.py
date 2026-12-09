@@ -123,7 +123,7 @@ class TestLinkProofIsNotClaimedFalsely:
 
     def test_a_timer_shorter_than_the_dwell(self) -> None:
         """The watchdog shape, but its preset finishes while the feedback is still low."""
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
             with rung(enable, ~feedback):
@@ -139,7 +139,7 @@ class TestLinkProofIsNotClaimedFalsely:
 
     def test_a_retentive_timer_keeps_what_the_dwell_gave_it(self) -> None:
         """Each short stretch adds up; enough of them finish past the dwell."""
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
         clear = Bool("Clear", external=True)
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
@@ -162,7 +162,7 @@ class TestLinkProofIsNotClaimedFalsely:
 
     def test_another_rung_reaches_it(self) -> None:
         """The watchdog holds, but a second writer needs no timer."""
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
         manual = Bool("Manual", external=True)
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
@@ -181,7 +181,7 @@ class TestLinkProofIsNotClaimedFalsely:
 
     def test_a_timer_already_most_of_the_way(self) -> None:
         """What the accumulator holds now counts against the preset."""
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
             with rung(enable, ~feedback):
@@ -208,7 +208,7 @@ class TestLinkProofIsNotClaimedFalsely:
         The plant reads the enable the program left last scan, so the feedback's change and
         the program's answer to it land in one scan and the rung never goes false.
         """
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
         go = Bool("Go", external=True)
         enable = Bool("Enable")
         feedback = Bool(
@@ -231,7 +231,7 @@ class TestLinkProofIsNotClaimedFalsely:
 
 class TestLinkProofStillProves:
     def test_watchdog_held_off_by_its_link(self) -> None:
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
             with rung(enable, ~feedback):
@@ -252,7 +252,7 @@ class TestLinkProofStillProves:
 
     def test_watchdog_on_a_normally_closed_link(self) -> None:
         """A ``~`` link drives on the enable's low side, so that is the opposed side."""
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
         enable = Bool("Enable", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="200ms"), link="~Enable")
         hit = Bool("Hit")
@@ -448,7 +448,7 @@ def _watchdog_chain() -> tuple[Program, Any, Any]:
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
     hit = Bool("Hit")
     middle = Bool("M")
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as program:
         with rung(enable, ~feedback):
             on_delay(watch, 3000)
@@ -589,7 +589,7 @@ class TestPointerWritesOverTheCap:
         enable, command = Bool("En", external=True), Bool("Cmd", external=True)
         bits = Block("C", TagType.BOOL, 1, 2000)
         pointer = Int("Idx")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         hit = Bool("Hit")
         feedback = bits[1]
         with Program(strict=False) as program:
@@ -644,7 +644,7 @@ class TestThePlantsOwnDelay:
         enable = Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="40500ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(enable, ~feedback):
                 on_delay(watch, 41, "s")
@@ -657,7 +657,7 @@ class TestThePlantsOwnDelay:
         enable = Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", off_delay="40500ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(~enable, feedback):
                 on_delay(watch, 41, "s")
@@ -673,7 +673,7 @@ class TestThePlantsOwnDelay:
         enable = Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="40500ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(enable, ~feedback):
                 on_delay(watch, 60, "s")
@@ -701,7 +701,7 @@ def _mid_scan(
         else feedback
     )
     hit = Bool("Hit")
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as program:
         build(go, enable, feedback, watch, hit)
         with rung(watch.Done):
@@ -808,7 +808,7 @@ class TestAnEnableThatMovesMidScan:
         pointer = Int("Idx", default=1)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="B1")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 latch(bits[1])
@@ -827,7 +827,7 @@ class TestAnEnableThatMovesMidScan:
         enable = Bool("En")
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with subroutine("S"):
                 with rung(source):
@@ -853,7 +853,7 @@ class TestWiderFormsClaimNothing:
 
     def test_the_same_opposition_on_every_arm(self) -> None:
         extra = Bool("Extra", external=True)
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
 
         def build(enable: Any, feedback: Any, hit: Any) -> None:
             with rung(Or(And(enable, ~feedback), And(enable, ~feedback, extra))):
@@ -868,7 +868,7 @@ class TestWiderFormsClaimNothing:
         mode = Int("Mode", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="200ms"), link="Mode:3")
         hit = Bool("Hit")
-        Watch = Timer.clone("Watch")
+        Watch = Timer("Watch")
         with Program(strict=False) as program:
             with rung(mode == 3, ~feedback):
                 on_delay(Watch, 3000)
@@ -974,7 +974,7 @@ class TestIndexExpressionsOverTheCap:
         hit = Bool("Hit")
         bits, index, offset = _big_block()
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link=bits[1].name)
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 copy(1, bits[index_of(index, offset)])
@@ -992,7 +992,7 @@ class TestIndexExpressionsOverTheCap:
         hit = Bool("Hit")
         bits, index, offset = _big_block()
         feedback = bits[1]
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 copy(0, bits[index_of(index, offset)])
@@ -1023,7 +1023,7 @@ class TestIndexExpressionsOverTheCap:
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit = Bool("Hit")
         bits, index, offset = _big_block()
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 if through_a_function:
@@ -1123,7 +1123,7 @@ class TestOtherWritesInTheTimersRung:
         saved = Int("Saved", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(enable, ~feedback):
                 on_delay(watch, 3000)
@@ -1139,7 +1139,7 @@ class TestOtherWritesInTheTimersRung:
         enable, boost = Bool("En"), Int("Boost")
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit = Bool("Hit")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 out(enable)
@@ -1179,7 +1179,7 @@ class TestOtherWritesInTheTimersRung:
         enable = Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit, other = Bool("Hit"), Int("Other")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(enable, ~feedback):
                 on_delay(watch, 3000)
@@ -1195,7 +1195,7 @@ class TestAWriteTheRungHides:
     def _watchdog(self) -> tuple[Any, Any, Any]:
         enable = Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with rung(enable, ~feedback):
             on_delay(watch, 3000)
         return watch.Done, Bool("Go", external=True), Bool("Hit")
@@ -1262,7 +1262,7 @@ class TestABranchOfTheCoilsRung:
     def test_a_loop_clears_it_after_the_branch(self) -> None:
         go, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
         feedback = _both_ways_link()
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 out(enable)
@@ -1278,7 +1278,7 @@ class TestABranchOfTheCoilsRung:
     def test_a_loop_sets_it_after_the_branch(self) -> None:
         go, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
         feedback = _both_ways_link()
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 out(enable)
@@ -1300,7 +1300,7 @@ class TestABranchOfTheCoilsRung:
         feedback = Bool(
             "Fb", physical=Physical("Fb", on_delay="100ms", off_delay="100ms"), link="B1"
         )
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 out(bits[1])
@@ -1315,7 +1315,7 @@ class TestABranchOfTheCoilsRung:
     def test_a_separate_timer_rung_keeps_the_proof(self) -> None:
         go, enable, hit = Bool("Go", external=True), Bool("En"), Bool("Hit")
         feedback = _both_ways_link()
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 out(enable)
@@ -1349,7 +1349,7 @@ class TestAPointersDeclaredRangeIsOnlyAWarning:
         hit = Bool("Hit")
         bits = Block("C", TagType.BOOL, 1, size)
         pointer = Int("P", default=2, **declared)
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
                 copy(1, pointer)
@@ -1370,7 +1370,7 @@ class TestAPointersDeclaredRangeIsOnlyAWarning:
         hit, other = Bool("Hit"), Bool("Other")
         bits = Block("C", TagType.BOOL, 1, 8)
         pointer = Int("P", default=2, min=2, max=3)
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung():
                 copy(bits[pointer], other)
@@ -1386,7 +1386,7 @@ class TestAPointersDeclaredRangeIsOnlyAWarning:
         hit = Bool("Hit")
         words = Block("D", TagType.INT, 1, 8)
         pointer = Int("P", default=2, min=2, max=3)
-        watch = Timer.clone("W")
+        watch = Timer("W")
         with Program(strict=False) as program:
             with rung():
                 copy(1, words[pointer])
@@ -1402,7 +1402,7 @@ def test_a_loop_body_at_an_index_expression_over_the_cap() -> None:
     feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
     hit = Bool("Hit")
     bits, index, offset = _big_block()
-    watch = Timer.clone("W")
+    watch = Timer("W")
     with Program(strict=False) as program:
         with rung(go), forloop(1):
             copy(1, bits[index + offset])

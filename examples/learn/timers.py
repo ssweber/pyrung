@@ -6,7 +6,7 @@ from pyrung import PLC, Bool, Program, rung, Timer, on_delay, out
 
 EntrySensor = Bool()
 DiverterCmd = Bool()
-HoldTimer = Timer.clone("HoldTimer")
+HoldTimer = Timer("HoldTimer")
 
 with Program() as logic:
     with rung(EntrySensor):

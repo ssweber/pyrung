@@ -221,7 +221,7 @@ def test_an_argument_that_holds_several_attributes_gets_one_finding(monkeypatch,
         },
     )
     _declared_family(monkeypatch, declared, {"done_bit": "timer", "accumulator": "timer"})
-    timer = Timer.clone("HookTest_Delay")
+    timer = Timer("HookTest_Delay")
     (finding,) = _evaluate(declared(timer.Done, timer.Acc, 100, None))
     assert finding.code == CLK_BANK_UNRESOLVED
     assert finding.message.startswith("pyrung cannot find one CLICK address for the timer")

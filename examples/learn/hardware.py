@@ -44,8 +44,8 @@ State = Int()
 SizeReading = Int()
 SizeThreshold = Int()
 
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 
 @udt(count=2)
@@ -54,8 +54,8 @@ class Bin:
     Full: Bool
 
 
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset = Bool()
 
 # -- Program --

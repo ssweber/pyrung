@@ -499,24 +499,22 @@ def _emit_slot_aliases(
 
 
 def _emit_tc_clone_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit Timer.clone() / Counter.clone() declarations."""
+    """Emit Timer() / Counter() declarations."""
     for decl in collection.timer_counter_clones:
         nickname_items = ", ".join(
             f"{field_name!r}: {nickname!r}" for field_name, nickname in decl.nicknames.items()
         )
-        nicknames_arg = f", nicknames={{{nickname_items}}}" if nickname_items else ""
+        nicknames_arg = f"nicknames={{{nickname_items}}}" if nickname_items else ""
         retentive_items = ", ".join(
             f"{field_name!r}: {value!r}" for field_name, value in decl.retentive.items()
         )
-        retentive_arg = f", retentive={{{retentive_items}}}" if retentive_items else ""
+        retentive_arg = f"retentive={{{retentive_items}}}" if retentive_items else ""
         comment_items = ", ".join(
             f"{field_name!r}: {comment!r}" for field_name, comment in decl.comments.items()
         )
-        comments_arg = f", comments={{{comment_items}}}" if comment_items else ""
-        lines.append(
-            f'{decl.var_name} = {decl.kind}.clone("{decl.var_name}"'
-            f"{nicknames_arg}{retentive_arg}{comments_arg})"
-        )
+        comments_arg = f"comments={{{comment_items}}}" if comment_items else ""
+        args = ", ".join(arg for arg in (nicknames_arg, retentive_arg, comments_arg) if arg)
+        lines.append(f"{decl.var_name} = {decl.kind}({args})")
 
 
 def _emit_plain_block_declarations(lines: list[str], collection: _OperandCollection) -> None:
@@ -1204,7 +1202,7 @@ def _merge_timer_counter_args(
     done_bit_operand: str,
     collection: _OperandCollection,
 ) -> str | None:
-    """Merge done_bit + accumulator operands into a Timer/Counter clone reference.
+    """Merge done_bit + accumulator operands into a Timer or Counter reference.
 
     Returns the clone var_name, or None if the operand can't be parsed.
     """
@@ -1449,7 +1447,7 @@ def _render_af_token(
     if func_name == "search":
         return _render_search_token(args, kwargs, collection, nicknames, structured_map)
 
-    # Timer/counter instructions: merge done_bit + accumulator into Timer[n]/Counter[n]
+    # Timer/counter instructions: merge done_bit + accumulator into the timer or counter name
     if func_name in {"on_delay", "off_delay", "count_up", "count_down"} and len(args) >= 2:
         rendered_timer_counter = _render_timer_counter_call(
             py_func,

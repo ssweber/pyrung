@@ -19,7 +19,7 @@ from pyrung.core.program import Program, rung
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
-Timers = Timer.clone("Delays", count=4)
+Timers = Timer("Delays", count=4)
 
 
 def _timer_mappings(acc_bank=td):

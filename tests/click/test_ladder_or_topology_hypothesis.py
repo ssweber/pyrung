@@ -25,6 +25,8 @@ from pyrung.core.tag import TagType
 from tests.click.drawing_rule import assert_same_logic, check_scope, contact_size
 from tests.click.helpers import exec_with_source
 
+Ctr = Counter("Counter")
+
 # ---------------------------------------------------------------------------
 # Strategies
 # ---------------------------------------------------------------------------
@@ -376,12 +378,12 @@ def _export_nested(conditions, tags, outputs, pin):
             for coil in coils:
                 out(coil)
             if pin is not None:
-                count_up(Counter[1], preset=5).reset(pin)
+                count_up(Ctr, preset=5).reset(pin)
     tag_map_dict = _make_tag_map(tags)
     for index, coil in enumerate(coils):
         tag_map_dict[coil] = y[index + 1]
-    tag_map_dict[Counter[1].Done] = ct[1]
-    tag_map_dict[Counter[1].Acc] = ctd[1]
+    tag_map_dict[Ctr.Done] = ct[1]
+    tag_map_dict[Ctr.Acc] = ctd[1]
     mapping = TagMap(tag_map_dict, include_system=False)
     depth, rows = contact_size(conditions)
     rows = max(rows, outputs, 1) + (contact_size([pin])[1] if pin is not None else 0)

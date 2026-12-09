@@ -135,7 +135,10 @@ _CLICK_BLOCKS: dict[str, _AddressableBlock] = {
 # Everything a test snippet might reference — pre-loaded into the exec namespace
 # A pool for tests that need more than one timer. The Out coil variants own one or two each.
 # It maps to T1..T10 and TD1..TD10 only when a source uses it.
-Timers = Timer.clone("Timers", count=10)
+Timers = Timer("Timers", count=10)
+# The one timer and counter that snippets reach as Tmr and Ctr.
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
 
 _EXEC_NAMESPACE: dict[str, object] = {
     # Core types
@@ -151,7 +154,9 @@ _EXEC_NAMESPACE: dict[str, object] = {
     "TagType": TagType,
     "Timer": Timer,
     "Timers": Timers,
+    "Tmr": Tmr,
     "Counter": Counter,
+    "Ctr": Ctr,
     # Condition combinators
     "Or": Or,
     "And": And,
@@ -394,10 +399,10 @@ def build_program(source: str) -> tuple[Program, TagMap]:
         mapping_entries.append(Timers._blocks["Done"].map_to(t.select(1, 10)))
         mapping_entries.append(Timers._blocks["Acc"].map_to(td.select(1, 10)))
     else:
-        mapping_entries.append(Timer._blocks["Done"].map_to(t.select(1, 1)))
-        mapping_entries.append(Timer._blocks["Acc"].map_to(td.select(1, 1)))
-    mapping_entries.append(Counter._blocks["Done"].map_to(ct.select(1, 1)))
-    mapping_entries.append(Counter._blocks["Acc"].map_to(ctd.select(1, 1)))
+        mapping_entries.append(Tmr._blocks["Done"].map_to(t.select(1, 1)))
+        mapping_entries.append(Tmr._blocks["Acc"].map_to(td.select(1, 1)))
+    mapping_entries.append(Ctr._blocks["Done"].map_to(ct.select(1, 1)))
+    mapping_entries.append(Ctr._blocks["Acc"].map_to(ctd.select(1, 1)))
 
     return logic, TagMap(mapping_entries, include_system=False)
 

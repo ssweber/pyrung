@@ -47,7 +47,7 @@ pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 def _timer_program(preset_ms: int = 500) -> tuple[Program, Timer]:
     """On-delay timer gated by an external input."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
 
     with Program() as prog:
@@ -62,7 +62,7 @@ def _timer_program(preset_ms: int = 500) -> tuple[Program, Timer]:
 def _counter_program(preset: int = 100) -> tuple[Program, Counter]:
     """Count-up counter counting the rising edges of Enable."""
     Enable = Bool("Enable", external=True)
-    Ctr = Counter.clone("Ctr")
+    Ctr = Counter("Ctr")
     ResetCmd = Bool("ResetCmd", external=True)
     Done = Bool("Done")
 
@@ -78,7 +78,7 @@ def _counter_program(preset: int = 100) -> tuple[Program, Counter]:
 def _churn_timer_program(preset_ms: int = 500) -> tuple[Program, Timer]:
     """Timer program with an unread free-running self-feeding Math (churn)."""
     Enable = Bool("Enable", external=True)
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Done = Bool("Done")
     Cycle = Int("Cycle")
 
@@ -236,7 +236,7 @@ class TestFoldPauseBreakpoint:
     def test_condition_pause_interrupts_fold(self) -> None:
         """Simulates the stall-detection pattern from the PILOT spec."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         with Program() as prog:
             with rung(Enable):
                 on_delay(Tmr, 5000, "ms")
@@ -396,7 +396,7 @@ class TestSystemClockFold:
         """A never-completing timer (plateau churn) plus a counter ticked on
         each rise(clock_1s)."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Ticks = Int("Ticks")
         with Program() as prog:
             with rung(Enable):
@@ -426,7 +426,7 @@ class TestSystemClockFold:
         """Timer-churn plateau plus a tick gated on a single rare
         sys.scan_counter crossing."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Ticks = Int("Ticks")
         with Program() as prog:
             with rung(Enable):
@@ -454,7 +454,7 @@ class TestSystemClockFold:
     @staticmethod
     def _toggle_program() -> Program:
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Ticks = Int("Ticks")
         with Program() as prog:
             with rung(Enable):
@@ -508,7 +508,7 @@ class TestResolvedOnReadSignalFold:
         The timer's Done is read so the plateau has a (far) crossing for the
         fold to target."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Done = Bool("Done")
         A = Int("A", external=True)
         B = Int("B", external=True)
@@ -561,7 +561,7 @@ class TestResolvedOnReadSignalFold:
         """clock_1s read by BOTH a stable recompute and a self-referential
         tick: the tick fires on every rising edge."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         A = Int("A", external=True)
         B = Int("B", external=True)
         Extent = Int("Extent")
@@ -601,7 +601,7 @@ class TestClockBesideAComparison:
     def _heartbeat(gate: Callable[[Timer], Any]) -> Callable[[], Program]:
         def build() -> Program:
             Enable = Bool("Enable", external=True)
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program() as prog:
                 with rung(Enable):
                     on_delay(Tmr, 1_000_000, "ms")
@@ -645,7 +645,7 @@ class TestClockSaturationFold:
         the gate is permanently true and the recompute (`A + B`, stable inputs)
         is constant."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Done = Bool("Done")
         A = Int("A", external=True)
         B = Int("B", external=True)
@@ -701,7 +701,7 @@ class TestClockSaturationFold:
         """The heartbeat writes a *moving* value derived from the accumulator. Before saturation
         each edge really differs, so the fold may not skip any edge."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Bucket = Int("Bucket")
         with Program() as prog:
             with rung(Enable):
@@ -749,11 +749,11 @@ class TestClockPulseFoldRegression:
         clock_tag = getattr(system.sys, clock)
         with Program(strict=False) as prog:
             if src == "timer":
-                s = Timer.clone("Tmr")
+                s = Timer("Tmr")
                 with rung(Enable):
                     on_delay(s, preset, "ms")
             else:
-                s = Counter.clone("Ctr")
+                s = Counter("Ctr")
                 with rung(Enable):
                     count_up(s, preset).reset(Reset)
             with rung(rise(clock_tag), s.Acc > threshold):
@@ -800,7 +800,7 @@ class TestUnreadAccumulatorFold:
     def _unread_timer_program(preset_ms: int = 100_000) -> tuple[Program, Timer]:
         """A timer whose Done bit nothing reads, so it is pure accumulator churn."""
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         with Program() as prog:
             with rung(Enable):
                 on_delay(Tmr, preset_ms, "ms")
@@ -862,7 +862,7 @@ class TestAffineAccumulatorViews:
     def test_negated_view_threshold_matches_stepping(self) -> None:
         def build() -> Program:
             Enable = Bool("Enable", external=True)
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             Remaining = Int("Remaining")
             Done = Bool("Done")
 
@@ -906,7 +906,7 @@ class TestRungsAcrossAWindow:
         def build() -> Program:
             with Program() as prog:
                 with rung(Bool("Enable", external=True)):
-                    on_delay(Timer.clone("Tmr"), 100_000, "ms")
+                    on_delay(Timer("Tmr"), 100_000, "ms")
                 with rung(rise(system.sys.clock_1s), Bool("Sensor", external=True)):
                     out(Bool("Indicator"))
             return prog
@@ -925,7 +925,7 @@ class TestRungsAcrossAWindow:
 
     def test_rung_reading_a_timer_bit_lands_on_its_crossing(self) -> None:
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program() as prog:
                 with rung(Bool("Enable", external=True)):
                     on_delay(Tmr, 1000, "ms")
@@ -941,7 +941,7 @@ class TestRungsAcrossAWindow:
         """The moving writer is the last word: the landing shows it."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             Flag = Bool("Flag")
             with Program() as prog:
                 with rung(Bool("Enable", external=True)):
@@ -961,7 +961,7 @@ class TestRungsAcrossAWindow:
             Mid, Final = Bool("Mid"), Bool("Final")
             with Program() as prog:
                 with rung(Bool("Enable", external=True)):
-                    on_delay(Timer.clone("Tmr"), 100_000, "ms")
+                    on_delay(Timer("Tmr"), 100_000, "ms")
                 with rung(Bool("Sensor", external=True)):
                     out(Mid)
                 with rung(Mid):
@@ -986,7 +986,7 @@ class TestRungsAcrossAWindow:
         Indicator = Bool("Indicator")
         AccView = Int("AccView")
         Enable = Bool("Enable", external=True)
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         Done = Bool("Done")
 
         def build() -> Program:
@@ -1024,7 +1024,7 @@ class TestRungsAcrossAWindow:
                 with rung(Lamp):
                     out(Bool("Lamp2"))
                 with rung():
-                    on_delay(Timer.clone("Tmr"), 100_000, "ms")
+                    on_delay(Timer("Tmr"), 100_000, "ms")
             return prog
 
         def run(jit: bool, start: int) -> PLC:
@@ -1136,7 +1136,7 @@ def _gated_hit_program(shape: Callable[[], Any]) -> tuple[Program, Bool, Timer]:
     """A 5 s timer plus *shape*; ``Hit`` needs both the timer and the shape."""
     Go = Bool("Go", external=True)
     Hit = Bool("Hit")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program(strict=False) as prog:
         with rung(Go):
             on_delay(Tmr, 5000)
@@ -1237,7 +1237,7 @@ def _first_scan_init_program() -> tuple[Program, Bool]:
     Init = Int("Init")
     Blink = Bool("Blink")
     Hit = Bool("Hit")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program(strict=False) as prog:
         with rung(system.sys.first_scan):
             copy(7, Init)
@@ -1255,7 +1255,7 @@ def _not_first_scan_counter_program() -> tuple[Program, Bool]:
     the fold a crossing to aim for."""
     Z = Bool("Z")
     Hit = Bool("Hit")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     N = Int("N")
     with Program(strict=False) as prog:
         with rung():
@@ -1308,7 +1308,7 @@ class TestFirstScanWindowConstant:
                 with rung(system.sys.clock_1s, Armed):
                     out(Lamp)
                 with rung():
-                    on_delay(Timer.clone("Tmr"), 100_000)
+                    on_delay(Timer("Tmr"), 100_000)
             return prog
 
         folded = _assert_fold_is_exact(build, _scans(2000))
@@ -1365,7 +1365,7 @@ def _rtc_latch_program() -> tuple[Program, Bool]:
     from pyrung import latch
 
     X = Bool("X")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program(strict=False) as prog:
         with rung(system.rtc.second == 30):
             latch(X)
@@ -1382,7 +1382,7 @@ def _rtc_gated_counter_program() -> Program:
     Math: a counter counts edges, so it would add one a minute.)
     """
     N = Dint("N")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program(strict=False) as prog:
         with rung(system.rtc.second < 30):
             math(N + 1, N)
@@ -1396,7 +1396,7 @@ def _rtc_mirror_only_program() -> tuple[Program, Bool]:
 
     Sec = Int("Sec")
     HHMM = Int("HHMM")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     Hit = Bool("Hit")
     with Program(strict=False) as prog:
         with rung():
@@ -1512,7 +1512,7 @@ class TestFoldLandingTime:
 
         def run(jit: bool) -> PLC:
             X = Bool("EdgeSeen")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung(rise(system.sys.clock_1s)):
                     latch(X)
@@ -1542,7 +1542,7 @@ class TestAClockEdgeAfterTheProbe:
         def run(jit: bool) -> PLC:
             Enable = Bool("Enable", external=True)
             A, B, Extent = Int("A", external=True), Int("B", external=True), Int("Extent")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung(Enable):
                     on_delay(Tmr, 19_006, "ms")
@@ -1583,7 +1583,7 @@ def _rtc_mirror_program(
     Stopped = Bool("Stopped")
     StopSec = Int("StopSec")
     Hit = Bool("Hit")
-    Tmr = Timer.clone("Tmr")
+    Tmr = Timer("Tmr")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)
@@ -1740,7 +1740,7 @@ def _branch_position_program(shape: str) -> Program:
     from pyrung import branch, copy, latch
 
     Sec, X, Snap, Half, Seen = Int("Sec"), Int("X"), Bool("Snap"), Int("Half"), Bool("Seen")
-    Tmr, Hit = Timer.clone("Tmr"), Bool("Hit")
+    Tmr, Hit = Timer("Tmr"), Bool("Hit")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)
@@ -1776,7 +1776,7 @@ def _rtc_reader_shape(shape: str) -> Program:
     from pyrung import branch, call, copy, forloop, latch, return_early, subroutine
 
     Sec, Half, Seen, Req = Int("Sec"), Int("Half"), Bool("Seen"), Bool("Req")
-    Tmr, Hit = Timer.clone("Tmr"), Bool("Hit")
+    Tmr, Hit = Timer("Tmr"), Bool("Hit")
 
     @subroutine("R")
     def reader() -> None:
@@ -2031,7 +2031,7 @@ def _forced_gate_program(edge: bool) -> Program:
     from pyrung import call, copy, fall, latch, subroutine
 
     Sec, Log, G, Seen = Int("Sec"), Int("Log"), Bool("G"), Bool("Seen")
-    Tmr, Hit = Timer.clone("Tmr"), Bool("Hit")
+    Tmr, Hit = Timer("Tmr"), Bool("Hit")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)
@@ -2103,7 +2103,7 @@ class TestSoftRtcCallablePredicate:
 
         def build() -> Program:
             Sec, Hit, Req, Log = Int("Sec"), Bool("Hit"), Bool("Req"), Int("Log")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     copy(system.rtc.second, Sec)
@@ -2139,7 +2139,7 @@ class TestRtcNearDatetimeMax:
                 with rung():
                     copy(system.rtc.day, Int("D"))
                 with rung():
-                    on_delay(Timer.clone("Tmr"), 100, "s")
+                    on_delay(Timer("Tmr"), 100, "s")
             return prog
 
         folded, stepped = _folded_and_stepped(
@@ -2162,7 +2162,7 @@ class TestLandingScanRaises:
             raise RuntimeError("boom")
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 5, "s")
@@ -2239,7 +2239,7 @@ class TestClockEdgeProbe:
                         math(Dint("C_Acc") + 1, Dint("C_Acc"))
                     else:
                         # Counts the level's rises: once a second.
-                        count_up(Counter.clone("C"), 100_000).reset(Bool("CR"))
+                        count_up(Counter("C"), 100_000).reset(Bool("CR"))
             return prog
 
         return build
@@ -2256,7 +2256,7 @@ class TestClockEdgeProbe:
 
     @staticmethod
     def _edge_pulses() -> Program:
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         with Program(strict=False) as prog:
             with rung(rise(system.sys.clock_1s)):
                 out(Bool("P"))
@@ -2278,7 +2278,7 @@ class TestClockEdgeProbe:
         clock = system.sys.clock_1s
         with Program(strict=False) as prog:
             with rung():
-                on_delay(Timer.clone("Tmr"), 30_000)
+                on_delay(Timer("Tmr"), 30_000)
             with rung(C == 0):
                 copy(1, D)
             with rung(C == 1):
@@ -2309,7 +2309,7 @@ class TestTimerCarryExact:
         def build() -> Program:
             from pyrung import copy
 
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     copy(Tmr.Acc, Int("Snap"))
@@ -2346,9 +2346,9 @@ class TestTimerCarryExact:
         # timer unchanged, but each landing still runs it once with the
         # aggregate dt, whose float product leaves a stray carry.
         def build() -> Program:
-            Long = Timer.clone("Long")
-            Tmr = Timer.clone("Tmr")
-            C = Counter.clone("C")
+            Long = Timer("Long")
+            Tmr = Timer("Tmr")
+            C = Counter("C")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Long, 32_000)
@@ -2372,7 +2372,7 @@ class TestTimerCarryExact:
         # 8.6M / 860K scans of a timer whose step is a fraction of its unit: past the
         # 5M scans run_for() used to step interpreted, and every scan really runs.
         def build() -> Program:
-            Long = Timer.clone("Long")
+            Long = Timer("Long")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Long, 32_000, unit)
@@ -2398,7 +2398,7 @@ class TestSelfFeedingChurnExact:
             from pyrung import latch
 
             Tot = Int("Tot")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     body(Tot)
@@ -2449,7 +2449,7 @@ class TestSelfFeedingChurnExact:
 
             Wide = Dint("Wide")
             Narrow = Int("Narrow")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     math(Wide + 7, Wide)
@@ -2482,7 +2482,7 @@ class TestSelfFeedingChurnExact:
         def build() -> Program:
             Wide = Dint("Wide")
             View = Int("View") if dest is None else dest
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 if store_first:
                     with rung():
@@ -2583,10 +2583,10 @@ class TestSelfFeedingChurnExact:
 
     def test_a_counter_view_past_its_range_counts_each_flagged_scan(self) -> None:
         def build() -> Program:
-            Cnt = Counter.clone("Cnt")
+            Cnt = Counter("Cnt")
             Narrow = Int("Narrow")
             N = Int("N")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung(system.sys.clock_100ms):
                     count_up(Cnt, 100_000).reset(Bool("CR"))
@@ -2643,7 +2643,7 @@ class TestSelfFeedingChurnExact:
         def build() -> Program:
             Wide = Dint("Wide")
             View = Word("View")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     math(Wide + step, Wide)
@@ -2760,7 +2760,7 @@ class TestSelfFeedingChurnExact:
         def build() -> Program:
             Wide = Dint("Wide")
             Same = Dint("Same")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     math(Wide + 7, Wide)
@@ -2795,7 +2795,7 @@ class TestSelfFeedingChurnExact:
     def test_timer_acc_copied_to_an_int_never_faults(self) -> None:
         def build() -> Program:
             Copied = Int("Copied")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 5_000)
@@ -2814,7 +2814,7 @@ class TestSelfFeedingChurnExact:
         def build() -> Program:
             Tot = Int("Tot")
             Osc = Bool("Osc")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung(~Osc):
                     out(Osc)  # a period-2 cycle: the ordinary fold never sees a plateau
@@ -2854,8 +2854,8 @@ class TestSelfFeedingChurnExact:
     def test_target_disjoint_churn_cone_matches_stepping(self) -> None:
         def build() -> Program:
             Phase = Int("Phase")
-            Seen = Counter.clone("Seen")
-            Tmr = Timer.clone("Tmr")
+            Seen = Counter("Seen")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     math((Phase + 1) % 5, Phase)
@@ -2876,7 +2876,7 @@ class TestFoldLandingCheckpoint:
 
     @staticmethod
     def _program() -> Program:
-        C = Counter.clone("C")
+        C = Counter("C")
         with Program(strict=False) as prog:
             with rung(system.sys.clock_100ms):
                 count_up(C, 100_000).reset(Bool("CR"))
@@ -2907,7 +2907,7 @@ class TestClockEdgesAsRead:
             S = Int("S")
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("A"), 30_000)
+                    on_delay(Timer("A"), 30_000)
                 with rung(rise(getattr(system.sys, clock))):
                     if pulse:
                         out(Bool("P"))
@@ -2961,7 +2961,7 @@ class TestFlagsFollowInsideAWindow:
         preset: int = 5_000,
     ) -> Callable[[], Program]:
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     raises()
@@ -3156,7 +3156,7 @@ class TestFlagsFollowInsideAWindow:
         """The flag turns over mid-run: the landing and a reader see it on the same scan."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             ptr = Int("Walk")
             with Program(strict=False) as prog:
                 with rung():
@@ -3224,7 +3224,7 @@ class TestFlagsFollowInsideAWindow:
         """The mirror route: an unread flag the view raises is rebuilt by the landing."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 32_000)
@@ -3243,7 +3243,7 @@ class TestFlagsFollowInsideAWindow:
         """The same view, with the flag read: the window ends where the view leaves its range."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 32_000)
@@ -3286,7 +3286,7 @@ class TestFlagsFollowInsideAWindow:
         """A store that faults turns on at one threshold, a store that clears at another."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 5_000)
@@ -3309,7 +3309,7 @@ class TestFlagsFollowInsideAWindow:
     def test_a_moving_divisor_raises_for_the_one_scan_it_is_zero(self, store_first: bool) -> None:
         def build() -> Program:
             Wide = Dint("Wide")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 if store_first:
                     with rung():
@@ -3335,7 +3335,7 @@ class TestFlagsFollowInsideAWindow:
     def test_a_moving_pointer_crosses_the_low_end_of_its_block(self, step: int, start: int) -> None:
         def build() -> Program:
             Wide = Int("Wide")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             table = Block("FoldTbl", TagType.INT, 1, 500, default_factory=lambda _addr: 3)
             with Program(strict=False) as prog:
                 with rung():
@@ -3357,7 +3357,7 @@ class TestFlagsFollowInsideAWindow:
     def test_a_moving_pointer_runs_past_the_high_end_of_its_block(self, read_it: bool) -> None:
         def build() -> Program:
             Wide = Int("Wide")
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             table = Block("FoldTbl", TagType.INT, 1, 500, default_factory=lambda _addr: 3)
             with Program(strict=False) as prog:
                 with rung():
@@ -3397,7 +3397,7 @@ class TestUnseenStopsStayExact:
                     math(T + (Int("K") if step_tag else 1), T)
                 if timer:
                     with rung():
-                        on_delay(Timer.clone("Tmr"), 30_000)
+                        on_delay(Timer("Tmr"), 30_000)
             return prog
 
         return build
@@ -3442,7 +3442,7 @@ class TestUnseenStopsStayExact:
         plateau leaves the fold free, and the landing judges it at the scan it stands for."""
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 3_000)
@@ -3476,7 +3476,7 @@ class TestUnseenStopsStayExact:
                 with rung(~Osc):
                     out(Osc)  # a period-2 cycle
                 with rung():
-                    on_delay(Timer.clone("Tmr"), 60_000)
+                    on_delay(Timer("Tmr"), 60_000)
             return prog
 
         runs = []
@@ -3512,7 +3512,7 @@ class TestTagStepSelfCalcGuardedWhenRead:
     @staticmethod
     def _moving_preset() -> Program:
         P = Int("P")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         with Program(strict=False) as prog:
             with rung():
                 math(P - Int("K"), P)
@@ -3525,7 +3525,7 @@ class TestTagStepSelfCalcGuardedWhenRead:
     @staticmethod
     def _moving_threshold() -> Program:
         T = Int("T")
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         with Program(strict=False) as prog:
             with rung():
                 math(T - Int("K"), T)
@@ -3554,8 +3554,8 @@ class TestFoldedHistoryReplays:
     @staticmethod
     def _program() -> Program:
         T = Int("T")
-        C = Counter.clone("C")
-        Tmr = Timer.clone("Tmr")
+        C = Counter("C")
+        Tmr = Timer("Tmr")
         with Program(strict=False) as prog:
             with rung():
                 math(T + 3, T)
@@ -3618,7 +3618,7 @@ class TestReadAboveTheSource:
 
     @staticmethod
     def _shape(kind: str, above: bool) -> Callable[[], Program]:
-        T, C, S, M = Timer.clone("T"), Counter.clone("C"), Int("S"), Int("M")
+        T, C, S, M = Timer("T"), Counter("C"), Int("S"), Int("M")
         sources = {
             "timer": (lambda: on_delay(T, 2_000), lambda: T.Acc >= 500),
             "timer_gt": (lambda: on_delay(T, 2_000), lambda: T.Acc > 500),
@@ -3650,7 +3650,7 @@ class TestEqualityFall:
 
     @staticmethod
     def _shape(form: str, unit: str) -> Callable[[], Program]:
-        T = Timer.clone("T")
+        T = Timer("T")
 
         def source() -> None:
             with rung():
@@ -3683,11 +3683,11 @@ class TestResetPulseInProbe:
             with Program(strict=False) as prog:
                 with rung(*gate):
                     if kind == "up":
-                        count_up(Counter.clone("C"), 5_000).reset(pulse)
+                        count_up(Counter("C"), 5_000).reset(pulse)
                     elif kind == "down":
-                        count_down(Counter.clone("C"), -5_000).reset(pulse)
+                        count_down(Counter("C"), -5_000).reset(pulse)
                     else:
-                        on_delay(Timer.clone("C"), 50_000).reset(pulse)
+                        on_delay(Timer("C"), 50_000).reset(pulse)
             return prog
 
         return build
@@ -3754,7 +3754,7 @@ class TestTimedDrumCorrectedEveryScan:
         def build() -> Program:
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("Long"), 60_000)
+                    on_delay(Timer("Long"), 60_000)
                 if writer == "above":
                     with rung(Bool("Stage")):
                         copy(0, Int("Step"))
@@ -3867,7 +3867,7 @@ class TestTimedDrumReadsAnotherStep:
         def build() -> Program:
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("Long"), 60_000)
+                    on_delay(Timer("Long"), 60_000)
                 if above is not None:
                     with rung(Bool("Stage")):
                         copy(above, Int("Step"))
@@ -4019,7 +4019,7 @@ class TestTimedDrumReadsAnotherStep:
         """The same read-mid-scan hole, with no drum in it: the fold takes a timer's
         preset, or a threshold compared with it, from the scan-end value."""
         limit = Int("Limit")
-        timer = Timer.clone("T")
+        timer = Timer("T")
 
         def build() -> Program:
             with Program(strict=False) as prog:
@@ -4069,7 +4069,7 @@ class TestDrumOneTimeScans:
         def build() -> Program:
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("Long"), 60_000)
+                    on_delay(Timer("Long"), 60_000)
                 with rung():
                     cls._drum(kind).reset(Bool("R")).jog(Bool("J"))
                 with rung(rise(Bool("Go"))):
@@ -4093,7 +4093,7 @@ class TestDrumOneTimeScans:
     def test_rung_coming_back_matches_stepping(self, kind: str) -> None:
         """The row the rung writes is on for the rest of that one scan, under a
         timer, and the rung below the timer turns it off."""
-        reader = Timer.clone("Reader")
+        reader = Timer("Reader")
 
         def build() -> Program:
             with Program(strict=False) as prog:
@@ -4143,7 +4143,7 @@ class TestReadsOutsideTheCrossings:
         from pyrung import Block, TagType, copy, latch
 
         T, U, P, Q, Y = Int("T"), Int("U"), Int("P"), Int("Q"), Int("Y")
-        Tmr, C = Timer.clone("Tmr"), Counter.clone("C")
+        Tmr, C = Timer("Tmr"), Counter("C")
         DS = Block("DS", TagType.INT, 1, 3_000)
         with Program(strict=False) as prog:
             if shape in ("expr", "index", "index_copy", "operand", "both_moving"):
@@ -4226,7 +4226,7 @@ class TestReadsOutsideTheCrossings:
     def _timer_only() -> Program:
         with Program(strict=False) as prog:
             with rung():
-                on_delay(Timer.clone("Tmr"), 30_000)
+                on_delay(Timer("Tmr"), 30_000)
         return prog
 
     @pytest.mark.parametrize(
@@ -4239,7 +4239,7 @@ class TestReadsOutsideTheCrossings:
         ],
     )
     def test_stop_predicate_reads(self, stop: str) -> None:
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         until: Any = {
             "condition_expr": (Tmr.Acc // 5_000) == 1,
             "callable_acc": lambda s: s.tags.get("Tmr_Acc", 0) >= 5_000,
@@ -4273,7 +4273,7 @@ class TestReadsOutsideTheCrossings:
     def _folding_kept(shape: str) -> Program:
         from pyrung import copy
 
-        Tmr, N = Timer.clone("Tmr"), Dint("N")
+        Tmr, N = Timer("Tmr"), Dint("N")
         with Program(strict=False) as prog:
             with rung():
                 math(N + 1, N)  # per-scan work (a counter would count once)
@@ -4319,7 +4319,7 @@ class TestIndexedDisplays:
     def _program(reader: str) -> Program:
         from pyrung import Block, TagType, copy, latch
 
-        Tmr = Timer.clone("Tmr")
+        Tmr = Timer("Tmr")
         DS = Block("DS", TagType.INT, 1, 100)
         Idx, Q = Int("Idx", default=5), Int("Q")
         with Program(strict=False) as prog:
@@ -4362,7 +4362,7 @@ class TestCallableReadsThePlc:
         def build() -> Program:
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("Tmr"), 5_000)
+                    on_delay(Timer("Tmr"), 5_000)
             return prog
 
         def run(plc: PLC, jit: bool) -> None:
@@ -4379,8 +4379,8 @@ class TestFoldedHistoryQueries:
     @staticmethod
     def _program() -> Program:
         T = Int("T")
-        C = Counter.clone("C")
-        Tmr = Timer.clone("Tmr")
+        C = Counter("C")
+        Tmr = Timer("Tmr")
         with Program(strict=False) as prog:
             with rung():
                 math(T + 3, T)
@@ -4468,7 +4468,7 @@ class TestLandingDtReadouts:
         from pyrung import latch
 
         def build() -> Program:
-            Tmr = Timer.clone("Tmr")
+            Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 3_000)
@@ -4503,7 +4503,7 @@ class TestTimeEventDrum:
     def _shape(gate: bool, read_done: bool) -> Callable[[], Program]:
         from pyrung import time_event_drum
 
-        W, T2 = Timer.clone("W"), Timer.clone("T2")
+        W, T2 = Timer("W"), Timer("T2")
 
         def source() -> None:
             with rung():
@@ -4535,7 +4535,7 @@ class TestTimeEventDrum:
     def _event_only_tail(read_done: bool = True) -> Program:
         from pyrung import time_event_drum
 
-        W = Timer.clone("W")
+        W = Timer("W")
         with Program(strict=False) as prog:
             with rung(Bool("O2")):
                 on_delay(W, 4_000)
@@ -4583,7 +4583,7 @@ class TestOutVariants:
         from pyrung import debounce, flasher, timed
 
         on, off = (2_500, 1_200) if unit == "ms" else (7, 3)
-        T = Timer.clone("OV", count=2)
+        T = Timer("OV", count=2)
         coil = Bool("Coil")
         verbs = {
             "debounce": lambda: debounce(coil, on=(T[1], on), off=(T[2], off), unit=unit),
@@ -4661,7 +4661,7 @@ class TestContestedTimer:
         from pyrung import call, copy, forloop, off_delay, subroutine
 
         def build() -> Program:
-            Tmr, Slow = Timer.clone("Tmr"), Timer.clone("Slow")
+            Tmr, Slow = Timer("Tmr"), Timer("Slow")
             A, B, Btn, Sel = Bool("A"), Bool("B"), Bool("Btn"), Int("Sel")
 
             @subroutine("S")

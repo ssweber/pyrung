@@ -39,7 +39,7 @@ from pyrung.core.runner import PLC
 def _sail_trap_program() -> Program:
     Sail = Bool("Sail", external=True)  # the never-moved permissive (rests False)
     Suspend = Bool("Suspend", external=True)  # response-side gate on the abort rung
-    Tmr = Timer.clone("SailTmr")
+    Tmr = Timer("SailTmr")
     HeatErr = Bool("HeatErr")  # buffered intermediate
     AlmTrig = Bool("AlmTrig")
     AlmExtent = Int("AlmExtent")
@@ -160,7 +160,7 @@ def _cold_heater_program() -> Program:
     comparison's boundary instead (``Temp > Setpoint``)."""
     Temp = Real("Temp", external=True)  # the never-moved analog (rests 0.0)
     Suspend = Bool("Suspend", external=True)  # response-side gate on the abort rung
-    Tmr = Timer.clone("HeatTmr")
+    Tmr = Timer("HeatTmr")
     HeatErr = Bool("HeatErr")
     AlmTrig = Bool("AlmTrig")
     AlmExtent = Int("AlmExtent")

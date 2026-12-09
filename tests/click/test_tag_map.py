@@ -2791,7 +2791,7 @@ def test_tag_named_after_its_address_exports_without_a_nickname(tmp_path):
     as that tag."""
     from pyrung import Int, Timer
 
-    timer = Timer.clone("T7", nicknames={"Done": "T7", "Acc": "TD7"})
+    timer = Timer("T7", nicknames={"Done": "T7", "Acc": "TD7"})
     speed = Int("DS1", min=0, max=100, comment="speed", readonly=True, default=5)
     start = Bool("X001", external=True, comment="start pb")
     mapping = TagMap(
