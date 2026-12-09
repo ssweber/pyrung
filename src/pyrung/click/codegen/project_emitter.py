@@ -630,15 +630,15 @@ def _emit_tags_imports(lines: list[str], collection: _OperandCollection) -> None
         core.append("Block")
         core.append("TagType")
 
-    # Structure decorators
+    # Structure base classes
     has_named_array = any(s.structure_type == "named_array" for s in collection.structures)
     has_udt = any(s.structure_type == "udt" for s in collection.structures)
     if collection.physical_decls:
         core.append("Physical")
     if has_named_array:
-        core.append("named_array")
+        core.append("NamedArray")
     if has_udt:
-        core.append("udt")
+        core.append("UDT")
     if _structure_needs_field_import(collection):
         core.append("Field")
     if _structure_uses_auto(collection):

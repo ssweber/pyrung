@@ -12,6 +12,7 @@ from pyrung.click.validation import (
 )
 from pyrung.core import Bool, Char, Program, rung
 from pyrung.core.program import out
+from tests.click.helpers import exec_with_source
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
@@ -89,12 +90,13 @@ def _window_codes(prog, mapping):
 def test_a_window_onto_a_named_array_gap_is_a_finding_and_refused():
     # Padded1_b's next slot (TXT3) is no field's, so pyrung compares Padded1_b alone.
     # A CLICK compares TXT2 and TXT3.
-    from pyrung.core import named_array
+    from pyrung.core import NamedArray
 
-    @named_array(Char, count=2, stride=3)
-    class Padded:
+    class PaddedType(NamedArray, base_type=Char, stride=3):
         a = ""
         b = ""
+
+    Padded = PaddedType(count=2)
 
     hit = Bool("Hit")
     with Program(strict=False) as prog:
@@ -176,17 +178,18 @@ def test_a_window_in_a_branch_and_a_pin_is_checked_once_each():
 def test_a_compare_built_after_its_mapping_is_not_a_finding():
     # Mapped first, every spelling reads the TXTs a CLICK compares: the logical
     # tag and the raw slot, out of order, a lone Char, in order, onto padding.
-    from pyrung.core import Block, TagType, named_array
+    from pyrung.core import Block, NamedArray, TagType
 
     blocks = ClickBlocks()
     bank = blocks.txt
     msg, inorder = Block("Msg", TagType.CHAR, 1, 2), Block("MsgC", TagType.CHAR, 1, 4)
     code, hit = Char("Code"), Bool("Hit")
 
-    @named_array(Char, count=2, stride=3)
-    class Padded:
+    class PaddedType(NamedArray, base_type=Char, stride=3):
         a = ""
         b = ""
+
+    Padded = PaddedType(count=2)
 
     mapping = TagMap(
         [
@@ -214,16 +217,18 @@ def test_a_compare_built_after_its_mapping_is_not_a_finding():
 
 
 def test_a_window_mapped_to_the_next_txts_is_not_a_finding():
-    from pyrung.core import Block, TagType, named_array
+    from pyrung.core import Block, NamedArray, TagType
 
-    @named_array(Char, count=3)
-    class Seq:
+    class SeqType(NamedArray, base_type=Char):
         ch = ""
 
-    @named_array(Char, count=2, stride=2)
-    class Pair:
+    Seq = SeqType(count=3)
+
+    class PairType(NamedArray, base_type=Char, stride=2):
         a = ""
         b = ""
+
+    Pair = PairType(count=2)
 
     msg, hit = Block("Msg", TagType.CHAR, 1, 4), Bool("Hit")
     with Program(strict=False) as prog:
@@ -259,12 +264,13 @@ def test_a_named_array_window_imports_back_comparing_the_same_txts(tmp_path):
     # Exported as TXT1=="XY" and imported back through the nickname file, the
     # compare is written on the structure and still reads TXT1 and TXT2.
     from pyrung.click.codegen.api import ladder_to_pyrung
-    from pyrung.core import named_array
+    from pyrung.core import NamedArray
 
-    @named_array(Char, count=2, stride=2)
-    class Pair:
+    class PairType(NamedArray, base_type=Char, stride=2):
         a = ""
         b = ""
+
+    Pair = PairType(count=2)
 
     hit = Bool("Hit")
     with Program(strict=False) as prog:
@@ -278,8 +284,7 @@ def test_a_named_array_window_imports_back_comparing_the_same_txts(tmp_path):
 
     source = ladder_to_pyrung(bundle, nickname_csv=nicknames)
     assert 'Pair[1].a == "XY"' in source
-    namespace: dict = {}
-    exec(compile(source, "generated.py", "exec"), namespace)
+    namespace = exec_with_source(source)
     window = namespace["logic"].rungs[0]._conditions[0]
     assert [cond.tag.name for cond in window.conditions] == ["Pair1_a", "Pair1_b"]
     assert _window_codes(namespace["logic"], namespace["mapping"]) == []

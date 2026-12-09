@@ -10,28 +10,30 @@ import os
 
 from pyrung import (
     PLC,
+    UDT,
     Bool,
     Int,
-    rung,
     Timer,
     branch,
-    math,
     call,
     copy,
+    math,
     on_delay,
     out,
     program,
+    rung,
     subroutine,
-    udt,
 )
 
 
-@udt()
-class Task:
+class TaskType(UDT):
     Call: Int
     Active: Int
     Step: Int
     Advance: Int
+
+
+Task = TaskType()
 
 
 StepTimer = Timer("StepTimer")

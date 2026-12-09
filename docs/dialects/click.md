@@ -370,7 +370,7 @@ fill(0, RecipeProfile.instance_select(1, 2))
 <Config.Timeout:udt />
 ```
 
-The importer collects all `Base.Field:udt` ranges that share the same base name and assembles them into a single `@udt`. Field attribute ranges must have matching hardware span lengths across all attributes.
+The importer collects all `Base.Field:udt` ranges that share the same base name and assembles them into one `UDT` structure. Field attribute ranges must have matching hardware span lengths across all attributes.
 
 Bare dotted tags such as `<Motor.Speed>` are grouping-only and do not reconstruct a UDT.
 

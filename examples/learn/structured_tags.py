@@ -2,13 +2,15 @@
 
 # --- UDTs ---
 
-from pyrung import PLC, Bool, Counter, Int, Program, rung, count_up, out, rise, udt
+from pyrung import PLC, UDT, Bool, Counter, Int, Program, count_up, out, rise, rung
 
 
-@udt(count=2)
-class Bin:
+class BinType(UDT):
     Sensor: Bool
     Full: Bool
+
+
+Bin = BinType(count=2)
 
 
 BinACounter = Counter("BinACounter")
@@ -17,15 +19,17 @@ CountReset = Bool()
 
 # --- Read-only structures ---
 
-from pyrung import copy, named_array
+from pyrung import NamedArray, copy
 
 
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+
+
+SortState = SortStateType(readonly=True)
 
 State = Int(choices=SortState)
 

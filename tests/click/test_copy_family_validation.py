@@ -22,7 +22,7 @@ from pyrung.click.validation import (
     CLK_PTR_CONTEXT_ONLY_COPY,
     validate_click_program,
 )
-from pyrung.core import Block, Bool, Dint, Int, Tag, TagType, immediate, udt
+from pyrung.core import UDT, Block, Bool, Dint, Int, Tag, TagType, immediate
 from pyrung.core.copy_converters import to_value
 from pyrung.core.instruction import BlockCopyInstruction, CopyInstruction
 from pyrung.core.program import (
@@ -626,9 +626,10 @@ def test_a_label_names_an_address_without_quotes_when_the_map_names_none():
 
 
 def test_a_label_spells_a_field_as_the_call_does():
-    @udt()
-    class Motor:
+    class MotorType(UDT):
         speed: Int
+
+    Motor = MotorType()
 
     valve = Bool("Valve")
     prog = _program(lambda: copy(Motor.speed, valve))

@@ -2740,11 +2740,12 @@ def test_block_map_to_stamps_slot_identity_onto_bank():
 
 
 def test_named_array_map_to_stamps_slot_identity_onto_bank():
-    from pyrung.core import Int, named_array
+    from pyrung.core import Int, NamedArray
 
-    @named_array(Int, count=2)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int):
         id = 0
+
+    Alarm = AlarmType(count=2)
 
     TagMap({Alarm._blocks["id"]: ds.select(1001, 1002)}, include_system=False)
 

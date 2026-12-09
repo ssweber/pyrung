@@ -25,20 +25,20 @@ from pyrung import (
     Bool,
     Counter,
     Int,
+    NamedArray,
     Or,
-    rung,
     Timer,
     branch,
     comment,
     copy,
     count_up,
     latch,
-    named_array,
     on_delay,
     out,
     program,
     reset,
     rise,
+    rung,
 )
 from pyrung.click import ClickBlocks, TagMap
 
@@ -73,12 +73,14 @@ CountReset = Bool(public=True)  # C003 — counter reset button
 
 
 # State constants — read-only named array, never written
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+
+
+SortState = SortStateType(readonly=True)
 
 
 SortState = cast(Any, SortState)

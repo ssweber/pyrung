@@ -30,6 +30,7 @@ import pytest
 from pyrung import (
     PLC,
     Int,
+    NamedArray,
     Program,
     Timer,
     copy,
@@ -39,7 +40,6 @@ from pyrung import (
     latch,
     lsh,
     math,
-    named_array,
     out,
     pack_bits,
     pack_text,
@@ -151,10 +151,12 @@ OPERANDS: dict[str, Callable[[], Any]] = {
 }
 
 
-@named_array(Int, count=2, stride=2)
-class Words:
+class WordsType(NamedArray, base_type=Int, stride=2):
     lo = 0
     hi = 0
+
+
+Words = WordsType(count=2)
 
 
 def _shift(bit_range: Any) -> None:

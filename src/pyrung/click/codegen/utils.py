@@ -901,8 +901,8 @@ _RESERVED_IMPORT_NAMES: frozenset[str] = frozenset(
         "Char",
         "Block",
         "TagType",
-        "named_array",
-        "udt",
+        "NamedArray",
+        "UDT",
         "Field",
     }
 )

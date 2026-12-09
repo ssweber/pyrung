@@ -44,7 +44,7 @@ Tags are typed and sized. You can't put a float in a Bool or store a negative nu
 Tags get their name three ways:
 
 1. **Inferred from the assignment target** — `Button = Bool()` creates a tag named `Button`.
-2. **From `@udt` class annotations** — field names in a `@udt` class become the tag names automatically (covered in [Lesson 9](structured-tags.md)).
+2. **From `UDT` class annotations** — field names in a `UDT` subclass become part of the tag names automatically (covered in [Lesson 9](structured-tags.md)).
 3. **From an explicit string** — `Bool("Y001")` creates a tag named `Y001`, useful when the PLC address doesn't match your Python variable name.
 
 If both an inferred and explicit name exist and differ, the explicit name wins and a warning is emitted.

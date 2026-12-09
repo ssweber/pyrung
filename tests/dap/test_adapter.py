@@ -2315,12 +2315,12 @@ def test_evaluate_watch_udt_count_one_qualified_reference_resolves(tmp_path: Pat
         tmp_path,
         "udt_state.py",
         (
-            "from pyrung.core import Bool, PLC, udt\n"
+            "from pyrung.core import Bool, PLC, UDT\n"
             "from pyrung.core.state import SystemState\n"
             "\n"
-            "@udt()\n"
-            "class Tmr:\n"
+            "class TmrType(UDT):\n"
             "    GreenDone: Bool\n"
+            "Tmr = TmrType()\n"
             "\n"
             "runner = PLC(initial_state=SystemState().with_tags({'Tmr_GreenDone': True}))\n"
         ),

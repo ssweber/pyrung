@@ -391,17 +391,19 @@ def test_a_literal_longer_than_the_block_compares_as_written():
 def test_a_named_array_window_reads_the_next_slots_of_its_layout(runner_factory):
     """Instance-major, as ``map_to`` puts it on TXT: ``Pair[1].a == "XY"`` reads
     Pair1_a then Pair1_b, the two TXTs a CLICK compares."""
-    from pyrung.core import Char, named_array
+    from pyrung.core import Char, NamedArray
 
-    @named_array(Char, count=2, stride=2)
-    class Pair:
+    class PairType(NamedArray, base_type=Char, stride=2):
         a = ""
         b = ""
 
-    @named_array(Char, count=2, stride=3)
-    class Padded:
+    Pair = PairType(count=2)
+
+    class PaddedType(NamedArray, base_type=Char, stride=3):
         a = ""
         b = ""
+
+    Padded = PaddedType(count=2)
 
     window = Pair.a[1] == "XYZ"
     assert isinstance(window, AllCondition)
@@ -430,7 +432,7 @@ def _window_shape(cond):
 
 def _mapped_banks():
     """The reviewer's four mappings onto a fresh TXT bank, and the compares over them."""
-    from pyrung.core import Char, named_array
+    from pyrung.core import Char, NamedArray
 
     bank = ClickBlocks().txt
     msg = Block("Msg", TagType.CHAR, 1, 2)  # out of order: Msg1 on TXT5, Msg2 on TXT3
@@ -441,10 +443,13 @@ def _mapped_banks():
     inorder = Block("MsgC", TagType.CHAR, 1, 4)  # in order on TXT31..34
     inorder.map_to(bank.select(31, 34))
 
-    @named_array(Char, count=2, stride=3)
-    class Padded:  # TXT41..46, a padding slot after each instance
+    class PaddedType(
+        NamedArray, base_type=Char, stride=3
+    ):  # TXT41..46, a padding slot after each instance
         a = ""
         b = ""
+
+    Padded = PaddedType(count=2)
 
     Padded.map_to(bank.select(41, 46))
     return bank, msg, code

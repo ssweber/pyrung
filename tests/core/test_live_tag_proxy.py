@@ -6,16 +6,16 @@ import pytest
 
 from pyrung.core import (
     PLC,
+    UDT,
     Block,
     Bool,
     InputBlock,
     Int,
+    NamedArray,
     OutputBlock,
     SystemState,
     TagType,
-    named_array,
     system,
-    udt,
 )
 
 
@@ -73,16 +73,18 @@ def test_live_value_supports_block_input_and_output_tags() -> None:
 
 
 def test_live_value_supports_udt_and_named_array_instance_fields() -> None:
-    @udt(count=1)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int
         on: Bool
 
+    Alarm = AlarmType(count=1)
+
     alarms = Alarm
 
-    @named_array(Int, count=1, stride=1)
-    class SubName:
+    class SubNameType(NamedArray, base_type=Int, stride=1):
         xCall = 0
+
+    SubName = SubNameType(count=1)
 
     sub_name = SubName
 

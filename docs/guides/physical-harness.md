@@ -49,15 +49,15 @@ A `Physical` takes the keywords of one kind. `on_delay`/`off_delay` suit simple 
 The `link=` field on a `Field` declaration says "this feedback responds to that command." The `physical=` field says how:
 
 ```python
-from pyrung import udt, Bool, Real, Field
+from pyrung import UDT, Bool, Real, Field
 
-@udt()
-class Gripper:
+class GripperType(UDT):
     Cmd: Bool = Field(public=True)
     Sts: Bool = Field(public=True, final=True)
     En: Bool
     Fb_Contact: Bool = Field(physical=LIMIT_SWITCH, link="En")
     Fb_Vacuum: Bool = Field(physical=VACUUM_SENSOR, link="En")
+Gripper = GripperType()
 ```
 
 `Fb_Contact` and `Fb_Vacuum` both link to `En`. When `En` rises, both feedback signals will respond. Each uses the timing declared by its `Physical`. The link must refer to a field in the same structure.
@@ -105,21 +105,21 @@ Plain `link=` watches for bool edges (truthy ↔ falsy). When the enable tag is 
 The `link="Tag:value"` syntax triggers on a specific value. The part after the colon is either a choices label or a literal integer:
 
 ```python
-from pyrung import Int, Bool, Field, Physical, udt, named_array
+from pyrung import Int, Bool, Field, Physical, UDT, NamedArray
 
-@named_array(Int, count=1)
-class SortState:
+class SortStateType(NamedArray, base_type=Int):
     IDLE = 0
     RUNNING = 1
     SORTING = 2
+SortState = SortStateType(count=1)
 
-@udt()
-class Sorter:
+class SorterType(UDT):
     State: Int = Field(choices=SortState)
     BinSensor: Bool = Field(
         physical=Physical("BinSensor", on_delay="2s", off_delay="500ms"),
         link="State:SORTING",
     )
+Sorter = SorterType()
 ```
 
 When `State` transitions to the value matching `SORTING` (2), the harness schedules `BinSensor=True` after 2 seconds. When `State` changes to any other value, the harness schedules `BinSensor=False` after 500ms.
@@ -146,11 +146,11 @@ Value triggers work with analog feedback too. The enable is active when the enab
 ```python
 THERMOCOUPLE = Physical("Thermocouple", ramp_on=0.6, ramp_off=-0.1)
 
-@udt()
-class Oven:
+class OvenType(UDT):
     Mode: Int = Field(choices={0: "OFF", 1: "PREHEAT", 2: "BAKE"})
     Temp: Real = Field(physical=THERMOCOUPLE, link="Mode:BAKE",
                        min=0, max=300, uom="degC")
+Oven = OvenType()
 ```
 
 When `Mode` enters `BAKE`, the ramp climbs. When `Mode` leaves `BAKE`, the value moves at `ramp_off`.
@@ -158,11 +158,11 @@ When `Mode` enters `BAKE`, the ramp climbs. When `Mode` leaves `BAKE`, the value
 Multiple feedback fields can watch the same enable tag with different trigger values:
 
 ```python
-@udt()
-class Station:
+class StationType(UDT):
     State: Int = Field(choices={0: "IDLE", 1: "RUNNING", 2: "SORTING"})
     RunFb: Bool = Field(physical=FAST_SENSOR, link="State:RUNNING")
     SortFb: Bool = Field(physical=LIMIT_SWITCH, link="State:SORTING")
+Station = StationType()
 ```
 
 A transition from `RUNNING` to `SORTING` fires `RunFb` off-edge and `SortFb` on-edge simultaneously.
@@ -172,14 +172,14 @@ Analog feedback works the same way, with `ramp_on` or `approach_to` on the `Phys
 ```python
 THERMOCOUPLE = Physical("Thermocouple", ramp_on=0.5, ramp_off=-0.05)
 
-@udt()
-class Heater:
+class HeaterType(UDT):
     Cmd: Bool = Field(public=True)
     Sts: Bool = Field(public=True, final=True)
     En: Bool
     Fb_Contact: Bool = Field(physical=LIMIT_SWITCH, link="En")
     Fb_Temp: Real = Field(physical=THERMOCOUPLE, link="En",
                           min=0, max=250, uom="degC")
+Heater = HeaterType()
 ```
 
 `Fb_Contact` is a bool, so the harness drives it with on/off delays. `Fb_Temp` is analog, so the harness drives it with a ramp. Both link to the same `En` and respond independently.
@@ -236,10 +236,10 @@ OVEN = Physical("Oven", approach_to=180.0, approach_rate=0.3)   # exponential to
 ```python
 ENCODER = Physical("Encoder", flasher_on="8ms", flasher_off="8ms")
 
-@udt()
-class Conveyor:
+class ConveyorType(UDT):
     En: Bool
     Fb_Encoder: Bool = Field(physical=ENCODER, link="En")
+Conveyor = ConveyorType()
 ```
 
 A counter instruction in the logic counts the rising edges. The harness produces the pulse train and the program counts it.

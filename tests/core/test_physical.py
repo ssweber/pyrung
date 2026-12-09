@@ -2,7 +2,7 @@
 
 import pytest
 
-from pyrung import Block, Bool, Field, Int, Real, TagType, named_array, udt
+from pyrung import UDT, Block, Bool, Field, Int, NamedArray, Real, TagType
 from pyrung.core.physical import Physical, parse_duration
 
 
@@ -185,11 +185,12 @@ class TestTagFields:
         assert b.uom is None
 
     def test_field_in_udt(self):
-        @udt()
-        class Pump:
+        class PumpType(UDT):
             Enable: Bool
             Running_Fb: Bool = Field(physical=motor_fb, link="Enable")
             Temp: Real = Field(physical=temp_sensor, link="Enable", min=0, max=150, uom="degC")
+
+        Pump = PumpType()
 
         p = Pump[1]
         assert p.Running_Fb.physical is motor_fb
@@ -200,28 +201,31 @@ class TestTagFields:
         assert p.Temp.uom == "degC"
 
     def test_field_without_physical(self):
-        @udt()
-        class Simple:
+        class SimpleType(UDT):
             Status: Bool
+
+        Simple = SimpleType()
 
         s = Simple[1]
         assert s.Status.physical is None
 
     def test_udt_counted_shares_physical(self):
-        @udt(count=3)
-        class Motor:
+        class MotorType(UDT):
             Enable: Bool
             Fb: Bool = Field(physical=motor_fb, link="Enable")
+
+        Motor = MotorType(count=3)
 
         assert Motor[1].Fb.physical is motor_fb
         assert Motor[2].Fb.physical is motor_fb
         assert Motor[3].Fb.physical is motor_fb
 
     def test_named_array_link(self):
-        @named_array(Bool, count=2, stride=2)
-        class Valve:
+        class ValveType(NamedArray, base_type=Bool, stride=2):
             Enable = Field()
             Open_Fb = Field(physical=motor_fb, link="Enable")
+
+        Valve = ValveType(count=2)
 
         assert Valve[1].Open_Fb.link == "Enable"
         assert Valve[2].Open_Fb.physical is motor_fb
@@ -238,16 +242,14 @@ class TestTagFields:
     def test_bad_same_scope_link_rejects_at_decorator_construction(self):
         with pytest.raises(ValueError, match="unknown field"):
 
-            @udt()
-            class BadLink:
+            class BadLinkType(UDT):
                 Enable: Bool
                 Running_Fb: Bool = Field(physical=motor_fb, link="Missing")
 
     def test_linked_bool_requires_physical_timing_or_profile(self):
         with pytest.raises(ValueError, match="linked BOOL feedback"):
 
-            @udt()
-            class BadFeedback:
+            class BadFeedbackType(UDT):
                 Enable: Bool
                 Running_Fb: Bool = Field(link="Enable")
 
@@ -258,8 +260,7 @@ class TestTagFields:
     def test_profile_without_link_rejects_field(self):
         with pytest.raises(ValueError, match="ramp requires link"):
 
-            @udt()
-            class BadProfile:
+            class BadProfileType(UDT):
                 Temp: Real = Field(physical=temp_sensor)
 
     def test_bool_with_ramp_allowed_tag(self):
@@ -268,18 +269,20 @@ class TestTagFields:
         assert tag.physical.kind == "ramp"
 
     def test_bool_with_ramp_allowed_field(self):
-        @udt()
-        class ProfileBool:
+        class ProfileBoolType(UDT):
             En: Bool
             Fb: Bool = Field(physical=temp_sensor, link="En")
+
+        ProfileBool = ProfileBoolType()
 
         assert ProfileBool.Fb.physical is not None
         assert ProfileBool.Fb.physical.kind == "ramp"
 
     def test_linked_analog_without_profile_allowed_at_construction(self):
-        @udt()
-        class AnalogLoop:
+        class AnalogLoopType(UDT):
             Cmd: Real
             Pv: Real = Field(link="Cmd")
+
+        AnalogLoop = AnalogLoopType()
 
         assert AnalogLoop.Pv.link == "Cmd"

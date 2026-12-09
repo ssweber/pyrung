@@ -17,6 +17,7 @@ Hardware-verified behaviors (Click PLC):
 import pytest
 
 from pyrung.core import (
+    UDT,
     Bool,
     Dint,
     Field,
@@ -30,7 +31,6 @@ from pyrung.core import (
     on_delay,
     out,
     rung,
-    udt,
 )
 
 Tmr = Timer("Timer")
@@ -387,10 +387,11 @@ class TestOnDelayRTON:
         Enable = Bool("Enable")
         ResetBtn = Bool("ResetBtn")
 
-        @udt(count=1)
-        class NRTimer:
+        class NRTimerType(UDT):
             Done: Bool  # noqa: F821
             Acc: Int = Field(retentive=False, default=10)  # noqa: F821
+
+        NRTimer = NRTimerType(count=1)
 
         with Program() as logic:
             with rung(Enable):
@@ -1139,10 +1140,11 @@ class TestTimerStructuralContract:
     def test_custom_udt_with_int_acc_works(self, runner_factory):
         Enable = Bool("Enable")
 
-        @udt()
-        class MyTimer:
+        class MyTimerType(UDT):
             Done: Bool  # noqa: F821
             Acc: Int  # noqa: F821
+
+        MyTimer = MyTimerType()
 
         with Program() as logic:
             with rung(Enable):
@@ -1156,10 +1158,11 @@ class TestTimerStructuralContract:
     def test_custom_udt_with_dint_acc_works(self, runner_factory):
         Enable = Bool("Enable")
 
-        @udt()
-        class BigTimer:
+        class BigTimerType(UDT):
             Done: Bool  # noqa: F821
             Acc: Dint  # noqa: F821
+
+        BigTimer = BigTimerType()
 
         with Program() as logic:
             with rung(Enable):
@@ -1173,10 +1176,11 @@ class TestTimerStructuralContract:
     def test_rejects_non_bool_done(self):
         Enable = Bool("Enable")
 
-        @udt()
-        class BadDone:
+        class BadDoneType(UDT):
             Done: Int  # noqa: F821
             Acc: Int  # noqa: F821
+
+        BadDone = BadDoneType()
 
         with Program():
             with rung(Enable):
@@ -1186,10 +1190,11 @@ class TestTimerStructuralContract:
     def test_rejects_non_int_acc(self):
         Enable = Bool("Enable")
 
-        @udt()
-        class BadAcc:
+        class BadAccType(UDT):
             Done: Bool  # noqa: F821
             Acc: Real  # noqa: F821
+
+        BadAcc = BadAccType()
 
         with Program():
             with rung(Enable):
@@ -1442,10 +1447,11 @@ class TestTimerStatusBits:
     def test_custom_udt_without_status_bits(self, runner_factory):
         """Custom UDT without EN/TT works without errors."""
 
-        @udt()
-        class MyTimer:
+        class MyTimerType(UDT):
             Done: bool
             Acc: int
+
+        MyTimer = MyTimerType()
 
         Enable = Bool("Enable")
 

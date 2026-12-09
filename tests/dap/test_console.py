@@ -1362,12 +1362,12 @@ class TestHelpAndErrors:
 
 def _udt_script() -> str:
     return (
-        "from pyrung.core import Bool, Int, Real, Field, Physical, PLC, Program, rung, out, udt\n"
+        "from pyrung.core import Bool, Int, Real, Field, Physical, PLC, Program, rung, out, UDT\n"
         "\n"
-        "@udt()\n"
-        "class Pump:\n"
+        "class PumpType(UDT):\n"
         "    Running: Bool\n"
         "    Speed: Int = Field(min=0, max=100, uom='rpm')\n"
+        "Pump = PumpType()\n"
         "\n"
         "enable = Bool('Enable', external=True)\n"
         "\n"

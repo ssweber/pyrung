@@ -7,10 +7,10 @@ Advanced patterns for UDTs, named arrays, and block configuration. For basic tag
 A singleton UDT (`count=1`) generates compact tag names with no instance number:
 
 ```python
-@udt()
-class Motor:
+class MotorType(UDT):
     Running: Bool
     Speed: Int
+Motor = MotorType()
 
 # Tags: Motor_Running, Motor_Speed
 ```
@@ -18,10 +18,10 @@ class Motor:
 With `count > 1`, tags are numbered by instance:
 
 ```python
-@udt(count=3)
-class Pump:
+class PumpType(UDT):
     Running: Bool
     Flow: Real
+Pump = PumpType(count=3)
 
 # Tags: Pump1_Running, Pump1_Flow, Pump2_Running, ...
 ```
@@ -29,10 +29,10 @@ class Pump:
 If you want numbered names even for a singleton, use `always_number=True`:
 
 ```python
-@udt(count=1, always_number=True)
-class Heater:
+class HeaterType(UDT):
     On: Bool
     Temp: Real
+Heater = HeaterType(count=1, always_number=True)
 
 # Tags: Heater1_On, Heater1_Temp (not Heater_On)
 ```
@@ -44,11 +44,11 @@ This is useful when your naming convention requires consistency across singleton
 Plain annotations give you the type default (0 for `Int`, `False` for `Bool`, etc.). `Field` lets you override:
 
 ```python
-@udt(count=3)
-class Alarm:
+class AlarmType(UDT):
     Id: Int = Field(default=100)
     Active: Bool
     Message: Char = Field(retentive=True)
+Alarm = AlarmType(count=3)
 ```
 
 `retentive=True` means the field survives a STOP→RUN transition. By default, UDT fields inherit the type's retentive policy.
@@ -56,10 +56,10 @@ class Alarm:
 You can also assign a plain literal as a default:
 
 ```python
-@udt()
-class Config:
+class ConfigType(UDT):
     Mode: Int = 2
     Threshold: Real = 75.0
+Config = ConfigType()
 ```
 
 ### Per-instance sequences with auto()
@@ -67,10 +67,10 @@ class Config:
 `auto()` generates a different default for each instance. This is useful for IDs and addresses:
 
 ```python
-@udt(count=3)
-class Alarm:
+class AlarmType(UDT):
     Id: Int = auto(start=10, step=5)
     Active: Bool
+Alarm = AlarmType(count=3)
 
 # Alarm[1].Id defaults to 10
 # Alarm[2].Id defaults to 15
@@ -81,15 +81,15 @@ class Alarm:
 
 ## Named arrays
 
-A `@named_array` is a single-type structure where all fields share the same `TagType`. Fields are declared as class attributes (not annotations):
+A named array is a structure whose fields all share one `TagType`. Subclass `NamedArray`, pass the type as `base_type`, and declare the fields as class attributes (not annotations):
 
 ```python
-from pyrung import named_array
+from pyrung import NamedArray
 
-@named_array(Int, count=4)
-class Sensor:
+class SensorType(NamedArray, base_type=Int):
     Reading = 0
     Setpoint = 100
+Sensor = SensorType(count=4)
 ```
 
 This creates 4 instances, each with an `Int`-typed `Reading` and `Setpoint`. Access works the same as UDTs:
@@ -104,11 +104,11 @@ Sensor[3].Setpoint  # third sensor's setpoint
 You can select one or more complete instances as a contiguous `BlockRange`. This works with both dense and sparse layouts. The stride is known, so instance boundaries are always well-defined:
 
 ```python
-@named_array(Int, count=3)
-class RecipeProfile:
+class RecipeProfileType(NamedArray, base_type=Int):
     MixSeconds = 0
     HoldSeconds = 0
     TargetTemp = 0
+RecipeProfile = RecipeProfileType(count=3)
 
 RecipeProfile.instance(2)              # one complete profile
 RecipeProfile.instance_select(1, 2)    # the first two profiles
@@ -128,37 +128,36 @@ For sparse layouts the returned `BlockRange` spans the full stride (including ga
 `stride` controls how many hardware slots each instance spans. When stride exceeds the field count, the extra slots are gaps:
 
 ```python
-@named_array(Int, count=2, stride=4)
-class DataPack:
+class DataPackType(NamedArray, base_type=Int, stride=4):
     Id = auto()
     Value = 0
+DataPack = DataPackType(count=2)
 ```
 
 Instance 1 occupies slots 1–4 and instance 2 occupies slots 5–8. Only slots 1–2 and 5–6 hold named fields. Slots 3–4 and 7–8 are gaps. This matters when mapping to hardware with fixed slot widths.
 
-## Cloning
+## Several structures from one class
 
-`.clone()` creates an independent copy of a structure with a new name. The clone has the same field layout and fresh tags:
+Each call of the class makes a new structure with its own tags. The structure takes its name from the variable that you assign it to:
 
 ```python
-@udt(count=2)
-class Motor:
+class MotorType(UDT):
     Running: Bool
     Speed: Int
-
-Pump = Motor.clone("Pump")           # Same layout, count=2
-Fan = Motor.clone("Fan", count=4)    # Same layout, 4 instances
+Pump = MotorType(count=2)   # Pump1_Running, Pump1_Speed, ...
+Fan = MotorType(count=4)    # Fan1_Running, Fan1_Speed, ...
 ```
 
-For named arrays, you can also override stride:
+To name a structure that is not assigned to a variable, pass the name first: `MotorType("Pump", count=2)`.
+
+The call of a named array can also override the stride of its class:
 
 ```python
-@named_array(Int, count=2, stride=3)
-class Slot:
+class SlotType(NamedArray, base_type=Int, stride=3):
     Id = auto()
     Value = 0
-
-WideSlot = Slot.clone("WideSlot", stride=5)
+Slot = SlotType(count=2)
+WideSlot = SlotType(count=2, stride=5)
 ```
 
 ### Flag overrides
@@ -182,10 +181,10 @@ from pyrung.click import ClickBlocks
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
-@named_array(Int, count=3, stride=2)
-class Channel:
+class ChannelType(NamedArray, base_type=Int, stride=2):
     Id = auto()
     Value = 0
+Channel = ChannelType(count=3)
 
 entries = Channel.map_to(ds.select(101, 106))
 ```
@@ -319,18 +318,18 @@ The absence of `public` means plumbing. A plumbing tag is not hidden and not for
 
 ### Flags on structures
 
-Flags set on a `@udt()` or `@named_array()` decorator apply to all fields. Individual fields can override with `Field()`:
+Flags that you pass to the call of a `UDT` or `NamedArray` class apply to every field. A field can override them with `Field()`:
 
 ```python
-@udt(external=True, public=True)
-class Cmd:
+class CmdType(UDT):
     Speed: Int                              # inherits external=True, public=True
     Mode: Int = Field(external=False)       # overrides: ladder writes this one
+Cmd = CmdType(external=True, public=True)
 
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
+SortState = SortStateType(readonly=True)
 ```
 
 `clone()` inherits flags from the parent but accepts overrides:

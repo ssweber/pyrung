@@ -302,9 +302,9 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
     has_udt = any(s.structure_type == "udt" for s in collection.structures)
     has_retentive_field = _structure_needs_field_import(collection)
     if has_named_array:
-        core_imports.append("named_array")
+        core_imports.append("NamedArray")
     if has_udt:
-        core_imports.append("udt")
+        core_imports.append("UDT")
     if has_retentive_field:
         core_imports.append("Field")
     if _structure_uses_auto(collection):
@@ -574,7 +574,7 @@ def _emit_plain_block_decl(
 
 
 def _emit_structure_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit @named_array / @udt class declarations."""
+    """Emit each structure as a NamedArray or UDT subclass and the call that makes it."""
     for decl in collection.structures:
         if decl.structure_type == "named_array":
             _emit_named_array_decl(lines, decl, collection)
@@ -582,24 +582,26 @@ def _emit_structure_declarations(lines: list[str], collection: _OperandCollectio
             _emit_udt_decl(lines, decl, collection)
 
 
+def _emit_structure_call(lines: list[str], decl: _StructureDecl) -> None:
+    """Emit ``Pump = PumpType(...)``, which names the structure after its variable."""
+    parts: list[str] = []
+    if decl.count > 1:
+        parts.append(f"count={decl.count}")
+    if decl.always_number and decl.count == 1:
+        parts.append("always_number=True")
+    lines.append(f"{decl.name} = {decl.class_name}({', '.join(parts)})")
+
+
 def _emit_named_array_decl(
     lines: list[str],
     decl: _StructureDecl,
     collection: _OperandCollection,
 ) -> None:
-    """Emit a @named_array decorator + class."""
-    stride_part = ""
+    """Emit a NamedArray subclass and the call that makes the structure."""
+    bases = f"NamedArray, base_type={decl.base_type or 'Int'}"
     if decl.stride is not None and decl.stride > 1:
-        stride_part = f", stride={decl.stride}"
-    count_part = f"count={decl.count}" if decl.count > 1 else ""
-    always_number_part = ", always_number=True" if decl.always_number and decl.count == 1 else ""
-    deco_args = decl.base_type or "Int"
-    if count_part:
-        deco_args += f", {count_part}"
-    deco_args += stride_part
-    deco_args += always_number_part
-    lines.append(f"@named_array({deco_args})")
-    lines.append(f"class {decl.name}:")
+        bases += f", stride={decl.stride}"
+    lines.append(f"class {decl.class_name}({bases}):")
     type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(decl.base_type or "Int", True)
     for field_name, _type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
@@ -615,6 +617,7 @@ def _emit_named_array_decl(
         else:
             default_repr = _format_default(default)
             lines.append(f"    {field_name} = {default_repr}")
+    _emit_structure_call(lines, decl)
     _emit_structure_slot_metadata(lines, decl, collection)
     _emit_structure_slot_settings(lines, decl)
 
@@ -624,14 +627,8 @@ def _emit_udt_decl(
     decl: _StructureDecl,
     collection: _OperandCollection,
 ) -> None:
-    """Emit a @udt decorator + class."""
-    parts: list[str] = []
-    if decl.count > 1:
-        parts.append(f"count={decl.count}")
-    if decl.always_number and decl.count == 1:
-        parts.append("always_number=True")
-    lines.append(f"@udt({', '.join(parts)})")
-    lines.append(f"class {decl.name}:")
+    """Emit a UDT subclass and the call that makes the structure."""
+    lines.append(f"class {decl.class_name}(UDT):")
     for field_name, type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
         type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
@@ -647,6 +644,7 @@ def _emit_udt_decl(
         else:
             default_repr = _format_default(default)
             lines.append(f"    {field_name}: {type_name} = {default_repr}")
+    _emit_structure_call(lines, decl)
     _emit_structure_slot_metadata(lines, decl, collection)
     _emit_structure_slot_settings(lines, decl)
 

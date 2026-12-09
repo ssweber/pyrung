@@ -11,30 +11,32 @@ import os
 
 from pyrung import (
     PLC,
+    UDT,
     Bool,
     Int,
-    rung,
     Timer,
-    math,
     call,
     copy,
+    math,
     on_delay,
     out,
     program,
     reset,
     return_early,
+    rung,
     subroutine,
-    udt,
 )
 
 
-@udt()
-class Task:
+class TaskType(UDT):
     Call: Int
     Pause: Int
     Active: Int
     Step: Int
     Advance: Int
+
+
+Task = TaskType()
 
 
 # Rename Step1_Active to describe your actual step (e.g., FillTank, HomeAxis).

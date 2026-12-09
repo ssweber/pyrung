@@ -4225,7 +4225,7 @@ class TestStructuredCodegen:
         )
 
     def test_named_array_codegen(self, tmp_path: Path):
-        """Named array: codegen emits @named_array decorator and .map_to()."""
+        """Named array: codegen emits a NamedArray subclass, its call and .map_to()."""
         from pyclickplc.addresses import AddressRecord, get_addr_key
         from pyclickplc.banks import DataType
 
@@ -4299,8 +4299,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int" in code
+        assert "Channel = ChannelType(" in code
         assert "Channel[1].id" in code or "Channel[2].id" in code
         assert "ds.select(" in code
         assert "mapping = TagMap([" in code
@@ -4380,8 +4380,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=2)" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
+        assert "Channel = ChannelType(count=2)" in code
         assert "id = Field(retentive=False)" in code
         assert "Channel[1].id" in code or "Channel[2].id" in code
         assert "val =" not in code
@@ -4569,12 +4569,13 @@ class TestStructuredCodegen:
         Its field maps as one block entry; re-emitting it as a plain block would
         map the same hardware twice and raise a duplicate-name conflict on exec.
         """
-        from pyrung.core import named_array
+        from pyrung.core import NamedArray
+
+        class ArrType(NamedArray, base_type=Int):
+            f0 = 0
 
         Enable = Bool("Enable")
-        runtime = named_array(Int, count=1, stride=1)(
-            type("Arr", (), {"__module__": __name__, "f0": 0})
-        )
+        runtime = ArrType("Arr")
 
         with Program(strict=False) as logic:
             with rung(Enable):
@@ -4597,7 +4598,7 @@ class TestStructuredCodegen:
         assert "mapping" in ns
 
     def test_udt_codegen(self, tmp_path: Path):
-        """UDT: codegen emits @udt decorator and .map_to()."""
+        """UDT: codegen emits a UDT subclass, its call and .map_to()."""
         from pyclickplc.addresses import AddressRecord, get_addr_key
         from pyclickplc.banks import DataType
 
@@ -4670,8 +4671,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@udt(" in code
-        assert "class Motor:" in code
+        assert "class MotorType(UDT):" in code
+        assert "Motor = MotorType(" in code
         assert "Motor[1].running" in code
         assert "mapping = TagMap([" in code
         assert "Motor.running.map_to(" in code
@@ -4729,8 +4730,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@udt(" in code
-        assert "class Sts:" in code
+        assert "class StsType(UDT):" in code
+        assert "Sts = StsType(count=10)" in code
         assert "TagBitsA: Bool = False" in code
         assert "Sts.TagBitsA.map_to(c.select(1031, 1040))" in code
         assert "reset(Sts.TagBitsA.select(1, 10))" in code
@@ -5041,7 +5042,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=2)" in code
+        assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
+        assert "Channel = ChannelType(count=2)" in code
         assert "fill(0, Channel.instance_select(1, 2))" in code
 
     def test_sparse_named_array_backing_range_uses_instance_select(self, tmp_path: Path):
@@ -5132,7 +5134,8 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "@named_array(Int, count=2, stride=3)" in code
+        assert "class SensorType(NamedArray, base_type=Int, stride=3):" in code
+        assert "Sensor = SensorType(count=2)" in code
         assert "fill(0, Sensor.instance_select(1, 2))" in code
 
     def test_partial_named_array_range_gets_comment(self, tmp_path: Path):
@@ -5331,7 +5334,7 @@ class TestStructuredCodegen:
 
         assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
         assert "Config1_timeout = ds[301]" in code
-        assert "@udt(" not in code
+        assert "(UDT):" not in code
         assert "Config.timeout" not in code
         assert "copy(Config1_timeout, Config1_timeout)" in code
 
@@ -5401,8 +5404,8 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         # Should have both structure and flat tags
-        assert "@named_array(" in code
-        assert "class Channel:" in code
+        assert "class ChannelType(NamedArray, base_type=Int" in code
+        assert "Channel = ChannelType(" in code
         assert "ds.slot(200, name='FlatTag', retentive=False)" in code
         assert "FlatTag = ds[200]" in code
 
@@ -6046,18 +6049,20 @@ class TestMapBeforeProgram:
     )
     def test_text_window_round_trips_with_no_finding(self, tmp_path, addr, lit, expected):
         from pyrung.click.validation import CLK_TEXT_WINDOW_NOT_CONTIGUOUS, validate_click_program
-        from pyrung.core import Char, named_array, udt
+        from pyrung.core import UDT, Char, NamedArray
         from pyrung.core.condition import AllCondition
 
-        @named_array(Char, count=2, stride=3)
-        class Padded:
+        class PaddedType(NamedArray, base_type=Char, stride=3):
             a = ""
             b = ""
 
-        @udt(count=3)
-        class Rec:
+        Padded = PaddedType(count=2)
+
+        class RecType(UDT):
             a: Char
             b: Char
+
+        Rec = RecType(count=3)
 
         blocks = ClickBlocks()
         src_map = TagMap(

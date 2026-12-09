@@ -476,8 +476,12 @@ def _enrich_with_ownership(
             if last_hw_tag is not None:
                 _, hw_end = parse_address(_hw_address_name(last_hw_tag))
 
+        # The class gets a name that no tag, block or other class of the file has.
+        class_name = _make_safe_identifier(f"{si.name}Type", used_names=used_symbol_names)
+        used_symbol_names.add(class_name)
         decl = _StructureDecl(
             name=si.name,
+            class_name=class_name,
             structure_type=si.kind,
             base_type=base_type,
             count=si.count,
@@ -517,7 +521,7 @@ def _enrich_with_ownership(
         logical_block = entry.logical
         # A single-field, stride-1 named_array maps its field as one block entry
         # (see _NamedArrayRuntime.map_to). It is already declared via its
-        # @named_array/@udt class, so never re-emit it as a plain block — doing so
+        # NamedArray or UDT class, so never re-emit it as a plain block — doing so
         # would map the same hardware twice (duplicate-name conflict).
         if getattr(logical_block, "_pyrung_structure_kind", None) in ("named_array", "udt"):
             return None

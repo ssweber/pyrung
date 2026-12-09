@@ -22,6 +22,7 @@ from pyrung.circuitpy.codegen import (
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.core import (
     PLC,
+    UDT,
     And,
     Block,
     Bool,
@@ -31,6 +32,7 @@ from pyrung.core import (
     Dint,
     InputBlock,
     Int,
+    NamedArray,
     OutputBlock,
     Program,
     Real,
@@ -53,7 +55,6 @@ from pyrung.core import (
     lro,
     lsh,
     math,
-    named_array,
     off_delay,
     on_delay,
     out,
@@ -80,7 +81,6 @@ from pyrung.core import (
     to_text,
     to_value,
     toggle,
-    udt,
     unpack_to_bits,
     unpack_to_words,
 )
@@ -161,16 +161,20 @@ class _Name(enum.StrEnum):
     SEVEN = "7"
 
 
-@udt()
-class _Motor:
+class _MotorType(UDT):
     speed: Int
     run: Bool
 
 
-@named_array(Int, count=2, stride=2)
-class _Pair:
+_Motor = _MotorType()
+
+
+class _PairType(NamedArray, base_type=Int, stride=2):
     a = 0
     b = 0
+
+
+_Pair = _PairType(count=2)
 
 
 class _IdleBase:
@@ -1023,10 +1027,11 @@ class TestInstructionCoverage:
             CodegenContext.for_kernel(prog)
 
     def test_compile_kernel_accepts_named_array_symbol_default(self):
-        @named_array(Int, stride=2, readonly=True)
-        class SortState:
+        class SortStateType(NamedArray, base_type=Int, stride=2):
             IDLE = 0
             RUNNING = 1
+
+        SortState = SortStateType(readonly=True)
 
         state = Int("State", choices=SortState, default=SortState.IDLE)
         out_flag = Bool("Out")
@@ -2434,10 +2439,11 @@ class TestBoardPeripheralsAndRunStop:
     @staticmethod
     def _sensor():
         # Each instance holds two fields in a window of three addresses, so a gap follows them.
-        @named_array(Int, count=2, stride=3)
-        class Sensor:
+        class SensorType(NamedArray, base_type=Int, stride=3):
             raw = 11
             scaled = 22
+
+        Sensor = SensorType(count=2)
 
         return Sensor
 

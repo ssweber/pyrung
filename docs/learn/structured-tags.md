@@ -22,12 +22,12 @@ Up to now, each bin had its own separate tags: `BinASensor`, `BinAAcc`, `BinBSen
 pyrung builds a flat tag name from the structure. `Bin[1].Sensor` is how Python reaches the tag, and the tag's real name is `Bin1_Sensor`. On CLICK that name is a flat nickname. On Rockwell it's a real UDT member. Your Python stays the same either way.
 
 ```python
-from pyrung import udt, Bool, Counter, Program, rung, PLC, out, count_up
+from pyrung import UDT, Bool, Counter, Program, rung, PLC, out, count_up
 
-@udt(count=2)
-class Bin:
+class BinType(UDT):
     Sensor: Bool
     Full: Bool
+Bin = BinType(count=2)
 
 BinACounter = Counter("BinACounter")
 BinBCounter = Counter("BinBCounter")
@@ -47,7 +47,7 @@ with Program() as logic:
         out(Bin[2].Full)
 ```
 
-`@udt(count=2)` creates two instances, accessed by index. `Bin[1].Sensor` and `Bin[2].Sensor` are distinct tags, but they share the same structure. Counters are separate. `Counter` is a built-in UDT, so you don't embed its fields in yours. This maps directly to how real plants are organized: identical equipment, replicated logic, consistent naming.
+`BinType(count=2)` creates two instances, accessed by index. `Bin[1].Sensor` and `Bin[2].Sensor` are distinct tags, but they share the same structure. Counters are separate. `Counter` is a built-in UDT, so you don't embed its fields in yours. This maps directly to how real plants are organized: identical equipment, replicated logic, consistent naming.
 
 Yes, the `Bin[1]` and `Bin[2]` rungs look nearly identical. Your Python instinct says "loop." Resist it. Each rung is independently editable, grep-able, and visible in the ladder editor. When Bin 2 needs a different preset or an extra condition, you edit one rung and don't fight a loop. Duplication in ladder logic is a feature, not a smell.
 
@@ -68,19 +68,19 @@ A singleton UDT (`count` omitted or `count=1`) generates compact names with no i
 
     `Bin[1]`, not `Bin[0]`. Every PLC vendor in the world is 1-indexed and pyrung honors that because the tag table you generate has to match the PLC's. Your Python instinct will betray you here exactly once. If you specifically need 0-based addressing (matching a 0-based hardware range or porting code), Blocks accept a 0-based start, but the default is 1.
 
-When all fields share the same type (like a group of Int fields for one sensor), pyrung also offers `named_array`, which maps to contiguous memory and supports bulk operations. See the [Tag Structures guide](../guides/tag-structures.md) for details.
+When all fields share the same type (like a group of Int fields for one sensor), pyrung also offers `NamedArray`, which maps to contiguous memory and supports bulk operations. See the [Tag Structures guide](../guides/tag-structures.md) for details.
 
 ## Read-only structures
 
 The state constants from [Lesson 7](state-machines.md), four `Int` tags initialized once and never written, are really a read-only named array:
 
 ```python
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+SortState = SortStateType(readonly=True)
 
 State = Int(choices=SortState)
 ```
@@ -149,9 +149,9 @@ with PLC(logic) as plc:
 The [Tag Structures guide](../guides/tag-structures.md) covers the full API. Two features worth knowing early:
 
 - **`Field()`** — override defaults or retentive policy per field: `id: Int = Field(default=100, retentive=True)`
-- **`@named_array`** — like `@udt` but all fields share one type. Use UDT for mixed types, named_array for same-typed records
+- **`NamedArray`** — like `UDT` but all fields share one type. Use `UDT` for mixed types and `NamedArray` for same-typed records
 
-The guide also covers cloning, stride, hardware mapping, and per-instance sequences.
+The guide also covers making several structures from one class, stride, hardware mapping, and per-instance sequences.
 
 ## Exercise
 
