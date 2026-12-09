@@ -285,9 +285,7 @@ class TestCoilPresetStaysZero:
             with rung(system.sys.first_scan):
                 copy(500, Int("Written"))
             with rung(enable):
-                debounce(
-                    Bool("Steady"), on=(Timer("DebOn"), on), off=(Timer("DebOff"), 5)
-                )
+                debounce(Bool("Steady"), on=(Timer("DebOn"), on), off=(Timer("DebOff"), 5))
             with rung(enable):
                 flasher(
                     Bool("Beacon"),

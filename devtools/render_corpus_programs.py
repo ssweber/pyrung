@@ -196,9 +196,7 @@ def _counters() -> Iterator[tuple[str, Body]]:
         )
         yield (
             f"count_up(preset {label}, down, reset)",
-            lambda p=preset: (
-                count_up(Counter("C"), p()).down(Bool("Down")).reset(Bool("Clear"))
-            ),
+            lambda p=preset: count_up(Counter("C"), p()).down(Bool("Down")).reset(Bool("Clear")),
         )
         yield (
             f"count_down(preset {label}, reset)",
@@ -587,15 +585,11 @@ def _drums() -> Iterator[tuple[str, Body]]:
 def _coil_variants() -> Iterator[tuple[str, Body]]:
     yield (
         "debounce(Int, literal)",
-        lambda: debounce(
-            Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)
-        ),
+        lambda: debounce(Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)),
     )
     yield (
         "flasher(Int, literal)",
-        lambda: flasher(
-            Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)
-        ),
+        lambda: flasher(Bool("Coil"), on=(Timer("On"), Int("OnP")), off=(Timer("Off"), 20)),
     )
     yield "timed(Int)", lambda: timed(Bool("Coil"), Timer("T"), Int("P"))
     yield (

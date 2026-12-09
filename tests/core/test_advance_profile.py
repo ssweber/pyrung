@@ -179,9 +179,7 @@ def test_count_down_tag_preset_boundary_reads_the_tag() -> None:
     profile = _only_profile(program)
     assert profile is not None
     assert profile.completion_boundary is not None
-    assert profile.completion_boundary({}) == Cmp(
-        Ctr.Acc.name, "<=", "Preset", bound_is_tag=True
-    )
+    assert profile.completion_boundary({}) == Cmp(Ctr.Acc.name, "<=", "Preset", bound_is_tag=True)
 
 
 def test_a_negative_literal_preset_keeps_its_sign() -> None:

@@ -3340,7 +3340,7 @@ class TestNicknameMerge:
         code = ladder_to_pyrung(bundle, nicknames=source_nicknames)
 
         expected_arg = repr(expected_nicknames)
-        assert f'{clone_name} = Timer(nicknames={expected_arg})' in code
+        assert f"{clone_name} = Timer(nicknames={expected_arg})" in code
 
         namespace = exec_with_source(code)
         nickname_path = tmp_path / "nicknames.csv"
@@ -3513,8 +3513,7 @@ class TestNicknameMerge:
         )
 
         assert (
-            "PartsComplete = Counter("
-            "nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
+            "PartsComplete = Counter(nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
         ) in code
 
         namespace = exec_with_source(code)
