@@ -314,6 +314,32 @@ class TestStopCommand:
         assert ok is True, text
         assert "Stepped" in text
 
+    @pytest.mark.parametrize("command", ["run 10m", "run 1000000", "run until Light within 10m"])
+    def test_stop_ends_a_run_and_keeps_its_scans(self, live_session: Any, command: str):
+        adapter, _out, session_name = live_session
+        result: dict[str, Any] = {}
+
+        def _run() -> None:
+            result["ok"], result["text"] = send_command(session_name, command)
+
+        start_scan = adapter._current_scan_id
+        worker = threading.Thread(target=_run, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + 5.0
+        text = ""
+        while time.monotonic() < deadline:
+            _ok, text = send_command(session_name, "stop")
+            if "Stop requested" in text:
+                break
+            time.sleep(0.01)
+        assert "Stop requested" in text
+
+        worker.join(10.0)
+        assert not worker.is_alive(), f"{command} kept running after stop"
+        assert result["ok"] is True, result["text"]
+        assert "(stopped)" in result["text"]
+        assert adapter._current_scan_id > start_scan
+
     def test_inflight_cleared_after_normal_completion(self, live_session: Any):
         _adapter, _out, session_name = live_session
         ok, _text = send_command(session_name, "step 1")

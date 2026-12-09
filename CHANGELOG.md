@@ -11,6 +11,12 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### Fixes
+
+- `stop` in `pyrung live` ends a running `run`, and keeps the scans that already ran (0.23.0 ran every scan first).
+
 ## v0.23.0 (2026-12-08)
 
 Upgrade if you export programs to CLICK. The export now refuses more cells that CLICK can't paste, even when you allow their finding. It also writes constants, contacts and addresses as CLICK saves them. `run_for()` no longer runs an extra scan. Read Behaviour changes first, because a test that counts scans, or that looks for a finding in `report.hints`, may fail. pyrung now needs laddercodec 0.10.0 or later.
