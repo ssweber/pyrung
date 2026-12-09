@@ -483,7 +483,7 @@ In the default mode (`mode="warn"`), most findings are hints. A finding that the
 
 ### Program steps
 
-A CLICK project holds at most 8,000 program steps. Validation reports `CLK_STEP_LIMIT` when a program passes 95% of the limit (a hint) or the limit itself (a warning). The export still writes such a program, with the finding as a `UserWarning`. laddercodec counts the steps as CLICK's Program Size shows them.
+A CLICK project holds at most 8,000 program steps. Validation reports `CLK_STEP_LIMIT` when a program passes 95% of the limit (a hint) or the limit itself (a warning). The export still writes such a program, with the finding as a `UserWarning`. laddercodec counts the steps. CLICK's Program Size can differ by a few steps.
 
 To read the count of an exported program, give the folder to laddercodec:
 

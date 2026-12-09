@@ -50,7 +50,7 @@
   Write the code to a `.py` file and run or import that file.
 - `estimate_steps()`, `StepEstimate` and `CLICK_STEP_LIMIT` are gone from `pyrung.click` and `pyrung.click.ladder`.
   To count the steps of an exported program, write it with `bundle.write(folder)` and call `laddercodec.steps(laddercodec.read_bundle(folder))`. The limit is `laddercodec.STEP_LIMIT`.
-- The step count in `CLK_STEP_LIMIT` now comes from laddercodec, and it matches CLICK's Program Size more closely than 0.23.0's estimate. A program near the limit can gain or lose the finding.
+- The step count in `CLK_STEP_LIMIT` now comes from laddercodec, which counts a Math by the length of its addresses as CLICK does. A program near the limit can gain or lose the finding.
   If a test matches the count in the finding's text, update the number.
 
 ### Fixes
