@@ -44,7 +44,7 @@ dependencies = [
     "pymodbus>=3.12,<4",
     "executing>=2.2.0",
     "tomlkit>=0.13.3",
-    "laddercodec>=0.10.0",
+    "laddercodec>=0.11.0",
 ]
 
 
@@ -100,9 +100,6 @@ packages = ["src/pyrung"]
 required-version = ">=0.13.8"
 exclude-newer = "7 days"
 exclude-newer-package = { laddercodec = "0 days", pyclickplc = "0 days", ty = "0 days" }
-
-[tool.uv.sources]
-laddercodec = { git = "https://github.com/ssweber/laddercodec.git", rev = "3dd39bab22e1f97c4865b411ead160c8151cf9aa" }
 
 [tool.ruff]
 # Set as desired, typically 88 (black standard) or 100 (wide).

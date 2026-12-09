@@ -52,6 +52,8 @@
   To count the steps of an exported program, write it with `bundle.write(folder)` and call `laddercodec.steps(laddercodec.read_bundle(folder))`. The limit is `laddercodec.STEP_LIMIT`.
 - The step count in `CLK_STEP_LIMIT` now comes from laddercodec, which counts a Math by the length of its addresses as CLICK does. A program near the limit can gain or lose the finding.
   If a test matches the count in the finding's text, update the number.
+- pyrung now requires laddercodec 0.11.0 or later (it required 0.10.0).
+  Upgrade laddercodec with pyrung.
 
 ### Fixes
 
