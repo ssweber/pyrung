@@ -318,6 +318,7 @@ def _tag_module_symbol_names(collection: _OperandCollection) -> set[str]:
     names.update(decl.var_name for decl in collection.timer_counter_clones)
     names.update(decl.var_name for decl in collection.plain_blocks)
     names.update(decl.name for decl in collection.structures)
+    names.update(decl.class_name for decl in collection.structures)
     names.update(decl.var_name for decl in collection.physical_decls.values())
     names.update(collection.range_aliases.values())
     for decl in collection.plain_blocks:

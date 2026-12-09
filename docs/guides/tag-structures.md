@@ -162,15 +162,13 @@ WideSlot = SlotType(count=2, stride=5)
 
 ### Flag overrides
 
-`clone()` accepts optional flag overrides. `None` (the default) inherits from the parent:
+The call takes flags. Each flag reaches every field tag:
 
 ```python
 BinACounter = Counter("BinACounter", public=True)
 ```
 
 Available flags: `readonly`, `external`, `final`, `public`. See [Tag flags](#tag-flags) for details.
-
-Use it to define a template structure once and clone it for each subsystem.
 
 ## Mapping to hardware
 
@@ -332,7 +330,7 @@ class SortStateType(NamedArray, base_type=Int, stride=4):
 SortState = SortStateType(readonly=True)
 ```
 
-`clone()` inherits flags from the parent but accepts overrides:
+A timer or counter takes the same flags in its call:
 
 ```python
 BinACounter = Counter("BinACounter", public=True)

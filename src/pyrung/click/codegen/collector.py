@@ -967,6 +967,8 @@ def _register_timer_counter_clone(
         {decl.var_name for decl in collection.tags.values()}
         | {decl.var_name for decl in collection.ranges.values()}
         | {d.var_name for d in collection.timer_counter_clones}
+        | {s.name for s in collection.structures}
+        | {s.class_name for s in collection.structures}
     )
     var_name = _make_safe_identifier(raw_name, used_names=used_var_names)
 
