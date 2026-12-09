@@ -215,7 +215,7 @@ def test_allow_names_what_replaced_a_removed_immediate_code(code, replacement):
 
 
 @pytest.mark.parametrize("coil", [out, latch, reset])
-def test_the_export_names_the_code_of_an_immediate_range_it_refuses_when_allowed(coil):
+def test_the_export_names_the_code_of_an_immediate_range_it_refuses(coil):
     gap = Block("Gap", TagType.BOOL, 1, 3)
     maps = [gap[1].map_to(y[1]), gap[2].map_to(y[3]), gap[3].map_to(y[4])]
     write = lambda: coil(immediate(gap.select(1, 3)))  # noqa: E731
@@ -223,7 +223,7 @@ def test_the_export_names_the_code_of_an_immediate_range_it_refuses_when_allowed
         pyrung_to_ladder(
             _program(write),
             TagMap(maps, include_system=False),
-            allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",),
+            validate=False,
         )
 
 
@@ -233,7 +233,7 @@ def test_the_export_names_the_code_of_an_immediate_range_it_refuses_when_allowed
     [[("y", 1), ("y", 3), ("y", 4)], [("y", 1), ("c", 2), ("y", 3)]],
     ids=["gap", "mixed bank"],
 )
-def test_the_export_refuses_a_plain_coil_range_with_a_gap_even_when_allowed(coil, mapping):
+def test_the_export_refuses_a_plain_coil_range_with_a_gap_without_the_precheck(coil, mapping):
     gap = Block("Gap", TagType.BOOL, 1, 3)
     banks = {"y": y, "c": c}
     maps = [gap[i + 1].map_to(banks[b][n]) for i, (b, n) in enumerate(mapping)]
@@ -242,12 +242,12 @@ def test_the_export_refuses_a_plain_coil_range_with_a_gap_even_when_allowed(coil
         pyrung_to_ladder(
             _program(write),
             TagMap(maps, include_system=False),
-            allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",),
+            validate=False,
         )
 
 
 @pytest.mark.parametrize("coil", [out, latch, reset])
-def test_the_export_refuses_a_descending_coil_range_even_when_allowed(coil):
+def test_the_export_refuses_a_descending_coil_range_without_the_precheck(coil):
     desc = Block("Desc", TagType.BOOL, 1, 3)
     maps = [desc[1].map_to(y[3]), desc[2].map_to(y[2]), desc[3].map_to(y[1])]
     write = lambda: coil(desc.select(1, 3))  # noqa: E731
@@ -255,15 +255,15 @@ def test_the_export_refuses_a_descending_coil_range_even_when_allowed(coil):
         pyrung_to_ladder(
             _program(write),
             TagMap(maps, include_system=False),
-            allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",),
+            validate=False,
         )
 
 
 @pytest.mark.parametrize("coil", [out, latch, reset])
-def test_the_export_refuses_a_reversed_coil_range_even_when_allowed(coil):
+def test_the_export_refuses_a_reversed_coil_range_without_the_precheck(coil):
     write = lambda: coil(c.select(1, 3).reverse())  # noqa: E731
     with pytest.raises(LadderExportError, match="CLK_COPY_RANGE_NOT_CONSECUTIVE: C1..C3"):
-        pyrung_to_ladder(_program(write), TagMap(), allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",))
+        pyrung_to_ladder(_program(write), TagMap(), validate=False)
 
 
 @pytest.mark.parametrize("coil", [out, latch, reset])
@@ -277,10 +277,17 @@ def test_the_export_writes_an_ascending_coil_range_as_a_range(coil):
         assert pyrung_to_ladder(_program(write), tag_map).main_rows
 
 
-def test_the_export_names_the_code_of_an_immediate_target_outside_y_when_allowed():
-    with pytest.raises(LadderExportError, match="immediate-coil-not-y: immediate"):
+def test_allow_refuses_to_name_an_immediate_target_outside_y():
+    with pytest.raises(ValueError, match="allow= names immediate-coil-not-y. The CLICK export"):
         pyrung_to_ladder(
             _program(lambda: out(immediate(c[1]))), TagMap(), allow=(Code.IMMEDIATE_COIL_NOT_Y,)
+        )
+
+
+def test_the_export_names_the_code_of_an_immediate_target_in_x_when_its_bank_is_allowed():
+    with pytest.raises(LadderExportError, match="immediate-coil-not-y: immediate"):
+        pyrung_to_ladder(
+            _program(lambda: out(immediate(x[2]))), TagMap(), allow=(Code.BANK_NOT_ALLOWED,)
         )
 
 

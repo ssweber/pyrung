@@ -576,8 +576,8 @@ def _main_marker() -> tuple[Program, TagMap]:
     return logic, TagMap({go: blocks.x[1], light: blocks.y[1]})
 
 
-@pytest.mark.parametrize(("mode", "severity"), [("warn", "warning"), ("strict", "error")])
-def test_click_validation_reports_the_marker(mode, severity) -> None:
+@pytest.mark.parametrize("mode", ["warn", "strict"])
+def test_click_validation_reports_the_marker(mode) -> None:
     logic, mapping = _main_marker()
     report = mapping.validate(logic, mode=mode)
     findings = [
@@ -587,7 +587,7 @@ def test_click_validation_reports_the_marker(mode, severity) -> None:
     ]
     assert len(findings) == 1
     finding = findings[0]
-    assert finding.severity == severity
+    assert finding.severity == "error"
     assert finding.message.startswith(
         f"laddercodec could not decode CLICK rung 5 of the main program: {_MAIN_ERROR}. "
         "undecoded() stands in for that rung at main.rung[2]"
@@ -597,13 +597,17 @@ def test_click_validation_reports_the_marker(mode, severity) -> None:
     assert finding.suggestion is not None and "CLICK cannot take undecoded()" in finding.suggestion
 
 
-@pytest.mark.parametrize(
-    "options", [{}, {"allow": ("undecoded-rung",)}, {"validate": False}], ids=str
-)
+@pytest.mark.parametrize("options", [{}, {"validate": False}], ids=str)
 def test_the_export_to_click_refuses_a_marker(options) -> None:
     logic, mapping = _main_marker()
     with pytest.raises(LadderExportError, match="CLICK cannot take undecoded"):
         pyrung_to_ladder(logic, mapping, **options)
+
+
+def test_allow_refuses_to_name_a_marker() -> None:
+    logic, mapping = _main_marker()
+    with pytest.raises(ValueError, match="allow= names undecoded-rung. The CLICK export"):
+        pyrung_to_ladder(logic, mapping, allow=("undecoded-rung",))
 
 
 def test_circuitpython_refuses_a_marker() -> None:

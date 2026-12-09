@@ -14,6 +14,7 @@ from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
 from pyrung.click.validation import (
     CLK_BANK_UNRESOLVED,
+    CLK_MODBUS_TARGET_NAME_ONLY,
     validate_click_program,
 )
 from pyrung.click.validation.families import send_receive as send_receive_family
@@ -171,7 +172,6 @@ def test_a_word_swap_that_the_remote_start_cannot_take_marks_the_flag():
         _receive(dest=ds[5], receiving=c[1], success=c[2], error=c[3], exception_response=dd[9]),
         _receive(dest=y[5], remote_start="C1"),
         _receive(dest=txt.select(1, 2), remote_start="TXT1"),
-        _receive(dest=ds[5], target="plc2"),
     ],
     ids=[
         "send all flags",
@@ -184,7 +184,6 @@ def test_a_word_swap_that_the_remote_start_cannot_take_marks_the_flag():
         "receive all flags",
         "receive Y",
         "receive TXT",
-        "receive by name",
     ],
 )
 def test_a_call_that_click_takes_passes(write):
@@ -196,10 +195,17 @@ def test_a_call_that_click_takes_passes(write):
     [(_send(target="plc"), "send"), (_receive(target="plc"), "receive")],
     ids=["send", "receive"],
 )
-def test_the_export_refuses_a_target_that_is_only_a_name(write, verb):
-    # Validation passes this call. The export refuses it, because CLICK needs the address.
-    with pytest.raises(LadderExportError) as refused:
+def test_a_target_that_is_only_a_name_is_an_error_that_the_export_refuses(write, verb):
+    # CLICK needs the address of the target, so warn mode reports the call as an error too.
+    report = validate_click_program(_program(write), TagMap(), mode="warn")
+    (finding,) = report.errors
+    assert finding.code == CLK_MODBUS_TARGET_NAME_ONLY
+    assert f"target='plc', which is only a name. A CLICK {verb}() needs" in finding.message
+    with pytest.raises(LadderExportError, match=CLK_MODBUS_TARGET_NAME_ONLY):
         pyrung_to_ladder(_program(write), TagMap())
+    # Without the check, the render refuses the target in its own words.
+    with pytest.raises(LadderExportError) as refused:
+        pyrung_to_ladder(_program(write), TagMap(), validate=False)
     (issue,) = refused.value.issues
     assert issue["message"] == (
         f"target='plc' is only a name. A CLICK {verb}() needs the address of its target. "
@@ -275,7 +281,7 @@ def _gapped_ranges():
 
 @pytest.mark.parametrize("kind", ["scattered", "reversed", "mapped-descending"])
 @pytest.mark.parametrize("call", [_send, _receive], ids=["send", "receive"])
-def test_the_export_refuses_a_gapped_range_even_under_allow(call, kind):
+def test_the_export_refuses_a_gapped_range_without_the_precheck(call, kind):
     block_range, mappings = _gapped_ranges()[kind]
     keyword = "source" if call is _send else "dest"
     tag_map = TagMap(mappings, include_system=False)
@@ -283,17 +289,13 @@ def test_the_export_refuses_a_gapped_range_even_under_allow(call, kind):
         pyrung_to_ladder(
             _program(call(**{keyword: block_range})),
             tag_map,
-            allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",),
+            validate=False,
         )
 
 
-def test_the_export_refuses_a_send_range_that_skips_addresses_under_allow():
+def test_the_export_refuses_a_send_range_that_skips_addresses_without_the_precheck():
     with pytest.raises(LadderExportError, match="CLK_COPY_RANGE_NOT_CONSECUTIVE"):
-        pyrung_to_ladder(
-            _program(_send(source=y.select(15, 21))),
-            TagMap(),
-            allow=("CLK_COPY_RANGE_NOT_CONSECUTIVE",),
-        )
+        pyrung_to_ladder(_program(_send(source=y.select(15, 21))), TagMap(), validate=False)
 
 
 def test_a_range_that_is_too_long_marks_the_range():
@@ -330,9 +332,10 @@ def test_the_export_refuses_a_send_that_laddercodec_cannot_build_under_allow(wri
 
 
 @pytest.mark.parametrize("write", _REFUSED_UNDER_ALLOW.values(), ids=_REFUSED_UNDER_ALLOW.keys())
-def test_warn_mode_reports_a_send_refused_under_allow_as_a_warning(write):
+def test_warn_mode_reports_a_send_refused_under_allow_as_an_error(write):
     report = validate_click_program(_program(write), TagMap(), mode="warn")
-    assert [f.code for f in report.warnings] == [Code.BANK_NOT_ALLOWED]
+    assert [f.code for f in report.errors] == [Code.BANK_NOT_ALLOWED]
+    assert not report.warnings
     assert not report.hints
 
 

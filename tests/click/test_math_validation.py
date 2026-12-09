@@ -12,7 +12,12 @@ from laddercodec import Code
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.ladder import LadderExportError
-from pyrung.click.validation import CLK_BANK_UNRESOLVED, validate_click_program
+from pyrung.click.validation import (
+    CLK_BANK_UNRESOLVED,
+    CLK_MATH_FLOOR_DIV,
+    validate_click_program,
+)
+from pyrung.click.validation.findings import _NEVER_EXPORTED
 from pyrung.core import Block, Int, Tag, TagType, Word, randint
 from pyrung.core.expression import RandIntExpr, lsh
 from pyrung.core.program import (
@@ -210,9 +215,9 @@ def _nested(depth: int):
 
 
 # The export refuses each of these formulas even when its code is allowed, so warn mode
-# reports each finding as a warning.
+# reports laddercodec's refusal of the formula as an error.
 @pytest.mark.parametrize(
-    ("write", "codes"),
+    "write, errors",
     [
         (lambda: math(c[1] + 5, ds[100]), {Code.MATH_OPERAND_BANK}),
         (lambda: math(ds[1] + dh[1], ds[2]), {Code.MATH_OPERAND_BANK}),
@@ -220,7 +225,7 @@ def _nested(depth: int):
         (lambda: math(randint(df[1], 9), dd[2]), {Code.RANDOM_BOUND_TYPE}),
         (lambda: math(randint(ds[1], ds[1]), dd[2]), {Code.RANDOM_EQUAL_BOUNDS}),
         (lambda: math(_nested(10), ds[2]), {Code.MATH_NESTING_DEPTH}),
-        (lambda: math(ds[1] // ds[2], ds[3]), {"CLK_MATH_FLOOR_DIV", Code.MATH_SYNTAX_ERROR}),
+        (lambda: math(ds[1] // ds[2], ds[3]), {Code.MATH_SYNTAX_ERROR, CLK_MATH_FLOOR_DIV}),
     ],
     ids=[
         "bit",
@@ -232,12 +237,14 @@ def _nested(depth: int):
         "floor-div",
     ],
 )
-def test_warn_mode_reports_a_refused_formula_as_a_warning(write, codes):
+def test_warn_mode_reports_a_refused_formula_as_an_error(write, errors):
     report = validate_click_program(_program(write), TagMap(), mode="warn")
-    assert {f.code for f in report.warnings} == codes
+    assert {f.code for f in report.errors} == errors
+    assert report.warnings == ()
     assert report.hints == ()
+    # allow= cannot name CLK_MATH_FLOOR_DIV, so the floor division keeps that finding.
     with pytest.raises(LadderExportError):
-        pyrung_to_ladder(_program(write), TagMap(), allow=tuple(codes))
+        pyrung_to_ladder(_program(write), TagMap(), allow=sorted(errors - _NEVER_EXPORTED))
 
 
 def test_warn_mode_reports_a_refused_result_register_as_a_hint():
