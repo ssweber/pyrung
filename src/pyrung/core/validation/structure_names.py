@@ -23,7 +23,13 @@ class DuplicateStructureNameError(ValueError):
 def check_structure_names(program: Program) -> None:
     """Raise DuplicateStructureNameError if two structures in *program* share a name."""
     from pyrung.core.runner import _iter_tags_and_edge_names
+    from pyrung.core.structure import names_shared_by_live_structures
 
+    # The structures that a program uses stay alive with it. So when no two live
+    # structures share a name, the program holds no two, and the walk below is skipped.
+    shared = names_shared_by_live_structures()
+    if not shared:
+        return
     every_tag: list[Tag] = []
     block_uses: list[Any] = []
     _iter_tags_and_edge_names([program], block_uses=block_uses, every_tag=every_tag)
@@ -31,7 +37,7 @@ def check_structure_names(program: Program) -> None:
     by_name: dict[str, Any] = {}
     for holder in (*every_tag, *blocks):
         runtime = getattr(holder, "_pyrung_structure_runtime", None)
-        if runtime is None:
+        if runtime is None or runtime.name not in shared:
             continue
         first = by_name.setdefault(runtime.name, runtime)
         if first is not runtime:

@@ -85,7 +85,7 @@ SortState = SortStateType(readonly=True)
 State = Int(choices=SortState)
 ```
 
-`SortState.IDLE` is a tag, and you can use it anywhere, such as `State == SortState.IDLE` or `copy(SortState.DETECTING, State)`. The decorator's `readonly=True` applies to every field. Constants show a read-only badge (**RO**) in the debugger and are locked from editing by default.
+`SortState.IDLE` is a tag, and you can use it anywhere, such as `State == SortState.IDLE` or `copy(SortState.DETECTING, State)`. `readonly=True` in the call applies to every field. Constants show a read-only badge (**RO**) in the debugger and are locked from editing by default.
 
 `choices=SortState` tells the Data View to show a labeled dropdown instead of a raw number (`SORTING (2)` instead of `2`). Selecting a choice writes the value immediately.
 

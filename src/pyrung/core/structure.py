@@ -3,7 +3,6 @@
 A subclass of `UDT` declares a mixed-type structure with one block per field.
 A subclass of `NamedArray` declares a single-type structure whose instances interleave.
 Calling the subclass makes the tags. `Timer` and `Counter` are built-in subclasses.
-The `udt` and `named_array` decorators make the same tags from a decorated class.
 """
 
 from __future__ import annotations
@@ -11,7 +10,8 @@ from __future__ import annotations
 import builtins
 import inspect
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sized
+import weakref
+from collections.abc import Iterable, Mapping, Sized
 from dataclasses import dataclass, replace
 from enum import IntEnum
 from types import FrameType
@@ -37,7 +37,6 @@ UNSET = object()
 _NUMERIC_TYPES = frozenset({TagType.INT, TagType.DINT, TagType.WORD})
 _RESERVED_FIELD_NAMES = frozenset(
     {
-        "clone",
         "count",
         "field_names",
         "fields",
@@ -81,7 +80,7 @@ _STRING_TYPE_MAP = {
 
 @dataclass(frozen=True)
 class Field:
-    """Field metadata used by `udt` and `named_array` declarations.
+    """The settings of one field in a `UDT` or `NamedArray` subclass.
 
     When ``retentive`` is ``None`` (the default), the field inherits
     its retentive policy from the resolved tag type (e.g. ``Int`` →
@@ -180,7 +179,7 @@ def resolve_default(spec: object, index: int) -> object:
 class DoneAccUDT(Protocol):
     """Any structured type with ``Done`` (Bool) and ``Acc`` (Int/Dint) fields.
 
-    Satisfied by ``Timer("Name")``, ``Counter("Name")``, and any ``@udt()`` with matching fields.
+    Satisfied by ``Timer("Name")``, ``Counter("Name")``, and any `UDT` subclass with these two fields.
     """
 
     @property
@@ -275,8 +274,30 @@ class _SelectedTagRange(BlockRange):
         return f"{self._label}.instance_select({self._instance_start}, {self._instance_end})"
 
 
+# The live structures under each name, and the names that two live structures have shared.
+# Program() rejects two structures with one name in a program. When no two live structures
+# share a name, no program can hold two, and that check returns without walking the program.
+_LIVE_BY_NAME: dict[str, weakref.WeakSet[_StructRuntime]] = {}
+_SHARED_NAMES: set[str] = set()
+
+
+def _note_live_structure(runtime: _StructRuntime) -> None:
+    live = _LIVE_BY_NAME.setdefault(runtime.name, weakref.WeakSet())
+    live.add(runtime)
+    if len(live) > 1:
+        _SHARED_NAMES.add(runtime.name)
+
+
+def names_shared_by_live_structures() -> frozenset[str]:
+    """Return each name that two or more live structures have."""
+    shared = frozenset(name for name in tuple(_SHARED_NAMES) if len(_LIVE_BY_NAME[name]) > 1)
+    # A name leaves the set once the garbage collector frees all but one of its structures.
+    _SHARED_NAMES.intersection_update(shared)
+    return shared
+
+
 class _StructRuntime:
-    """Runtime object returned by `@udt`."""
+    """The tags of a structure: one block per field, *count* tags in each block."""
 
     def __init__(
         self,
@@ -341,29 +362,7 @@ class _StructRuntime:
             block._pyrung_field_max = field_spec.max
             block._pyrung_field_uom = field_spec.uom
             self._blocks[field_spec.name] = block
-
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _StructRuntime:
-        """Create a copy of this structure with a different base name."""
-        return _StructRuntime(
-            name=name,
-            count=self.count if count is None else count,
-            field_specs=self._original_field_specs,
-            always_number=self.always_number,
-            readonly=self.readonly if readonly is None else readonly,
-            external=self.external if external is None else external,
-            final=self.final if final is None else final,
-            public=self.public if public is None else public,
-            kind=self._structure_kind,
-        )
+        _note_live_structure(self)
 
     @property
     def fields(self) -> dict[str, Field]:
@@ -418,40 +417,6 @@ class _DoneAccRuntime(_StructRuntime):
     Done: LiveTag
     Acc: LiveTag
 
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        nicknames: Mapping[str, str] | None = None,
-        retentive: Mapping[str, bool] | None = None,
-        comments: Mapping[str, str] | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _DoneAccRuntime:
-        """Copy this Timer/Counter under *name*.
-
-        ``nicknames`` renames the ``Done``/``Acc`` tags (``count=1`` only).
-        ``retentive`` overrides either field's retentive policy.  For example,
-        ``retentive={"Acc": True}`` makes a timer's time survive STOP -> RUN.
-        ``comments`` sets either field's comment (``count=1`` only).
-        """
-        clone = _DoneAccRuntime(
-            name=name,
-            count=self.count if count is None else count,
-            field_specs=_with_retentive(self._original_field_specs, retentive),
-            always_number=self.always_number,
-            readonly=self.readonly if readonly is None else readonly,
-            external=self.external if external is None else external,
-            final=self.final if final is None else final,
-            public=self.public if public is None else public,
-            kind=self._structure_kind,
-        )
-        clone._set_slot_overrides(nicknames, comments)
-        return clone
-
     def _set_slot_overrides(
         self,
         nicknames: Mapping[str, str] | None,
@@ -499,7 +464,7 @@ def _with_retentive(
 
 
 class _NamedArrayRuntime(_StructRuntime):
-    """Runtime object returned by `@named_array`."""
+    """The tags of a `NamedArray`, whose instances interleave in one address range."""
 
     def __init__(
         self,
@@ -536,31 +501,6 @@ class _NamedArrayRuntime(_StructRuntime):
             kind="named_array",
         )
 
-    def clone(
-        self,
-        name: str,
-        *,
-        count: int | None = None,
-        stride: int | None = None,
-        readonly: bool | None = None,
-        external: bool | None = None,
-        final: bool | None = None,
-        public: bool | None = None,
-    ) -> _NamedArrayRuntime:
-        """Create a copy of this named array with a different base name."""
-        return _NamedArrayRuntime(
-            name=name,
-            type=self.type,
-            count=self.count if count is None else count,
-            stride=self.stride if stride is None else stride,
-            field_specs=self._original_field_specs,
-            always_number=self.always_number,
-            readonly=self.readonly if readonly is None else readonly,
-            external=self.external if external is None else external,
-            final=self.final if final is None else final,
-            public=self.public if public is None else public,
-        )
-
     def hardware_span(self, hw_start: int) -> tuple[int, int]:
         """Return (start, end) for an inclusive hardware select range."""
         return (hw_start, hw_start + self.count * self.stride - 1)
@@ -568,14 +508,13 @@ class _NamedArrayRuntime(_StructRuntime):
     def map_to(self, target: BlockRange) -> list[MappingEntry]:
         """Map this named-array layout to a hardware range."""
         if not isinstance(target, BlockRange):
-            raise TypeError("named_array.map_to target must be a BlockRange.")
+            raise TypeError(f"{self.name}.map_to() takes a BlockRange, such as ds.select(1, 4).")
 
         hardware_addresses = tuple(target.addresses)
         expected = self.count * self.stride
         if len(hardware_addresses) != expected:
             raise ValueError(
-                f"named_array {self.name!r} expects {expected} hardware slots, "
-                f"received {len(hardware_addresses)}."
+                f"{self.name} needs {expected} hardware addresses, got {len(hardware_addresses)}."
             )
 
         if len(self._field_order) == 1 and self.stride == 1:
@@ -631,106 +570,10 @@ class _NamedArrayRuntime(_StructRuntime):
         )
 
 
-def udt(
-    *,
-    count: int = 1,
-    always_number: bool = False,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> Callable[[type[Any]], _StructRuntime]:
-    """Decorator that builds a mixed-type structured runtime from annotations."""
-    _validate_count(count)
-
-    def _decorator(cls: type[Any]) -> _StructRuntime:
-        name = cls.__name__
-        _validate_name(name)
-        field_specs = _parse_udt_fields(
-            cls, readonly=readonly, external=external, final=final, public=public
-        )
-        return _StructRuntime(
-            name=name,
-            count=count,
-            field_specs=field_specs,
-            always_number=always_number,
-            readonly=readonly,
-            external=external,
-            final=final,
-            public=public,
-        )
-
-    return _decorator
-
-
-def named_array(
-    base_type: object,
-    *,
-    count: int = 1,
-    stride: int = 1,
-    always_number: bool = False,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> Callable[[type[Any]], _NamedArrayRuntime]:
-    """Decorator that builds a single-type, instance-interleaved structured runtime."""
-    _validate_count(count)
-    _validate_stride(stride)
-    resolved_type = _resolve_annotation(base_type, "base_type")
-
-    def _decorator(cls: type[Any]) -> _NamedArrayRuntime:
-        name = cls.__name__
-        _validate_name(name)
-        field_specs = _parse_named_array_fields(
-            cls,
-            resolved_type,
-            readonly=readonly,
-            external=external,
-            final=final,
-            public=public,
-        )
-        return _NamedArrayRuntime(
-            name=name,
-            type=resolved_type,
-            count=count,
-            stride=stride,
-            field_specs=field_specs,
-            always_number=always_number,
-            readonly=readonly,
-            external=external,
-            final=final,
-            public=public,
-        )
-
-    return _decorator
-
-
 # Each declared field is a (name, type, raw class attribute) tuple.
 # The raw class attribute is a value, a Field(), auto() or UNSET. The flags of the call
 # fill in what a Field() leaves unset.
 _Declaration = tuple[str, TagType, object]
-
-
-def _parse_udt_fields(
-    cls: type[Any],
-    *,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> tuple[_FieldSpec, ...]:
-    annotations = getattr(cls, "__annotations__", {})
-    if not isinstance(annotations, dict):
-        raise TypeError("UDT annotations must be a dict.")
-    return _build_field_specs(
-        _udt_declarations(annotations, cls.__dict__),
-        source="udt",
-        readonly=readonly,
-        external=external,
-        final=final,
-        public=public,
-    )
 
 
 def _udt_declarations(
@@ -752,28 +595,6 @@ def _udt_declarations(
             namespace.get(field_name, UNSET),
         )
         for field_name, annotation in field_annotations.items()
-    )
-
-
-def _parse_named_array_fields(
-    cls: type[Any],
-    base_type: TagType,
-    *,
-    readonly: bool = False,
-    external: bool = False,
-    final: bool = False,
-    public: bool = False,
-) -> tuple[_FieldSpec, ...]:
-    annotations = getattr(cls, "__annotations__", {})
-    return _build_field_specs(
-        _named_array_declarations(
-            annotations if isinstance(annotations, dict) else {}, cls.__dict__, base_type
-        ),
-        source="named_array",
-        readonly=readonly,
-        external=external,
-        final=final,
-        public=public,
     )
 
 
@@ -875,12 +696,12 @@ def _build_field_spec(
         if raw_default.type is not None and raw_default.type != type:
             if source == "named_array":
                 raise ValueError(
-                    f"named_array field {field_name!r} declares type {raw_default.type.name}, "
-                    f"but the named_array holds {type.name}. Remove the type from Field(), "
+                    f"NamedArray field {field_name!r} declares type {raw_default.type.name}, "
+                    f"but the NamedArray holds {type.name}. Remove the type from Field(), "
                     "or change base_type."
                 )
             raise ValueError(
-                f"udt field {field_name!r} is annotated as {type.name}, but its Field() "
+                f"UDT field {field_name!r} is annotated as {type.name}, but its Field() "
                 f"sets type {raw_default.type.name}. Make the two agree."
             )
         retentive = raw_default.retentive
@@ -929,7 +750,7 @@ def _build_field_spec(
 def _resolve_annotation(annotation: object, field_name: str) -> TagType:
     """Resolve an annotation/base type to TagType.
 
-    *field_name* is ``"base_type"`` when ``named_array()`` passes its base type.
+    *field_name* is ``"base_type"`` when a `NamedArray` subclass passes its base type.
     """
     if isinstance(annotation, TagType):
         return annotation
@@ -953,7 +774,7 @@ def _resolve_annotation(annotation: object, field_name: str) -> TagType:
 
 def _unsupported_annotation(annotation: object, field_name: str) -> str:
     subject = (
-        f"named_array base_type {annotation!r}"
+        f"NamedArray base_type {annotation!r}"
         if field_name == "base_type"
         else f"Field {field_name!r} annotation {annotation!r}"
     )
@@ -1303,44 +1124,8 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
         )
 
 
-class _OldInstanceHooks(type):
-    """Lets ``Timer`` and ``Counter`` still stand for one count=1 structure each.
-
-    ``Timer.clone(...)``, ``Timer[1]`` and ``Timer.Done`` reach the structure that the
-    class keeps in ``_pyrung_old_instance``.
-    """
-
-    @property
-    def clone(cls) -> Any:
-        return cls._old_instance().clone
-
-    @property
-    def fields(cls) -> Any:
-        return cls._old_instance().fields
-
-    @property
-    def field_names(cls) -> Any:
-        return cls._old_instance().field_names
-
-    def _old_instance(cls) -> _DoneAccRuntime:
-        instance = cls.__dict__.get("_pyrung_old_instance")
-        if instance is None:
-            raise AttributeError(f"{cls.__name__} is a base class.")
-        return instance
-
-    def __getattr__(cls, name: str) -> Any:
-        if name.startswith("__"):
-            raise AttributeError(name)
-        return getattr(cls._old_instance(), name)
-
-    def __getitem__(cls, index: int) -> InstanceView:
-        return cls._old_instance()[index]
-
-
-class _DoneAccStruct(_StructClass, _DoneAccRuntime, _base=True, metaclass=_OldInstanceHooks):
+class _DoneAccStruct(_StructClass, _DoneAccRuntime, _base=True):
     """Base of `Timer` and `Counter`, whose call also sets nicknames, comments and retentive."""
-
-    _pyrung_old_instance: ClassVar[_DoneAccRuntime | None] = None
 
     def __init__(
         self,
@@ -1403,7 +1188,3 @@ class Counter(_DoneAccStruct):
     Acc: Dint
     CU: Bool = Field(final=True)
     CD: Bool = Field(final=True)
-
-
-Timer._pyrung_old_instance = Timer("Timer")
-Counter._pyrung_old_instance = Counter("Counter")

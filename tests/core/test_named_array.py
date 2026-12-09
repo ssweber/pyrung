@@ -39,7 +39,7 @@ def test_named_array_range_length_validation():
     alarms = cast(Any, Alarm)
     hardware = Block("HW", TagType.INT, 1, 20)
 
-    with pytest.raises(ValueError, match="expects"):
+    with pytest.raises(ValueError, match="Alarm needs 6 hardware addresses, got 5"):
         alarms.map_to(hardware.select(1, 5))
 
 

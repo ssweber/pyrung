@@ -348,7 +348,7 @@ Sensor.map_to(ds.select(101, 112))   # 4 instances * 3 fields = 12 slots
 # Sensor[2].Raw → DS104, ...
 ```
 
-For UDTs (mixed-type structures) and advanced options like stride, cloning, and `auto()` defaults, see [Tag Structures](tag-structures.md).
+For UDTs (mixed-type structures) and advanced options like stride and `auto()` defaults, see [Tag Structures](tag-structures.md).
 
 ## Common patterns
 

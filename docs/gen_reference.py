@@ -120,8 +120,6 @@ PAGES: tuple[ReferencePage, ...] = (
             "pyrung.auto",
             "pyrung.UDT",
             "pyrung.NamedArray",
-            "pyrung.udt",
-            "pyrung.named_array",
             "pyrung.Timer",
             "pyrung.Counter",
             "pyrung.TagType",

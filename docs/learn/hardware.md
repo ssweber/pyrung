@@ -142,7 +142,7 @@ Run `mapping.validate(logic)` on the conveyor program. What does it complain abo
 
 - [Data movement](../instructions/copy.md): `copy`, `blockcopy`, `fill`, type conversion
 - [Math](../instructions/math.md): `math()`, overflow behavior, range sums
-- [Tag structures](../guides/tag-structures.md): named arrays, cloning, field defaults, hardware mapping
+- [Tag structures](../guides/tag-structures.md): named arrays, field defaults, hardware mapping
 - [Drum sequencers, shift registers, search](../instructions/drum-shift-search.md): advanced pattern instructions
 - [Subroutines and program control](../instructions/program-control.md): `call`, `forloop`, multi-program structure
 - [Communication](../instructions/communication.md): Modbus `send`/`receive`

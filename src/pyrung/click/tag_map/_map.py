@@ -836,8 +836,7 @@ class TagMap:
 
             if existing.kind != kind or existing.runtime is not runtime:
                 raise ValueError(
-                    f"Two structures have the name {name!r}. Give each udt or named_array its "
-                    "own name."
+                    f"Two structures have the name {name!r}. Give each structure its own name."
                 )
             return provenance
 

@@ -135,8 +135,6 @@ from pyrung.core.structure import (
     NamedArray,
     Timer,
     auto,
-    named_array,
-    udt,
 )
 from pyrung.core.system_points import system
 from pyrung.core.tag import (
@@ -196,8 +194,6 @@ __all__ = [
     "auto",
     "UDT",
     "NamedArray",
-    "udt",
-    "named_array",
     "InstanceView",
     "Timer",
     "Counter",
