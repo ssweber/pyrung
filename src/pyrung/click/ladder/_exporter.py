@@ -99,6 +99,22 @@ def build_ladder_bundle(
     )
 
 
+def lay_out_program(
+    tag_map: TagMap, program: Program
+) -> tuple[LadderBundle, list[tuple[str, list[LcRung]]]]:
+    """Lay out *program* as ``build_ladder_bundle(..., validate=False)`` does, for validation.
+
+    Return the bundle and each program's name with its CLICK rungs, main first. The bundle's
+    rows come from ``layout._cell_rows()``, which keeps some rows with no contact and no box
+    that the export leaves out. Raise ``LadderExportError`` for each rung that the export refuses, apart
+    from a rung that only ``csv_rows()`` would refuse.
+    """
+    exporter = _LadderExporter(tag_map=tag_map, program=program)
+    exporter._cells_only = True
+    bundle = exporter.export(validate=False)
+    return bundle, exporter._programs
+
+
 # ---- Orchestrator ----
 class _LadderExporter(
     _RoundTripValidationMixin,
@@ -127,6 +143,8 @@ class _LadderExporter(
         self._forloop_count = 0
         self._added_return_count = 0
         self._lc_rungs = []
+        # Each program's name and its CLICK rungs, main first, once export() has run.
+        self._programs: list[tuple[str, list[LcRung]]] = []
 
     def _next_marker(self) -> str:
         if self._index:
@@ -196,6 +214,7 @@ class _LadderExporter(
             if validate:
                 self._check_subroutine_names()
                 self._check_project(project, programs, allow)
+            self._programs = [(name, [rung for rung, _, _ in drawn]) for name, drawn in programs]
             summary = self._build_summary()
             self._give_precheck_warnings(pending)
             written = (tuple(main_rows), tuple(subroutine_rows))

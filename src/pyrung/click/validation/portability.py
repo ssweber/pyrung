@@ -936,49 +936,30 @@ def _evaluate_nested_calls(program: Any, mode: ValidationMode) -> list[ClickFind
     return findings
 
 
-def _evaluate_nop_no_coil(bundle: Any, mode: ValidationMode) -> list[ClickFinding]:
+def _evaluate_nop_no_coil(
+    programs: list[tuple[str, list[Any]]], mode: ValidationMode
+) -> list[ClickFinding]:
     """Report a NOP behind contacts that no output shares, as CLK_NOP_NO_COIL, once per rung.
 
     CLICK keeps the rung when it is pasted, but its Syntax Check reports C0003 for it. It
     reports the same for a NOP on a wire or a branch beside a coil. A NOP on a coil's net
-    with no contact of its own, or fed by a bare wire, gets no error. The export decides
-    which contacts the NOP shares with a coil. This function therefore reads each rung as
-    the export draws it, from the *bundle* of the export. Those are CLICK rungs, which can
-    differ from pyrung rungs.
+    with no contact of its own, or fed by a bare wire, gets no error. laddercodec's
+    ``check()`` reports this rule as ``contact-feeds-only-nop``. The export decides which
+    contacts the NOP shares with a coil, so ``check()`` reads the CLICK rungs that the export
+    draws. *programs* holds those rungs, main first, as ``lay_out_program()`` returns them.
+    A CLICK rung can differ from a pyrung rung.
     """
-    import warnings
-
-    from pyrung.click.codegen.analyzer import _analyze_rungs
-    from pyrung.click.codegen.parser import _parse_rows
-    from pyrung.click.codegen.shaping import NOP
+    from laddercodec import check
 
     findings: list[ClickFinding] = []
-    scopes = [
-        ("main", bundle.main_rows, False),
-        *((f"subroutine '{n}'", r, True) for n, r in bundle.subroutine_rows),
-    ]
-    for where, rows, in_subroutine in scopes:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                analyzed = _analyze_rungs(_parse_rows(rows), subroutine=in_subroutine)
-        except ValueError:
-            continue
-        number = 0
-        reported = False
-        for piece in analyzed:
-            if not piece.is_continued:
-                number += 1
-                reported = False
-            has_output = any(i.af_token != NOP for i in piece.instructions)
-            exposed = any(
-                i.af_token == NOP
-                and (i.branch_tree is not None or (not has_output and piece.condition_tree))
-                for i in piece.instructions
-            )
-            if not exposed or reported:
+    for place, (name, rungs) in enumerate(programs):
+        where = "main" if place == 0 else f"subroutine '{name}'"
+        for number, click_rung in enumerate(rungs, start=1):
+            # Only a rung that holds a NOP can break the rule, and check() takes time.
+            if "NOP" not in click_rung.instructions:
                 continue
-            reported = True
+            if all(f.code != Code.CONTACT_FEEDS_ONLY_NOP for f in check(click_rung)):
+                continue
             location = f"{where} CLICK rung {number}"
             findings.append(
                 ClickFinding(

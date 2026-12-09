@@ -107,7 +107,12 @@ class StepEstimate:
 
 
 def estimate_steps(bundle: LadderBundle) -> StepEstimate:
-    """Estimate the CLICK program steps of *bundle* (from ``pyrung_to_ladder``)."""
+    """Estimate the CLICK program steps of *bundle*.
+
+    *bundle* comes from ``pyrung_to_ladder()`` or from validation's ``lay_out_program()``.
+    The second keeps some rows with no contact and no box, which the first leaves out. Those
+    rows cost nothing, so both bundles give the same estimate.
+    """
     unmeasured: set[str] = set()
     main = MAIN_BASE + _rows_cost(bundle.main_rows, unmeasured)
     subs = {

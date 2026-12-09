@@ -6,6 +6,7 @@ CLICK reported for it (2026-10-29).
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 
 import pytest
@@ -13,26 +14,36 @@ import pytest
 from pyrung.click import (
     CLICK_STEP_LIMIT,
     ClickBlocks,
+    LadderBundle,
     TagMap,
     estimate_steps,
+    nop,
     pyrung_to_ladder,
 )
+from pyrung.click.ladder._exporter import lay_out_program
 from pyrung.click.validation import CLK_STEP_LIMIT, validate_click_program
 from pyrung.core import (
+    Counter,
     Or,
     Program,
+    Timer,
     branch,
     call,
     comment,
     copy,
+    count_down,
+    count_up,
     end_early,
+    event_drum,
     fill,
     forloop,
     math,
+    on_delay,
     out,
     return_early,
     rise,
     rung,
+    shift,
     subroutine,
 )
 
@@ -230,3 +241,82 @@ def test_export_over_the_step_limit_warns_and_still_writes():
 def test_the_step_limit_warns_even_when_allowed():
     with pytest.warns(UserWarning, match="CLK_STEP_LIMIT"):
         pyrung_to_ladder(_rungs_of_copies(1700), TagMap([]), allow=[CLK_STEP_LIMIT])
+
+
+Tmr = Timer("Tmr")
+Ctr = Counter("Ctr")
+Down = Counter("Down")
+
+
+def _boxes_with_pins() -> Program:
+    @subroutine("Sub")
+    def sub():
+        with rung(x[1]):
+            count_down(Down, preset=3).reset(x[2])
+        with rung(x[1]):
+            nop()
+
+    with Program(strict=False) as program:
+        comment("Boxes with pins, a NOP and a call.")
+        with rung(Or(x[1], x[2])):
+            count_down(Down, preset=9).reset(x[3])
+        with rung(x[1]):
+            on_delay(Tmr, preset=100).reset(x[4])
+        with rung(x[1]):
+            count_up(Ctr, preset=5).down(x[5]).reset(x[6])
+        with rung(x[1]):
+            shift(c.select(1, 8)).clock(x[7]).reset(x[8])
+        with rung(x[1]):
+            event_drum(
+                outputs=[y[1], y[2]],
+                events=[x[9], x[10]],
+                pattern=[[1, 0], [0, 1]],
+                current_step=ds[10],
+                completion_flag=c[20],
+            ).reset(x[11]).jump(x[12], step=ds[10]).jog(x[13])
+        with rung(x[1]):
+            out(c[1])
+            with branch(x[2]):
+                nop()
+        with rung(x[1]):
+            call(sub)
+    return program
+
+
+def _without_box_free_rows(bundle: LadderBundle) -> list[list[tuple[str, ...]]]:
+    """Return each scope's rows without the rows that hold no contact and no box."""
+
+    def free(row: tuple[str, ...]) -> bool:
+        return row[0] == "" and row[-1] == "" and all(cell in ("", "|") for cell in row[1:-1])
+
+    scopes = [bundle.main_rows, *(rows for _name, rows in bundle.subroutine_rows)]
+    return [[tuple(row) for row in rows if not free(row)] for rows in scopes]
+
+
+@pytest.mark.parametrize("mapped", [True, False], ids=["mapped", "unmapped"])
+def test_validation_layout_gives_the_export_estimate(mapped: bool):
+    # Validation lays the program out without writing CSV rows. The export leaves out some rows
+    # with no contact and no box, which validation's rows keep. Without a tag map, the export
+    # draws stand-in cells for the timers and counters.
+    program = _boxes_with_pins()
+    tag_map = TagMap([])
+    if mapped:
+        tag_map = TagMap(
+            {
+                Tmr.Done: b.t[1],
+                Tmr.Acc: b.td[1],
+                Ctr.Done: b.ct[1],
+                Ctr.Acc: b.ctd[1],
+                Down.Done: b.ct[2],
+                Down.Acc: b.ctd[2],
+            },
+            include_system=False,
+        )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exported = pyrung_to_ladder(program, tag_map, validate=False)
+    laid_out, programs = lay_out_program(tag_map, program)
+
+    assert _without_box_free_rows(laid_out) == _without_box_free_rows(exported)
+    assert estimate_steps(laid_out) == estimate_steps(exported)
+    assert [name for name, _rungs in programs] == ["Main Program", "Sub"]

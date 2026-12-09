@@ -124,6 +124,10 @@ class _LayoutMixin:
     _lc_rungs: list[tuple[LcRung, str, Any]]
     # Whether any rung holds a stand-in cell. Only the rows hold the text of such a cell.
     _drew_stand_ins: bool = False
+    # Validation sets this, because csv_rows() lays out and reads back every rung a second
+    # time. The rows then come from _cell_rows(), which keeps some rows with no contact and
+    # no box that csv_rows() leaves out.
+    _cells_only: bool = False
 
     if TYPE_CHECKING:
 
@@ -167,7 +171,7 @@ class _LayoutMixin:
                 # The comment goes on the first CLICK rung of the source rung.
                 rungs[0] = replace(rungs[0], comment=self._pending_comment)
                 self._pending_comment = None
-            rows = csv_rows(rungs)
+            rows = _cell_rows(rungs) if self._cells_only else csv_rows(rungs)
         except LayoutError as exc:
             # A too-wide error names the contact that does not fit. The rung that the export
             # builds for a branch has no source line, so fall back to a part of the circuit
@@ -318,6 +322,61 @@ def _click_rungs(tree: _Branch) -> list[_Branch]:
         else:
             pieces.extend(_click_rungs(item))
     return pieces
+
+
+def _cell_text(token: Any) -> str:
+    return token if isinstance(token, str) else token.to_csv()
+
+
+def _cell_rows(rungs: list[LcRung]) -> list[list[str]]:
+    """Return the rows that ``csv_rows(rungs)`` writes, and some rows that it leaves out.
+
+    *rungs* come from ``lay_out()``, so ``csv_rows()`` writes each of them as one CLICK rung
+    and writes each cell as its ``to_csv()``. This function writes the rows in the same way,
+    without the second layout and the read-back check that ``csv_rows()`` runs on each rung.
+
+    - A box with pins has its token on its main input's row and a label on each pin row
+      that it uses.
+    - A down counter's up input is on the row above its main input. Both functions drop
+      that row when it is blank, unless the row above the counter has a blank AF cell.
+      Then both keep it.
+    - ``csv_rows()`` leaves out each row below a tall box's main input that holds only blank
+      cells and ``|`` wires. This function keeps those rows. Such a row holds no contact and
+      no box, and it is never a rung's first row.
+    """
+    rows: list[list[str]] = []
+    for rung in rungs:
+        if rung.comment is not None:
+            rows.extend(["#", line] for line in rung.comment.split("\n"))
+        tokens = rung.instructions
+        af = [_cell_text(token) for token in tokens]
+        dropped: set[int] = set()
+        for start, token in enumerate(tokens):
+            if not _pin_labels(token):
+                continue
+            box: Any = token
+            # The writer puts the token on the main input's row, which holds a NOP in the
+            # rung, and leaves the rest of the box's rows blank apart from its pin labels.
+            lead = box.lead_rows
+            for offset in range(box.pin_rows[-1] + 1):
+                af[start + offset] = ""
+            af[start + lead] = box.to_csv()
+            for pin_row, label in zip(box.pin_rows[lead:], box.pin_labels(), strict=True):
+                if label is not None:
+                    af[start + pin_row] = label
+            if start == 0 or tokens[start - 1] != "":
+                for offset in range(lead):
+                    if any(cell != "" for cell in rung.conditions[start + offset]):
+                        break
+                    dropped.add(start + offset)
+        written = 0
+        for index, (conditions, cell) in enumerate(zip(rung.conditions, af, strict=True)):
+            if index in dropped:
+                continue
+            marker = "R" if written == 0 else ""
+            rows.append([marker, *(_cell_text(token) for token in conditions), cell])
+            written += 1
+    return rows
 
 
 def _first_with_line(branch: _Branch) -> Any:

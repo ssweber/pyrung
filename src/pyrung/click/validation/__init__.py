@@ -133,16 +133,21 @@ def _iter_instruction_sites(program: Program) -> list[tuple[Any, ProgramLocation
 _STEP_LIMIT_NEAR = 0.95
 
 
-def _export_bundle(program: Program, tag_map: TagMap) -> Any:
-    """Return the export of *program* for the findings that read its rows, or None."""
+def _laid_out(program: Program, tag_map: TagMap) -> Any:
+    """Return the export's layout of *program* for the findings that read it, or None.
+
+    The layout is what ``lay_out_program()`` returns. It costs much less than an export,
+    because it writes no CSV rows.
+    """
     import warnings
 
-    from pyrung.click.ladder import LadderExportError, pyrung_to_ladder
+    from pyrung.click.ladder import LadderExportError
+    from pyrung.click.ladder._exporter import lay_out_program
 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return pyrung_to_ladder(program, tag_map, validate=False)
+            return lay_out_program(tag_map, program)
     except LadderExportError:
         return None  # Not exportable: the export says why.
 
@@ -477,9 +482,10 @@ def validate_click_program(
     context = Context(program, facts, instruction_sites, tag_map, mode, resolver)
     for check in _phase("program"):
         findings.extend(check.run(context))
-    bundle = _export_bundle(program, tag_map)
-    if bundle is not None:
-        findings.extend(_evaluate_nop_no_coil(bundle, mode))
+    laid_out = _laid_out(program, tag_map)
+    if laid_out is not None:
+        bundle, programs = laid_out
+        findings.extend(_evaluate_nop_no_coil(programs, mode))
         findings.extend(_evaluate_step_limit(bundle, mode))
 
     findings.extend(_evaluate_text_pairs(leaves, mode))
