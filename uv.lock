@@ -193,12 +193,8 @@ wheels = [
 
 [[package]]
 name = "laddercodec"
-version = "0.10.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/85/63/2c60a8ab9422ee20b9c51024c97029b1ca9283317789c0a900dd10dcd324/laddercodec-0.10.0.tar.gz", hash = "sha256:cd8771fab5b0c305249aebf4eb848c820960b2d76fe1c32f5f4f4548fbfd4e9e", size = 3365583, upload-time = "2026-12-06T14:09:20.689Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/a2/67516c3fe287734457ed33333ca981ed71df956f4eb45d0129d9ec451117/laddercodec-0.10.0-py3-none-any.whl", hash = "sha256:9527209251882e2f0b75303867ef89b799c9c80d373bc636770b5acf62ef1ecc", size = 424128, upload-time = "2026-12-06T14:09:18.708Z" },
-]
+version = "0.10.1.dev11+6085497"
+source = { git = "https://github.com/ssweber/laddercodec.git?rev=608549711d174cef2755210f275950dae43a6410#608549711d174cef2755210f275950dae43a6410" }
 
 [[package]]
 name = "markdown"
@@ -592,7 +588,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "executing", specifier = ">=2.2.0" },
-    { name = "laddercodec", specifier = ">=0.10.0" },
+    { name = "laddercodec", git = "https://github.com/ssweber/laddercodec.git?rev=608549711d174cef2755210f275950dae43a6410" },
     { name = "pyclickplc", specifier = ">=0.13.0" },
     { name = "pymodbus", specifier = ">=3.12,<4" },
     { name = "pyrsistent", specifier = ">=0.20.0" },

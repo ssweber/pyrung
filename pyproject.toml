@@ -101,6 +101,9 @@ required-version = ">=0.13.8"
 exclude-newer = "7 days"
 exclude-newer-package = { laddercodec = "0 days", pyclickplc = "0 days", ty = "0 days" }
 
+[tool.uv.sources]
+laddercodec = { git = "https://github.com/ssweber/laddercodec.git", rev = "608549711d174cef2755210f275950dae43a6410" }
+
 [tool.ruff]
 # Set as desired, typically 88 (black standard) or 100 (wide).
 line-length = 100
