@@ -81,7 +81,7 @@ Alarm = AlarmType(count=3)
 
 ## Named arrays
 
-A `@named_array` is a single-type structure where all fields share the same `TagType`. Fields are declared as class attributes (not annotations):
+A named array is a structure whose fields all share one `TagType`. Subclass `NamedArray`, pass the type as `base_type`, and declare the fields as class attributes (not annotations):
 
 ```python
 from pyrung import NamedArray
@@ -136,28 +136,27 @@ DataPack = DataPackType(count=2)
 
 Instance 1 occupies slots 1–4 and instance 2 occupies slots 5–8. Only slots 1–2 and 5–6 hold named fields. Slots 3–4 and 7–8 are gaps. This matters when mapping to hardware with fixed slot widths.
 
-## Cloning
+## Several structures from one class
 
-`.clone()` creates an independent copy of a structure with a new name. The clone has the same field layout and fresh tags:
+Each call of the class makes a new structure with its own tags. The structure takes its name from the variable that you assign it to:
 
 ```python
 class MotorType(UDT):
     Running: Bool
     Speed: Int
-Motor = MotorType(count=2)
-
-Pump = MotorType(count=2)           # Same layout, count=2
-Fan = MotorType(count=4)    # Same layout, 4 instances
+Pump = MotorType(count=2)   # Pump1_Running, Pump1_Speed, ...
+Fan = MotorType(count=4)    # Fan1_Running, Fan1_Speed, ...
 ```
 
-For named arrays, you can also override stride:
+To name a structure that is not assigned to a variable, pass the name first: `MotorType("Pump", count=2)`.
+
+The call of a named array can also override the stride of its class:
 
 ```python
 class SlotType(NamedArray, base_type=Int, stride=3):
     Id = auto()
     Value = 0
 Slot = SlotType(count=2)
-
 WideSlot = SlotType(count=2, stride=5)
 ```
 
@@ -319,7 +318,7 @@ The absence of `public` means plumbing. A plumbing tag is not hidden and not for
 
 ### Flags on structures
 
-Flags set on a `@udt()` or `@named_array()` decorator apply to all fields. Individual fields can override with `Field()`:
+Flags that you pass to the call of a `UDT` or `NamedArray` class apply to every field. A field can override them with `Field()`:
 
 ```python
 class CmdType(UDT):

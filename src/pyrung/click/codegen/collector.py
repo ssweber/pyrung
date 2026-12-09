@@ -476,8 +476,12 @@ def _enrich_with_ownership(
             if last_hw_tag is not None:
                 _, hw_end = parse_address(_hw_address_name(last_hw_tag))
 
+        # The class gets a name that no tag, block or other class of the file has.
+        class_name = _make_safe_identifier(f"{si.name}Type", used_names=used_symbol_names)
+        used_symbol_names.add(class_name)
         decl = _StructureDecl(
             name=si.name,
+            class_name=class_name,
             structure_type=si.kind,
             base_type=base_type,
             count=si.count,

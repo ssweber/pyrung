@@ -76,7 +76,7 @@ Each state has a small group of rungs: one to run its timer or check its conditi
 
 The state values are **tag-constants**, which are `Int` tags initialized once and never written. Your Python instinct says `Enum`. The ladder answer is "constants are tags." They live in the PLC's tag table, visible to anyone who opens the project. That's better documentation than a Python comment, because they travel with the project file.
 
-Once you've seen `@named_array` in [Lesson 9](structured-tags.md), you can package these as a read-only structure, with one declaration and a dropdown in the debugger. Same idea, less repetition.
+Once you've seen `NamedArray` in [Lesson 9](structured-tags.md), you can package these as a read-only structure, with one declaration and a dropdown in the debugger. Same idea, less repetition.
 
 A few things to notice in the code:
 

@@ -105,9 +105,9 @@ mapping = TagMap([
 ], include_system=False)
 ```
 
-Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `@named_array(Int, always_number=True)`.
+Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType(always_number=True)`.
 
-For details on `@named_array` and `@udt` syntax, see the [Tag Structures guide](../guides/tag-structures.md). For the CSV marker format, see [CSV marker format](click.md#csv-marker-format).
+For details on `NamedArray` and `UDT` classes, see the [Tag Structures guide](../guides/tag-structures.md). For the CSV marker format, see [CSV marker format](click.md#csv-marker-format).
 
 ### What codegen infers
 
@@ -257,4 +257,4 @@ Each generated file imports only what it uses. A subroutine that touches `X001` 
 
 ### Nickname and structure support
 
-This works as it does for `ladder_to_pyrung()`. Pass `nickname_csv=` for readable variable names and automatic `@named_array` / `@udt` inference. Pass `nicknames=` for a pre-parsed dict.
+This works as it does for `ladder_to_pyrung()`. Pass `nickname_csv=` for readable variable names and for the `NamedArray` and `UDT` classes that the CSV markers describe. Pass `nicknames=` for a pre-parsed dict.

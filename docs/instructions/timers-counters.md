@@ -64,7 +64,7 @@ runner.run_until(OvenTimer.TT == False)  # wait for stall or done
 
 ### Custom types
 
-Timer and counter instructions use a structural contract. Any `@udt()` with a `Done: Bool` field and an `Acc: Int` or `Acc: Dint` field works with `on_delay`, `off_delay`, `count_up`, and `count_down`.
+Timer and counter instructions use a structural contract. Any `UDT` subclass with a `Done: Bool` field and an `Acc: Int` or `Acc: Dint` field works with `on_delay`, `off_delay`, `count_up`, and `count_down`.
 
 ```python
 from pyrung import UDT, Bool, Dint

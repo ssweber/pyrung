@@ -1,7 +1,7 @@
-"""Traffic light example using @udt for structured tags.
+"""Traffic light example using UDT for structured tags.
 
 Demonstrates:
-  1. Structured tags with @udt() and class-qualified usage
+  1. Structured tags with a UDT subclass and class-qualified usage
   2. Timer-driven state machine (green -> yellow -> red -> green)
   3. Edge-triggered car counter with rise()
   4. Speed history log using blockcopy to shift a window

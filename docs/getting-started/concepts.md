@@ -190,7 +190,7 @@ Both forms produce the same thing, a `Program` you pass to `PLC`.
 
 ## Structured tags (UDTs)
 
-When you have a group of related tags, a `@udt` keeps them organized:
+When you have a group of related tags, declare them in a subclass of `UDT`, then call the class to make the tags:
 
 ```python
 from pyrung import UDT
@@ -202,7 +202,7 @@ class MotorType(UDT):
 Motor = MotorType()
 ```
 
-Access fields with dot notation:
+The structure takes its name from the variable, so its tags are `Motor_Running`, `Motor_Speed` and `Motor_Fault`. Access fields with dot notation:
 
 ```python
 with rung(Motor.Running):

@@ -12,6 +12,7 @@ from pyrung.click.validation import (
 )
 from pyrung.core import Bool, Char, Program, rung
 from pyrung.core.program import out
+from tests.click.helpers import exec_with_source
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
@@ -283,8 +284,7 @@ def test_a_named_array_window_imports_back_comparing_the_same_txts(tmp_path):
 
     source = ladder_to_pyrung(bundle, nickname_csv=nicknames)
     assert 'Pair[1].a == "XY"' in source
-    namespace: dict = {}
-    exec(compile(source, "generated.py", "exec"), namespace)
+    namespace = exec_with_source(source)
     window = namespace["logic"].rungs[0]._conditions[0]
     assert [cond.tag.name for cond in window.conditions] == ["Pair1_a", "Pair1_b"]
     assert _window_codes(namespace["logic"], namespace["mapping"]) == []

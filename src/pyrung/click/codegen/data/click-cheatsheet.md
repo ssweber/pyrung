@@ -8,7 +8,7 @@ Quick reference for writing pyrung programs targeting AutomationDirect Click PLC
 from pyrung import (
     Bool, Int, Dint, Real, Word, Char,       # tag types
     Timer, Counter,                          # built-in UDTs
-    named_array, Field, auto,                # structures
+    UDT, NamedArray, Field, auto,            # structures
     PLC, Program, rung,                      # PLC skeleton
     comment, branch,                         # rung structure
     And, Or, rise, fall, system,             # conditions
@@ -318,13 +318,13 @@ with rung(Enable):
 Single-type structures for grouping related registers. The most common way to organize Click data.
 
 ```python
-from pyrung import named_array, Int, Real
+from pyrung import NamedArray, Int, Real
 
-@named_array(Int, count=4)
-class Sensor:
+class SensorType(NamedArray, base_type=Int):
     Raw = 0
     Scaled = 0
     Setpoint = 100
+Sensor = SensorType(count=4)
 
 Sensor[1].Raw             # first sensor's raw reading
 Sensor[3].Setpoint        # third sensor's setpoint

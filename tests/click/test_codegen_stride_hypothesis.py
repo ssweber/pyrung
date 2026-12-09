@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import types
 
 import pytest
 
@@ -12,7 +13,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
-from pyrung.core import Bool, Int, Program, named_array, rung
+from pyrung.core import Bool, Int, NamedArray, Program, rung
 from pyrung.core.program import copy
 from tests.click.helpers import exec_with_source
 
@@ -48,8 +49,13 @@ def test_named_array_stride_round_trip(params, tmp_path_factory):
     runtime_namespace: dict[str, object] = {"__module__": __name__}
     for i in range(field_count):
         runtime_namespace[_field_name(i)] = 0
-    runtime_type = type("Arr", (), runtime_namespace)
-    runtime = named_array(Int, count=count, stride=stride)(runtime_type)
+    runtime_type = types.new_class(
+        "ArrType",
+        (NamedArray,),
+        {"base_type": Int, "stride": stride},
+        lambda ns: ns.update(runtime_namespace),
+    )
+    runtime = runtime_type("Arr", count=count)
 
     # --- Build a minimal program that references two array tags ---
     Enable = Bool("Enable")

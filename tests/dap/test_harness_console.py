@@ -76,15 +76,15 @@ def _repl(
 
 def _harness_script() -> str:
     return (
-        "from pyrung.core import Bool, Field, PLC, Program, rung, out, udt\n"
+        "from pyrung.core import Bool, Field, PLC, Program, rung, out, UDT\n"
         "from pyrung.core.physical import Physical\n"
         "\n"
         "SWITCH = Physical('Switch', on_delay='20ms', off_delay='10ms')\n"
         "\n"
-        "@udt()\n"
-        "class Device:\n"
+        "class DeviceType(UDT):\n"
         "    En: Bool\n"
         "    Fb: Bool = Field(physical=SWITCH, link='En')\n"
+        "Device = DeviceType()\n"
         "\n"
         "Cmd = Bool('Cmd')\n"
         "with Program() as prog:\n"
