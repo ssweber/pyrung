@@ -1,21 +1,30 @@
-"""Decorator-based structured logical tag factories.
+"""Structured logical tag factories.
 
-`udt` creates mixed-type, field-grouped structures.
-`named_array` creates single-type, instance-interleaved structures.
+A subclass of `UDT` declares a mixed-type structure with one block per field.
+A subclass of `NamedArray` declares a single-type structure whose instances interleave.
+Calling the subclass makes the tags. `Timer` and `Counter` are built-in subclasses.
+The `udt` and `named_array` decorators make the same tags from a decorated class.
 """
 
 from __future__ import annotations
 
 import builtins
+import inspect
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sized
 from dataclasses import dataclass, replace
 from enum import IntEnum
+from types import FrameType
 from typing import Any, ClassVar, Literal, Protocol, get_origin
 
+from pyrung.core._naming import PyrungNameError, _infer_assignment_name
 from pyrung.core.memory_block import Block, BlockRange
 from pyrung.core.physical import Physical
 from pyrung.core.tag import (
+    Bool,
     ChoiceMap,
+    Dint,
+    Int,
     LiveTag,
     MappingEntry,
     Tag,
@@ -430,22 +439,10 @@ class _DoneAccRuntime(_StructRuntime):
         ``retentive={"Acc": True}`` makes a timer's time survive STOP -> RUN.
         ``comments`` sets either field's comment (``count=1`` only).
         """
-        field_specs = self._original_field_specs
-        if retentive:
-            unknown = set(retentive) - {"Done", "Acc"}
-            if unknown:
-                fields = ", ".join(sorted(unknown))
-                raise ValueError(f"You can set retentive only on Done and Acc, not on {fields}.")
-            field_specs = tuple(
-                replace(spec, retentive=bool(retentive[spec.name]))
-                if spec.name in retentive
-                else spec
-                for spec in field_specs
-            )
         clone = _DoneAccRuntime(
             name=name,
             count=self.count if count is None else count,
-            field_specs=field_specs,
+            field_specs=_with_retentive(self._original_field_specs, retentive),
             always_number=self.always_number,
             readonly=self.readonly if readonly is None else readonly,
             external=self.external if external is None else external,
@@ -453,8 +450,16 @@ class _DoneAccRuntime(_StructRuntime):
             public=self.public if public is None else public,
             kind=self._structure_kind,
         )
+        clone._set_slot_overrides(nicknames, comments)
+        return clone
+
+    def _set_slot_overrides(
+        self,
+        nicknames: Mapping[str, str] | None,
+        comments: Mapping[str, str] | None,
+    ) -> None:
         if nicknames:
-            if clone.count != 1:
+            if self.count != 1:
                 raise ValueError("Timer/Counter nickname overrides require count=1.")
             unknown = set(nicknames) - {"Done", "Acc"}
             if unknown:
@@ -465,9 +470,9 @@ class _DoneAccRuntime(_StructRuntime):
                     raise ValueError(
                         f"Timer/Counter nickname for {field_name} must be a non-empty string."
                     )
-                clone._blocks[field_name].slot(1, name=nickname)
+                self._blocks[field_name].slot(1, name=nickname)
         if comments:
-            if clone.count != 1:
+            if self.count != 1:
                 raise ValueError("Timer/Counter comment overrides require count=1.")
             unknown = set(comments) - {"Done", "Acc"}
             if unknown:
@@ -476,8 +481,22 @@ class _DoneAccRuntime(_StructRuntime):
             for field_name, comment in comments.items():
                 if not isinstance(comment, str):
                     raise ValueError(f"Timer/Counter comment for {field_name} must be a string.")
-                clone._blocks[field_name].slot(1, comment=comment)
-        return clone
+                self._blocks[field_name].slot(1, comment=comment)
+
+
+def _with_retentive(
+    field_specs: tuple[_FieldSpec, ...], retentive: Mapping[str, bool] | None
+) -> tuple[_FieldSpec, ...]:
+    if not retentive:
+        return field_specs
+    unknown = set(retentive) - {"Done", "Acc"}
+    if unknown:
+        fields = ", ".join(sorted(unknown))
+        raise ValueError(f"You can set retentive only on Done and Acc, not on {fields}.")
+    return tuple(
+        replace(spec, retentive=bool(retentive[spec.name])) if spec.name in retentive else spec
+        for spec in field_specs
+    )
 
 
 class _NamedArrayRuntime(_StructRuntime):
@@ -688,6 +707,11 @@ def named_array(
     return _decorator
 
 
+# One field as its class declares it: name, type, and the raw class attribute (a value,
+# a Field(), auto() or UNSET). The flags of the call fill in what a Field() leaves unset.
+_Declaration = tuple[str, TagType, object]
+
+
 def _parse_udt_fields(
     cls: type[Any],
     *,
@@ -699,38 +723,36 @@ def _parse_udt_fields(
     annotations = getattr(cls, "__annotations__", {})
     if not isinstance(annotations, dict):
         raise TypeError("UDT annotations must be a dict.")
+    return _build_field_specs(
+        _udt_declarations(annotations, cls.__dict__),
+        source="udt",
+        readonly=readonly,
+        external=external,
+        final=final,
+        public=public,
+    )
 
-    classvar_names = {
-        field_name
-        for field_name, annotation in annotations.items()
-        if _is_classvar_annotation(annotation)
-    }
+
+def _udt_declarations(
+    annotations: Mapping[str, object], namespace: Mapping[str, object]
+) -> tuple[_Declaration, ...]:
     field_annotations = {
         field_name: annotation
         for field_name, annotation in annotations.items()
-        if field_name not in classvar_names
+        if not _is_classvar_annotation(annotation)
     }
 
     _validate_fields_present(field_annotations)
     _validate_field_names(field_annotations.keys())
 
-    parsed: list[_FieldSpec] = []
-    for field_name, annotation in field_annotations.items():
-        field_type = _resolve_annotation(annotation, field_name)
-        raw_default = cls.__dict__.get(field_name, UNSET)
-        parsed.append(
-            _build_field_spec(
-                field_name,
-                field_type,
-                raw_default,
-                source="udt",
-                readonly=readonly,
-                external=external,
-                final=final,
-                public=public,
-            )
+    return tuple(
+        (
+            field_name,
+            _resolve_annotation(annotation, field_name),
+            namespace.get(field_name, UNSET),
         )
-    return tuple(parsed)
+        for field_name, annotation in field_annotations.items()
+    )
 
 
 def _parse_named_array_fields(
@@ -743,34 +765,58 @@ def _parse_named_array_fields(
     public: bool = False,
 ) -> tuple[_FieldSpec, ...]:
     annotations = getattr(cls, "__annotations__", {})
-    classvar_names: set[str] = set()
-    if isinstance(annotations, dict):
-        classvar_names = {
-            field_name
-            for field_name, annotation in annotations.items()
-            if _is_classvar_annotation(annotation)
-        }
+    return _build_field_specs(
+        _named_array_declarations(
+            annotations if isinstance(annotations, dict) else {}, cls.__dict__, base_type
+        ),
+        source="named_array",
+        readonly=readonly,
+        external=external,
+        final=final,
+        public=public,
+    )
 
-    parsed: list[_FieldSpec] = []
-    for field_name, value in cls.__dict__.items():
-        if _should_skip_named_array_attr(field_name, value, classvar_names=classvar_names):
-            continue
-        parsed.append(
-            _build_field_spec(
-                field_name,
-                base_type,
-                value,
-                source="named_array",
-                readonly=readonly,
-                external=external,
-                final=final,
-                public=public,
-            )
+
+def _named_array_declarations(
+    annotations: Mapping[str, object], namespace: Mapping[str, object], base_type: TagType
+) -> tuple[_Declaration, ...]:
+    classvar_names = {
+        field_name
+        for field_name, annotation in annotations.items()
+        if _is_classvar_annotation(annotation)
+    }
+    declared = tuple(
+        (field_name, base_type, value)
+        for field_name, value in namespace.items()
+        if not _should_skip_named_array_attr(field_name, value, classvar_names=classvar_names)
+    )
+    _validate_fields_present(declared)
+    _validate_field_names(field_name for field_name, _, _ in declared)
+    return declared
+
+
+def _build_field_specs(
+    declared: tuple[_Declaration, ...],
+    *,
+    source: str,
+    readonly: bool = False,
+    external: bool = False,
+    final: bool = False,
+    public: bool = False,
+) -> tuple[_FieldSpec, ...]:
+    return tuple(
+        _build_field_spec(
+            field_name,
+            field_type,
+            raw_default,
+            source=source,
+            readonly=readonly,
+            external=external,
+            final=final,
+            public=public,
         )
-
-    _validate_fields_present(parsed)
-    _validate_field_names(spec.name for spec in parsed)
-    return tuple(parsed)
+        for field_name, field_type, raw_default in declared
+    )
 
 
 def _is_classvar_annotation(annotation: object) -> bool:
@@ -1034,32 +1080,311 @@ def _validate_field_links(field_specs: tuple[_FieldSpec, ...]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Built-in Timer / Counter UDTs
+# Structure classes: a subclass declares the fields, and each call makes tags
 # ---------------------------------------------------------------------------
-# Built-in Timer / Counter UDTs (count=1).  Use ``Timer.clone("Name")``
-# for named instances.  For a full Click-sized pool, clone with an
-# explicit count: ``Timer.clone("T", count=500)``.  Retentive policy follows
-# CLICK's bank defaults: T, TD non-retentive; CT, CTD retentive.
 
 
-Timer = _DoneAccRuntime(
-    name="Timer",
-    count=1,
-    field_specs=(
-        _FieldSpec("Done", TagType.BOOL, UNSET, retentive=False),
-        _FieldSpec("Acc", TagType.INT, UNSET, retentive=False),
-        _FieldSpec("EN", TagType.BOOL, UNSET, retentive=False, final=True),
-        _FieldSpec("TT", TagType.BOOL, UNSET, retentive=False, final=True),
-    ),
-)
+def _struct_name(cls: type[_StructClass], name: object, frame: FrameType) -> str:
+    """Return the name for a call of *cls*: *name*, or the target of the caller's assignment."""
+    if cls._pyrung_declared is None:
+        raise TypeError(
+            f"{cls.__name__} declares no fields. Subclass it, declare the fields in the "
+            "class body, and call the subclass."
+        )
+    if name is None:
+        name = _infer_assignment_name(frame)
+        if name is None:
+            raise PyrungNameError(
+                f"{cls.__name__}() could not read a name from an assignment. "
+                f'Pass the name as the first argument, as in {cls.__name__}("Name").'
+            )
+    if not isinstance(name, str):
+        raise TypeError(
+            f"The name of a {cls.__name__} must be a string, not {type(name).__name__}."
+        )
+    return name
 
-Counter = _DoneAccRuntime(
-    name="Counter",
-    count=1,
-    field_specs=(
-        _FieldSpec("Done", TagType.BOOL, UNSET, retentive=True),
-        _FieldSpec("Acc", TagType.DINT, UNSET, retentive=True),
-        _FieldSpec("CU", TagType.BOOL, UNSET, retentive=False, final=True),
-        _FieldSpec("CD", TagType.BOOL, UNSET, retentive=False, final=True),
-    ),
-)
+
+class _StructClass(_StructRuntime):
+    """Base of `UDT`, `NamedArray`, `Timer` and `Counter`.
+
+    Each subclass reads its fields from its class body once. Each call of the subclass
+    makes a new set of tags. The name comes from the first argument, or else from the
+    assignment that the call stands in.
+    """
+
+    # The fields that a subclass declares, or None on a base class.
+    _pyrung_declared: ClassVar[tuple[_Declaration, ...] | None] = None
+    _pyrung_source: ClassVar[str] = "udt"
+
+    def __init_subclass__(cls, *, _base: bool = False, **kwargs: Any) -> None:
+        super().__init_subclass__()
+        if _base:
+            return
+        for base in cls.__mro__[1:]:
+            if base.__dict__.get("_pyrung_declared") is not None:
+                root = next(b for b in base.__mro__ if b.__dict__.get("_pyrung_declared") is None)
+                raise TypeError(
+                    f"You cannot subclass {base.__name__}. It already declares its fields. "
+                    f"Subclass {root.__name__} and declare every field in one class."
+                )
+        declared = cls._declare(**kwargs)
+        cls._pyrung_declared = declared
+        # A field's default is a class attribute. Remove it so that an instance's
+        # __getattr__ returns the field's tags.
+        for field_name, _, _ in declared:
+            if field_name in cls.__dict__:
+                delattr(cls, field_name)
+        # Build the fields once so that a bad declaration raises here, not at the first call.
+        _validate_field_links(cls._field_specs_for())
+
+    @classmethod
+    def _declare(cls) -> tuple[_Declaration, ...]:
+        return _udt_declarations(inspect.get_annotations(cls), cls.__dict__)
+
+    @classmethod
+    def _field_specs_for(
+        cls,
+        *,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> tuple[_FieldSpec, ...]:
+        """Build the fields, with each flag that a field's ``Field()`` leaves unset."""
+        assert cls._pyrung_declared is not None
+        return _build_field_specs(
+            cls._pyrung_declared,
+            source=cls._pyrung_source,
+            readonly=readonly,
+            external=external,
+            final=final,
+            public=public,
+        )
+
+    def __class_getitem__(cls, item: object) -> Any:
+        raise TypeError(
+            f"{cls.__name__}[{item!r}] indexes the class. A class holds no tags. "
+            f'Make the tags first with T = {cls.__name__}("T"), then write T[{item!r}].'
+        )
+
+
+class UDT(_StructClass, _base=True):
+    """Base class of a structure whose fields can differ in type.
+
+    Annotate each field in the class body, and call the subclass to make the tags::
+
+        class PumpType(UDT):
+            Running: Bool
+            Flow: Real = Field(retentive=False)
+
+        Pump = PumpType(count=3)
+
+    Each field is a block of *count* tags, such as ``Pump.Running[2]``.
+    """
+
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None:
+        cls = type(self)
+        name = _struct_name(cls, name, sys._getframe(1))
+        _StructRuntime.__init__(
+            self,
+            name=name,
+            count=count,
+            field_specs=cls._field_specs_for(
+                readonly=readonly, external=external, final=final, public=public
+            ),
+            always_number=always_number,
+            readonly=readonly,
+            external=external,
+            final=final,
+            public=public,
+        )
+
+
+class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
+    """Base class of a structure whose fields share one type and whose instances interleave.
+
+    Give the element type and the stride as class keywords::
+
+        class SlotType(NamedArray, base_type=Int, stride=2):
+            Cmd = 0
+
+        Slot = SlotType(count=4)
+
+    Each instance takes *stride* consecutive addresses, and its fields fill them from the
+    front.
+    """
+
+    _pyrung_source: ClassVar[str] = "named_array"
+    _pyrung_base_type: ClassVar[TagType]
+    _pyrung_stride: ClassVar[int]
+
+    @classmethod
+    def _declare(  # ty: ignore[invalid-method-override]
+        cls, *, base_type: object = UNSET, stride: int = 1
+    ) -> tuple[_Declaration, ...]:
+        if base_type is UNSET:
+            raise TypeError(
+                f"{cls.__name__} needs a base type. Write "
+                f"class {cls.__name__}(NamedArray, base_type=Int)."
+            )
+        _validate_stride(stride)
+        resolved_type = _resolve_annotation(base_type, "base_type")
+        declared = _named_array_declarations(
+            inspect.get_annotations(cls), cls.__dict__, resolved_type
+        )
+        if stride < len(declared):
+            raise ValueError(
+                f"stride must be >= declared field count ({len(declared)}), got {stride}."
+            )
+        cls._pyrung_base_type = resolved_type
+        cls._pyrung_stride = stride
+        return declared
+
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        stride: int | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None:
+        cls = type(self)
+        name = _struct_name(cls, name, sys._getframe(1))
+        _validate_count(count)
+        _NamedArrayRuntime.__init__(
+            self,
+            name=name,
+            type=cls._pyrung_base_type,
+            count=count,
+            stride=cls._pyrung_stride if stride is None else stride,
+            field_specs=cls._field_specs_for(
+                readonly=readonly, external=external, final=final, public=public
+            ),
+            always_number=always_number,
+            readonly=readonly,
+            external=external,
+            final=final,
+            public=public,
+        )
+
+
+class _OldInstanceHooks(type):
+    """Lets ``Timer`` and ``Counter`` still stand for one count=1 structure each.
+
+    ``Timer.clone(...)``, ``Timer[1]`` and ``Timer.Done`` reach the structure that the
+    class keeps in ``_pyrung_old_instance``.
+    """
+
+    @property
+    def clone(cls) -> Any:
+        return cls._old_instance().clone
+
+    @property
+    def fields(cls) -> Any:
+        return cls._old_instance().fields
+
+    @property
+    def field_names(cls) -> Any:
+        return cls._old_instance().field_names
+
+    def _old_instance(cls) -> _DoneAccRuntime:
+        instance = cls.__dict__.get("_pyrung_old_instance")
+        if instance is None:
+            raise AttributeError(f"{cls.__name__} is a base class.")
+        return instance
+
+    def __getattr__(cls, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return getattr(cls._old_instance(), name)
+
+    def __getitem__(cls, index: int) -> InstanceView:
+        return cls._old_instance()[index]
+
+
+class _DoneAccStruct(_StructClass, _DoneAccRuntime, _base=True, metaclass=_OldInstanceHooks):
+    """Base of `Timer` and `Counter`, whose call also sets nicknames, comments and retentive."""
+
+    _pyrung_old_instance: ClassVar[_DoneAccRuntime | None] = None
+
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        nicknames: Mapping[str, str] | None = None,
+        retentive: Mapping[str, bool] | None = None,
+        comments: Mapping[str, str] | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None:
+        cls = type(self)
+        name = _struct_name(cls, name, sys._getframe(1))
+        field_specs = cls._field_specs_for(
+            readonly=readonly, external=external, final=final, public=public
+        )
+        _StructRuntime.__init__(
+            self,
+            name=name,
+            count=count,
+            field_specs=_with_retentive(field_specs, retentive),
+            always_number=always_number,
+            readonly=readonly,
+            external=external,
+            final=final,
+            public=public,
+        )
+        self._set_slot_overrides(nicknames, comments)
+
+
+# Retentive follows CLICK's banks: T and TD keep nothing across STOP -> RUN, and CT and
+# CTD keep their values. ``T = Timer("T", count=500)`` makes a pool the size of CLICK's.
+
+
+class Timer(_DoneAccStruct):
+    """The tags of a timer: ``Done``, ``Acc``, and the ``EN`` and ``TT`` bits.
+
+    ``nicknames`` renames the ``Done`` and ``Acc`` tags, and ``comments`` sets their
+    comments (``count=1`` only). ``retentive={"Acc": True}`` keeps the time across
+    STOP -> RUN.
+    """
+
+    Done: Bool = Field(retentive=False)
+    Acc: Int = Field(retentive=False)
+    EN: Bool = Field(final=True)
+    TT: Bool = Field(final=True)
+
+
+class Counter(_DoneAccStruct):
+    """The tags of a counter: ``Done``, ``Acc``, and the ``CU`` and ``CD`` bits.
+
+    ``nicknames``, ``comments`` and ``retentive`` work as they do for `Timer`.
+    """
+
+    Done: Bool = Field(retentive=True)
+    Acc: Dint
+    CU: Bool = Field(final=True)
+    CD: Bool = Field(final=True)
+
+
+Timer._pyrung_old_instance = Timer("Timer")
+Counter._pyrung_old_instance = Counter("Counter")
+
