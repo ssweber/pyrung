@@ -289,6 +289,9 @@ def ladder_to_pyrung(
 ) -> str:
     """Convert Click ladder data to pyrung Python source code.
 
+    Run the result from a file. Each timer and counter reads its name from its own
+    assignment line, so an ``exec()`` of the bare string raises ``PyrungNameError``.
+
     Args:
         source: A file path (to main.csv or a directory containing main.csv
             and optional ``subroutines/*.csv`` files), or a
