@@ -16,7 +16,6 @@ import pytest
 from pyrung import (
     UDT,
     Bool,
-    Char,
     Counter,
     Dint,
     Field,
@@ -63,7 +62,7 @@ class PumpType(UDT):
     Mode: Int = Field(default=1, choices=Mode)
     Flow: Real = Field(retentive=False, min=0, max=100, uom="gpm")
     Total: Dint = Field(readonly=False, external=True)
-    Label: Char = "a"
+    Label: str = "a"
     Cmd: Bool = Field(public=True, final=False)
     Fb: Bool = Field(physical=LIMIT_SWITCH, link="Cmd", readonly=False)
 
@@ -76,7 +75,7 @@ def _old_pump(**kwargs: Any) -> _StructRuntime:
         Mode: Int = Field(default=1, choices=Mode)
         Flow: Real = Field(retentive=False, min=0, max=100, uom="gpm")
         Total: Dint = Field(readonly=False, external=True)
-        Label: Char = "a"
+        Label: str = "a"
         Cmd: Bool = Field(public=True, final=False)
         Fb: Bool = Field(physical=LIMIT_SWITCH, link="Cmd", readonly=False)
 
@@ -171,9 +170,7 @@ def test_named_array_subclass_makes_the_same_tags_as_the_decorator(
     assert Slot.type == old.type == TagType.INT
     assert Slot.stride == old.stride
     assert Slot._instance_block.name == old._instance_block.name
-    assert repr(Slot.instance_select(1, Slot.count)) == repr(
-        old.instance_select(1, old.count)
-    )
+    assert repr(Slot.instance_select(1, Slot.count)) == repr(old.instance_select(1, old.count))
 
 
 def test_field_flag_in_field_beats_the_flag_of_the_call() -> None:
@@ -388,14 +385,14 @@ def test_a_structure_class_cannot_be_subclassed() -> None:
 
     with pytest.raises(TypeError, match="Subclass NamedArray"):
 
-        class WideSlotType(SlotType):
+        class WideSlotType(SlotType):  # ty: ignore[missing-argument]
             Extra = 0
 
 
 def test_named_array_needs_a_base_type() -> None:
     with pytest.raises(TypeError, match="needs a base type"):
 
-        class SlotType(NamedArray):
+        class SlotType(NamedArray):  # ty: ignore[missing-argument]
             Cmd = 0
 
 

@@ -1230,7 +1230,7 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
     _pyrung_stride: ClassVar[int]
 
     @classmethod
-    def _declare(  # ty: ignore[invalid-method-override]
+    def _declare(
         cls, *, base_type: object = UNSET, stride: int = 1
     ) -> tuple[_Declaration, ...]:
         if base_type is UNSET:
@@ -1387,4 +1387,3 @@ class Counter(_DoneAccStruct):
 
 Timer._pyrung_old_instance = Timer("Timer")
 Counter._pyrung_old_instance = Counter("Counter")
-

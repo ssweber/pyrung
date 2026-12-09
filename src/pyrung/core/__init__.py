@@ -126,12 +126,12 @@ from pyrung.core.rung_firings import UnrecordedScansError
 from pyrung.core.runner import PLC, AvoidCheckError
 from pyrung.core.state import SystemState
 from pyrung.core.structure import (
+    UDT,
     AutoDefault,
     Counter,
     DoneAccUDT,
     Field,
     InstanceView,
-    UDT,
     NamedArray,
     Timer,
     auto,
