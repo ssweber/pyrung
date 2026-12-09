@@ -48,7 +48,9 @@ from pyrung.core.program import (
     time_drum,
 )
 
-Timer2 = Timer.clone("Timer2")
+Tmr = Timer("Timer")
+
+Timer2 = Timer("Timer2")
 
 
 def _build_program(fn):
@@ -113,14 +115,14 @@ def test_r6_sc_subset_address_aware():
 def test_r7_timer_role_validation():
     def logic():
         with rung():
-            on_delay(Timer[1], preset=10)
+            on_delay(Tmr, preset=10)
             on_delay(Timer2, preset=10)
 
     prog = _build_program(logic)
     tag_map = TagMap(
         [
-            Timer[1].Done.map_to(t[1]),
-            Timer[1].Acc.map_to(td[1]),
+            Tmr.Done.map_to(t[1]),
+            Tmr.Acc.map_to(td[1]),
             Timer2.Done.map_to(c[1]),
             Timer2.Acc.map_to(td[2]),
         ],
@@ -781,7 +783,7 @@ class TestOutVariants:
     follow CLICK v4's Out dialog.
     """
 
-    Timers = Timer.clone("OutTimers", count=4)
+    Timers = Timer("OutTimers", count=4)
 
     def _map(self, *, bad_acc: bool = False, extra=()) -> TagMap:
         timers = self.Timers
@@ -889,8 +891,8 @@ def test_timer_done_and_acc_must_share_one_number():
     from pyrung import debounce
     from pyrung.click.validation import CLK_TIMER_PAIR_MISMATCH
 
-    split, other = Timer.clone("SplitTimer"), Timer.clone("OtherTimer")
-    paired = Timer.clone("PairedTimer")
+    split, other = Timer("SplitTimer"), Timer("OtherTimer")
+    paired = Timer("PairedTimer")
 
     def logic():
         with rung(Bool("In")):

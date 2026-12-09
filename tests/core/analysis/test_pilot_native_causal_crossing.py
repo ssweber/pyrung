@@ -58,8 +58,8 @@ def _pipeline_watchdog_program() -> tuple[Program, Any]:
     StateEnableYes = Int("StateEnableYes")
     Step = Int("Step")
     Output = Bool("Output")
-    OffWD = Timer.clone("OffWD")
-    OnWD = Timer.clone("OnWD")
+    OffWD = Timer("OffWD")
+    OnWD = Timer("OnWD")
     Alm = Bool("Alm")
 
     # Identity jump table: ds[150 + n] = n.

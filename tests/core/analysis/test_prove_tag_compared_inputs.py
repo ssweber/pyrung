@@ -36,7 +36,7 @@ def _timer_equals_input() -> tuple[Program, Bool, list[tuple[dict[str, Any], int
     # The three latches need a value in each third.
     en = Bool("KEn", external=True)
     value = Int("KIn", external=True, min=0, max=39)
-    timer = Timer.clone("KT")
+    timer = Timer("KT")
     window, first, second, bad = Bool("KY"), Bool("KA"), Bool("KB"), Bool("KBad")
     with Program(strict=False) as logic:
         with rung(en):

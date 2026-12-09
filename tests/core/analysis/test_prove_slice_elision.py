@@ -330,9 +330,9 @@ def _preset_box(kind: str, preset: Int) -> None:
             completion_flag=Bool("Done"),
         ).reset(Bool("Clear", external=True))
     elif kind == "off_delay":
-        off_delay(Timer.clone("Purge"), preset)
+        off_delay(Timer("Purge"), preset)
     else:
-        on_delay(Timer.clone("Dwell"), preset)
+        on_delay(Timer("Dwell"), preset)
 
 
 def _preset_program(kind: str, *, writes_above: bool) -> Program:

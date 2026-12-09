@@ -33,11 +33,11 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 
 GOLDEN = Path(__file__).with_name("ladder_topology_golden")
 
-TallyA = Counter.clone("TallyA")
-TallyB = Counter.clone("TallyB")
-TallyC = Counter.clone("TallyC")
-WaitA = Timer.clone("WaitA")
-WaitB = Timer.clone("WaitB")
+TallyA = Counter("TallyA")
+TallyB = Counter("TallyB")
+TallyC = Counter("TallyC")
+WaitA = Timer("WaitA")
+WaitB = Timer("WaitB")
 
 
 def build_program() -> tuple[Program, TagMap]:

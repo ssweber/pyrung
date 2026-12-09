@@ -8,7 +8,7 @@ Quick reference for writing pyrung programs targeting AutomationDirect Click PLC
 from pyrung import (
     Bool, Int, Dint, Real, Word, Char,       # tag types
     Timer, Counter,                          # built-in UDTs
-    named_array, Field, auto,                # structures
+    UDT, NamedArray, Field, auto,            # structures
     PLC, Program, rung,                      # PLC skeleton
     comment, branch,                         # rung structure
     And, Or, rise, fall, system,             # conditions
@@ -215,7 +215,7 @@ unpack_to_words(DD[1], DS.select(1, 2))    # DINT → 2 INTs
 Built-in `Timer` type: `.Done` (Bool) + `.Acc` (Int). Units: `"ms"`, `"sec"`, `"min"`, `"hour"`, `"day"` (default: `"ms"`).
 
 ```python
-MyTimer = Timer.clone("MyTimer")
+MyTimer = Timer("MyTimer")
 
 # TON — auto-reset when rung goes False
 on_delay(MyTimer, 500)
@@ -242,7 +242,7 @@ timed(Lamp, T6, 3, "sec", maintained=True)             # at least 3 s, then foll
 Built-in `Counter` type: `.Done` (Bool) + `.Acc` (Dint). Counts rising edges of its rung (and `.down()` input), as a CLICK does: a held condition counts once. A down counter starts at 0 and is done at `Acc <= preset`.
 
 ```python
-PartCounter = Counter.clone("PartCounter")
+PartCounter = Counter("PartCounter")
 
 count_up(PartCounter, 100).reset(ResetBtn)
 count_down(Dispense, -100).reset(ResetBtn)  # done after 100 counts: Acc <= -100
@@ -318,13 +318,13 @@ with rung(Enable):
 Single-type structures for grouping related registers. The most common way to organize Click data.
 
 ```python
-from pyrung import named_array, Int, Real
+from pyrung import NamedArray, Int, Real
 
-@named_array(Int, count=4)
-class Sensor:
+class SensorType(NamedArray, base_type=Int):
     Raw = 0
     Scaled = 0
     Setpoint = 100
+Sensor = SensorType(count=4)
 
 Sensor[1].Raw             # first sensor's raw reading
 Sensor[3].Setpoint        # third sensor's setpoint
@@ -348,7 +348,7 @@ Sensor.map_to(ds.select(101, 112))   # 4 instances * 3 fields = 12 slots
 # Sensor[2].Raw → DS104, ...
 ```
 
-For UDTs (mixed-type structures) and advanced options like stride, cloning, and `auto()` defaults, see [Tag Structures](tag-structures.md).
+For UDTs (mixed-type structures) and advanced options like stride and `auto()` defaults, see [Tag Structures](tag-structures.md).
 
 ## Common patterns
 
@@ -399,9 +399,9 @@ Use `on_delay` per state, `copy` to advance on done:
 
 ```python
 State = Char()
-GreenTimer  = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer    = Timer.clone("RedTimer")
+GreenTimer  = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer    = Timer("RedTimer")
 
 with rung(State == "g"):
     on_delay(GreenTimer, 3000)
@@ -449,11 +449,11 @@ mapping = TagMap({
 report = mapping.validate(logic, mode="warn")
 ```
 
-Map a cloned `Timer` or `Counter` to its banks explicitly. The done bit goes to T or CT, the accumulator to TD or CTD:
+Map a `Timer` or `Counter` to its banks explicitly. The done bit goes to T or CT, the accumulator to TD or CTD:
 
 ```python
-OvenTimer = Timer.clone("OvenTimer")
-PartCounter = Counter.clone("PartCounter")
+OvenTimer = Timer("OvenTimer")
+PartCounter = Counter("PartCounter")
 
 mapping = TagMap([
     OvenTimer.Done.map_to(t[1]),

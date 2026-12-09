@@ -747,8 +747,8 @@ class TestReplay:
 
     def test_fold_steps_scan_by_scan(self):
         die, six = Int("Die"), Bool("Six")
-        timer = Timer.clone("T")
-        sixes = Counter.clone("C")
+        timer = Timer("T")
+        sixes = Counter("C")
         with Program(strict=False) as logic:
             with rung():
                 on_delay(timer, 5000)

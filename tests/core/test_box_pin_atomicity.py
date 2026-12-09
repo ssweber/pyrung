@@ -70,8 +70,8 @@ Never = Bool("Never")
 Y1, Y2 = Bool("Y1"), Bool("Y2")
 Step, Flag = Int("Step"), Bool("Flag")
 S = Block("S", TagType.BOOL, 1, 8)
-Ct = Counter.clone("Ct")
-Tm = Timer.clone("Tm")
+Ct = Counter("Ct")
+Tm = Timer("Tm")
 
 BOOL_INPUTS = (En, A, P1, P2, P3, E1, E2, E3, DoStage)
 ALL_INPUTS = (*BOOL_INPUTS, Stage)
@@ -576,7 +576,7 @@ def test_first_scan_times_alike_given_the_same_time(monkeypatch) -> None:
     The board times boot to scan, so a first scan with a scan's time before it adds what core's
     fixed dt adds.
     """
-    timer = Timer.clone("BootTimer")
+    timer = Timer("BootTimer")
     with Program(strict=False) as logic:
         with rung(En):
             on_delay(timer, 60_000)

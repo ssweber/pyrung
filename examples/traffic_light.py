@@ -1,7 +1,7 @@
-"""Traffic light example using @udt for structured tags.
+"""Traffic light example using UDT for structured tags.
 
 Demonstrates:
-  1. Structured tags with @udt() and class-qualified usage
+  1. Structured tags with a UDT subclass and class-qualified usage
   2. Timer-driven state machine (green -> yellow -> red -> green)
   3. Edge-triggered car counter with rise()
   4. Speed history log using blockcopy to shift a window
@@ -12,12 +12,12 @@ import os
 
 from pyrung import (
     PLC,
+    UDT,
     Bool,
     Char,
     Counter,
     Int,
     IntBlock,
-    rung,
     Timer,
     blockcopy,
     copy,
@@ -25,7 +25,7 @@ from pyrung import (
     on_delay,
     program,
     rise,
-    udt,
+    rung,
 )
 
 # ---------------------------------------------------------------------------
@@ -34,13 +34,12 @@ from pyrung import (
 # Traffic light state: "g"reen, "y"ellow, "r"ed
 State = Char()
 
-GreenTimer = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer = Timer.clone("RedTimer")
+GreenTimer = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer = Timer("RedTimer")
 
 
-@udt()
-class Car:
+class CarType(UDT):
     # Car counter: rising-edge sensor
     Sensor: Bool
     CountReset: Bool
@@ -50,7 +49,10 @@ class Car:
     LogEnable: Bool
 
 
-CarCounter = Counter.clone("CarCounter")
+Car = CarType()
+
+
+CarCounter = Counter("CarCounter")
 
 # Memory blocks for speed history log.
 DS = IntBlock(1, 5)

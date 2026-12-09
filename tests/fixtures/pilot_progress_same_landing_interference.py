@@ -22,7 +22,7 @@ StartCommand = Bool("SameLandingStartCommand", external=True)
 EntryReady = Bool("SameLandingEntryReady", default=True)
 ConfirmCommand = Bool("SameLandingConfirmCommand", external=True)
 PresetMs = Int("SameLandingPresetMs")
-Watchdog = Timer.clone("SameLandingWatchdog")
+Watchdog = Timer("SameLandingWatchdog")
 InterferenceArmed = Bool("SameLandingInterferenceArmed", default=True)
 InterferenceLatched = Bool("SameLandingInterferenceLatched")
 

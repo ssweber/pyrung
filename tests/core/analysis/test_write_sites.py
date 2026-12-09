@@ -160,7 +160,7 @@ def test_function_output_mapping_is_shared_by_pdg_and_writer_lookup() -> None:
 
 
 def test_declared_status_fields_are_shared_by_pdg_and_writer_lookup() -> None:
-    timer = Timer.clone("WriteSiteTimer")
+    timer = Timer("WriteSiteTimer")
     enable = Bool("WriteSiteEnable")
     with Program(strict=False) as logic:
         with rung(enable):

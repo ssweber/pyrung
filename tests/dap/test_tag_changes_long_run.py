@@ -31,8 +31,8 @@ Held = Bool("Held")
 Mirror = Bool("Mirror")
 Stage = Int("Stage")
 Patched = Int("Patched")
-T1 = Timer.clone("T1")
-T2 = Timer.clone("T2")
+T1 = Timer("T1")
+T2 = Timer("T2")
 
 with Program(strict=False) as prog:
     with rung(Enable):
@@ -65,8 +65,8 @@ Enable = Bool("Enable")
 Alarm = Bool("Alarm")
 Ack = Bool("Ack")
 Count = Int("Count")
-T1 = Timer.clone("T1")
-T2 = Timer.clone("T2")
+T1 = Timer("T1")
+T2 = Timer("T2")
 
 with Program(strict=False) as prog:
     with rung(Enable, ~T2.Done):

@@ -349,7 +349,7 @@ class TestValueDomainExtraction:
         from pyrung.core import Char, Timer, on_delay
 
         State = Char("State")
-        GreenTimer = Timer.clone("GreenTimer")
+        GreenTimer = Timer("GreenTimer")
 
         with Program(strict=False) as logic:
             with rung(State == "g"):
@@ -394,9 +394,9 @@ class TestValueDomainExtraction:
         from pyrung.core import Char, Timer, on_delay
 
         State = Char("State")
-        T1 = Timer.clone("T1")
-        T2 = Timer.clone("T2")
-        T3 = Timer.clone("T3")
+        T1 = Timer("T1")
+        T2 = Timer("T2")
+        T3 = Timer("T3")
 
         with Program(strict=False) as logic:
             with rung(State == "g"):

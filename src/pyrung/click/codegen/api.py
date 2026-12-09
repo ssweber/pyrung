@@ -9,7 +9,7 @@ from pyclickplc.addresses import format_address_display, parse_address
 from pyclickplc.banks import DEFAULT_RETENTIVE
 
 from pyrung.click.codegen.analyzer import _analyze_rungs
-from pyrung.click.codegen.collector import _collect_operands
+from pyrung.click.codegen.collector import _builtin_retentive, _collect_operands
 from pyrung.click.codegen.emitter import _generate_code
 from pyrung.click.codegen.parser import (
     _find_call_names,
@@ -25,7 +25,7 @@ from pyrung.click.tag_map._parsers import (
 )
 from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 from pyrung.core.storage import char_default
-from pyrung.core.structure import Counter, Timer, resolve_default
+from pyrung.core.structure import resolve_default
 from pyrung.core.tag import TagType
 
 if TYPE_CHECKING:
@@ -78,11 +78,10 @@ def _declared_settings(
             collection.unmapped_defaults.get((bank, address)),
         )
     for clone in collection.timer_counter_clones:
-        builtin = Timer if clone.kind == "Timer" else Counter
         for field_name, operand in (("Done", clone.done_operand), ("Acc", clone.acc_operand)):
             memory_type, address = parse_address(operand)
             settings = collection.mapped_slot_settings.get((memory_type.lower(), address), {})
-            retentive = builtin._blocks[field_name].slot(1).retentive
+            retentive = _builtin_retentive(clone.kind, field_name)
             declare(
                 memory_type,
                 address,
@@ -289,6 +288,9 @@ def ladder_to_pyrung(
     validate: bool = True,
 ) -> str:
     """Convert Click ladder data to pyrung Python source code.
+
+    Run the result from a file. Each timer and counter reads its name from its own
+    assignment line, so an ``exec()`` of the bare string raises ``PyrungNameError``.
 
     Args:
         source: A file path (to main.csv or a directory containing main.csv

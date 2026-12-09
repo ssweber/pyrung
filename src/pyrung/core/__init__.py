@@ -126,15 +126,15 @@ from pyrung.core.rung_firings import UnrecordedScansError
 from pyrung.core.runner import PLC, AvoidCheckError
 from pyrung.core.state import SystemState
 from pyrung.core.structure import (
+    UDT,
     AutoDefault,
     Counter,
     DoneAccUDT,
     Field,
     InstanceView,
+    NamedArray,
     Timer,
     auto,
-    named_array,
-    udt,
 )
 from pyrung.core.system_points import system
 from pyrung.core.tag import (
@@ -192,8 +192,8 @@ __all__ = [
     "Field",
     "AutoDefault",
     "auto",
-    "udt",
-    "named_array",
+    "UDT",
+    "NamedArray",
     "InstanceView",
     "Timer",
     "Counter",

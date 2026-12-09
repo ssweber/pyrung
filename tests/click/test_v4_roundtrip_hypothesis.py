@@ -66,7 +66,7 @@ def _emit(instruction: tuple, k: int, timers: list, rands: list) -> None:
 
     def timer(side: str) -> Timer:
         n = 2 * k + (1 if side == "b" else 0)
-        clone = Timer.clone(f"T{n}", nicknames={"Done": f"T{n}", "Acc": f"TD{n}"})
+        clone = Timer(f"T{n}", nicknames={"Done": f"T{n}", "Acc": f"TD{n}"})
         timers.append((clone, n))
         return clone
 

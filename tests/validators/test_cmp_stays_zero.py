@@ -150,8 +150,8 @@ class TestPresetStaysZero:
     def test_timer_and_counter_tag_presets_are_reported(self) -> None:
         timer_preset = Int("TimerPreset")
         counter_preset = Dint("CounterPreset")
-        timer = Timer.clone("Delay")
-        counter = Counter.clone("Parts")
+        timer = Timer("Delay")
+        counter = Counter("Parts")
         enable = Bool("Enable", external=True)
         reset = Bool("Reset", external=True)
         with Program(strict=False) as program:
@@ -170,7 +170,7 @@ class TestPresetStaysZero:
         assert "on_delay(Delay, preset=TimerPreset)" in findings[0].message
 
     def test_literal_zero_preset_is_intentional(self) -> None:
-        timer = Timer.clone("Elapsed")
+        timer = Timer("Elapsed")
         enable = Bool("Enable", external=True)
         with Program(strict=False) as program:
             with rung(enable):
@@ -181,8 +181,8 @@ class TestPresetStaysZero:
     def test_written_and_external_presets_are_clean(self) -> None:
         written = Int("WrittenPreset")
         external = Int("ExternalPreset", external=True)
-        written_timer = Timer.clone("WrittenDelay")
-        external_timer = Timer.clone("ExternalDelay")
+        written_timer = Timer("WrittenDelay")
+        external_timer = Timer("ExternalDelay")
         enable = Bool("Enable", external=True)
         with Program(strict=False) as program:
             with rung(system.sys.first_scan):
@@ -198,7 +198,7 @@ class TestPresetStaysZero:
         enable = Bool("Enable", external=True)
         with Program(strict=False) as program:
             with rung(enable):
-                on_delay(Timer.clone("LinkedDelay"), Int("LinkedPreset", link="Enable"))
+                on_delay(Timer("LinkedDelay"), Int("LinkedPreset", link="Enable"))
 
         assert not _codes(program, CMP_PRESET_STAYS_ZERO)
 
@@ -206,13 +206,13 @@ class TestPresetStaysZero:
         enable = Bool("Enable", external=True)
         with Program(strict=False) as program:
             with rung(enable):
-                on_delay(Timer.clone("ClockDelay"), system.rtc.second)
+                on_delay(Timer("ClockDelay"), system.rtc.second)
 
         assert not _codes(program, CMP_PRESET_STAYS_ZERO)
 
     def test_matching_accumulator_comparison_is_not_reported_twice(self) -> None:
         preset = Int("Preset")
-        timer = Timer.clone("Delay")
+        timer = Timer("Delay")
         enable = Bool("Enable", external=True)
         result = Bool("Result", external=True)
         with Program(strict=False) as program:
@@ -285,17 +285,15 @@ class TestCoilPresetStaysZero:
             with rung(system.sys.first_scan):
                 copy(500, Int("Written"))
             with rung(enable):
-                debounce(
-                    Bool("Steady"), on=(Timer.clone("DebOn"), on), off=(Timer.clone("DebOff"), 5)
-                )
+                debounce(Bool("Steady"), on=(Timer("DebOn"), on), off=(Timer("DebOff"), 5))
             with rung(enable):
                 flasher(
                     Bool("Beacon"),
-                    on=(Timer.clone("FlashOn"), 5),
-                    off=(Timer.clone("FlashOff"), off),
+                    on=(Timer("FlashOn"), 5),
+                    off=(Timer("FlashOff"), off),
                 )
             with rung(enable):
-                timed(Bool("Horn"), Timer.clone("Pulse"), pulse)
+                timed(Bool("Horn"), Timer("Pulse"), pulse)
         return program
 
     def test_unwritten_coil_presets_are_reported(self) -> None:
@@ -327,19 +325,19 @@ class TestCoilPresetStaysZero:
             with rung(enable):
                 debounce(
                     Bool("Steady"),
-                    on=(Timer.clone("DebOn"), shared),
-                    off=(Timer.clone("DebOff"), shared),
+                    on=(Timer("DebOn"), shared),
+                    off=(Timer("DebOff"), shared),
                 )
         findings = _codes(program, CMP_PRESET_STAYS_ZERO)
         assert [finding.target_name for finding in findings] == ["Shared"]
 
     def test_off_accumulator_comparison_is_not_reported_twice(self) -> None:
         preset = Int("OffTime")
-        off = Timer.clone("DebOff")
+        off = Timer("DebOff")
         enable = Bool("Enable", external=True)
         with Program(strict=False) as program:
             with rung(enable):
-                debounce(Bool("Steady"), on=(Timer.clone("DebOn"), 5), off=(off, preset))
+                debounce(Bool("Steady"), on=(Timer("DebOn"), 5), off=(off, preset))
             with rung(off.Acc >= preset):
                 copy(1, Bool("Result", external=True))
         findings = _codes(program, CMP_OPERAND_NO_WRITER, CMP_PRESET_STAYS_ZERO)

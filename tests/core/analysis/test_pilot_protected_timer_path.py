@@ -17,8 +17,8 @@ def _protected_path_program(
     run = Bool("RunCommand", external=True, default=True)
     step = Int("ProcessStep", default=0)
     watchdog_preset = Int("WatchdogPresetMs", external=True, default=0)
-    completion = Timer.clone("CompletionDelay")
-    watchdog = Timer.clone("ProcessWatchdog")
+    completion = Timer("CompletionDelay")
+    watchdog = Timer("ProcessWatchdog")
 
     with Program() as program:
         # This rung intentionally precedes the start transition. Entering step

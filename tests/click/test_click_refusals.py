@@ -295,7 +295,7 @@ def test_a_search_over_each_bank_the_dialog_takes_passes():
 
 # --- Constant presets ----------------------------------------------------------------
 
-Timers = Timer.clone("RefusalTimers", count=4)
+Timers = Timer("RefusalTimers", count=4)
 
 
 def _timer_map(*extra) -> TagMap:
@@ -459,7 +459,7 @@ def test_a_hex_compare_inside_an_or_and_a_branch_is_refused():
 
 
 def test_a_hex_compare_in_a_forloop_body_and_a_counter_reset_is_refused():
-    word, number, cnt = Word("W"), Int("N"), Counter.clone("Cnt")
+    word, number, cnt = Word("W"), Int("N"), Counter("Cnt")
     tag_map = TagMap([word.map_to(dh[1]), number.map_to(ds[1])], include_system=False)
 
     def body():

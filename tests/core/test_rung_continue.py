@@ -23,6 +23,8 @@ from pyrung.core import (
 )
 from tests.conftest import evaluate_program
 
+Tmr = Timer("Timer")
+
 
 class TestContinueBasic:
     """Basic continued() behavior: contacts read live, after the rows above."""
@@ -246,7 +248,7 @@ class TestContinueInstructionConditions:
             with rung(Enable):
                 latch(ResetBtn)
             with rung(Enable).continued():
-                on_delay(Timer[1], preset=100).reset(ResetBtn)
+                on_delay(Tmr, preset=100).reset(ResetBtn)
 
         runner = runner_factory(logic, dt=0.010)
         runner.patch({"Enable": True, "ResetBtn": False})

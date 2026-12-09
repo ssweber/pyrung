@@ -100,11 +100,11 @@ The `Bin[1].Sensor` mapping is the [Lesson 9](structured-tags.md) UDT in action.
 - Complex nested `Or`/`And` beyond CLICK's branch depth
 - `Real` precision differences -- CLICK uses 32-bit float, while pyrung keeps 64-bit precision inside CLICK's range (±3.4028235E+38)
 - Timer/counter presets that exceed CLICK's range limits
-- `named_array` structures that don't fit CLICK's flat memory model without manual address assignment
+- `NamedArray` structures that don't fit CLICK's flat memory model without manual address assignment
 
 The validator teaches you which restrictions matter for *your* code. You don't have to learn CLICK's limits up front.
 
-For a full reference on memory banks, address mapping, and `named_array` patterns for CLICK, see the [CLICK Cheatsheet](../guides/click-cheatsheet.md).
+For a full reference on memory banks, address mapping, and `NamedArray` patterns for CLICK, see the [CLICK Cheatsheet](../guides/click-cheatsheet.md).
 
 ## Option C: Generate CircuitPython for a P1AM-200
 
@@ -134,7 +134,7 @@ Run `mapping.validate(logic)` on the conveyor program. What does it complain abo
 
 ## Where to go from here
 
-**Extend the conveyor.** Add an HMI screen via Modbus (Option A). Add Modbus comms to a weigh-scale so the sort threshold comes from real equipment. Add a recipe system using `named_array`. Each of these builds directly on what you already know.
+**Extend the conveyor.** Add an HMI screen via Modbus (Option A). Add Modbus comms to a weigh-scale so the sort threshold comes from real equipment. Add a recipe system using `NamedArray`. Each of these builds directly on what you already know.
 
 **Explore the broader PLC landscape.** You now have enough context to engage with: PackML for state-machine standardization ([Lesson 7](state-machines.md) was the on-ramp), OPC UA for plant-floor connectivity, safety-rated controllers (Pilz, Sick, Banner) for real safety beyond what `EstopOK` demonstrates here, and IEC 61131-3 SFC for graphical state machines. None are pyrung features, but the mental model transfers.
 
@@ -142,7 +142,7 @@ Run `mapping.validate(logic)` on the conveyor program. What does it complain abo
 
 - [Data movement](../instructions/copy.md): `copy`, `blockcopy`, `fill`, type conversion
 - [Math](../instructions/math.md): `math()`, overflow behavior, range sums
-- [Tag structures](../guides/tag-structures.md): named arrays, cloning, field defaults, hardware mapping
+- [Tag structures](../guides/tag-structures.md): named arrays, field defaults, hardware mapping
 - [Drum sequencers, shift registers, search](../instructions/drum-shift-search.md): advanced pattern instructions
 - [Subroutines and program control](../instructions/program-control.md): `call`, `forloop`, multi-program structure
 - [Communication](../instructions/communication.md): Modbus `send`/`receive`

@@ -41,8 +41,8 @@ def _active_hold_soak(soak_ms: int = 5000, wd_ms: int = 200) -> Program:
     runs every scan.  It is the burner rotate case in miniature.
     """
     Osc = Bool("Osc")
-    Soak = Timer.clone("Soak")
-    WD = Timer.clone("WD")
+    Soak = Timer("Soak")
+    WD = Timer("WD")
     Done = Bool("Done")
 
     with Program() as prog:
@@ -61,7 +61,7 @@ class TestBitEqual:
     def test_budget_counts_logical_scans_with_active_holds(self) -> None:
         Held = Bool("LogicalBudgetHeld", external=True)
         Mirror = Bool("LogicalBudgetMirror")
-        Soak = Timer.clone("LogicalBudgetSoak")
+        Soak = Timer("LogicalBudgetSoak")
         with Program() as program:
             with rung(Held):
                 out(Mirror)
@@ -87,7 +87,7 @@ class TestBitEqual:
         assert stats["kernel_scans"] < 20
 
     def test_a_plain_soak_lands_as_stepped(self) -> None:
-        Soak = Timer.clone("LayeredSoak")
+        Soak = Timer("LayeredSoak")
         Done = Bool("LayeredDone")
         with Program() as program:
             with rung():
@@ -176,7 +176,7 @@ class TestBitEqual:
 
     def test_subtick_timer_progress_lands_as_stepped(self) -> None:
         Osc = Bool("SubtickOsc")
-        Soak = Timer.clone("SubtickSoak")
+        Soak = Timer("SubtickSoak")
         Done = Bool("SubtickDone")
         Mirror = Bool("SubtickMirror")
         with Program() as program:
@@ -211,7 +211,7 @@ class TestBitEqual:
 
     def test_minute_timer_roundoff_is_bit_equal(self) -> None:
         Osc = Bool("MinuteOsc")
-        Soak = Timer.clone("MinuteSoak")
+        Soak = Timer("MinuteSoak")
         Done = Bool("MinuteDone")
         Mirror = Bool("MinuteMirror")
         with Program() as program:
@@ -252,7 +252,7 @@ class TestBitEqual:
         A rung above the drum writes 2 to its step, and a rung below writes 3.  Step 2's preset
         is 500 ms.  The drum's accumulator is already past step 3's 200 ms preset.
         """
-        Long = Timer.clone("Long")
+        Long = Timer("Long")
         Step = Int("DrumStep")
         Acc = Int("DrumAcc")
         Done = Bool("DrumDone")
@@ -355,8 +355,8 @@ def _oscillation_fed_counter(
     oscillation resets keeps a timer moving beside the counter.
     """
     Osc, A = Bool("Osc"), Bool("A")
-    C = Counter.clone("CfC")
-    WD = Timer.clone("CfWD")
+    C = Counter("CfC")
+    WD = Timer("CfWD")
     with Program(strict=False) as prog:
         if read_above:
             with rung(C.Acc >= preset - 3):
@@ -424,7 +424,7 @@ def _clocked_active_hold_soak(soak_counts: int = 3000) -> Program:
     """
     Osc = Bool("Osc")
     Ctr = Dint("Ctr")
-    WD = Timer.clone("WD")
+    WD = Timer("WD")
     Done = Bool("Done")
     Blink = Bool("Blink")
 
@@ -488,7 +488,7 @@ def _rtc_reader_cycle_program() -> Program:
     Half = Int("RcHalf")
     Seen = Bool("RcSeen")
     T = Bool("RcT")
-    Tmr = Timer.clone("RcTmr")
+    Tmr = Timer("RcTmr")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)
@@ -567,7 +567,7 @@ def _clock_mirror_cycle_program(
     StopSec = Int("CmStopSec")
     X, Snap, Half = Int("CmX"), Bool("CmSnap"), Int("CmHalf")
     Hit = Bool("CmHit")
-    Tmr = Timer.clone("CmTmr")
+    Tmr = Timer("CmTmr")
     with Program(strict=False) as prog:
         with rung():
             copy(system.rtc.second, Sec)
@@ -759,7 +759,7 @@ class TestAcrossAClamp:
     def test_budget_end_matches_stepping(self, unit: str) -> None:
         def build() -> Program:
             T, Hit = Bool("PjT"), Bool("PjHit")
-            Tmr = Timer.clone("PjTmr")
+            Tmr = Timer("PjTmr")
             with Program(strict=False) as prog:
                 with rung(~T):
                     out(T)
@@ -797,7 +797,7 @@ class TestReadsTheIntegerAccumulator:
     ) -> None:
         def build() -> Program:
             T, Hit, N = Bool("IaT"), Bool("IaHit"), Int("IaN")
-            Tmr = Timer.clone("IaTmr")
+            Tmr = Timer("IaTmr")
             cond = {"gt": Tmr.Acc > k, "ge": Tmr.Acc >= k, "eq": Tmr.Acc == k}[form]
             with Program(strict=False) as prog:
                 with rung(~T):
@@ -889,7 +889,7 @@ class TestDrumStep:
             }
             with Program(strict=False) as prog:
                 with rung():
-                    on_delay(Timer.clone("Long"), 60_000)
+                    on_delay(Timer("Long"), 60_000)
                 if above is not None:
                     with rung():
                         copy(above, Step)
@@ -904,7 +904,7 @@ class TestDrumStep:
                 with rung(O2):
                     math(N + 1, N)
                 with rung(Flag):
-                    on_delay(Timer.clone("Rd"), 60_000)
+                    on_delay(Timer("Rd"), 60_000)
             return prog
 
         return build
@@ -973,7 +973,7 @@ class TestWrittenInputs:
     @staticmethod
     def _timer(above: int | None, below: int | None, comparison: bool = False) -> Any:
         def build() -> Program:
-            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer.clone("T"), Bool("Hit")
+            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer("T"), Bool("Hit")
             with Program(strict=False) as prog:
                 with rung(~Tog):
                     out(Tog)
@@ -1035,7 +1035,7 @@ class TestWrittenInputs:
         """
 
         def build() -> Program:
-            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer.clone("T"), Bool("Hit")
+            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer("T"), Bool("Hit")
             with Program(strict=False) as prog:
                 with rung(~Tog):
                     out(Tog)
@@ -1058,7 +1058,7 @@ class TestWrittenInputs:
     @pytest.mark.parametrize("what", ["preset", "comparison"])
     def test_a_counter_bound_written_around_its_reader(self, what: str) -> None:
         def build() -> Program:
-            Tog, P, Ctr, Hit = Bool("Tog"), Int("P"), Counter.clone("Ctr"), Bool("Hit")
+            Tog, P, Ctr, Hit = Bool("Tog"), Int("P"), Counter("Ctr"), Bool("Hit")
             with Program(strict=False) as prog:
                 with rung(~Tog):
                     out(Tog)
@@ -1107,7 +1107,7 @@ class TestInputWrites:
 
         def build() -> Program:
             Big = TestInputWrites.BIG
-            Tog, T, Hit = Bool("Tog"), Timer.clone("T"), Bool("Hit")
+            Tog, T, Hit = Bool("Tog"), Timer("T"), Bool("Hit")
             Ptr, Cmd = Int("Ptr"), Bool("Cmd")
             with Program(strict=False) as prog:
                 with rung(~Tog):
@@ -1156,7 +1156,7 @@ class TestInputWrites:
     def test_a_pointer_walking_onto_the_input(self) -> None:
         def build() -> Program:
             Big = self.BIG
-            Tog, T, Hit, Ptr = Bool("Tog"), Timer.clone("T"), Bool("Hit"), Int("Ptr")
+            Tog, T, Hit, Ptr = Bool("Tog"), Timer("T"), Bool("Hit"), Int("Ptr")
             with Program(strict=False) as prog:
                 with rung(~Tog):
                     out(Tog)
@@ -1179,7 +1179,7 @@ class TestInputWrites:
         """Return a builder for a cycle with writers around the reader, on the toggle's phases."""
 
         def build() -> Program:
-            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer.clone("T"), Bool("Hit")
+            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer("T"), Bool("Hit")
             gate = {"on": Tog, "off": ~Tog, "never": Bool("Never")}
             with Program(strict=False) as prog:
                 with rung(~Tog):
@@ -1216,7 +1216,7 @@ class TestInputWrites:
 
     def test_a_writer_woken_by_the_timer_itself(self) -> None:
         def build() -> Program:
-            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer.clone("T"), Bool("Hit")
+            Tog, P, T, Hit = Bool("Tog"), Int("P"), Timer("T"), Bool("Hit")
             with Program(strict=False) as prog:
                 with rung(~Tog):
                     out(Tog)
@@ -1241,7 +1241,7 @@ class TestInputWrites:
         The indirect writer stores a mirror when asked.  The writer's cone reaches the mirrors.
         """
         Big = TestInputWrites.BIG
-        Tog, T, Hit = Bool("Tog"), Timer.clone("T"), Bool("Hit")
+        Tog, T, Hit = Bool("Tog"), Timer("T"), Bool("Hit")
         Sec, Blink, Cmd, Ptr = Int("CwSec"), Bool("Blink"), Bool("Cmd"), Int("Ptr")
         with Program(strict=False) as prog:
             with rung():

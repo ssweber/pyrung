@@ -48,7 +48,7 @@ def _timer_producer_program(
 ):
     run = Bool("Run", external=True)
     command = Int("Command")
-    timer = Timer.clone("T")
+    timer = Timer("T")
     with Program(strict=False) as program:
         with rung(run):
             on_delay(timer, preset, unit)
@@ -544,7 +544,7 @@ def test_pipeline_motion_interrupts_an_owned_boundary_without_external_input() -
     """An in-flight channel owner outranks a later timer producer reading."""
     hazard = Bool("OwnedHazard", default=True, external=True)
     state = Int("OwnedState", default=6)
-    timer = Timer.clone("OwnedTimer")
+    timer = Timer("OwnedTimer")
     command = Int("OwnedCommand")
 
     with Program(strict=False) as program:

@@ -7,9 +7,9 @@ lives at ``base + 10*N`` .. ``base + 10*N + 8``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
-from pyrung.core import Int, named_array
+from pyrung.core import Int, NamedArray
 
 if TYPE_CHECKING:
     from pyrung.core.structure import _NamedArrayRuntime
@@ -41,8 +41,7 @@ SLOT_STRIDE = 10
 DS_LAST = 4500
 
 
-@named_array(Int, count=1, stride=SLOT_STRIDE)
-class _SlotTemplate:
+class SlotType(NamedArray, base_type=Int, stride=SLOT_STRIDE):
     Cmd = 0
     Scratch = 0
     Result1 = 0
@@ -54,11 +53,8 @@ class _SlotTemplate:
     Ready = 0
 
 
-_TEMPLATE: _NamedArrayRuntime = cast(Any, _SlotTemplate)
-
-
 def make_slot(count: int, name: str = "Slot") -> _NamedArrayRuntime:
-    return _TEMPLATE.clone(name, count=count)
+    return SlotType(name, count=count)
 
 
 def block_size(slots: int) -> int:

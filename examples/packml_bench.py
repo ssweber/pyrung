@@ -14,17 +14,17 @@ from pyrung import (
     BoolBlock,
     Int,
     IntBlock,
+    NamedArray,
     Or,
     Timer,
     Word,
-    math,
     call,
     comment,
     copy,
     fall,
     fill,
     latch,
-    named_array,
+    math,
     on_delay,
     out,
     program,
@@ -55,8 +55,7 @@ CMD_CHOICES = {
 }
 
 
-@named_array(Int, stride=17, readonly=True)
-class S:
+class SType(NamedArray, base_type=Int, stride=17):
     CLEARING = 1
     STOPPED = 2
     STARTING = 3
@@ -74,6 +73,9 @@ class S:
     RESETTING = 15
     COMPLETING = 16
     COMPLETED = 17
+
+
+S = SType(readonly=True)
 
 
 STATE_CHOICES = {
@@ -177,12 +179,11 @@ LastHistorianId = Int()
 InitDone = Bool()
 TaskStepView = Int()
 
-StateTimer = Timer.clone("StateTimer")
-TaskTimer = Timer.clone("TaskTimer")
+StateTimer = Timer("StateTimer")
+TaskTimer = Timer("TaskTimer")
 
 
-@named_array(Int, stride=20, always_number=True)
-class TaskTemplate:
+class TaskTemplateType(NamedArray, base_type=Int, stride=20):
     xCall = 0
     xInit = 0
     xReset = 0
@@ -200,7 +201,7 @@ class TaskTemplate:
     _valstepisodd = 0
 
 
-Task1 = TaskTemplate.clone("Task")
+Task1 = TaskTemplateType("Task", always_number=True)
 
 
 @subroutine("sm_map_val2_state")

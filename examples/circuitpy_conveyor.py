@@ -20,20 +20,20 @@ from pyrung import (
     Bool,
     Counter,
     Int,
+    NamedArray,
     Or,
     Program,
-    rung,
     Timer,
     branch,
     comment,
     copy,
     count_up,
     latch,
-    named_array,
     on_delay,
     out,
     reset,
     rise,
+    rung,
 )
 from pyrung.circuitpy import P1AM, RunStopConfig, generate_circuitpy
 
@@ -67,13 +67,16 @@ Running = Bool()  # motor run latch
 IsLarge = Bool()  # size classification result
 CountReset = Bool()  # counter reset
 
+
 # State constants — read-only named array, never written
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+
+
+SortState = SortStateType(readonly=True)
 
 State = Int(choices=SortState)  # sort sequence state
 
@@ -81,12 +84,12 @@ SizeReading = Int()  # analog size sensor value
 SizeThreshold = Int()  # small/large cutoff
 
 # Timers — detection and diverter hold
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 # Counters — per bin
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 
 # ---------------------------------------------------------------------------
 # Logic

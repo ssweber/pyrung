@@ -38,7 +38,7 @@ def _frame(finding):
 
 
 def _timer(done=t[1], acc=td[1]):
-    timer = Timer.clone("Tm")
+    timer = Timer("Tm")
     return timer, [timer.Done.map_to(done), timer.Acc.map_to(acc)]
 
 
@@ -138,7 +138,7 @@ def test_a_retentive_on_delay_that_click_takes_has_no_findings():
 
 
 def test_an_unmapped_timer_names_the_timer():
-    (finding,) = _errors(lambda: on_delay(Timer.clone("Tm"), preset=5))
+    (finding,) = _errors(lambda: on_delay(Timer("Tm"), preset=5))
     assert finding.code == CLK_BANK_UNRESOLVED
     assert "for the timer at" in finding.message
 

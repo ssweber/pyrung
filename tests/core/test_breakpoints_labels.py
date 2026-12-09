@@ -256,9 +256,9 @@ def _watchdog_delay_program() -> Program:
     """The liveness shape, minimal: a sensor under two opposite-edge watchdogs
     and a delay that only counts while neither has faulted."""
     Sensor = Bool("Sensor", external=True)
-    OffWD = Timer.clone("OffWD")  # resets on Sensor -> counts while False
-    OnWD = Timer.clone("OnWD")  # resets on ~Sensor -> counts while True
-    RunDelay = Timer.clone("RunDelay")
+    OffWD = Timer("OffWD")  # resets on Sensor -> counts while False
+    OnWD = Timer("OnWD")  # resets on ~Sensor -> counts while True
+    RunDelay = Timer("RunDelay")
     Fault = Bool("Fault")
     Running = Bool("Running")
     with Program() as prog:

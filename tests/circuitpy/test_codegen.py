@@ -22,6 +22,7 @@ from pyrung.circuitpy.codegen import (
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.core import (
     PLC,
+    UDT,
     And,
     Block,
     Bool,
@@ -31,6 +32,7 @@ from pyrung.core import (
     Dint,
     InputBlock,
     Int,
+    NamedArray,
     OutputBlock,
     Program,
     Real,
@@ -53,7 +55,6 @@ from pyrung.core import (
     lro,
     lsh,
     math,
-    named_array,
     off_delay,
     on_delay,
     out,
@@ -80,7 +81,6 @@ from pyrung.core import (
     to_text,
     to_value,
     toggle,
-    udt,
     unpack_to_bits,
     unpack_to_words,
 )
@@ -103,9 +103,12 @@ from pyrung.core.expression import Expression, LiteralExpr, log
 from pyrung.core.instruction import Instruction
 from pyrung.core.system_points import system
 
-Counter2 = Counter.clone("Counter2")
-Timer2 = Timer.clone("Timer2")
-Timer4 = Timer.clone("Timer4")
+Tmr = Timer("Timer")
+Ctr = Counter("Counter")
+
+Counter2 = Counter("Counter2")
+Timer2 = Timer("Timer2")
+Timer4 = Timer("Timer4")
 
 
 def _context_for_program(program: Program, hw: P1AM) -> CodegenContext:
@@ -158,16 +161,20 @@ class _Name(enum.StrEnum):
     SEVEN = "7"
 
 
-@udt()
-class _Motor:
+class _MotorType(UDT):
     speed: Int
     run: Bool
 
 
-@named_array(Int, count=2, stride=2)
-class _Pair:
+_Motor = _MotorType()
+
+
+class _PairType(NamedArray, base_type=Int, stride=2):
     a = 0
     b = 0
+
+
+_Pair = _PairType(count=2)
 
 
 class _IdleBase:
@@ -411,8 +418,8 @@ class TestGenerateCircuitPyAPI:
     @pytest.mark.parametrize(
         ("value", "shown"),
         [
-            (lambda: Timer[1], "Timer[1]"),
-            (lambda: Timer, "Timer"),
+            (lambda: Tmr[1], "Timer[1]"),
+            (lambda: Tmr, "Timer"),
             (lambda: _Motor, "_Motor"),
             (lambda: _Motor[1], "_Motor[1]"),
             (lambda: _Pair, "_Pair"),
@@ -579,7 +586,7 @@ class TestGenerateCircuitPyAPI:
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=5, unit="Tms")
+                on_delay(Tmr, preset=5, unit="Tms")
                 run_function(fn, outs={"result": dest})
 
         source_code = generate_circuitpy(prog, hw, target_scan_ms=10.0).code
@@ -644,7 +651,7 @@ class TestEdgeSiteMemory:
 
         y = Bool("Y")
         z = Bool("Z")
-        cnt = Counter.clone("Cnt")
+        cnt = Counter("Cnt")
         leg = Or(y, rise(z)) if edge else y
         with Program(strict=False) as prog:
             with rung():
@@ -746,11 +753,11 @@ class TestInstructionCoverage:
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
-                on_delay(Timer[1], preset=5).reset(reset_tag)
+                on_delay(Tmr, preset=5).reset(reset_tag)
             with rung(Bool("Enable")):
                 off_delay(Timer2, preset=5)
             with rung(Bool("Enable")):
-                count_up(Counter[1], preset=2).reset(reset_tag)
+                count_up(Ctr, preset=2).reset(reset_tag)
             with rung(Bool("Enable")):
                 count_down(Counter2, preset=2).reset(reset_tag)
             with rung(Bool("Enable")):
@@ -870,7 +877,7 @@ class TestInstructionCoverage:
     def test_out_coil_variants_codegen_compiles(self):
         hw = P1AM()
         hw.slot(1, "P1-08SIM")
-        timers = Timer.clone("OutT", count=5)
+        timers = Timer("OutT", count=5)
         with Program(strict=False) as prog:
             with rung(Bool("Enable", default=True)):
                 toggle(Bool("Lamp"))
@@ -1020,10 +1027,11 @@ class TestInstructionCoverage:
             CodegenContext.for_kernel(prog)
 
     def test_compile_kernel_accepts_named_array_symbol_default(self):
-        @named_array(Int, stride=2, readonly=True)
-        class SortState:
+        class SortStateType(NamedArray, base_type=Int, stride=2):
             IDLE = 0
             RUNNING = 1
+
+        SortState = SortStateType(readonly=True)
 
         state = Int("State", choices=SortState, default=SortState.IDLE)
         out_flag = Bool("Out")
@@ -1121,7 +1129,7 @@ class TestInstructionCoverage:
         For-body box binds its legs the same way on each pass.
         """
         a, b, d, e = Bool("A"), Bool("B"), Bool("D"), Bool("E")
-        c1, c2, c3 = Counter.clone("C1"), Counter.clone("C2"), Counter.clone("C3")
+        c1, c2, c3 = Counter("C1"), Counter("C2"), Counter("C3")
         with Program(strict=False) as prog:
             with rung(a):
                 out(b)
@@ -2431,10 +2439,11 @@ class TestBoardPeripheralsAndRunStop:
     @staticmethod
     def _sensor():
         # Each instance holds two fields in a window of three addresses, so a gap follows them.
-        @named_array(Int, count=2, stride=3)
-        class Sensor:
+        class SensorType(NamedArray, base_type=Int, stride=3):
             raw = 11
             scaled = 22
+
+        Sensor = SensorType(count=2)
 
         return Sensor
 
@@ -3916,9 +3925,9 @@ class TestRuntimeSplit:
         c, ds, t, td, txt = blocks.c, blocks.ds, blocks.t, blocks.td, blocks.txt
 
         State = Char("State", default="r")
-        RedTimer = Timer.clone("RedTimer")
-        GreenTimer = Timer.clone("GreenTimer")
-        YellowTimer = Timer.clone("YellowTimer")
+        RedTimer = Timer("RedTimer")
+        GreenTimer = Timer("GreenTimer")
+        YellowTimer = Timer("YellowTimer")
         WalkRequest = Bool("WalkRequest")
         RxBusy, RxOk, RxErr = Bool("RxBusy"), Bool("RxOk"), Bool("RxErr")
         RxExCode = Int("RxExCode")
@@ -4165,7 +4174,7 @@ class TestEndEarly:
         from pyrung.core import Or, end_early
 
         scan, after, held = Int("Scan"), Int("After"), Bool("Held")
-        cnt = Counter.clone("Cnt")
+        cnt = Counter("Cnt")
         with Program(strict=False) as prog:
             with rung():
                 math(scan + 1, scan)

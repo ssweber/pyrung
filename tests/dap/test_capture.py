@@ -746,11 +746,11 @@ def _watch(adapter: DAPAdapter, out: io.BytesIO, expression: str) -> tuple[bool,
 
 def _udt_choices_script() -> str:
     return (
-        "from pyrung.core import Bool, Field, Int, PLC, Program, rung, copy, udt\n"
+        "from pyrung.core import Bool, Field, Int, PLC, Program, rung, copy, UDT\n"
         "\n"
-        "@udt()\n"
-        "class Pump:\n"
+        "class PumpType(UDT):\n"
         "    State: Int = Field(choices={1: 'IDLE', 2: 'HELD'})\n"
+        "Pump = PumpType()\n"
         "\n"
         "button = Bool('Button')\n"
         "\n"

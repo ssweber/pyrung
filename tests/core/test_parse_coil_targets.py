@@ -22,7 +22,7 @@ from pyrung.core.program import latch, out, reset
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 Lo = Int("Lo")
 Hi = Int("Hi")
-T = Timer.clone("PT", count=5)
+T = Timer("PT", count=5)
 
 _COIL_WORDS = "Expected Tag, BlockRange from .select(), or immediate(...) wrapper, got {}."
 

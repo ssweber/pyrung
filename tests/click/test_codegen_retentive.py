@@ -20,6 +20,7 @@ from pyrung import PLC, Block, TagType
 from pyrung.click import CodegenIdentityError, TagMap, ladder_to_pyrung, ladder_to_pyrung_project
 from pyrung.click.codegen import api
 from pyrung.click.codegen.constants import _HEADER_WIDTH
+from tests.click.helpers import exec_with_source
 
 # Each bank's data type and an initial value that is not the type default.
 BANKS = {
@@ -90,7 +91,7 @@ def _import(
     else:
         code = ladder_to_pyrung_project(main, nickname_csv=nicknames)["src/plc/tags.py"]
     namespace: dict[str, Any] = {}
-    exec(compile(code, "generated", "exec"), namespace)
+    exec_with_source(code, namespace)
     return code, namespace, nicknames
 
 

@@ -2017,7 +2017,7 @@ class TestProjectedAfterACompiledRun:
     @staticmethod
     def _run(*, jit: bool) -> PLC:
         Start, Gate, Lamp, Horn = Bool("PcStart"), Bool("PcGate"), Bool("PcLamp"), Bool("PcHorn")
-        Wait = Timer.clone("PcWait")
+        Wait = Timer("PcWait")
         with Program() as logic:
             with rung(Start):
                 on_delay(Wait, 15000)

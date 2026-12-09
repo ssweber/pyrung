@@ -37,7 +37,7 @@ def _pair(
     physical: Physical, coil: Any, on_ms: int, off_ms: int, dt: float = 0.010
 ) -> tuple[PLC, Bool]:
     """Return a harness feedback ``Fb`` and the literal two-timer coil ``Coil``."""
-    on_timer, off_timer = Timer.clone("CoilOn"), Timer.clone("CoilOff")
+    on_timer, off_timer = Timer("CoilOn"), Timer("CoilOff")
     return _pair_with(
         physical, lambda target: coil(target, on=(on_timer, on_ms), off=(off_timer, off_ms)), dt
     )
@@ -148,7 +148,7 @@ class TestFlasherFeedbackIsAFlasher:
 
 
 def _timed_coil(on_ms: int, maintained: bool) -> Any:
-    timer = Timer.clone("CoilT")
+    timer = Timer("CoilT")
     return lambda target: timed(target, timer, on_ms, maintained=maintained)
 
 

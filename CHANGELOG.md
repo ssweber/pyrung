@@ -13,8 +13,11 @@
 
 ## Unreleased
 
-### Behaviour changes
+### What's new
 
+- A structure is now a class that you call. Write `class PumpType(UDT): ...` and then `Pump = PumpType(count=3)`, or `Fill = Timer()`. The structure takes its name from the variable that you assign the call to.
+
+### Behaviour changes
 
 - `TagMap.validate()` now fails on a program that the export would refuse, in both modes. Each such finding is in `report.errors` (in warn mode 0.23.0 reported it as a hint or a warning). These include:
   - a pointer into a block mapped at an offset, and a pointer range such as `c.select(ds[1], ds[2])`
@@ -33,15 +36,24 @@
   - a `forloop()` that shares its rung with another instruction or a `branch()`, or that sits inside a `branch()`
 - `allow=` now raises `ValueError` when it names `CLK_COPY_RANGE_NOT_CONSECUTIVE`, `CLK_BANK_UNRESOLVED`, `CLK_MATH_FLOOR_DIV` or any other code the export never writes (0.23.0 accepted the code, and the export then failed). The message names the code.
   Fix the finding, and remove the code from `allow=`.
+- `@udt` and `@named_array` are gone.
+  Subclass `UDT` or `NamedArray` and call the subclass. The name comes from the variable you assign the call to, so `@udt class Pump` becomes `class PumpType(UDT)` and `Pump = PumpType()`. A named array's type and stride go on the class line, as in `class SlotType(NamedArray, base_type=Int, stride=2)`.
+- `Timer.clone()` and `Counter.clone()` are gone.
+  Call the class with the same arguments: `Timer.clone("T", count=500)` becomes `Timer("T", count=500)`.
+- `Timer[1]` and `Counter[1]` now raise `TypeError` (0.23.0 returned the tags of one shared timer named `Timer`).
+  Make the timer first with `T = Timer("T")`, then write `T[1]`.
+- `Program()` now raises when two different structures in it have the same name (0.23.0 built it, and both structures wrote the same tags).
+  Give each structure its own name.
+- A flag passed to the call (`readonly`, `external`, `final`, `public`) now reaches each field that its `Field()` leaves unset (0.23.0's `clone()` marked no field). `Counter("Batch", public=True)` marks every field of `Batch` public, and the nickname CSV adds `[public]` to their rows. `Timer(readonly=True)` and `Counter(readonly=True)` now raise.
+  If you passed a flag to mark only some fields, put it in those fields' `Field()` instead.
+- Code that `ladder_to_pyrung()` generates now runs only from a file. An `exec()` of the generated string raises `PyrungNameError`, because each structure reads its name from its own line of source.
+  Write the code to a `.py` file and run or import that file.
 
 ### Fixes
 
-
 - `stop` in `pyrung live` now ends a running `run` and keeps the scans already run (0.23.0 ran every scan first).
 
-
 ### Performance
-
 
 - `TagMap.validate()` and `PLC()` take less time on a large program (about a quarter less on the largest program we time).
 

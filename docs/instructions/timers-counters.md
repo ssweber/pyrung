@@ -9,39 +9,34 @@ For an introduction to the DSL vocabulary, see [Core Concepts](../getting-starte
 ```python
 from pyrung import Timer, Counter
 
-# Named instances — the 95% case for real programs
-OvenTimer   = Timer.clone("OvenTimer")
-CycleTimer  = Timer.clone("CycleTimer")
-PartCounter = Counter.clone("PartCounter")
-
-# Anonymous instances — fine for throwaway simulation tests
-t = Timer[1]
-c = Counter[1]
+OvenTimer   = Timer("OvenTimer")
+CycleTimer  = Timer("CycleTimer")
+PartCounter = Counter("PartCounter")
 ```
 
-Use `Timer.clone("Name")` for production code. `OvenTimer_Done` in a fault log tells you everything, and `Timer1_Done` tells you nothing.
+Name each timer after what it times. `OvenTimer_Done` in a fault log tells you what finished.
 
 Use `nicknames=` when the two field tags must keep an existing naming scheme:
 
 ```python
-HeatTimer = Timer.clone(
+HeatTimer = Timer(
     "HeatTimer",
     nicknames={"Done": "HeatingComplete", "Acc": "HeatingElapsedMs"},
 )
 ```
 
-Unspecified fields retain the normal `{name}_Done` or `{name}_Acc` name. Nickname overrides are supported on single-instance Timer and Counter clones.
+Unspecified fields retain the normal `{name}_Done` or `{name}_Acc` name. Nickname overrides are supported on a single Timer or Counter.
 
 A timer's `Done` and `Acc` reset on STOP->RUN. A counter's survive, as on a CLICK (the T and TD banks are non-retentive, CT and CTD retentive). Override either field with `retentive=`. This example makes a timer whose elapsed time survives a restart:
 
 ```python
-CureTimer = Timer.clone("CureTimer", retentive={"Acc": True})
+CureTimer = Timer("CureTimer", retentive={"Acc": True})
 ```
 
-`comments=` gives either field a comment, exported to its address's row in the CLICK nickname file (single-instance clones only):
+`comments=` gives either field a comment, exported to its address's row in the CLICK nickname file (a single Timer or Counter only):
 
 ```python
-CureTimer = Timer.clone("CureTimer", comments={"Acc": "Elapsed cure time"})
+CureTimer = Timer("CureTimer", comments={"Acc": "Elapsed cure time"})
 ```
 
 ### Status bits
@@ -64,16 +59,16 @@ runner.run_until(OvenTimer.TT == False)  # wait for stall or done
 
 ### Custom types
 
-Timer and counter instructions use a structural contract. Any `@udt()` with a `Done: Bool` field and an `Acc: Int` or `Acc: Dint` field works with `on_delay`, `off_delay`, `count_up`, and `count_down`.
+Timer and counter instructions use a structural contract. Any `UDT` subclass with a `Done: Bool` field and an `Acc: Int` or `Acc: Dint` field works with `on_delay`, `off_delay`, `count_up`, and `count_down`.
 
 ```python
-from pyrung import udt, Bool, Dint
+from pyrung import UDT, Bool, Dint
 
-@udt()
-class MyCounter:
+class MyCounterType(UDT):
     Done: Bool
     Acc: Dint
     Faults: Dint  # extra fields are fine
+MyCounter = MyCounterType()
 ```
 
 ### Presets
@@ -135,9 +130,9 @@ Every timed instruction sums time exactly, in every unit. At a fixed `dt`, with 
 ### Example: traffic light
 
 ```python
-GreenTimer  = Timer.clone("GreenTimer")
-YellowTimer = Timer.clone("YellowTimer")
-RedTimer    = Timer.clone("RedTimer")
+GreenTimer  = Timer("GreenTimer")
+YellowTimer = Timer("YellowTimer")
+RedTimer    = Timer("RedTimer")
 
 with rung(State == "g"):
     on_delay(GreenTimer, preset=3000)

@@ -15,6 +15,8 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 from pyrung.core import Bool, Counter, Or, Program, rung
 from pyrung.core.program import And, branch, count_up, latch, out
 
+Ctr = Counter("Counter")
+
 OUT = Path(tempfile.mkdtemp(prefix="ladder_"))
 
 
@@ -173,10 +175,10 @@ with Program() as logic:
     with rung(A, B):
         out(Y1)
     with rung(A, B, Mode).continued():
-        count_up(Counter[1], preset=10).reset(ResetCond)
+        count_up(Ctr, preset=10).reset(ResetCond)
 
 mapping = TagMap(
-    {**base_map, Counter[1].Done: ct[1], Counter[1].Acc: ctd[1], ResetCond: x[8]},
+    {**base_map, Ctr.Done: ct[1], Ctr.Acc: ctd[1], ResetCond: x[8]},
     include_system=False,
 )
 _dump("Case 12: A,B out + continued A,B,Mode count_up.reset", pyrung_to_ladder(logic, mapping))

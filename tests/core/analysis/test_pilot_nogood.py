@@ -20,8 +20,8 @@ def _nogood_program() -> tuple[Program, Bool]:
     Latch_B = Bool("Latch_B")
     Guard_A = Bool("Guard_A")
     Guard_B = Bool("Guard_B")
-    TimerA = Timer.clone("TimerA")
-    TimerB = Timer.clone("TimerB")
+    TimerA = Timer("TimerA")
+    TimerB = Timer("TimerB")
     Target = Bool("Target")
 
     with Program() as prog:
@@ -51,7 +51,7 @@ def _clobber_program() -> tuple[Program, Bool]:
     Latch_A = Bool("Latch_A")
     Latch_B = Bool("Latch_B")
     Blocker = Bool("Blocker")
-    TimerB = Timer.clone("TimerB")
+    TimerB = Timer("TimerB")
     Target = Bool("Target")
 
     with Program() as prog:

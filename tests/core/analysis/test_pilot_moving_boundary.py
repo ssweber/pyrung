@@ -13,8 +13,8 @@ def _oven_ramp_program() -> tuple[Program, dict[str, Any]]:
     pv = Int("RampPvTemp", external=True, min=0, max=300, default=20)
     sv = Int("RampSvTemp", default=20)
     step = Int("RampStep")
-    tick = Timer.clone("RampTick")
-    tracking = Timer.clone("RampTrackingWD")
+    tick = Timer("RampTick")
+    tracking = Timer("RampTrackingWD")
     state = Int("RampState", default=0)
 
     with Program() as program:

@@ -776,7 +776,7 @@ class FitsRegister:
 class NumberInto:
     """Refuse a value that cannot become a number when the destination is a number register.
 
-    A list, a tuple, a dict or a structure such as ``Timer[1]`` cannot.  Nor can an
+    A list, a tuple, a dict or a structure such as ``Timer("T")`` cannot.  Nor can an
     expression with a list or a tuple in it.  A Char tag can if it holds a digit, so the
     rule never refuses one.  Into a Bool or a Char, the rule refuses nothing.
 

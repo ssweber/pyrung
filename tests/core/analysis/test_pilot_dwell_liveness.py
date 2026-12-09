@@ -21,11 +21,11 @@ from pyrung.core.analysis.steerable import compute_steerable
 def _delayed_rotate_sensor_program() -> tuple[Program, dict[str, object]]:
     """A physical sensor must dwell at each polarity to reset two watchdogs."""
     sensor = Bool("DwellRotateSensor", external=True)
-    stable_on = Timer.clone("DwellRotateSensorStableOn")
-    stable_off = Timer.clone("DwellRotateSensorStableOff")
-    sensor_on_wd = Timer.clone("DwellRotateSensorOnWD")
-    sensor_off_wd = Timer.clone("DwellRotateSensorOffWD")
-    run = Timer.clone("DwellRotateRun")
+    stable_on = Timer("DwellRotateSensorStableOn")
+    stable_off = Timer("DwellRotateSensorStableOff")
+    sensor_on_wd = Timer("DwellRotateSensorOnWD")
+    sensor_off_wd = Timer("DwellRotateSensorOffWD")
+    run = Timer("DwellRotateRun")
     error = Int("DwellRotateError")
     complete = Bool("DwellRotateComplete")
 
@@ -61,11 +61,11 @@ def _delayed_rotate_sensor_program() -> tuple[Program, dict[str, object]]:
 def _delayed_rotate_sensor_state_program() -> tuple[Program, dict[str, object]]:
     """State-shaped twin that exercises PILOT's full incident lifecycle."""
     sensor = Bool("DwellPilotRotateSensor", external=True)
-    stable_on = Timer.clone("DwellPilotRotateSensorStableOn")
-    stable_off = Timer.clone("DwellPilotRotateSensorStableOff")
-    sensor_on_wd = Timer.clone("DwellPilotRotateSensorOnWD")
-    sensor_off_wd = Timer.clone("DwellPilotRotateSensorOffWD")
-    run = Timer.clone("DwellPilotRotateRun")
+    stable_on = Timer("DwellPilotRotateSensorStableOn")
+    stable_off = Timer("DwellPilotRotateSensorStableOff")
+    sensor_on_wd = Timer("DwellPilotRotateSensorOnWD")
+    sensor_off_wd = Timer("DwellPilotRotateSensorOffWD")
+    run = Timer("DwellPilotRotateRun")
     state = Int("DwellPilotRotateState", default=6)
 
     with Program() as program:

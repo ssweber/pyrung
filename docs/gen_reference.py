@@ -118,8 +118,8 @@ PAGES: tuple[ReferencePage, ...] = (
         symbols=(
             "pyrung.Field",
             "pyrung.auto",
-            "pyrung.udt",
-            "pyrung.named_array",
+            "pyrung.UDT",
+            "pyrung.NamedArray",
             "pyrung.Timer",
             "pyrung.Counter",
             "pyrung.TagType",

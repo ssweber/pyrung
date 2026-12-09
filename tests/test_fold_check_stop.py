@@ -98,7 +98,7 @@ def test_a_predicate_naming_a_module_is_not_asked() -> None:
 
 
 def test_a_predicate_naming_a_timer_is_asked() -> None:
-    timer = Timer.clone("AskedT")
+    timer = Timer("AskedT")
     plc = _plc()
     with (
         fold_check.deliberate(),
@@ -136,7 +136,7 @@ def test_a_trace_that_misreads_a_predicate_is_caught(monkeypatch: pytest.MonkeyP
 
 def _timing_plc(name: str) -> tuple[PLC, str]:
     run = Bool("Run")
-    timer = Timer.clone(name)
+    timer = Timer(name)
     with Program() as prog:
         with rung(run):
             on_delay(timer, 30, "s")
@@ -186,7 +186,7 @@ def test_an_opaque_avoid_lets_no_other_member_off(
     # The trace misreads, so the run goes past the compiled member's stop in one stretch. The
     # opaque member beside it answers for itself only, whatever it says on that scan.
     fold_check.install()
-    timer = Timer.clone("BesideT")
+    timer = Timer("BesideT")
     run = Bool("Run")
     with Program() as prog:
         with rung(run):
@@ -762,7 +762,7 @@ def test_a_mismatch_seen_only_at_the_end_fails_the_session(
 NEVER = Bool("ProbeNever")
 Go, Y = Bool("Go"), Bool("Y")
 Cnt, Hr = Int("Cnt"), Int("Hr")
-Tm = Timer.clone("Tm")
+Tm = Timer("Tm")
 
 
 def _timed() -> PLC:

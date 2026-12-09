@@ -30,9 +30,9 @@ from pyrung.core import (
 Run = Bool("PresetRun")
 Rst = Bool("PresetRst")
 Target = Bool("PresetTarget")
-T = Timer.clone("PresetT")
-T2 = Timer.clone("PresetT2")
-C = Counter.clone("PresetC")
+T = Timer("PresetT")
+T2 = Timer("PresetT2")
+C = Counter("PresetC")
 
 
 def _build(preset, kind):

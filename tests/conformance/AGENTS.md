@@ -189,7 +189,7 @@ Conf_Rungs:     copy(<group hash>, DS101)        every scan, first rung
 | `DS<base+1>`..`DS<base+9>` | Spare group header. |
 | `DS<base+10N>`..`DS<base+10N+8>` | Slot N of the group; the last register of each 10 is spare. Each spare is mapped as a tag named after its address (`DS120`), which exports with no nickname, so a target that serves only mapped registers (the P1AM code) serves the whole slot while the CLICK project stays as it was. |
 
-Each slot is a `named_array` instance with 9 Int fields:
+Each slot is an instance of `SlotType`, a `NamedArray` with 9 Int fields:
 
 | Field     | Offset | `rungs` slot 1 | Purpose                  |
 |-----------|--------|--------|--------------------------|

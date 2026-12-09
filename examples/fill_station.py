@@ -41,7 +41,7 @@ FlowSensor = Bool(
 )
 LevelSensor = Bool(external=True)
 
-FaultTimer = Timer.clone("FaultTimer")
+FaultTimer = Timer("FaultTimer")
 FlowAlarm = Bool(public=True)
 AlarmExtent = Int(public=True)
 

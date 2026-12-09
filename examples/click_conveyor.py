@@ -25,20 +25,20 @@ from pyrung import (
     Bool,
     Counter,
     Int,
+    NamedArray,
     Or,
-    rung,
     Timer,
     branch,
     comment,
     copy,
     count_up,
     latch,
-    named_array,
     on_delay,
     out,
     program,
     reset,
     rise,
+    rung,
 )
 from pyrung.click import ClickBlocks, TagMap
 
@@ -73,12 +73,14 @@ CountReset = Bool(public=True)  # C003 — counter reset button
 
 
 # State constants — read-only named array, never written
-@named_array(Int, stride=4, readonly=True)
-class SortState:
+class SortStateType(NamedArray, base_type=Int, stride=4):
     IDLE = 0
     DETECTING = 1
     SORTING = 2
     RESETTING = 3
+
+
+SortState = SortStateType(readonly=True)
 
 
 SortState = cast(Any, SortState)
@@ -89,12 +91,12 @@ SizeReading = Int()  # DS006 — analog size sensor value
 SizeThreshold = Int(public=True)  # DS007 — small/large cutoff
 
 # Timers — detection and diverter hold
-DetTimer = Timer.clone("DetTimer")  # T001 / TD001
-HoldTimer = Timer.clone("HoldTimer")  # T002 / TD002
+DetTimer = Timer("DetTimer")  # T001 / TD001
+HoldTimer = Timer("HoldTimer")  # T002 / TD002
 
 # Counters — per bin
-BinACounter = Counter.clone("BinACounter", public=True)  # CT001 / CTD001
-BinBCounter = Counter.clone("BinBCounter", public=True)  # CT002 / CTD002
+BinACounter = Counter("BinACounter", public=True)  # CT001 / CTD001
+BinBCounter = Counter("BinBCounter", public=True)  # CT002 / CTD002
 
 # ---------------------------------------------------------------------------
 # Click hardware mapping

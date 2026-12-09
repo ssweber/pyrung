@@ -1,4 +1,4 @@
-"""Click TagMap integration tests for @udt and @named_array."""
+"""Click TagMap integration tests for UDT and NamedArray structures."""
 
 from __future__ import annotations
 
@@ -11,14 +11,15 @@ from pyclickplc.addresses import get_addr_key
 from pyrung.click import ClickBlocks, TagMap
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
-from pyrung.core import Bool, Field, Int, auto, named_array, udt
+from pyrung.core import UDT, Bool, Field, Int, NamedArray, auto
 
 
 def test_udt_resolve_supports_block_and_instance_access():
-    @udt(count=3)
-    class Alarm:
+    class AlarmType(UDT):
         id: Int = auto()
         On: Bool
+
+    Alarm = AlarmType(count=3)
 
     alarms = cast(Any, Alarm)
     mapping = TagMap({alarms.id: ds.select(1001, 1003), alarms.On: c.select(1, 3)})
@@ -29,10 +30,11 @@ def test_udt_resolve_supports_block_and_instance_access():
 
 
 def test_named_array_width_gt_one_resolves_instance_slots_only():
-    @named_array(Int, count=2, stride=3)
-    class Alarm:
+    class AlarmType(NamedArray, base_type=Int, stride=3):
         id = auto()
         val = 0
+
+    Alarm = AlarmType(count=2)
 
     alarms = cast(Any, Alarm)
     mapping = TagMap([*alarms.map_to(ds.select(2001, 2006))])
@@ -44,17 +46,19 @@ def test_named_array_width_gt_one_resolves_instance_slots_only():
 
 
 def test_udt_and_named_array_csv_export_include_expected_slot_metadata(tmp_path):
-    @udt(count=2)
-    class Alarm:
+    class AlarmType(UDT):
         id: int = Field(default=auto(), retentive=True)
         val: int = 0
 
+    Alarm = AlarmType(count=2)
+
     alarms = cast(Any, Alarm)
 
-    @named_array(Int, count=2, stride=3)
-    class AlarmPacked:
+    class AlarmPackedType(NamedArray, base_type=Int, stride=3):
         id = Field(default=auto(), retentive=True)
         val = 0
+
+    AlarmPacked = AlarmPackedType(count=2)
 
     alarm_ints = cast(Any, AlarmPacked)
     mapping = TagMap(
@@ -84,10 +88,11 @@ def test_udt_and_named_array_csv_export_include_expected_slot_metadata(tmp_path)
 
 
 def test_named_array_export_includes_named_array_markers_for_runtime_metadata(tmp_path):
-    @named_array(Int, count=2, stride=3)
-    class AlarmPacked:
+    class AlarmPackedType(NamedArray, base_type=Int, stride=3):
         id = auto()
         val = 0
+
+    AlarmPacked = AlarmPackedType(count=2)
 
     packed = cast(Any, AlarmPacked)
     mapping = TagMap([*packed.map_to(ds.select(4201, 4206))])

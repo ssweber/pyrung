@@ -45,8 +45,8 @@ A = Int("A")
 B = Int("B")
 C = Int("C")
 N = Int("N")
-CtrA = Counter.clone("CtrA")
-CtrB = Counter.clone("CtrB")
+CtrA = Counter("CtrA")
+CtrB = Counter("CtrB")
 Rst = Bool("Rst")
 
 

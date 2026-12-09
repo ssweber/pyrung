@@ -38,8 +38,8 @@ SizeReading = Int()
 SizeThreshold = Int()
 
 IsLarge = Bool()
-DetTimer = Timer.clone("DetTimer")
-HoldTimer = Timer.clone("HoldTimer")
+DetTimer = Timer("DetTimer")
+HoldTimer = Timer("HoldTimer")
 
 Auto = Bool()
 Manual = Bool()

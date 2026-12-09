@@ -333,11 +333,13 @@ def test_pdg_filter_drops_counter_accumulator_pattern() -> None:
     """
     from pyrung.core import Timer, on_delay
 
+    Tmr = Timer("Timer")
+
     Trigger = Bool("Trigger")
 
     with Program() as logic:
         with rung(Trigger):
-            on_delay(Timer[1], preset=100)
+            on_delay(Tmr, preset=100)
 
     runner = PLC(logic, dt=0.010)
     runner.patch({"Trigger": True})

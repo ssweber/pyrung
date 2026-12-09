@@ -29,7 +29,7 @@ StartCommand = Bool("NeutralStartCommand", external=True)
 # separate prerequisite attempt to discover the watchdog consequence.
 AdvanceEnable = Bool("NeutralAdvanceEnable", default=True, external=True)
 WatchdogPresetMs = Int("NeutralWatchdogPresetMs")
-Watchdog = Timer.clone("NeutralWatchdog")
+Watchdog = Timer("NeutralWatchdog")
 
 
 with Program() as logic:

@@ -20,7 +20,7 @@ from pyrung.core.validation.report import check
 
 def _literal_preset_program() -> Program:
     """``Acc < 5`` where the timer preset is the literal 5."""
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -33,7 +33,7 @@ def _literal_preset_program() -> Program:
 def _tag_preset_program() -> Program:
     """``Setpoint > Acc`` where the timer preset *is* the Setpoint register."""
     setpoint = Int("Setpoint", external=True)
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -65,7 +65,7 @@ class TestTrueAtReset:
 
 def _completion_check_program() -> Program:
     """``Acc >= 5`` — the correct completion form, false at reset."""
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():
@@ -77,7 +77,7 @@ def _completion_check_program() -> Program:
 
 def _early_window_program() -> Program:
     """``Acc <= 2`` against a preset of 5 — the legitimate early-window idiom."""
-    tmr = Timer.clone("Tmr")
+    tmr = Timer("Tmr")
     out = Bool("Out", external=True)
     with Program(strict=False) as prog:
         with rung():

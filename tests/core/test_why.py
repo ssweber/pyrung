@@ -434,7 +434,7 @@ class TestWriteBeforeRead:
 
         Both carry over from one scan to the next.
         """
-        timer = Timer.clone("W")
+        timer = Timer("W")
         table = Block("Table", TagType.INT, 1, 20)
         result = Int("Result")
         found = Bool("Found")

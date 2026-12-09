@@ -32,8 +32,8 @@ _LIMIT_STOPS = ("how() used up max_scans", "how() ran out of time", "held about 
 def _chain(first: int, second: int, unit: str) -> tuple[Program, Bool]:
     go = Bool("LwGo")
     lamp = Bool("LwLamp")
-    t1 = Timer.clone("LwT1")
-    t2 = Timer.clone("LwT2")
+    t1 = Timer("LwT1")
+    t2 = Timer("LwT2")
     with Program(strict=False) as prog:
         with rung(go):
             on_delay(t1, preset=first, unit=unit)
@@ -48,7 +48,7 @@ def _chain(first: int, second: int, unit: str) -> tuple[Program, Bool]:
 def _one_timer(preset: int, unit: str, coil: Any = latch) -> tuple[Program, Bool]:
     go = Bool("LwGo")
     lamp = Bool("LwLamp")
-    t1 = Timer.clone("LwT1")
+    t1 = Timer("LwT1")
     with Program(strict=False) as prog:
         with rung(go):
             on_delay(t1, preset=preset, unit=unit)
@@ -60,7 +60,7 @@ def _one_timer(preset: int, unit: str, coil: Any = latch) -> tuple[Program, Bool
 def _soak() -> tuple[Program, Bool]:
     start = Bool("LwStart", external=True)
     run = Bool("LwRun")
-    soak = Timer.clone("LwSoak")
+    soak = Timer("LwSoak")
     done = Bool("LwDone")
     with Program(strict=False) as prog:
         with rung(start):
@@ -76,8 +76,8 @@ def _soak_beside_an_oscillator() -> tuple[Program, Bool]:
     osc = Bool("LwOsc")
     start = Bool("LwStart", external=True)
     run = Bool("LwRun")
-    soak = Timer.clone("LwSoak")
-    watchdog = Timer.clone("LwWatchdog")
+    soak = Timer("LwSoak")
+    watchdog = Timer("LwWatchdog")
     done = Bool("LwDone")
     with Program(strict=False) as prog:
         with rung(start):
@@ -257,8 +257,8 @@ def test_a_goal_no_rung_can_reach_declines_at_once() -> None:
     go = Bool("LwGo")
     lamp = Bool("LwLamp")
     block = Bool("LwBlock")
-    t1 = Timer.clone("LwT1")
-    t2 = Timer.clone("LwT2")
+    t1 = Timer("LwT1")
+    t2 = Timer("LwT2")
     with Program(strict=False) as prog:
         with rung(go, ~t2.Done):
             on_delay(t1, preset=30, unit="sec")
@@ -277,7 +277,7 @@ def test_a_wait_under_a_hold_that_never_ends_stops_at_the_ledger() -> None:
     """A timer that resets itself never reaches the goal's value, so its loop could run for ever."""
     go = Bool("LwGo")
     lamp = Bool("LwLamp")
-    t1 = Timer.clone("LwT1")
+    t1 = Timer("LwT1")
     with Program(strict=False) as prog:
         with rung(go, ~t1.Done):
             on_delay(t1, preset=10, unit="sec")
@@ -291,7 +291,7 @@ def test_a_wait_under_a_hold_that_never_ends_stops_at_the_ledger() -> None:
 def _timer_program() -> Program:
     with Program(strict=False) as prog:
         with rung():
-            on_delay(Timer.clone("LwPlain"), 3_000, "s")
+            on_delay(Timer("LwPlain"), 3_000, "s")
     return prog
 
 

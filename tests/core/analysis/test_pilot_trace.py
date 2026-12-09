@@ -597,7 +597,7 @@ def test_subroutine_call_gate():
 def test_timer_done():
     """Timer done: trace finds the enable condition (x_Start)."""
     x_Start = Bool("x_Start", external=True)
-    timer = Timer.clone("T1")
+    timer = Timer("T1")
     y_Complete = Bool("y_Complete")
 
     with Program() as logic:
@@ -610,7 +610,7 @@ def test_timer_done():
     steerable = compute_steerable(pdg, _known(logic), logic)
 
     tree = trace_back("y_Complete", True, {}, pdg, logic, steerable)
-    # Timer.Done is written by the timer instruction — trace should find
+    # The timer's Done is written by the timer instruction — trace should find
     # x_Start as the enable condition on that writer rung
     names = _steerable_names(tree)
     assert "x_Start" in names
@@ -638,7 +638,7 @@ def test_timer_done_running_yields_coast():
     the counter Done branch and the ``Acc > N`` threshold branch emit.
     """
     x_Start = Bool("x_Start", external=True)
-    timer = Timer.clone("T1")
+    timer = Timer("T1")
 
     with Program() as logic:
         with rung(x_Start):
@@ -657,7 +657,7 @@ def test_timer_done_running_yields_coast():
 def test_timer_done_idle_keeps_owner_boundary_on_enable():
     """An idle timer carries its operation boundary onto the enabling action."""
     x_Start = Bool("x_Start", external=True)
-    timer = Timer.clone("T1")
+    timer = Timer("T1")
 
     with Program() as logic:
         with rung(x_Start):
@@ -682,7 +682,7 @@ def test_timer_done_idle_keeps_owner_boundary_on_enable():
 def test_future_timer_coast_survives_actionless_program_stage():
     """A scan-owned stage does not hide the later instruction-owned coast."""
     stage = Int("AutoStage")
-    timer = Timer.clone("AutoTimer")
+    timer = Timer("AutoTimer")
 
     with Program() as logic:
         with rung(stage == 0):
@@ -704,7 +704,7 @@ def test_future_timer_coast_waits_for_external_program_stage_action():
     """A blocked stage remains the nearer frontier than the later timer."""
     permit = Bool("AdvancePermission", external=True)
     stage = Int("BlockedStage")
-    timer = Timer.clone("BlockedTimer")
+    timer = Timer("BlockedTimer")
 
     with Program() as logic:
         with rung(stage == 0, permit):
@@ -732,7 +732,7 @@ def test_timer_done_owner_boundary_reaches_call_gate():
     """A subroutine call gate remains a prerequisite of the owned operation."""
     Mode = Int("Mode", external=True)
     Step = Bool("Step", external=True)
-    timer = Timer.clone("T1")
+    timer = Timer("T1")
     y_Complete = Bool("y_Complete")
 
     with Program() as logic:
@@ -851,7 +851,7 @@ def _program_advance_counter():
     x_Run = Bool("x_Run", external=True)
     x_Rst = Bool("x_Rst", external=True)
     Running = Bool("Running")
-    counter = Counter.clone("C1")
+    counter = Counter("C1")
 
     with Program() as logic:
         with rung(x_Run):
@@ -1674,7 +1674,7 @@ def test_subroutine_self_hold_not_available_without_caller_gate():
 def _int_advance_counter(sel_tag):
     """``count_up`` advanced by ``Sel == 3`` — an int (non-Bool) advance read."""
     Rst = Bool("Rst", external=True)
-    Cnt = Counter.clone("C")
+    Cnt = Counter("C")
     Done = Bool("Done")
     with Program() as logic:
         with rung(sel_tag == 3):
@@ -1747,7 +1747,7 @@ def test_counter_with_its_input_held_on_is_pulsed_again():
     """A counter counted its held input once. Reaching its preset needs that
     input off and on again. A hold does not do it, though the trace sees it as met."""
     Btn = Bool("Btn", external=True)
-    C = Counter.clone("HeldC")
+    C = Counter("HeldC")
     with Program() as logic:
         with rung(Btn):
             count_up(C, 3).reset(Bool("HeldR", external=True))
@@ -1785,7 +1785,7 @@ def _latched_counter(name, *, reset_pin=None, gate=None):
     Start = Bool(f"{name}Start", external=True)
     Stop = Bool(f"{name}Stop", external=True)
     Run = Bool(f"{name}Run")
-    C = Counter.clone(f"{name}C")
+    C = Counter(f"{name}C")
     R = reset_pin if reset_pin is not None else Bool(f"{name}R", external=True)
     with Program(strict=False) as logic:
         with rung(Start):
@@ -1841,7 +1841,7 @@ def test_counter_fed_by_a_held_coil_with_its_reset_pin_held():
     Btn = Bool("HeldBothBtn", external=True)
     R = Bool("HeldBothR", external=True)
     Y = Bool("HeldBothY")
-    C = Counter.clone("HeldBothC")
+    C = Counter("HeldBothC")
     with Program() as logic:
         with rung(Btn):
             out(Y)
@@ -1859,7 +1859,7 @@ def test_counter_reset_held_by_unsteerable_logic_declines_without_spinning():
     Btn = Bool("StuckResetBtn", external=True)
     Y = Bool("StuckResetY")
     Held = Bool("StuckResetHeld")
-    C = Counter.clone("StuckResetC")
+    C = Counter("StuckResetC")
     with Program() as logic:
         with rung():
             latch(Held)
@@ -1893,7 +1893,7 @@ def _selector_counter(name, reset_pin):
     M = Bool(f"{name}M", external=True)
     Run = Bool(f"{name}Run")
     Rc = Bool(f"{name}Rc")
-    C = Counter.clone(f"{name}C")
+    C = Counter(f"{name}C")
     with Program(strict=False) as logic:
         with rung(Sel):
             latch(Run)
@@ -1942,7 +1942,7 @@ def test_counter_reset_every_latching_press_turns_on_stops_promptly(reset_pin):
 def _held_coil_counter(name, build):
     Btn = Bool(f"{name}Btn", external=True)
     Y = Bool(f"{name}Y")
-    C = Counter.clone(f"{name}C")
+    C = Counter(f"{name}C")
     with Program() as logic:
         with rung(Btn):
             out(Y)
@@ -2011,7 +2011,7 @@ def test_counter_fed_by_a_held_coil_is_cycled_through_its_button():
     ``Y`` is on. Each further count needs ``Btn`` off and on again."""
     Btn = Bool("CoilBtn", external=True)
     Y = Bool("CoilY")
-    C = Counter.clone("CoilC")
+    C = Counter("CoilC")
     with Program() as logic:
         with rung(Btn):
             out(Y)
@@ -2032,7 +2032,7 @@ def test_counter_fed_by_a_latched_bit_is_cycled_stop_then_start(down):
     Start = Bool("LatchStart", external=True)
     Stop = Bool("LatchStop", external=True)
     Run = Bool("LatchRun")
-    C = Counter.clone("LatchC")
+    C = Counter("LatchC")
     count, preset = (count_down, -3) if down else (count_up, 3)
     with Program() as logic:
         with rung(Start):
@@ -2054,7 +2054,7 @@ def test_counter_fed_by_a_latched_bit_from_off():
     Start = Bool("OffStart", external=True)
     Stop = Bool("OffStop", external=True)
     Run = Bool("OffRun")
-    C = Counter.clone("OffC")
+    C = Counter("OffC")
     with Program() as logic:
         with rung(Start):
             latch(Run)
@@ -2072,7 +2072,7 @@ def test_counter_fed_by_a_seal_in_pulses_start_against_a_held_stop(sealed):
     Start = Bool("SealStart", external=True)
     Stop = Bool("SealStop", external=True)
     Run = Bool("SealRun")
-    C = Counter.clone("SealC")
+    C = Counter("SealC")
     with Program() as logic:
         with rung(Or(Start, Run), ~Stop):
             out(Run)
@@ -2090,7 +2090,7 @@ def test_counter_fed_by_a_seal_in_pulses_start_against_a_held_stop(sealed):
 def test_counter_rise_of_a_held_coil_is_released_first():
     Btn = Bool("RiseBtn", external=True)
     Y = Bool("RiseY")
-    C = Counter.clone("RiseC")
+    C = Counter("RiseC")
     with Program() as logic:
         with rung(Btn):
             out(Y)
@@ -2107,8 +2107,8 @@ def test_counter_fed_by_timer_laps_holds_the_timer_enable():
     its enable and never pulses it, because a pulsed enable would restart the
     timer forever."""
     En = Bool("LapEn", external=True)
-    T = Timer.clone("LapT")
-    C = Counter.clone("LapC")
+    T = Timer("LapT")
+    C = Counter("LapC")
     with Program() as logic:
         with rung(En, ~T.Done):
             on_delay(T, 50)
@@ -2119,7 +2119,7 @@ def test_counter_fed_by_timer_laps_holds_the_timer_enable():
 
 def test_counter_char_driver_alternates_with_another_char():
     Ch = Char("DriveCh", default="A", external=True)
-    C = Counter.clone("CharC")
+    C = Counter("CharC")
     with Program() as logic:
         with rung(Ch == "A"):
             count_up(C, 3).reset(Bool("CharR", external=True))
@@ -2133,7 +2133,7 @@ def test_counter_accumulator_threshold_is_reached_by_edges():
     a counter's accumulator never moves under a coast."""
     Btn = Bool("AccBtn", external=True)
     Y = Bool("AccY")
-    C = Counter.clone("AccC")
+    C = Counter("AccC")
     with Program() as logic:
         with rung(Btn):
             out(Y)

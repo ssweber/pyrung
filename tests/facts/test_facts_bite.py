@@ -20,7 +20,7 @@ from tests.facts.check import Facts, Report, check_program
 
 SEEDS = (1,)
 SCANS = 300
-DONE = Timer.clone("Delay").Done.name
+DONE = Timer("Delay").Done.name
 
 
 def stepper() -> Any:
@@ -44,7 +44,7 @@ def delayed() -> Any:
     """Return a program with a 50 ms on-delay behind an input and a bit that shows the input."""
     go = Bool("Go", external=True)
     running = Bool("Running")
-    timer = Timer.clone("Delay")
+    timer = Timer("Delay")
     with Program() as prog:
         with rung(go):
             out(running)
@@ -268,7 +268,7 @@ def _drop_writes(monkeypatch: pytest.MonkeyPatch, kind: type, keep: Callable[[An
 def test_a_write_the_instruction_does_not_declare(monkeypatch: pytest.MonkeyPatch) -> None:
     from pyrung.core.instruction.timers import OnDelayInstruction
 
-    acc = Timer.clone("Delay").Acc.name
+    acc = Timer("Delay").Acc.name
     _drop_writes(monkeypatch, OnDelayInstruction, lambda t: getattr(t, "name", None) != acc)
     report = check_program("delayed", delayed, seeds=SEEDS, scans=SCANS)
     assert ("declared writes", f"OnDelayInstruction {acc}") in _failed(report)

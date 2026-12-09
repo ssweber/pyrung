@@ -29,7 +29,7 @@ class TestCountDownAbsorptionGaps:
         enable = Bool("Enable", external=True)
         acc_mirror = Int("AccMirror")
         reset_helper = Bool("ResetHelper")
-        counter = Counter.clone("DataFedCtd")
+        counter = Counter("DataFedCtd")
 
         with Program(strict=False) as logic:
             with rung(enable):
@@ -48,8 +48,8 @@ class TestCountDownAbsorptionGaps:
         """A counter reset by its own Done is counted concretely up to its preset."""
         enable = Bool("Enable", external=True)
         gate = Bool("Gate", external=True)
-        counter_a = Counter.clone("CA")
-        counter_b = Counter.clone("CB")
+        counter_a = Counter("CA")
+        counter_b = Counter("CB")
         helper = Bool("Helper")
 
         with Program(strict=False) as logic:

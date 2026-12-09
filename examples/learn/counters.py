@@ -6,8 +6,8 @@ from pyrung import PLC, Bool, Counter, Program, rung, count_up
 
 BinASensor = Bool()
 BinBSensor = Bool()
-BinACounter = Counter.clone("BinACounter")
-BinBCounter = Counter.clone("BinBCounter")
+BinACounter = Counter("BinACounter")
+BinBCounter = Counter("BinBCounter")
 CountReset = Bool()
 
 with Program() as logic:

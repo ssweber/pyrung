@@ -144,7 +144,7 @@ def test_a_coil_above_the_timer_it_reads_is_waited_for_without_the_last_resort()
     This was a last-resort rescue: the coil's writer had its one condition already true,
     and only a writer with no conditions counted as ready to run.
     """
-    timer, block, hit, go = Timer.clone("T"), Bool("Block"), Bool("Hit"), Bool("Go")
+    timer, block, hit, go = Timer("T"), Bool("Block"), Bool("Hit"), Bool("Go")
     with Program(strict=False) as logic:
         with rung(~timer.Done):
             out(block)
@@ -216,7 +216,7 @@ def _door_guards_the_run(shape: str) -> tuple[PLC, Bool]:
     count = Int("Dc", external=True, min=1, max=5, default=1)
     start, door = Bool("Start", external=True), Bool("Door", external=True)
     run, alarm, done = Bool("Run"), Bool("Alarm"), Bool("Done")
-    timer = Timer.clone("Tr")
+    timer = Timer("Tr")
     with Program(strict=False) as logic:
         if shape == "inline":
             with rung(run, ~door):
@@ -274,7 +274,7 @@ def test_the_press_that_would_trip_the_alarm_is_let_go_without_the_last_resort()
     """
     start = Bool("Start", external=True)
     run, alarm, done = Bool("Run"), Bool("Alarm"), Bool("Done")
-    timer = Timer.clone("Tr")
+    timer = Timer("Tr")
     with Program(strict=False) as logic:
         with rung(run, start):
             latch(alarm)

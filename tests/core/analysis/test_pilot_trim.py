@@ -30,7 +30,7 @@ from pyrung.core.runner import _compile_avoid
 
 def _enable_times_a_wait() -> tuple[PLC, Bool]:
     enable, hit = Bool("En", external=True), Bool("Hit")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(enable):
             on_delay(wait, 3000)
@@ -85,7 +85,7 @@ def test_a_goal_on_a_tag_no_scan_has_written_keeps_what_writes_it():
     So the wait alone does not reach the goal.
     """
     enable = Bool("En", external=True)
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(enable):
             on_delay(wait, 3000)
@@ -109,7 +109,7 @@ def _armed_then_held(dt: float) -> tuple[PLC, Bool]:
     """
     start, enable, hit = Bool("Start", external=True), Bool("En", external=True), Bool("Hit")
     armed = Bool("Armed")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(rise(start), ~enable):
             latch(armed)
@@ -154,7 +154,7 @@ def test_a_set_less_than_a_second_before_the_next_set_stays_temporary_logic():
     """En times the wait.  Start arms Hit only once the wait has run 20 ms, three scans later."""
     start, enable, hit = Bool("Start", external=True), Bool("En", external=True), Bool("Hit")
     armed = Bool("Armed")
-    wait = Timer.clone("W")
+    wait = Timer("W")
     with Program(strict=False) as logic:
         with rung(enable):
             on_delay(wait, 3000)
@@ -202,8 +202,8 @@ def _dwell() -> tuple[PLC, object]:
     run sets ``HoldState`` to 7 if neither watchdog trips.
     """
     sensor = Bool("HoldSensor", external=True)
-    stable_on, stable_off = Timer.clone("HoldStableOn"), Timer.clone("HoldStableOff")
-    on_wd, off_wd, run = Timer.clone("HoldOnWD"), Timer.clone("HoldOffWD"), Timer.clone("HoldRun")
+    stable_on, stable_off = Timer("HoldStableOn"), Timer("HoldStableOff")
+    on_wd, off_wd, run = Timer("HoldOnWD"), Timer("HoldOffWD"), Timer("HoldRun")
     state = Int("HoldState", default=6)
     with Program(strict=False) as logic:
         with rung(state == 6, sensor):

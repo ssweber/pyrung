@@ -77,7 +77,7 @@ src/pyrung/
 ├── pytest_plugin.py     # Coverage plugin (pyrung_coverage fixture)
 ├── core/
 │   ├── tag.py           # Tag types (Bool, Int, Dint, Real, Word, Char)
-│   ├── structure.py     # udt, named_array
+│   ├── structure.py     # UDT, NamedArray, Timer, Counter
 │   ├── state.py         # SystemState (immutable, slotted; tags and memory are PMaps), scan state
 │   ├── rung.py          # Rung DSL, condition evaluation
 │   ├── runner.py        # Engine plus first-class causal Epoch lineage (step, seek, fork)

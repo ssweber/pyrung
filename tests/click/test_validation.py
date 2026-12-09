@@ -59,6 +59,8 @@ from pyrung.core.program import (
 )
 from pyrung.core.validation.display import FindingDisplay, Frame
 
+Tmr = Timer("Timer")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -1851,11 +1853,11 @@ class TestTimerPresetOverflow:
     def test_preset_within_range_no_finding(self):
         def logic():
             with rung():
-                on_delay(Timer[1], preset=32767, unit="Tms")
+                on_delay(Tmr, preset=32767, unit="Tms")
 
         prog = _build_program(logic)
         tag_map = TagMap(
-            [Timer[1].Done.map_to(t[1]), Timer[1].Acc.map_to(td[1])],
+            [Tmr.Done.map_to(t[1]), Tmr.Acc.map_to(td[1])],
             include_system=False,
         )
         report = validate_click_program(prog, tag_map, mode="warn")
@@ -1864,11 +1866,11 @@ class TestTimerPresetOverflow:
     def test_preset_exceeds_int_range(self):
         def logic():
             with rung():
-                on_delay(Timer[1], preset=60000, unit="Tms")
+                on_delay(Tmr, preset=60000, unit="Tms")
 
         prog = _build_program(logic)
         tag_map = TagMap(
-            [Timer[1].Done.map_to(t[1]), Timer[1].Acc.map_to(td[1])],
+            [Tmr.Done.map_to(t[1]), Tmr.Acc.map_to(td[1])],
             include_system=False,
         )
         report = validate_click_program(prog, tag_map, mode="warn")
@@ -1881,11 +1883,11 @@ class TestTimerPresetOverflow:
 
         def logic():
             with rung():
-                on_delay(Timer[1], preset=Preset, unit="Tms")
+                on_delay(Tmr, preset=Preset, unit="Tms")
 
         prog = _build_program(logic)
         tag_map = TagMap(
-            [Timer[1].Done.map_to(t[1]), Timer[1].Acc.map_to(td[1]), Preset.map_to(ds[2])],
+            [Tmr.Done.map_to(t[1]), Tmr.Acc.map_to(td[1]), Preset.map_to(ds[2])],
             include_system=False,
         )
         report = validate_click_program(prog, tag_map, mode="warn")

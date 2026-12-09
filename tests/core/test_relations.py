@@ -55,23 +55,23 @@ def _shapes() -> dict[str, Any]:
     """One instruction of each shape the timer and counter emitters write."""
     with Program(strict=False) as program:
         with rung(En):
-            on_delay(Timer.clone("TonBare"), 100)
+            on_delay(Timer("TonBare"), 100)
         with rung(En):
-            on_delay(Timer.clone("TonReset"), Preset, "s").reset(Rst)
+            on_delay(Timer("TonReset"), Preset, "s").reset(Rst)
         with rung(En):
-            on_delay(Timer.clone("TonEdgeReset"), -5).reset(rise(Rst))
+            on_delay(Timer("TonEdgeReset"), -5).reset(rise(Rst))
         with rung():
-            on_delay(Timer.clone("TonAlways"), 100)
+            on_delay(Timer("TonAlways"), 100)
         with rung(En):
-            off_delay(Timer.clone("Tof"), 100)
+            off_delay(Timer("Tof"), 100)
         with rung(En):
-            off_delay(Timer.clone("TofTag"), Preset, "s")
+            off_delay(Timer("TofTag"), Preset, "s")
         with rung(En):
-            count_up(Counter.clone("CtuReset"), Preset).reset(Rst)
+            count_up(Counter("CtuReset"), Preset).reset(Rst)
         with rung(En):
-            count_up(Counter.clone("CtuUpDown"), 5).down(Dn).reset(Rst)
+            count_up(Counter("CtuUpDown"), 5).down(Dn).reset(Rst)
         with rung(En):
-            count_down(Counter.clone("Ctd"), -5).reset(Rst)
+            count_down(Counter("Ctd"), -5).reset(Rst)
     names = [
         "TonBare",
         "TonReset",
@@ -85,7 +85,7 @@ def _shapes() -> dict[str, Any]:
     ]
     shapes = dict(zip(names, walk_instructions(program), strict=True))
     # The DSL asks every counter for a reset, so this one is built directly.
-    bare = Counter.clone("CtuBare")
+    bare = Counter("CtuBare")
     shapes["CtuBare"] = CountUpInstruction(bare.Done, bare.Acc, 5, En, None)
     return shapes
 
@@ -236,11 +236,11 @@ def test_off_delay_motion_waits_on_its_armed_memory() -> None:
 def test_relations_are_shared_by_shape() -> None:
     with Program(strict=False) as program:
         with rung(Dn):
-            on_delay(Timer.clone("Other"), 100)
+            on_delay(Timer("Other"), 100)
         with rung(Dn):
-            on_delay(Timer.clone("OtherPreset"), 200)
+            on_delay(Timer("OtherPreset"), 200)
         with rung(Dn):
-            on_delay(Timer.clone("TagPreset"), Preset)
+            on_delay(Timer("TagPreset"), Preset)
     same, other_preset, tag_preset = walk_instructions(program)
     assert relations_for(same) is relations_for(SHAPES["TonBare"])
     assert relations_for(other_preset) is relations_for(SHAPES["TonBare"])
@@ -421,7 +421,7 @@ def test_every_timer_and_counter_in_the_render_corpus_gets_relations(
 def test_a_counter_on_a_rung_with_no_condition_counts_on_a_rise() -> None:
     with Program(strict=False) as program:
         with rung():
-            count_up(Counter.clone("Always"), 5).reset(Rst)
+            count_up(Counter("Always"), 5).reset(Rst)
     [instruction] = walk_instructions(program)
     relations = relations_for(instruction)
     assert relations is not None
