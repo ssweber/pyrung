@@ -376,6 +376,13 @@ class _BreakpointBuilder:
         )
 
 
+# What _iter_tags_and_edge_names does with an object of each type.
+_WALK_SKIP, _WALK_TAG, _WALK_EDGE, _WALK_BLOCK, _WALK_PROGRAM = range(5)
+_WALK_MAPPING, _WALK_SEQUENCE, _WALK_ATTRIBUTES, _WALK_SLOTS = range(5, 9)
+# Added to the kind of a range or pointer into a block.
+_WALK_BLOCK_USE = 16
+
+
 def _iter_tags_and_edge_names(
     roots: Iterable[Any],
     *,
@@ -408,6 +415,32 @@ def _iter_tags_and_edge_names(
     from pyrung.core.program import Program
     from pyrung.core.tag import Tag as TagClass
 
+    def kind_of(current: Any) -> int:
+        if isinstance(current, TagClass):
+            return _WALK_TAG
+        if isinstance(current, (RisingEdgeCondition, FallingEdgeCondition)):
+            return _WALK_EDGE
+        if isinstance(current, (str, bytes, bytearray, int, float, bool)):
+            return _WALK_SKIP
+        if isinstance(current, Block):
+            return _WALK_BLOCK
+        if isinstance(current, Program):
+            return _WALK_PROGRAM
+        use = isinstance(current, BlockRange | IndirectRef | IndirectExprRef | IndirectBlockRange)
+        flag = _WALK_BLOCK_USE if use else 0
+        if isinstance(current, Mapping):
+            return _WALK_MAPPING | flag
+        if isinstance(current, tuple | list | set | frozenset):
+            return _WALK_SEQUENCE | flag
+        if hasattr(current, "__dict__"):
+            return _WALK_ATTRIBUTES | flag
+        if hasattr(current, "__slots__"):
+            return _WALK_SLOTS | flag
+        return _WALK_SKIP | flag
+
+    # The walk works out what to do with each type once. Running the isinstance checks on every
+    # object took most of its time, because the check against the abstract Mapping is slow.
+    kinds: dict[type, int] = {type(None): _WALK_SKIP}
     found_by_name: dict[str, TagClass] = {}
     edge_names: set[str] = set()
     visited: set[int] = set()
@@ -419,26 +452,25 @@ def _iter_tags_and_edge_names(
     while True:
         while queue:
             current = queue.pop()
-            if current is None:
-                continue
-            if isinstance(current, TagClass):
+            kind = kinds.get(type(current))
+            if kind is None:
+                kind = kinds[type(current)] = kind_of(current)
+            if kind == _WALK_TAG:
                 found_by_name[current.name] = current
                 continue
-            if isinstance(current, (RisingEdgeCondition, FallingEdgeCondition)):
+            if kind == _WALK_SKIP:
+                continue
+            current_id = id(current)
+            if kind == _WALK_EDGE:
                 edge_names.add(current._resolved_tag.name)
                 # Still need to walk children for Tag references
-                current_id = id(current)
                 if current_id in visited:
                     continue
                 visited.add(current_id)
                 if hasattr(current, "__dict__"):
                     queue.extend(vars(current).values())
                 continue
-            if isinstance(current, (str, bytes, bytearray, int, float, bool)):
-                continue
-
-            current_id = id(current)
-            if on_the_rungs and isinstance(current, Block):
+            if on_the_rungs and kind == _WALK_BLOCK:
                 if current_id not in held_back:
                     held_back[current_id] = current
                     queue.extend(current._mapped_tags.values())
@@ -446,39 +478,29 @@ def _iter_tags_and_edge_names(
             if current_id in visited:
                 continue
             visited.add(current_id)
-            if isinstance(current, Program):
+            if kind == _WALK_PROGRAM:
                 # A program is its rungs and subroutines. The rest is caches that how() fills,
                 # which hold no tag the rungs use and are slow to walk.
                 queue.extend(current.rungs)
                 queue.extend(current.subroutines.values())
                 continue
+            if kind & _WALK_BLOCK_USE:
+                if on_the_rungs and block_uses is not None:
+                    block_uses.append(current)
+                kind &= ~_WALK_BLOCK_USE
 
-            if (
-                on_the_rungs
-                and block_uses is not None
-                and isinstance(
-                    current, BlockRange | IndirectRef | IndirectExprRef | IndirectBlockRange
-                )
-            ):
-                block_uses.append(current)
-
-            if isinstance(current, Block):
+            if kind == _WALK_ATTRIBUTES:
+                queue.extend(vars(current).values())
+            elif kind == _WALK_SEQUENCE:
+                queue.extend(current)
+            elif kind == _WALK_BLOCK:
                 cache = current._tag_cache
                 queue.extend(cache[addr] for addr in current._indexed if addr in cache)
                 queue.extend(value for key, value in vars(current).items() if key != "_tag_cache")
-                continue
-            if isinstance(current, Mapping):
+            elif kind == _WALK_MAPPING:
                 queue.extend(current.keys())
                 queue.extend(current.values())
-                continue
-            if isinstance(current, tuple | list | set | frozenset):
-                queue.extend(current)
-                continue
-
-            if hasattr(current, "__dict__"):
-                queue.extend(vars(current).values())
-                continue
-            if hasattr(current, "__slots__"):
+            elif kind == _WALK_SLOTS:
                 for slot in current.__slots__:
                     if slot in {"__weakref__", "__dict__"}:
                         continue
