@@ -381,6 +381,7 @@ def _iter_tags_and_edge_names(
     *,
     block_uses: list[Any] | None = None,
     beyond_rungs: list[Tag] | None = None,
+    every_tag: list[Tag] | None = None,
 ) -> tuple[tuple[Tag, ...], frozenset[str]]:
     """Walk the graph once and collect both Tag objects and edge tag names.
 
@@ -396,6 +397,8 @@ def _iter_tags_and_edge_names(
     From a block's cache it collects only the slots that the user's code indexed
     (``block[n]``). The rest are slots that scans and analyses asked for. A runner built
     later must not know more than a runner built first.
+    *every_tag*, when given, also collects each Tag object that the walk meets. It can
+    hold two tags of one name.
     """
     from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
     from pyrung.core.memory_block import (
@@ -423,6 +426,8 @@ def _iter_tags_and_edge_names(
                 continue
             if isinstance(current, TagClass):
                 found_by_name[current.name] = current
+                if every_tag is not None:
+                    every_tag.append(current)
                 continue
             if isinstance(current, (RisingEdgeCondition, FallingEdgeCondition)):
                 edge_names.add(current._resolved_tag.name)

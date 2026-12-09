@@ -78,8 +78,10 @@ class Program:
             self._assign_state_keys()
             self._validate_call_targets()
             from pyrung.core.validation.owned_bit_coil import check_owned_bit_coils
+            from pyrung.core.validation.structure_names import check_structure_names
 
             check_owned_bit_coils(self)
+            check_structure_names(self)
 
     @property
     def _cached_graph(self) -> ProgramGraph | None:

@@ -42,7 +42,8 @@ BYTECODE_TESTS = \
   tests/core/test_kernel_calls_the_function.py \
   tests/core/test_reentrant_scan.py \
   tests/core/test_run_function_arguments.py \
-  tests/core/test_function_gate.py
+  tests/core/test_function_gate.py \
+  tests/core/test_structure_classes.py
 
 test-bytecode:
 	uv run pytest -m "not integration and not hypothesis and not fuzz and not tumbler and not conformance" --runner-backend=both -q $(BYTECODE_TESTS)

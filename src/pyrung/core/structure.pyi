@@ -180,6 +180,68 @@ class _NamedArrayRuntime(_StructRuntime):
     def instance(self, index: int) -> BlockRange: ...
     def instance_select(self, start: int, end: int) -> BlockRange: ...
 
+class UDT(_StructRuntime):
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class NamedArray(_NamedArrayRuntime):
+    def __init_subclass__(cls, *, base_type: object, stride: int = 1) -> None: ...
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        stride: int | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class _OldInstanceHooks(type):
+    @property
+    def clone(cls) -> Callable[..., _DoneAccRuntime]: ...
+    @property
+    def fields(cls) -> dict[str, _FieldInfo]: ...
+    @property
+    def field_names(cls) -> tuple[str, ...]: ...
+    def __getitem__(cls, index: int) -> InstanceView: ...
+    def __getattr__(cls, name: str) -> Any: ...
+
+class _DoneAccStruct(_DoneAccRuntime, metaclass=_OldInstanceHooks):
+    def __init__(
+        self,
+        name: str | None = None,
+        *,
+        count: int = 1,
+        nicknames: Mapping[str, str] | None = None,
+        retentive: Mapping[str, bool] | None = None,
+        comments: Mapping[str, str] | None = None,
+        always_number: bool = False,
+        readonly: bool = False,
+        external: bool = False,
+        final: bool = False,
+        public: bool = False,
+    ) -> None: ...
+
+class Timer(_DoneAccStruct):
+    EN: LiveTag
+    TT: LiveTag
+
+class Counter(_DoneAccStruct):
+    CU: LiveTag
+    CD: LiveTag
+
 def udt(
     *,
     count: int = 1,
