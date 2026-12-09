@@ -210,7 +210,7 @@ def child(src: str, package: str, mem_mb: int, check: bool) -> None:
 
     lap("import pyrung")
     if not os.path.normcase(os.path.realpath(pyrung.__file__)).startswith(
-        os.path.normcase(os.path.realpath(src))
+        os.path.join(os.path.normcase(os.path.realpath(src)), "")
     ):
         die(f"pyrung came from {pyrung.__file__}, not from {src}")
     tags = importlib.import_module(f"{name}.tags")
