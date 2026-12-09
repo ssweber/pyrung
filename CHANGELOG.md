@@ -15,7 +15,7 @@
 
 ### Fixes
 
-- `stop` in `pyrung live` ends a running `run`, and keeps the scans that already ran (0.23.0 ran every scan first).
+- `stop` in `pyrung live` now ends a running `run` and keeps the scans already run (0.23.0 ran every scan first).
 
 ## v0.23.0 (2026-12-08)
 

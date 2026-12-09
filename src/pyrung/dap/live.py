@@ -114,14 +114,16 @@ class LiveServer:
 
     def _request_cancel(self) -> str:
         """Flag the in-flight command for cancellation. Never takes the state lock."""
+        cancel = getattr(self._adapter, "_cancel", None)
+        # Set the flag under the same lock that clears it when the command ends, so a stop
+        # that arrives as a command finishes cannot outlive it and end a later run.
         with self._inflight_lock:
             inflight = self._inflight
-        if inflight is None:
-            return "Nothing running."
-        cancel = getattr(self._adapter, "_cancel", None)
-        if cancel is None:
-            return "ERROR: this adapter does not support stop"
-        cancel.request()
+            if inflight is None:
+                return "Nothing running."
+            if cancel is None:
+                return "ERROR: this adapter does not support stop"
+            cancel.request()
         return f"Stop requested ({inflight})."
 
     def _handle(self, conn: Any) -> None:
@@ -171,6 +173,8 @@ class LiveServer:
                     self._adapter._send_event = original_send  # type: ignore[assignment]
                     with self._inflight_lock:
                         self._inflight = None
+                        if cancel is not None:
+                            cancel.reset()
                     changed = adapter._state_fingerprint_locked() != before
                 trace_body = (
                     adapter._current_trace_body_locked()

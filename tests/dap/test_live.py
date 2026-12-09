@@ -340,6 +340,29 @@ class TestStopCommand:
         assert "(stopped)" in result["text"]
         assert adapter._current_scan_id > start_scan
 
+    def test_a_stop_does_not_outlive_its_command(
+        self, live_session: Any, slow_verb: threading.Event
+    ):
+        adapter, _out, session_name = live_session
+        worker = threading.Thread(
+            target=lambda: send_command(session_name, "slowtest"), daemon=True
+        )
+        worker.start()
+        assert slow_verb.wait(5.0)
+        send_command(session_name, "stop")
+        worker.join(5.0)
+        assert not worker.is_alive()
+        assert adapter._cancel.requested is False
+
+        # A run that does not go through `pyrung live`, such as ClickNick's evaluate path,
+        # must run in full.
+        from pyrung.dap.console import dispatch
+
+        with adapter._state_lock:
+            result = dispatch(adapter, "run 5")
+        assert "Ran 5 scan(s)" in result.text
+        assert "(stopped)" not in result.text
+
     def test_inflight_cleared_after_normal_completion(self, live_session: Any):
         _adapter, _out, session_name = live_session
         ok, _text = send_command(session_name, "step 1")
