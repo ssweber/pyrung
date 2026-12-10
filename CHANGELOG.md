@@ -11,11 +11,17 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.24.1 (2026-12-10)
+
+Upgrade if you run the code that `ladder_to_pyrung()` writes, especially many times in one process.
 
 ### What's new
 
 - The code that `ladder_to_pyrung()` writes now runs from a string as well as from a file. Each structure, timer and counter call passes its name, as in `Pump = PumpType("Pump")`.
+
+### Performance
+
+- Running that code is faster, and it no longer leaves a parsed copy of its source in memory after each run.
 
 ## v0.24.0 (2026-12-09)
 
