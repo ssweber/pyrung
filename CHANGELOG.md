@@ -15,7 +15,7 @@
 
 ### What's new
 
-- The code that `ladder_to_pyrung()` writes now passes each structure, timer and counter its name, as in `Pump = PumpType("Pump")`. The code now runs from a string as well as from a file.
+- The code that `ladder_to_pyrung()` writes now runs from a string as well as from a file. Each structure, timer and counter call passes its name, as in `Pump = PumpType("Pump")`.
 
 ## v0.24.0 (2026-12-09)
 

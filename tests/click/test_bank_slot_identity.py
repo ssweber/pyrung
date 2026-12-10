@@ -12,12 +12,13 @@ import csv
 from pathlib import Path
 
 import pyclickplc
+import pytest
 from pyclickplc.addresses import AddressRecord, get_addr_key
 from pyclickplc.banks import DataType
 
 from pyrung import PLC
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
-from pyrung.core import Bool, Int, Program, rung
+from pyrung.core import Bool, Int, Program, _naming, rung, structure
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 from pyrung.core.program import copy
@@ -192,7 +193,9 @@ def test_codegen_emits_slot_for_indirect_only_nicknamed_address(tmp_path: Path):
     assert plc.state.tags.get("Dest") == 4
 
 
-def test_codegen_structure_owned_addresses_keep_structure_emission(tmp_path: Path):
+def test_codegen_structure_owned_addresses_keep_structure_emission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Structure-owned slots must not get scalar slot config (no double claim)."""
 
     Enable = Bool("Enable")
@@ -245,6 +248,14 @@ def test_codegen_structure_owned_addresses_keep_structure_emission(tmp_path: Pat
     assert 'Channel = ChannelType("Channel", always_number=True)' in code
     assert "ds.slot(101" not in code
     assert "ds.slot(102" not in code
+
+    # The call passes its name, so the code runs from a string with no name lookup.
+    def no_lookup(frame):
+        raise AssertionError("generated code looked up a name")
+
+    monkeypatch.setattr(_naming, "_infer_assignment_name", no_lookup)
+    monkeypatch.setattr(structure, "_infer_assignment_name", no_lookup)
+    exec(compile(code, "<generated>", "exec"), {})
 
 
 # ---------------------------------------------------------------------------

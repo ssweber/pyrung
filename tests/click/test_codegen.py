@@ -3282,6 +3282,64 @@ class TestNicknameMerge:
         exec(compile(code, "<generated>", "exec"), namespace)
         assert namespace["OvenTimer"].Done.name == "OvenTimer"
 
+    def test_generated_structures_never_look_up_their_names(self, tmp_path, monkeypatch):
+        """Every structure, timer and counter call in generated code passes its name."""
+        from pyrung import UDT, Counter, NamedArray, count_up
+        from pyrung.core import _naming, structure
+
+        class PumpType(UDT):
+            Run: bool = False
+            Speed: int = 0
+
+        class ChanType(NamedArray, base_type=Int, stride=2):
+            id = 0
+            val = 0
+
+        Pump = PumpType(count=2)
+        Chan = ChanType(count=2)
+        Tmr = Timer()
+        Cnt = Counter()
+        Go = Bool()
+        x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
+        with Program() as logic:
+            with rung(Go):
+                out(Pump[1].Run)
+                copy(Chan[1].id, Chan[2].val)
+                copy(Pump[1].Speed, Pump[2].Speed)
+            with rung(Go):
+                on_delay(Tmr, 100)
+            with rung(Go):
+                count_up(Cnt, 5).reset(x[2])
+        mapping = TagMap(
+            [
+                Go.map_to(x[1]),
+                Pump.Run.map_to(c.select(1, 2)),
+                Pump.Speed.map_to(ds.select(1, 2)),
+                *Chan.map_to(ds.select(101, 104)),
+                Tmr.Done.map_to(t[1]),
+                Tmr.Acc.map_to(td[1]),
+                Cnt.Done.map_to(ct[1]),
+                Cnt.Acc.map_to(ctd[1]),
+            ]
+        )
+        nickname_csv = tmp_path / "nicknames.csv"
+        mapping.to_nickname_file(nickname_csv)
+        code = ladder_to_pyrung(pyrung_to_ladder(logic, mapping), nickname_csv=nickname_csv)
+        for call in (
+            'Pump = PumpType("Pump", count=2)',
+            'Chan = ChanType("Chan", count=2)',
+            'Tmr = Timer("Tmr"',
+            'Cnt = Counter("Cnt"',
+        ):
+            assert call in code
+
+        def no_lookup(frame):
+            raise AssertionError("generated code looked up a name")
+
+        monkeypatch.setattr(_naming, "_infer_assignment_name", no_lookup)
+        monkeypatch.setattr(structure, "_infer_assignment_name", no_lookup)
+        exec(compile(code, "<generated>", "exec"), {})
+
     def test_named_timer_done_suffix_stripped(self):
         """Nickname ending in _Done has suffix stripped for the clone name."""
         _assert_codegen_full(
