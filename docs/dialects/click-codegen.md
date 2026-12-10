@@ -71,7 +71,7 @@ With `nickname_csv=` pointing to a CSV that has named-array markers:
 class ChannelType(NamedArray, base_type=Int):
     Id = 0
     Val = 0
-Channel = ChannelType(count=2)
+Channel = ChannelType("Channel", count=2)
 
 # in the program:
 copy(Channel[1].Id, Channel[2].Val)
@@ -97,7 +97,7 @@ For UDTs (fields spanning different memory banks), per-field `map_to` is emitted
 class MotorType(UDT):
     Running: Bool = False
     Speed: Int = 0
-Motor = MotorType(count=2)
+Motor = MotorType("Motor", count=2)
 
 mapping = TagMap([
     Motor.Running.map_to(c.select(101, 102)),
@@ -105,7 +105,7 @@ mapping = TagMap([
 ], include_system=False)
 ```
 
-Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType(always_number=True)`.
+Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType("Config", always_number=True)`.
 
 For details on `NamedArray` and `UDT` classes, see the [Tag Structures guide](../guides/tag-structures.md). For the CSV marker format, see [CSV marker format](click.md#csv-marker-format).
 

@@ -11,6 +11,18 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## v0.24.1 (2026-12-10)
+
+Upgrade if you run the code that `ladder_to_pyrung()` writes, especially many times in one process.
+
+### What's new
+
+- The code that `ladder_to_pyrung()` writes now runs from a string as well as from a file. Each structure, timer and counter call passes its name, as in `Pump = PumpType("Pump")`.
+
+### Performance
+
+- Code from `ladder_to_pyrung()` runs faster and uses less memory. A 5,056-line program builds in 0.31 s (it took 1.31 s).
+
 ## v0.24.0 (2026-12-09)
 
 Upgrade if your program uses `Timer[1]`, `Counter[1]`, `clone()`, `@udt` or `@named_array`, or if you validate programs for CLICK. A structure is now a class that you call, and `udt`, `named_array` and `clone()` are gone. `TagMap.validate()` now fails on every program the export would refuse, in both modes. The step count comes from laddercodec. Read Behaviour changes first, because most programs that use structures need a small edit. pyrung now needs laddercodec 0.11.0 or later.

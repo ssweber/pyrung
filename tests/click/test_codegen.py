@@ -3252,7 +3252,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3268,6 +3268,77 @@ class TestNicknameMerge:
             """,
             nicknames={"T1": "OvenTimer"},
         )
+
+    def test_named_timer_runs_from_a_string(self):
+        """The Timer call carries its name, so the code needs no source file."""
+        logic, mapping = build_program(
+            """
+            with rung(X1):
+                on_delay(Tmr, preset=100, unit="Tms")
+            """
+        )
+        code = ladder_to_pyrung(pyrung_to_ladder(logic, mapping), nicknames={"T1": "OvenTimer"})
+        namespace: dict[str, object] = {}
+        exec(compile(code, "<generated>", "exec"), namespace)
+        assert namespace["OvenTimer"].Done.name == "OvenTimer"
+
+    def test_generated_structures_never_look_up_their_names(self, tmp_path, monkeypatch):
+        """Every structure, timer and counter call in generated code passes its name."""
+        from pyrung import UDT, Counter, NamedArray, count_up
+        from pyrung.core import _naming, structure
+
+        class PumpType(UDT):
+            Run: bool = False
+            Speed: int = 0
+
+        class ChanType(NamedArray, base_type=Int, stride=2):
+            id = 0
+            val = 0
+
+        Pump = PumpType(count=2)
+        Chan = ChanType(count=2)
+        Tmr = Timer()
+        Cnt = Counter()
+        Go = Bool()
+        x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
+        with Program() as logic:
+            with rung(Go):
+                out(Pump[1].Run)
+                copy(Chan[1].id, Chan[2].val)
+                copy(Pump[1].Speed, Pump[2].Speed)
+            with rung(Go):
+                on_delay(Tmr, 100)
+            with rung(Go):
+                count_up(Cnt, 5).reset(x[2])
+        mapping = TagMap(
+            [
+                Go.map_to(x[1]),
+                Pump.Run.map_to(c.select(1, 2)),
+                Pump.Speed.map_to(ds.select(1, 2)),
+                *Chan.map_to(ds.select(101, 104)),
+                Tmr.Done.map_to(t[1]),
+                Tmr.Acc.map_to(td[1]),
+                Cnt.Done.map_to(ct[1]),
+                Cnt.Acc.map_to(ctd[1]),
+            ]
+        )
+        nickname_csv = tmp_path / "nicknames.csv"
+        mapping.to_nickname_file(nickname_csv)
+        code = ladder_to_pyrung(pyrung_to_ladder(logic, mapping), nickname_csv=nickname_csv)
+        for call in (
+            'Pump = PumpType("Pump", count=2)',
+            'Chan = ChanType("Chan", count=2)',
+            'Tmr = Timer("Tmr"',
+            'Cnt = Counter("Cnt"',
+        ):
+            assert call in code
+
+        def no_lookup(frame):
+            raise AssertionError("generated code looked up a name")
+
+        monkeypatch.setattr(_naming, "_infer_assignment_name", no_lookup)
+        monkeypatch.setattr(structure, "_infer_assignment_name", no_lookup)
+        exec(compile(code, "<generated>", "exec"), {})
 
     def test_named_timer_done_suffix_stripped(self):
         """Nickname ending in _Done has suffix stripped for the clone name."""
@@ -3287,7 +3358,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            OvenTimer = Timer(nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer_Done', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3340,7 +3411,7 @@ class TestNicknameMerge:
         code = ladder_to_pyrung(bundle, nicknames=source_nicknames)
 
         expected_arg = repr(expected_nicknames)
-        assert f"{clone_name} = Timer(nicknames={expected_arg})" in code
+        assert f'{clone_name} = Timer("{clone_name}", nicknames={expected_arg})' in code
 
         namespace = exec_with_source(code)
         nickname_path = tmp_path / "nicknames.csv"
@@ -3479,7 +3550,7 @@ class TestNicknameMerge:
             X002 = x[2]
 
             # --- Clones ---
-            PartCounter = Counter(nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
+            PartCounter = Counter("PartCounter", nicknames={'Done': 'PartCounter', 'Acc': 'CTD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3513,7 +3584,7 @@ class TestNicknameMerge:
         )
 
         assert (
-            "PartsComplete = Counter(nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
+            "PartsComplete = Counter(\"PartsComplete\", nicknames={'Done': 'PartsComplete', 'Acc': 'LifetimeParts'})"
         ) in code
 
         namespace = exec_with_source(code)
@@ -3543,7 +3614,7 @@ class TestNicknameMerge:
             X001 = x[1]
 
             # --- Clones ---
-            T1 = Timer(nicknames={'Done': 'T1', 'Acc': 'TD1'})
+            T1 = Timer("T1", nicknames={'Done': 'T1', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -3598,7 +3669,7 @@ class TestNicknameMerge:
             Y001 = y[1]
 
             # --- Clones ---
-            OvenTimer = Timer(nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
+            OvenTimer = Timer("OvenTimer", nicknames={'Done': 'OvenTimer', 'Acc': 'TD1'})
 
             # --- Tag Map ---
             mapping = TagMap([
@@ -4381,10 +4452,12 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
-        assert "Channel = ChannelType(count=2)" in code
+        assert 'Channel = ChannelType("Channel", count=2)' in code
         assert "id = Field(retentive=False)" in code
         assert "Channel[1].id" in code or "Channel[2].id" in code
         assert "val =" not in code
+        # The structure call carries its name, so the code needs no source file.
+        exec(compile(code, "<generated>", "exec"), {})
 
     # ---- Per-slot / auto() default round-trip (identity gap) --------------
 
@@ -4731,7 +4804,7 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         assert "class StsType(UDT):" in code
-        assert "Sts = StsType(count=10)" in code
+        assert 'Sts = StsType("Sts", count=10)' in code
         assert "TagBitsA: Bool = False" in code
         assert "Sts.TagBitsA.map_to(c.select(1031, 1040))" in code
         assert "reset(Sts.TagBitsA.select(1, 10))" in code
@@ -5043,7 +5116,7 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
-        assert "Channel = ChannelType(count=2)" in code
+        assert 'Channel = ChannelType("Channel", count=2)' in code
         assert "fill(0, Channel.instance_select(1, 2))" in code
 
     def test_sparse_named_array_backing_range_uses_instance_select(self, tmp_path: Path):
@@ -5135,7 +5208,7 @@ class TestStructuredCodegen:
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
         assert "class SensorType(NamedArray, base_type=Int, stride=3):" in code
-        assert "Sensor = SensorType(count=2)" in code
+        assert 'Sensor = SensorType("Sensor", count=2)' in code
         assert "fill(0, Sensor.instance_select(1, 2))" in code
 
     def test_partial_named_array_range_gets_comment(self, tmp_path: Path):
