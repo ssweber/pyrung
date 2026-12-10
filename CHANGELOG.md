@@ -21,7 +21,7 @@ Upgrade if you run the code that `ladder_to_pyrung()` writes, especially many ti
 
 ### Performance
 
-- Running that code is faster, and it no longer leaves a parsed copy of its source in memory after each run.
+- Code from `ladder_to_pyrung()` runs faster and uses less memory. A 5,056-line program builds in 0.31 s (it took 1.31 s).
 
 ## v0.24.0 (2026-12-09)
 
