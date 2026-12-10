@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.25.0 (2026-12-10)
+
+Upgrade if your project has a subroutine that main never calls. The export now keeps it, as a CLICK does, and `check()` warns about it. Regenerate a project made before this release, or change one line of its `main.py`.
 
 ### What's new
 
