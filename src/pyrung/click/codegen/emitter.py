@@ -499,7 +499,7 @@ def _emit_slot_aliases(
 
 
 def _emit_tc_clone_declarations(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit Timer() / Counter() declarations."""
+    """Emit ``DetTimer = Timer("DetTimer", ...)`` and the Counter equivalent."""
     for decl in collection.timer_counter_clones:
         nickname_items = ", ".join(
             f"{field_name!r}: {nickname!r}" for field_name, nickname in decl.nicknames.items()
@@ -513,7 +513,11 @@ def _emit_tc_clone_declarations(lines: list[str], collection: _OperandCollection
             f"{field_name!r}: {comment!r}" for field_name, comment in decl.comments.items()
         )
         comments_arg = f"comments={{{comment_items}}}" if comment_items else ""
-        args = ", ".join(arg for arg in (nicknames_arg, retentive_arg, comments_arg) if arg)
+        args = ", ".join(
+            arg
+            for arg in (_string_literal(decl.var_name), nicknames_arg, retentive_arg, comments_arg)
+            if arg
+        )
         lines.append(f"{decl.var_name} = {decl.kind}({args})")
 
 
@@ -583,8 +587,11 @@ def _emit_structure_declarations(lines: list[str], collection: _OperandCollectio
 
 
 def _emit_structure_call(lines: list[str], decl: _StructureDecl) -> None:
-    """Emit ``Pump = PumpType(...)``, which names the structure after its variable."""
-    parts: list[str] = []
+    """Emit ``Pump = PumpType("Pump", ...)``.
+
+    Passing the name skips reading it from the source line, so the code also runs from a string.
+    """
+    parts: list[str] = [_string_literal(decl.name)]
     if decl.count > 1:
         parts.append(f"count={decl.count}")
     if decl.always_number and decl.count == 1:

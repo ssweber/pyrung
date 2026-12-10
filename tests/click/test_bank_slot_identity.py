@@ -242,7 +242,7 @@ def test_codegen_structure_owned_addresses_keep_structure_emission(tmp_path: Pat
 
     code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
     assert "class ChannelType(NamedArray, base_type=Int, stride=2):" in code
-    assert "Channel = ChannelType(always_number=True)" in code
+    assert 'Channel = ChannelType("Channel", always_number=True)' in code
     assert "ds.slot(101" not in code
     assert "ds.slot(102" not in code
 
