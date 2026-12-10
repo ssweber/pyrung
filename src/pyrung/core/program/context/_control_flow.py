@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 from pyrung.core._source import _capture_source, _capture_with_call_arg_lines
@@ -110,6 +113,51 @@ class SubroutineFunc:
             prog._end_subroutine()
             prog._current_subroutine = saved_subroutine
             _state._building.forloops[:] = saved_loops
+
+
+def _collect_subroutines(source: Any) -> list[SubroutineFunc]:
+    """Return the ``@subroutine`` functions of *source*, sorted by name.
+
+    *source* is a package (searched with its subpackages), a module, one function or an
+    iterable of functions. Each module is imported. A module gives only the
+    functions defined in it, so a subroutine imported from elsewhere is not taken twice.
+    """
+    found: dict[str, SubroutineFunc] = {}
+
+    def _where(sub: SubroutineFunc) -> str:
+        return f"{sub._fn.__module__}.{getattr(sub._fn, '__qualname__', sub.name)}"
+
+    def take(sub: SubroutineFunc) -> None:
+        other = found.get(sub.name)
+        if other is not None and other is not sub:
+            raise ValueError(
+                f"Two @subroutine functions share the name '{sub.name}' "
+                f"({_where(other)} and {_where(sub)}). Rename one."
+            )
+        found[sub.name] = sub
+
+    def from_module(module: ModuleType) -> None:
+        for value in vars(module).values():
+            if isinstance(value, SubroutineFunc) and value._fn.__module__ == module.__name__:
+                take(value)
+
+    if isinstance(source, SubroutineFunc):
+        take(source)
+    elif isinstance(source, ModuleType):
+        from_module(source)
+        prefix = f"{source.__name__}."
+        for info in pkgutil.walk_packages(getattr(source, "__path__", ()), prefix):
+            from_module(importlib.import_module(info.name))
+    else:
+        for item in source:
+            if isinstance(item, SubroutineFunc):
+                take(item)
+            else:
+                raise TypeError(
+                    "Program(subroutines=...) takes a package, a module, one @subroutine "
+                    f"function or a list of them, not {type(item).__name__}."
+                )
+    return [found[name] for name in sorted(found)]
 
 
 def subroutine(name: str, *, strict: bool = True) -> Subroutine:

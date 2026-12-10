@@ -36,14 +36,25 @@ class Program:
 
     Also works with PLC:
         runner = PLC(logic)
+
+    ``subroutines=`` takes a package, a module, one ``@subroutine`` function or a
+    list of them. The program then holds every one of them, called or not, as
+    CLICK does. Pass a package to take each ``@subroutine`` defined in its modules:
+        from . import subroutines
+
+        with Program(subroutines=subroutines) as logic:
+            ...
     """
 
     # A runner's soft program (``PLC._soft_exec_program``) stores the user's program here.
     # Its plant and hold rungs run ahead of that program.
     _bare_program: Program | None = None
 
-    def __init__(self, *, strict: bool = True) -> None:
+    def __init__(self, *, strict: bool = True, subroutines: Any = None) -> None:
         self._strict = strict
+        # CLICK keeps a subroutine that nothing calls, so the program must hold one too, or
+        # the export drops it. call() alone adds a decorated subroutine only when it is called.
+        self._included_subroutines = subroutines
         self.rungs: list[RungLogic] = []
         self.subroutines: dict[str, list[RungLogic]] = {}
         self._current_subroutine: str | None = None  # Track if we're in a subroutine
@@ -70,10 +81,19 @@ class Program:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-        # The program that this one was built inside becomes the current program again.
-        programs = _state._building.programs
-        if programs and programs[-1] is self:
-            programs.pop()
+        try:
+            if exc_type is None and self._included_subroutines is not None:
+                from ._control_flow import _collect_subroutines
+
+                for sub in _collect_subroutines(self._included_subroutines):
+                    if sub.name not in self.subroutines:
+                        sub._register(self)
+        finally:
+            # The program that this one was built inside becomes the current program again,
+            # even when a subroutine fails to load.
+            programs = _state._building.programs
+            if programs and programs[-1] is self:
+                programs.pop()
         if exc_type is None:
             self._assign_state_keys()
             self._validate_call_targets()

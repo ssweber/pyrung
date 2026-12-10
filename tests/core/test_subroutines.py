@@ -152,3 +152,123 @@ class TestReturnEarlyPlacement:
         with pytest.raises(RuntimeError, match="while a Program is open"):
             with rung(Button):
                 return_early()
+
+
+class TestProgramSubroutines:
+    """Program(subroutines=...) holds every subroutine, called or not, as CLICK does."""
+
+    def test_list_keeps_an_uncalled_subroutine(self):
+        Light = Bool("Light")
+
+        @subroutine("spare")
+        def spare():
+            with rung():
+                out(Light)
+
+        with Program(subroutines=[spare]) as logic:
+            with rung():
+                out(Bool("Other"))
+
+        assert list(logic.subroutines) == ["spare"]
+        assert [finding.code for finding in logic.check()] == ["CALL_NEVER_CALLED"]
+
+    def test_called_subroutine_is_added_once(self, runner_factory):
+        Button = Bool("Button")
+        Count = Int("Count")
+
+        @subroutine("bump")
+        def bump():
+            with rung():
+                copy(Count + 1, Count)
+
+        with Program(subroutines=[bump]) as logic:
+            with rung(Button):
+                call(bump)
+
+        assert len(logic.subroutines["bump"]) == 1
+        assert [finding.code for finding in logic.check()] == []
+        runner = runner_factory(logic)
+        runner.patch({"Button": True})
+        runner.step()
+        assert runner.current_state.tags["Count"] == 1
+
+    def test_package_takes_every_module(self, tmp_path, monkeypatch):
+        package = tmp_path / "subpkg_uncalled"
+        package.mkdir()
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "first.py").write_text(
+            "from pyrung import Bool, out, rung, subroutine\n\n\n"
+            '@subroutine("first")\n'
+            "def first():\n"
+            "    with rung():\n"
+            '        out(Bool("FirstLight"))\n',
+            encoding="utf-8",
+        )
+        # second imports first, so first must not be taken twice.
+        (package / "second.py").write_text(
+            "from pyrung import call, rung, subroutine\n"
+            "from .first import first\n\n\n"
+            '@subroutine("second")\n'
+            "def second():\n"
+            "    with rung():\n"
+            "        call(first)\n",
+            encoding="utf-8",
+        )
+        (package / "group").mkdir()
+        (package / "group" / "__init__.py").write_text("", encoding="utf-8")
+        (package / "group" / "deep.py").write_text(
+            "from pyrung import Bool, out, rung, subroutine\n\n\n"
+            '@subroutine("deep")\n'
+            "def deep():\n"
+            "    with rung():\n"
+            '        out(Bool("DeepLight"))\n',
+            encoding="utf-8",
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        import importlib
+        import sys
+
+        try:
+            pkg = importlib.import_module("subpkg_uncalled")
+            with Program(subroutines=pkg) as logic:
+                with rung():
+                    out(Bool("MainLight"))
+        finally:
+            for name in [n for n in sys.modules if n.startswith("subpkg_uncalled")]:
+                del sys.modules[name]
+
+        assert sorted(logic.subroutines) == ["deep", "first", "second"]
+        findings = [(f.code, f.target_name) for f in logic.check()]
+        assert findings == [
+            ("CALL_NEVER_CALLED", "deep"),
+            ("CALL_NEVER_CALLED", "first"),
+            ("CALL_NEVER_CALLED", "second"),
+        ]
+
+    def test_two_subroutines_with_one_name_are_refused(self):
+        @subroutine("twin")
+        def one():
+            with rung():
+                out(Bool("A"))
+
+        @subroutine("twin")
+        def two():
+            with rung():
+                out(Bool("B"))
+
+        with pytest.raises(ValueError, match="share the name 'twin'"):
+            with Program(subroutines=[one, two]):
+                pass
+        # The refused program must not stay open for later rungs.
+        assert Program._current() is None
+
+    def test_single_function_is_accepted(self):
+        @subroutine("solo")
+        def solo():
+            with rung():
+                out(Bool("SoloLight"))
+
+        with Program(subroutines=solo) as logic:
+            pass
+
+        assert list(logic.subroutines) == ["solo"]

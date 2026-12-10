@@ -764,14 +764,18 @@ def _generate_main_file(
 
     # from .subroutines.X import X
     if subroutines:
+        lines.append("from . import subroutines")
         for sub in subroutines:
             func_name = call_func_map[sub.name] if call_func_map else _slugify(sub.name)
             lines.append(f"from .subroutines.{func_name} import {func_name}")
 
     lines.append("")
 
-    # Program body (main rungs only, no subroutine definitions)
-    lines.append("with Program() as logic:")
+    # Program body (main rungs only). subroutines= keeps a subroutine that main never calls.
+    if subroutines:
+        lines.append("with Program(subroutines=subroutines) as logic:")
+    else:
+        lines.append("with Program() as logic:")
     if rungs:
         _emit_rung_sequence(
             lines,

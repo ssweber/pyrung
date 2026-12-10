@@ -164,7 +164,7 @@ _SPECS: tuple[RuleSpec, ...] = (
         "cmp",
         "Comparison May Read Backwards",
     ),
-    RuleSpec("CALL_NEVER_CALLED", "CALL", "info", "call", "Subroutine Never Called"),
+    RuleSpec("CALL_NEVER_CALLED", "CALL", "warning", "call", "Subroutine Never Called", True),
     RuleSpec("CALL_RECURSION", "CALL", "error", "call", "Recursive Subroutine Cycle", True),
     RuleSpec("MATH_DIV_ZERO", "MATH", "error", "math", "Definite Division by Zero", True),
     RuleSpec("STEP_NO_ESCAPE", "STEP", "warning", "wait", "Step Can Wait Forever"),

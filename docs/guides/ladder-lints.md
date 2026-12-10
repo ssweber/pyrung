@@ -96,7 +96,7 @@ Categories are the prefixes before the first underscore:
 
 The most specific matching selector wins, and `ignore` wins a tie. `report.checked_rules` records the actual selection, including checks that produced no findings.
 
-The core set is `TAG_READONLY_WRITE`, `TAG_CHOICES_VIOLATION`, `TAG_RANGE_VIOLATION`, `TAG_FINAL_MULTIPLE_WRITERS`, `TAG_DEAD_WRITE`, `COIL_CONFLICTING_OUTPUT`, `PTR_DEFAULT_BEFORE_BLOCK_START`, `PTR_MAY_ESCAPE_BLOCK`, `RUNG_CONTRADICTION`, `RUNG_TAUTOLOGY`, `RUNG_ORDER_DEPENDENT`, `CMP_ALWAYS_FALSE`, `CMP_EQ_ON_MONOTONE`, `CALL_RECURSION`, and `MATH_DIV_ZERO`.
+The core set is `TAG_READONLY_WRITE`, `TAG_CHOICES_VIOLATION`, `TAG_RANGE_VIOLATION`, `TAG_FINAL_MULTIPLE_WRITERS`, `TAG_DEAD_WRITE`, `COIL_CONFLICTING_OUTPUT`, `PTR_DEFAULT_BEFORE_BLOCK_START`, `PTR_MAY_ESCAPE_BLOCK`, `RUNG_CONTRADICTION`, `RUNG_TAUTOLOGY`, `RUNG_ORDER_DEPENDENT`, `CMP_ALWAYS_FALSE`, `CMP_EQ_ON_MONOTONE`, `CALL_NEVER_CALLED`, `CALL_RECURSION`, and `MATH_DIV_ZERO`.
 
 ### Project settings
 
@@ -207,7 +207,7 @@ A guard covers the access only if nothing writes `Ptr` between the guard's read 
 
 | Code | Severity | What it detects |
 |---|---|---|
-| `CALL_NEVER_CALLED` | Info | A program-owned subroutine with no call path from Main. |
+| `CALL_NEVER_CALLED` | Warning | A subroutine that main never calls, directly or through other subroutines. |
 | `CALL_RECURSION` | Error | A subroutine that calls itself, directly or through other subroutines. |
 | `MATH_DIV_ZERO` | Error | A `/`, `//`, or `%` divisor in `math` that is proved zero whenever the instruction can execute. |
 

@@ -916,6 +916,7 @@ _CODEGEN_RESERVED_IDENTIFIERS: frozenset[str] = frozenset(
         "TagMap",
         "logic",
         "mapping",
+        "subroutines",
         "system",
         "PLC",
     }

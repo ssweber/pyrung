@@ -11,6 +11,22 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### What's new
+
+- `Program(subroutines=package)` keeps every `@subroutine` in the package, called or not, as a CLICK does. The project that `ladder_to_pyrung_project()` writes passes its `subroutines` package, so the export keeps a subroutine that main never calls.
+- `check()` now warns about a subroutine that main never calls (`CALL_NEVER_CALLED` is on by default).
+
+### Behaviour changes
+
+- The export of a project generated before this release still leaves out a subroutine that main never calls.
+  Generate the project again, or change `with Program() as logic:` in `main.py` to `with Program(subroutines=subroutines) as logic:` after `from . import subroutines`.
+
+### Fixes
+
+- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now read the subroutine CSVs when main calls none of them (they left them out).
+
 ## v0.24.1 (2026-12-10)
 
 Upgrade if you run the code that `ladder_to_pyrung()` writes, especially many times in one process.

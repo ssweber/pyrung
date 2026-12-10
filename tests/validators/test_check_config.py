@@ -28,6 +28,7 @@ def test_core_defaults_and_report_execution_metadata():
         "RUNG_ORDER_DEPENDENT",
         "CMP_ALWAYS_FALSE",
         "CMP_EQ_ON_MONOTONE",
+        "CALL_NEVER_CALLED",
         "CALL_RECURSION",
         "MATH_DIV_ZERO",
     }
@@ -48,8 +49,9 @@ def test_selection_prefix_specificity_and_ties():
     } == {"CMP_ALWAYS_FALSE"}
     assert not CheckConfig(select=("PTR",), ignore=("PTR",)).resolve()
     assert not (CheckConfig(ignore=("PTR",)).resolve() & {c for c in RULES if c.startswith("PTR")})
-    assert CheckConfig(extend_select=("CALL_NEVER_CALLED",)).resolve() == default_on_rules() | {
-        "CALL_NEVER_CALLED"
+    assert "STEP_NO_ESCAPE" not in default_on_rules()
+    assert CheckConfig(extend_select=("STEP_NO_ESCAPE",)).resolve() == default_on_rules() | {
+        "STEP_NO_ESCAPE"
     }
 
 
