@@ -249,8 +249,11 @@ def _prepare_codegen(
         raw_rungs = _parse_csv(main_path)
         main_file = main_path.name
         call_names = _find_call_names(raw_rungs)
+        # CLICK keeps a subroutine that nothing calls, so read the folder even without a call.
         subroutines = (
-            _parse_subroutines(dir_path, call_names, validate=validate) if call_names else []
+            _parse_subroutines(dir_path, call_names, validate=validate)
+            if call_names or (dir_path / "subroutines").is_dir()
+            else []
         )
     else:
         raise TypeError(

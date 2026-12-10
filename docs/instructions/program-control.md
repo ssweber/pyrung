@@ -48,6 +48,19 @@ with Program() as logic:
         call(init_sequence)     # auto-registers and calls
 ```
 
+A decorated subroutine joins the program only when `call()` names it. CLICK keeps a subroutine that nothing calls, so pass the package of subroutines to keep every one:
+
+```python
+from . import subroutines
+from .subroutines.init import init_sequence
+
+with Program(subroutines=subroutines) as logic:
+    with rung(Button):
+        call(init_sequence)
+```
+
+The program imports every module in the package and its subpackages. It holds each `@subroutine` defined there, called or not. The CLICK export writes each one. `check()` warns about a subroutine that main never calls (`CALL_NEVER_CALLED`).
+
 A CLICK subroutine name has at most 24 characters and none of `\ / : * ? " < > |`. It can't be blank or a Windows device name such as `CON`. It can't start or end with a space or hold a control character such as a tab. Two names can't differ only in case, such as `Pump` and `pump`. A program that breaks these rules still runs, but the CLICK export refuses it.
 
 ## Ending a scan early

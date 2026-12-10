@@ -755,23 +755,27 @@ def _generate_main_file(
 
     lines: list[str] = [_GENERATED_HEADER, ""]
 
-    # pyrung imports
-    has_calls = bool(subroutines)
-    _emit_logic_imports(lines, refs, is_main=True, has_calls=has_calls)
+    # pyrung imports. call is imported only when main calls a subroutine.
+    _emit_logic_imports(lines, refs, is_main=True)
 
     # from .tags import mapping, ...
     _emit_tags_import_line(lines, refs, include_mapping=True, module=".tags")
 
-    # from .subroutines.X import X
+    # from .subroutines.X import X, only for what main calls. subroutines= brings in the rest.
     if subroutines:
+        lines.append("from . import subroutines")
         for sub in subroutines:
             func_name = call_func_map[sub.name] if call_func_map else _slugify(sub.name)
-            lines.append(f"from .subroutines.{func_name} import {func_name}")
+            if func_name in refs.subroutine_func_names:
+                lines.append(f"from .subroutines.{func_name} import {func_name}")
 
     lines.append("")
 
-    # Program body (main rungs only, no subroutine definitions)
-    lines.append("with Program() as logic:")
+    # Program body (main rungs only). subroutines= keeps a subroutine that main never calls.
+    if subroutines:
+        lines.append("with Program(subroutines=subroutines) as logic:")
+    else:
+        lines.append("with Program() as logic:")
     if rungs:
         _emit_rung_sequence(
             lines,

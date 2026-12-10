@@ -42,6 +42,9 @@ Specs that later work needs are kept beside this file:
   (Sam, 2026-12-04). pyrung does not refuse it. This covers code written in pyrung and imported code. Two examples:
   - a Fill of a Real into TXT, which writes past its range
   - a `sum()` across the X banks
+- **The source holds every subroutine, called or not** (Sam, 2026-12-10, through clicky). `Program(subroutines=pkg)`
+  takes each `@subroutine` in the package, and the generated `main.py` passes `plc.subroutines` (the whole folder, not
+  a list). `CALL_NEVER_CALLED` warns by default. Branch `fix/uncalled-subroutines`.
 
 ## After 0.24.0
 

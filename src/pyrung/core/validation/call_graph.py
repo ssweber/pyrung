@@ -160,12 +160,12 @@ def validate_call_graph(
                 target_name=name,
                 display=FindingDisplay(
                     code=CALL_NEVER_CALLED,
-                    severity="info",
+                    severity="warning",
                     frames=(Frame(location=name),),
-                    problem=f"Subroutine {name} has no call path from Main.",
-                    hint=f'call("{name}") from Main or remove the unused subroutine',
+                    problem=f"{name} is defined, but main never calls it.",
+                    hint=f'add call("{name}") where it should run, or delete the subroutine',
                 ),
-                severity="info",
+                severity="warning",
             )
         )
 

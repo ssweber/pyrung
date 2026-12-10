@@ -1122,6 +1122,76 @@ class TestProjectWithSubroutines:
 
         assert original_rows == reproduced_rows
 
+    def test_uncalled_subroutine_survives_round_trip(self, tmp_path: Path):
+        """CLICK keeps a subroutine that nothing calls, so the build and the export keep it."""
+        Button = Bool("Button")
+        Light = Bool("Light")
+        SubLight = Bool("SubLight")
+
+        with Program() as logic:
+            with rung(Button):
+                out(Light)
+
+            with subroutine("spare"):
+                with rung():
+                    out(SubLight)
+
+        mapping = TagMap({Button: x[1], Light: y[1], SubLight: y[2]}, include_system=False)
+        files = _project_from_program(logic, mapping, tmp_path)
+
+        assert f"{_SUBROUTINES_DIR}/_sub_spare.py" in files
+        main_py = files[_MAIN_PATH]
+        assert "with Program(subroutines=subroutines) as logic:" in main_py
+        # Nothing in main uses call or the uncalled function, so main.py imports neither.
+        assert "call" not in pyrung_import_names(main_py)
+        assert "_sub_spare" not in main_py
+        ns = _exec_project(files, tmp_path)
+        assert list(ns["logic"].subroutines) == ["spare"]
+        reproduced = pyrung_to_ladder(ns["logic"], ns["mapping"])
+        assert [name for name, _ in reproduced.subroutine_rows] == ["spare"]
+
+    def test_hand_added_subroutine_file_joins_program(self, tmp_path: Path):
+        """A subroutine file added by hand joins the program, and check() flags it."""
+        logic, mapping = self._make_program_with_sub()
+        files = _project_from_program(logic, mapping, tmp_path)
+        files[f"{_SUBROUTINES_DIR}/extra.py"] = (
+            "from pyrung import rung, subroutine\n"
+            "\n"
+            "\n"
+            '@subroutine("extra")\n'
+            "def extra():\n"
+            "    with rung():\n"
+            "        pass\n"
+        )
+        ns = _exec_project(files, tmp_path)
+
+        assert sorted(ns["logic"].subroutines) == ["extra", "init"]
+        codes = [finding.code for finding in ns["logic"].check()]
+        assert codes == ["CALL_NEVER_CALLED"]
+
+    def test_tag_named_subroutines_keeps_package_import(self, tmp_path: Path):
+        """main.py imports the subroutines package, so a tag of that name gets renamed."""
+        Start = Bool("Start")
+        SubLight = Bool("SubLight")
+
+        with Program() as logic:
+            with rung(Start):
+                call("worker")
+
+            with subroutine("worker"):
+                with rung():
+                    out(SubLight)
+
+        mapping = TagMap({Start: c[1], SubLight: c[2]}, include_system=False)
+        original_bundle = pyrung_to_ladder(logic, mapping)
+        files = _project_from_program(
+            logic, mapping, tmp_path, nicknames={"C1": "subroutines", "C2": "SubLight"}
+        )
+
+        ns = _exec_project(files, tmp_path)
+        reproduced_bundle = pyrung_to_ladder(ns["logic"], ns["mapping"])
+        assert list(original_bundle.main_rows) == list(reproduced_bundle.main_rows)
+
     def test_subroutine_name_does_not_shadow_tag(self, tmp_path: Path):
         """A subroutine and tag may share a Click nickname without breaking imports."""
         Start = Bool("Start")
