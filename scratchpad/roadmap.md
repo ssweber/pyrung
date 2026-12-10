@@ -1,6 +1,7 @@
-# pyrung roadmap (2026-11-15)
+# pyrung roadmap (2026-12-10)
 
-This is pyrung's list of work still to do, in the order Sam agreed on 2026-11-15. Work that crosses repos is written
+This is pyrung's list of work still to do, in the order Sam agreed on 2026-11-15. Every item was checked against
+main f39e226 on 2026-12-10, and its file:line references were refreshed then. Work that crosses repos is written
 once in the cross-repo plan (`ssweber.github.io/plan/README.md`, "the plan" below). This file links to it and does not
 repeat it. When an item lands, delete its line.
 
@@ -42,22 +43,38 @@ Specs that later work needs are kept beside this file:
   - a Fill of a Real into TXT, which writes past its range
   - a `sum()` across the X banks
 
-## After 0.22.0
+## After 0.24.0
 
-These branches come next.
+0.24.0 went out on 2026-12-09 and requires laddercodec 0.11.0 (#201). 0.24.1 went out on 2026-12-10 with #202,
+the structure names in generated code.
+
+Sam set this order on 2026-12-07 (the plan's "Order by repo" holds the same row). Steps 1 to 3 are done:
+1. Require laddercodec 0.10.0 and release (#197, 0.23.0).
+2. Structures are classes you call, such as `Timer("T")` and `PumpType(count=3)`, with no `clone()`. Shipped in
+   0.24.0, and every design question Sam settled on 2026-12-09 is built.
+3. The gaps in warn mode (bob/warn-gaps, 4a4abf1, in 0.24.0). The CLICK paste ran on 2026-12-09 (section 2).
+
+Still to do:
+4. Console commands for every change (section 4), together with links. The links research with clicky runs during
+   steps 1 to 3.
+5. The three fixes left in the recording core (section 3).
+6. `how()`, with the static-facts debt done just before it.
+7. float32 Reals, the per-PLC definitions table, the history API and `calc()` into a pointer (section 5).
+
+**Paused (Sam, 2026-12-09).** v0.24.0 went out on 2026-12-09 with laddercodec 0.11.0. Start nothing new until Sam
+gives the go. Sam wants the bandwidth to supervise step 4's console commands, which are more than refactoring.
+
+Outside this order:
 - **Review the laddercodec export with Sam.** Sam asked to stop after the whole export milestone and assess it
-  together (Sam, 2026-12-05). The milestone is done. The open choices are under "laddercodec and pyclickplc". [Sam]
-- **Require laddercodec 0.10.0,** under "laddercodec and pyclickplc". [nothing]
-- **Comments still say `calc`.** Many docstrings and comments still say `calc` where the code now says `math`.
-  The comment rewrite (#85) kept the old word, because the rename changes a fact. Rename them in one pass. The
-  orchestrator planned this on 2026-11-28. [nothing]
-
-Then comes the order that the plan and Sam set on 2026-11-20. Its first step, the export through laddercodec (plan
-step 5), is done.
-1. The CLICK re-run in section 2.
-2. Console commands for every change, in section 4.
-3. float32 Real stores, the per-PLC definitions table, the history API and `calc()` into a pointer destination, in
-   section 5.
+  together (Sam, 2026-12-05). The open choices are under "laddercodec and pyclickplc". [Sam]
+- **The `calc` name.** `grep -w calc src` finds 52 lines in 25 files. Most of them are identifiers, such as
+  `calc.py`, `CalcInstruction`, `_pow_calc` and `_calc_flags`, so the change is a code rename, not a comment pass.
+  Only a few prose comments are stale, for example crossings/calc.py:225. [nothing]
+  - `calc()` is still public as a deprecated alias that gives a FutureWarning (core/program/instructions.py:450).
+    Delete it in the rename, with a changelog line (Sam, 2026-12-10).
+  - Rename `CalcInstruction` to `MathInstruction` too, along with the other `calc` identifiers, if the rename
+    leaves the repo cleaner (Sam, 2026-12-10).
+- The CLICK re-run in section 2 goes through ClickNick's queue.
 
 Then `how()`, after the recording core (section 3). The items are in "how(): after the recording core". The extra
 brackets in an exported `math()` stay low priority, outside this order.
@@ -86,7 +103,7 @@ tests/facts checks the facts against real runs, over the idiom corpus and the co
     - an input `Real` the outside writes and no rung writes
     - a `receive()` payload
   - A value that reaches a compared tag through a copy or a `math()` keeps split points the comparison does not split. A count copied to a display tag that a rung compares with an HMI count keeps its domain, which ends at the preset. `test_facts_idioms.py`, `[shown_count_compared_with_an_hmi_count-stateful domain-Boxes_Acc]`. An HMI `Real` copied into the table entry a Real input is compared with keeps whole numbers only, `[real_reading_compared_with_a_table_entry-input domain-HmiTemp]`. A drop of the compared tag would have to reach back along the copy to the tags it reads.
-  - A tag copied into a tag compared with an HMI tag keeps a short domain. With `copy(Raw, F)` on every scan and `F == C`, Raw keeps the split points of its own comparisons, and a run refutes it at 37. Widening reaches only the writers of a tag that keeps a domain, and F has none. This goes to the bindings transport.
+  - A tag copied into a tag compared with an HMI tag keeps a short domain. With `copy(Raw, F)` on every scan and `F == C`, Raw keeps the split points of its own comparisons, and a run refutes it at 37. No strict xfail pins this one. Widening reaches only the writers of a tag that keeps a domain, and F has none. This goes to the bindings transport.
   - The facts see no comparison inside a counter's or timer's `.reset()`, or inside a `search()`. So `.reset(Lvl == 30)` gives `Lvl` no split point at 30, and `search()` gives none at its value. The reviewer's probes refute both.
   - Two `Char` tags a rung compares with each other share no values, since `_close_tag_comparisons` in classify.py shares only numbers. So `A == B` may have no pair of domain values that answers True. No run refutes it yet.
   - A functional dependency is claimed before the rung first writes the tag. `test_facts_idioms.py`, `[funcdep_follows_its_source-functional dep-PosOffset]`.
@@ -113,65 +130,59 @@ tests/facts checks the facts against real runs, over the idiom corpus and the co
   - `causal/projected.py` (`cause(tag, to=)` and `effect(tag, to=)`) still reads `writers_of` alone. So it calls an
     element that only a write through a pointer reaches unreachable, and it takes such an element in a contact for an
     input.
-  - `writable_slots` (crossings/indirect_dest.py) takes an `external` root's default as its only value. It also leaves
+  - `writable_slots` (crossings/indirect_dest.py:143-180) takes an `external` root's default as its only value. It also leaves
     out a literal-only root's default. Its region can miss addresses the pointer reaches. Today it only removes levers.
-  - `_ValueSets._indexed_values` takes an element's default when the element is missing from the tag table, even
+  - `_ValueSets._indexed_values` (value_sets.py:297) takes an element's default when the element is missing from the tag table, even
     when a write through a pointer reaches it. The pointer-range lint uses it.
   - A `forloop()` index makes `cause()` slow. With `copy(Src, Big[idx + 1])` and `copy(Big[idx + 1], Dst[idx +
     3001])` over 2000 elements, `cause("Dst4500")` takes 35 s and 2004 steps (2.2 s with `deep=False`). The step for
     the index takes every element the loop reads as a held enabler. An index occurrence's footprint should not make
-    every element read an enabler.
+    every element read an enabler. A probe on 2026-12-10 took 0.99 s and 2 steps after 2 scans, so the setup
+    behind the 35 s figure is needed before anyone fixes this.
   - why() with no scan history loses a write through a pointer that a patch or a force once aimed at the tag,
     after the pointer moved on. It reads where the pointer aims in the state, and otherwise only where the
     program's own values can aim it. `PLC.why()` reads the scan history and sees the write.
   - why() repeats a tag in `conjunctive_roots` when two pointer writers that the scan history confirms both reach
     it. Two listed writers already did this.
   - why() shows no step for a writer in an unconditional `Rung()`. `_walk_backward` skips a rung with no condition
-    tree (`if sp_tree is None: continue`), so its write and the tags it reads drop out of the chain.
+    tree (`if sp_tree is None: continue`, causal/why.py:735), so its write and the tags it reads drop out of the chain.
   - No test pins the absence fallback of PILOT on a never-written element of a block of more than 1000 elements.
     The guard cuts (`_precise_causes`) also offer the lever in every how() program tried. A unit test like
     `test_pilot_absence_root.py`, where only the absence fallback offers the lever, would pin it.
   - The VS Code extension does not show uncertain steps. `renderStep` (historyPanel.js) ignores `step.uncertain`, so
     a `why()` step marked `?` looks certain there.
-- **A slot with a mapped tag and a name override has two names.** `_effective_slot_name` (memory_block.py)
+- **A slot with a mapped tag and a name override has two names.** `_effective_slot_name` (memory_block.py:1042)
   gives the override. The runtime stores under the mapped tag's name (`_get_tag`). So a caller that looks a
   store up by `_effective_slot_name` may miss the mapped tag. These callers do that.
-  - classify.py:745 and :953
-  - pilot/evidence.py:454 and pilot/tide_tables.py:607
-  - causal/recorded.py:1327 and crossings/indirect_dest.py:192
-  - input_overrides.py:251 and :393
+  - classify.py:764 and :968
+  - pilot/evidence.py:454 and pilot/tide_tables.py:615
+  - crossings/indirect_dest.py:194
+  - input_overrides.py:265 and :407
+  - pdg.py:478, value_sets.py:200, validation/_common.py:444 and click/tag_map/_nickname_io.py:1000
   The fix is in memory_block.py. Either one name wins everywhere, or the second assignment is refused. [nothing]
 - **prove's `_is_sequential_unconditional_same_scope` misses a return or an END** (passes.py:326). It misses one in
-  the writer's rung after the write, and one in the reader's rung before the read. The released 0.20.0 has it.
+  the writer's rung after the write, and one in the reader's rung before the read. 0.24.0 still has it.
   [nothing]
 - **Declared `min`/`max`/`choices` on a tag the ladder writes.** Decide what they mean there. Sam deferred the decision. [Sam]
 - **Instruction relations recorded by the codegen** (the bindings). One codegen writes both the compiled kernel and
   the CircuitPython code. Each of its helpers records what its piece of code reads, writes and compares. prove/ and
   pilot/ then read those records in place of their hand-kept lists for each instruction. The design is
   `pyrung-wt/buildbot/jobs/bindings/EMIT-DESIGN.md`.
-  - Step 2 onward waits for Sam's nod on the size. The design estimates about 1,600 to 2,100 lines of package and
-    codegen code, plus tests. [Sam]
-  - Two gaps the records close (`bindings/CONSUMERS.md` 1.2 and 1.3, migration step 2).
-    - CTU and CTD declare no `completion_controls` (counters.py:152 and :266), so pilot's `_completion_branch_error`
-      (requirement_derivation.py:211) refuses them. The records would give "reset False", and for CTU the down input.
-    - The TOF profile ignores the armed memory (timers.py:301). The kernel times a TOF only while it is armed or done
-      or has a nonzero Acc. So PILOT may wait on a TOF that was never armed, with Done False and Acc 0, and it never moves.
+  - Timers and counters record already (`core/relations/`, a138b65). That closed the CTU/CTD `completion_controls`
+    gap and the TOF armed-memory gap. `relations_for` returns None for every other instruction.
+  - The other instructions wait for Sam's nod on the size. The design estimated about 1,600 to 2,100 lines of
+    package and codegen code for all of them, plus tests. [Sam]
 - **Two write questions left by bob/validator-writes.** [nothing]
-  - COIL_CONFLICTING_OUTPUT keeps its own list, `_common._instruction_write_targets`. `write_sites` also reports
+  - COIL_CONFLICTING_OUTPUT keeps its own list, `_common._instruction_write_targets` (:87), through duplicate_out.py:154. `write_sites` also reports
     `receive()`'s destination and `run_enabled_function()`'s outputs on a scan with the rung off, because both write
     then. If COIL_CONFLICTING_OUTPUT switched to `write_sites`, this error-level check would report those writes too. Run each one first to confirm what it writes with the rung off.
-  - The choices, readonly and final checks skip a write through a pointer that may reach a flagged slot. Decide
-    what severity a write that only might land gets.
-- **Other validators read tag flags from `_build_tag_map`, which lists only contacts, `.target` and `.source`.**
-  readonly-writes moved the readonly and final checks to the tags write_sites reports. A follow-up branch does the
-  same for the rest. [nothing]
-  - Confirmed: choices_violation.py:101 and :160. `fill(9, Modes.select(1, 2))` gives no TAG_CHOICES_VIOLATION.
-  - Unprobed: stuck_bits.py:591 and :644, physical_realism.py:427 and simplified.py:1249.
-  - None of them reports a write through a pointer to a flagged slot, readonly and final included.
-    `static_write_target_tags` returns nothing for a pointer target.
-  - Other hand-kept write lists: `_common._instruction_write_targets`, `_common._resolve_tag_names` and
-    `_resolve_tag_objects`, `_written_names` in cmp_conditions.py:459-467, and `_instruction_write_targets` in
-    prove/elision/slice.py:362.
+  - No validator reports a write through a pointer that may reach a flagged slot. That covers the choices,
+    readonly, final, stuck-bit and comparison checks. `static_write_target_tags` (write_sites.py:301) returns nothing
+    for a pointer target. A probe on 2026-12-10 confirmed it: `copy(9, modes[ptr])` with a choices slot gives no
+    finding. Decide what severity a write that only might land gets. The other validators moved to write_sites in
+    e5b5a8b.
+  - Two hand-kept write lists are left: `_common._instruction_write_targets` (:87) and
+    `_instruction_write_targets` in prove/elision/slice.py:363.
 
 #### One owner per question
 
@@ -179,36 +190,38 @@ The design review of prove/ and pilot/ (`pyrung-wt/buildbot/jobs/design-review/R
 several modules each answer their own way. A fix then lands at one caller and misses the others. Each refactor below
 gives one question one owner. All [nothing].
 
-1. **What an instruction writes.** The readonly and final checks read write_sites (readonly-writes). The other validators follow (above).
+1. **What an instruction writes.** The validators read write_sites now (e5b5a8b). Left: COIL_CONFLICTING_OUTPUT,
+   slice.py:363 and the pointer-severity decision (above).
 2. **What a condition reads.** Each atom of a resolved condition carries its read set and its source condition.
-   Four read sets then take the union of the atoms' reads. They are `_referenced_tags`, read_trace.py:24-102,
-   query.py:332 and static_expressions.py:56. `prove/expr._eval_atom` keeps literal compares and evaluates the rest
-   through the source condition, so 5 leaf evaluators become one. runner.py:850-933 gets simpler, and `ArithAtom`
-   goes.
-3. **What values a declaration allows.** `value_domains.declared_value_domain` (:16) is the owner. It gains
-   `with_default=` and `max_values=`, and gives None for a Real. It replaces `classify._declared_domain` (:834, 12
-   callers), `validation/_common._tag_domain_values` (:925), `pilot/skiff._declared_domain` (:489) and
-   `_ValueSets.declared` (value_sets.py:393). They disagree today on empty choices and on caps. classify's copy has no Real check.
-   Its callers at classify.py:3187, :3348, :3352, :3497 and :3510 may give a Real whole numbers.
-4. **Whether a write runs on every scan.** `pdg.unconditional_write_before_read` (:562) splits into
-   `scan_local(tag)` and `power_on_value_unread(tag)`. `_extract_rung_node` (:1351) leaves oneshot writes out of
-   `sure_writes`. `runs_every_scan(node)` reads `_always_run_subroutines` (:1937). The patches at slice.py:594 and
-   :826 and why.py:134-139 go. This refactor lands last, after the codegen records each instruction's reads of its own state.
+   Four read sets then take the union of the atoms' reads. They are `_referenced_tags` (prove/expr.py:212),
+   read_trace.py:24-110, `_condition_tag_names` (query.py:323) and `_expr_tag_names` (used at static_expressions.py:285).
+   `prove/expr._eval_atom` (:36) keeps literal compares and evaluates the rest through the source condition, so 5
+   leaf evaluators become one. `PLC._evaluate_condition_value` (runner.py:5598) gets simpler, and `ArithAtom`
+   (simplified.py:110) goes.
+3. **What values a declaration allows.** `value_domains.declared_value_domain` (:16) is the owner. It has
+   `max_values=` already. It gains `with_default=`, and gives None for a Real. It replaces
+   `classify._declared_domain` (:853, 11 callers), `validation/_common._tag_domain_values` (:872),
+   `pilot/skiff._declared_domain` (:489) and `_ValueSets.declared` (value_sets.py:408). They disagree today on empty
+   choices and on caps. classify's copy has no Real check, so its callers may give a Real whole numbers.
+4. **Whether a write runs on every scan.** `pdg.unconditional_write_before_read` (:597) splits into
+   `scan_local(tag)` and `power_on_value_unread(tag)`. `_extract_rung_node` (:1324) leaves oneshot writes out of
+   `sure_writes`. `runs_every_scan(node)` reads `_always_run_subroutines` (:1911). The patches at slice.py:594 and
+   :828 and why.py:163-169 go. This refactor lands last, after the codegen records each instruction's reads of its own state.
 5. **Whether a tag is an input.** `ProgramGraph.source_of(tag)` is the owner. It answers CONSTANT, OUTSIDE, LADDER
-   or LADDER_UNLISTED. `classify_tags` (pdg.py:1766) derives `TagRole.INPUT` from it. The readers are
-   trace.py:1346 and :2154, program_facts.py:231, awaited_actions.py:405 and dataview.py:252. Today an input is any
+   or LADDER_UNLISTED. `classify_tags` (pdg.py:1712) derives `TagRole.INPUT` from it. The readers are
+   trace.py:1370 and :2178, program_facts.py:230, awaited_actions.py:406 and dataview.py:252. Today an input is any
    tag that is read and not in `writers_of`. So `.inputs()` lists an internal `Mode` with default 2 that nothing
    writes. No order set.
-6. **What values a pointer takes.** One builder makes a pointer's value set. pointer_range.py:50 reads no rung
+6. **What values a pointer takes.** One builder makes a pointer's value set. pointer_range.py:44-66 reads no rung
    guards, so it may report a false CLK_PTR_PAST_BANK. No order set.
 7. **Where the program walkers live.** They move to `core/program/walk.py`. That breaks the import cycle between
-   `analysis/` and `validation/` (49 and 29 import lines). No order set.
-8. **What an id in pilot is.** NewType ids replace `tuple[Any, ...]`. pilot has 220 such fields, and 131 of them
-   are ids. No order set.
+   `analysis/` and `validation/` (about 44 and 39 import lines on 2026-12-10). No order set.
+8. **What an id in pilot is.** NewType ids replace `tuple[Any, ...]`. pilot had 220 such fields, 131 of them ids.
+   A 2026-12-10 grep could not reproduce the count, so recount before starting. No order set.
 9. **Whether two values match, and which rung writes a tag.** `sp_values` becomes public, because 58 modules
-   import `_values_match`. `_writer_for_tag` (sp_values.py:209) returns the first writer in a rung, but the scan
+   import `_values_match`. `_writer_for_tag` (sp_values.py:210) returns the first writer in a rung, but the scan
    keeps the last. It also caches on `Rung` with setattr. No order set.
-10. **What each stage of a search does.** `_search_events` (pilot.py:580-1775) does all of them in 1,196 lines,
+10. **What each stage of a search does.** `_search_events` (pilot.py:608-1803) does all of them in 1,196 lines,
     nested 8 deep. Split it into its stages. No order set.
 
 ## 2. CLICK-match fixes
@@ -219,7 +232,7 @@ and a copy past the end of the DD bank (`pending="PASTBANK"`, no fix planned).
 - **Re-run the cases that changed since a CLICK confirmed them.** [PLC] The run goes through clicknick's PLC queue
   (Sam, 2026-11-17). Only items that need wiring, input override, a power cycle or a person stay for Sam.
   bob/main-runner exports conformance groups as main-only projects for the queue. `uv run python
-  devtools/conf_status.py` lists the cases. On 2026-12-07 they were in these parts:
+  devtools/conf_status.py` lists the cases. On 2026-12-10 they were still in these parts:
   - copy, math, control and system
   - follow_flags, follow_values, follow_timing and follow_extra
   - follow4_reads, follow5_reads, follow5_order and follow7_reads
@@ -228,12 +241,11 @@ and a copy past the end of the DD bank (`pending="PASTBANK"`, no fix planned).
   - Most are `to_text()` cases. Their export now writes only the flag that the source has, which changed their hashes.
   - `word_store/word_literals` lost its 70000 halves, because the export refuses them now.
   - `txt_bytes/hex_constant` (part follow7_reads) has never run on a CLICK. The part needs a new paste first.
-- **Paste these subroutines into the CLICK again before the next hardware round.** The export through laddercodec
-  changed their text. [CLICK]
-  - Conf_System and Conf_ModbusRaw, for the layout (#195).
-  - The subroutines that hold Real constants, because the export now spells a Real as CLICK saves it (3E+38). They are
-    AggMore, Faults, Numeric, PasteRisk, StoreProbe, CopyMore, FlagProbe, MathMore, RealBits and RealSum, plus one
-    more that the notes do not name. `conf_status.py` should show each as "changed since it was confirmed".
+- **Type the 15 RAND rungs into CLICK by hand.** clicky's runner pasted all 14 changed subroutines on 2026-12-09,
+  and CLICK refused none (`clicknick-wt/buildbot/jobs/conf-paste-1209/RESULTS.md`, KEEP). The RAND rungs never
+  reached CLICK, because laddercodec will not encode them and pyrung writes them on purpose (`_PASTED_RAND_CODES`,
+  conformance/_build.py:63). CLICK's dialog refuses each one, and Sam said no to an opt-in on 2026-12-05. They are
+  Faults 31-46 and 181, Numeric 68, StoreProbe 35, 38, 49 and 52, and PasteRisk 15, 18 and 21. [CLICK]
 
 ## 3. The recording core
 
@@ -246,7 +258,7 @@ These are left:
   that is gone becomes whatever now names its old address. Recordings hold names: the nickname, or the display
   address where there is none.
 - Declining ClickNick's setup prompt means no recording.
-- **A reload drops the scan-1 stop event.** `src/pyrung/dap/reload_console.py:773-774` calls `reloaded.stop()` before
+- **A reload drops the scan-1 stop event.** `src/pyrung/dap/reload_console.py:774-775` calls `reloaded.stop()` before
   `_set_time_mode`, which starts a new scan log, so history never records that stop. Found by bob/record-save's review. [nothing]
 
 ## 4. Console commands for every change
@@ -256,10 +268,10 @@ The old structured requests for those actions are deleted, not wrapped. Reads st
 the VS Code extension release together. [nothing, with a joint release]
 
 - **Requests that become console commands.**
-  - From the VS Code extension: pyrungForce, pyrungUnforce and pyrungPatch. The panel sends a dict of tags, and
-    `patch` takes one tag today.
-  - From ClickNick (dap_service.py:611-758): SetMode, SetSpeed, Force, Patch, Unforce, ClearForces, the five Link
-    requests, Reload and StepScan.
+  - From the VS Code extension (dataViewProvider.js:120-144): pyrungForce, pyrungUnforce and pyrungPatch. The
+    `pyrungPatch` request takes a dict of tags, and the console's `patch` takes one tag.
+  - From ClickNick (dap_service.py:643-772): SetMode, SetSpeed, Force, Patch, Unforce, ClearForces, Link,
+    RestoreLink, SetLinks, Reload and StepScan. ListLinks is a read.
 - **Stay as requests (reads).** Query, Graph, FindLabel, ListMonitors, Seek, ForkAt, TagChanges, Causal, ModbusInfo
   and ListForces. Monitors change the debugger's view, not the PLC, so AddMonitor and RemoveMonitor stay too.
 - **Who decides links.** The plan change in ssweber.github.io #101 (relayed by the planner, 2026-11-25) puts links
@@ -295,7 +307,7 @@ the VS Code extension release together. [nothing, with a joint release]
     frames that pyrung sends list only the tags that a rung names. So a client cannot tell such a slot from an
     address that the program does not touch. Found by the ClickNick session (2026-11-20).
 - **A link refusal carries a reason a client can read.** ClickNick decides that a link waits by matching the
-  text `unknown tag` or `no rung uses` in pyrung's refusal. Give the refusal a stable reason code, so that no client matches on message
+  text `unknown tag` or `no rung uses` in pyrung's refusal (clicknick simulation_session.py:413-419). Give the refusal a stable reason code, so that no client matches on message
   text.
 - **Input cards (Sam, 2026-12-04).** Sam's idea: "a simple way to say now x1 is attached to an input card, it'll
   go to Low/High when not forced. Then patch will work correctly." Today a patched input stays on, because nothing
@@ -320,16 +332,19 @@ the VS Code extension release together. [nothing, with a joint release]
     - What does how() print?
     - What happens when a `link=` and a card share an input?
   - Because it fits this step, a card would also be a console command.
-  - Docs are wrong today. testing.md:120-124 and learn/testing.md:140-142 say a patch lasts one scan.
-- **`unforce` on a tag with no force says "Internal adapter error".** `remove_force` raises `KeyError`
-  (input_overrides.py:557-558). `_cmd_unforce` (console.py:195) does not catch it, so adapter.py:328 reports an
-  internal error. The same review saw `step 3` report "now at scan 4004" at tip 4003 (console.py ~335-339). That one
-  is not checked on main.
+  - Docs are wrong today. guides/testing.md:118-123 and learn/testing.md:138-143 say a patch lasts one scan.
+- **`unforce` on a tag with no force says "Internal adapter error".** Reproduced on 2026-12-10. `remove_force`
+  raises `KeyError` (input_overrides.py:586-587). `_cmd_unforce` (console.py:191-199) does not catch it, so
+  adapter.py:328 reports an internal error.
+- **`step 3` names one scan past the runner's.** From a fresh adapter it says "now at scan 4" while
+  `current_state.scan_id` is 3 (console.py:338-341, reproduced 2026-12-10). Sam is unsure whether that is the
+  1-indexed display rule or a bug. Next step: check what the other console verbs, the DAP frames and ClickNick
+  show as the scan number, and make them agree. [Sam]
 
 ## 5. Larger features
 
 - **float32 Real stores.** Match CLICK: denormals kept, and 0.1 + 0.2 == 0.3. The cases `real_bits/underflow` and
-  `real_bits/float32_equality` carry `pending="F32"`, and the `real_text` 123456.7 case waits on it too. Sam called it
+  `real_bits/float32_equality` carry `pending="F32"`, and the `real_text` 123456.7 case waits on it too (check test_word_floor.py, which also mentions F32). Sam called it
   "worthwhile, but it has sorta big blast radius". [nothing]
   - CLICK readings show that a CLICK computes a decimal Math in doubles and narrows the value only when it stores
     it. A DF gets the double rounded to a float. A DS or DD keeps the double's low bits. pyrung's Math computes in
@@ -355,35 +370,37 @@ planner, which is fixed in the planner. The last resort is not widened into a se
 
 1. **Classify every stop first.** Sam names two kinds. Either pilot cannot trace back, or it does not know how to
    continue forward. Record the kind and the place for every stop. [nothing]
-   - Today `Plan.reason` is prose, and `__str__` parses it back (graph.py:578-586). `Stuck(reason_code, frontier)`
-     exists inside pilot (navigation_contracts.py:789) but only reaches an event.
-   - There are 8 stop exits in pilot.py (561, 1029, 1282, 1338, 1499, 1527, 1548, 1752) and about 3 in api.py.
-   - Add a stop kind and a place to `Plan`, and thread them through `_DriveOutcome` and `_plan_from_outcome`. The
-     estimate is 150-250 lines plus tests.
+   - Today `Plan.reason` is prose, and `_text` parses it back (graph.py:605-617). `Stuck(reason_code, frontier)`
+     exists inside pilot (navigation_contracts.py:803) but only reaches an event (`_stuck_event`, pilot.py:459).
+   - pilot.py yields a stop reason at about 25 sites (the old count of 8 exits is stale). api.py builds a `Plan` at
+     :232, :466 and :573.
+   - Add a stop kind and a place to `Plan`, and thread them through `_DriveOutcome` (pilot.py:146) and
+     `_plan_from_outcome` (api.py:214). The estimate is 150-250 lines plus tests.
 2. **The idiom corpus** (plan item 5). Each result is one of: reached directly, reached through the last resort, or
    stopped. A `how()` test goes through `how()` on a corpus program, not through pilot's internals. [nothing]
 3. **Sort the list below by stop kind** before fixing anything in it.
 4. **A plan becomes a recording** run by the one replayer. That replaces the planned verdict kernel.
 5. **Soften the docs** that say "Cannot reach" means proved until the writer list has one source and the facts check
-   exists: analysis-diagnosis.md:159 and 174, and graph.py:419-421. [nothing]
+   exists: analysis-diagnosis.md:158 and 173-176, and graph.py:423. [nothing]
 6. **Per-call work.** The facts and the proof kernel are cached per program already.
    - `prepare_drive`'s six computations (drive_setup.py:174-221) run on every call and can be cached per program.
-   - The replay kernel is compiled per search on purpose (pilot.py:519). A shared cache saved about 2 s of compiling
-     and nothing on the trio (`specs/jit-catalogue.md`).
-   - The three pilot `lru_cache`s ignore `_invalidate_graph_cache`. [nothing]
+   - The replay kernel is compiled per search on purpose. A shared cache saved about 2 s of compiling and nothing
+     on the trio (`specs/jit-catalogue.md`).
+   - The three pilot `lru_cache`s (advance.py:67, static_expressions.py:33 and trace.py:316) ignore
+     `_invalidate_graph_cache` (_program.py:105). [nothing]
 7. **Speculative narrowing for steering.** Sam asked for it on 2026-11-16. `how()` may guess a tighter range for a tag than the facts allow, and use the guess to order its candidates and routes. The guess reads declared `min`/`max`/`choices`, even on a tag the ladder also writes. Each guess is checked by running the plan. A failed run drops the guess and falls back to the sound facts. A guess never feeds `static_proofs`, a stop reason or any other claim. So a "can't reach" or a "never changes" rests only on the sound facts. [nothing]
 
 The list to sort. Each entry names the mechanism behind the gap. Group them by cause before fixing any, and
 look for the one change that closes a group, as the codegen records closed the hand-kept timer and counter lists.
 - The last resort can't see inputs through plant links.
 - Wider input domains cost the last resort and the skiff. Tags a rung compares with each other share their values, so some domains grew (tumbler `Ref_Cmd_Stop` from 6 values to 19).
-  - The last resort tries the first 8 values of an input's domain in sorted order (last_resort.py:72). It no longer tries 7, 8 and 9 for `Ref_Cmd_Stop`.
-  - The skiff probes a word only when its domain has at most 8 values (skiff.py:564).
+  - The last resort tries the first 8 values of an input's domain in sorted order (last_resort.py:73). It no longer tries 7, 8 and 9 for `Ref_Cmd_Stop`.
+  - The skiff probes a word only when its domain has at most 8 values (skiff.py:559).
   - A tag compared with a pointer element, with arithmetic or with an input that has no bounds now gets no domain. Neither of them tries a value for it.
-- A stateful tag compared with another tag now holds that tag's values too, so `_satisfying_value` (sp_values.py:392) can pick a value its writers never store. A lever aimed at that value may find no writer for it. No case shows it yet.
+- A stateful tag compared with another tag now holds that tag's values too, so `_satisfying_value` (sp_values.py:384) can pick a value its writers never store. A lever aimed at that value may find no writer for it. No case shows it yet.
 - A comparison with a pointer element stops, as in `Rung(Lvl == Tb[P], Lvl > 5)`. how() has no lever that sets Lvl to the value `Tb[P]` reads. `test_pilot_answers_not_errors.py`, `test_a_tag_compared_with_a_pointer_element` is a strict xfail.
 - A comparison with arithmetic stops, as in `A.Acc == B.Acc + 2` and `A.Acc - B.Acc == 2`. So does `A.Acc > B.Acc` on two counters. The trace has no lever for them.
-- The planner's guesses read `writers_of` alone, so they miss a write through a pointer that lists no targets. These are tide_tables.py:518 and :645, static_expressions.py:302, trace_constraints.py:235, options.py:150 and :155, and guidance.py:75. A run checks each plan, so none of them makes a false claim. [nothing]
+- The planner's guesses read `writers_of` alone, so they miss a write through a pointer that lists no targets. These are tide_tables.py:526 and :655, static_expressions.py:289 and :310, trace_constraints.py:245, options.py:151 and :156, and guidance.py:78. A run checks each plan, so none of them makes a false claim. [nothing]
 - An off-delay that was never switched on still stops `how()`. The off-delay's profile now plans "switch it on
   until Done, then off" (bob/bindings-timers). The trace does not follow a timer's enable through the
   accumulator, so PILOT never starts the plan. An on-delay there is reached only through the last resort. [nothing]
@@ -402,13 +419,14 @@ look for the one change that closes a group, as the codegen records closed the h
 - An avoid operand that only a patch or force gave isn't registered the way goal operands are.
 - `Val[Ptr] > 5` stops. `copy(cmd[ptr], mid)` stops. A plan's text prints `IndirectRef(Sp[Ptr])`.
 - Seeding speed. how() on a fresh PLC went from 28 s to 35 s on tumbler. Seed only the reached slots some rung reads,
-  plus the goal's tags.
+  plus the goal's tags. `_seed_reached_slots` (drive_setup.py:224-229) already seeds only the slots the rungs reach,
+  so re-time before building.
 - A restart plan doesn't say it dropped a by-name operand. With Lim set only by `patch({"Lim": 5})`, a goal
   `Count > Lim` needs a restart. The plan is right, because Lim reads 0 after the restart, but its text doesn't say
   so. On the reached state, `how(Count > Lim)` raises "no rung uses that tag".
 - Pilot's change checks count a new NaN object as a change. Pens, quiescence, departures and recording transitions
-  must change together: coast.py near 266, 343, 481 and 674, recording.py near 147, causal.py:56,
-  corrections.py:1286, regression_requirements.py:281 and 387, and drive_setup.py:280.
+  must change together, in coast.py, recording.py, causal.py, corrections.py, regression_requirements.py and
+  drive_setup.py. The old line numbers no longer point at the comparisons, so find the sites again first.
 - A plan on a counter runs one scan long. `how(Count > 3)` ends at Count 5, where stepping meets the goal at 4
   (trim.py and the pulse path).
 - An `==` goal on a counter reaches only through the last resort. The first pulse moves Count 0 -> 2 against a
@@ -431,11 +449,18 @@ look for the one change that closes a group, as the codegen records closed the h
   it. The row differs in every compare until this is fixed. It was found on 2026-11-27. The probe is
   `pyrung-wt/buildbot/jobs/roadmap-shelf/probe_scan.py`.
 - how() gets no plan for a copy of `sqrt()` of an input. how_compare's enums group has the case. Stepping reaches
-  the goal when Level is 49. The released 0.20.0 has it.
+  the goal when Level is 49. The released 0.20.0 has it. A parse-readers review saw it find the plan about 2 runs
+  in 3, so it is also a flaky how_compare row, like the scan-counter row above.
+- Three rules came from `ImmediateRef` having no `.name` or `.block`. Decide whether each stays (parse-readers
+  REVIEW-d1.md:139).
+  - A copy into an `immediate()` tag is not a progress write or a stable-value write.
+  - A blockcopy from an `immediate()` range gives no domain.
+  - PILOT skips an `immediate()` copy source or destination when it looks for reference constants and table
+    operands.
 - PILOT's check of whether a `call()` runs ignores a `return_early()` above the call in the calling subroutine. The
   `end_early()` work fixed this for the main program only.
-- `pilot/tide_tables.py` (~188, ~568) and `analysis/sp_values.py:640` evaluate a Math expression without
-  `CALC_FAULTS`, so a step past 2^53 is exact there. At worst PILOT misses a plan.
+- `pilot/tide_tables.py` (~187, ~567) evaluates a Math expression without `CALC_FAULTS` (only value_sets.py:338
+  sets it). The old sp_values.py:640 reference is now a docstring, so check whether a second site remains. A step past 2^53 is exact there. At worst PILOT misses a plan.
 - how() under a bench link. A declared link mid-count gave REACHED with total 0. The tip has Fb False, and stepping
   takes 17 scans. A probe suggested two causes, not checked: `install_harness` gives the fork a fresh Harness, and
   `_seed_bool_state` treats an enabled coupling as settled. Changing a link's delay raised `TheoryInvariantError`
@@ -449,7 +474,7 @@ Sam agreed to these on 2026-11-15. The gate fixes are step 0 above.
 
 - **One authority for instruction behaviour.** Conformance cases already run on the compiled kernel through
   `tests/conformance/test_loop_corpus*.py`, but never through `CompiledPLC` (`--runner-backend=both`). Run them
-  through the engine pair, then delete the core files that restate them. The candidates (6,555 lines) are test_timers,
+  through the engine pair, then delete the core files that restate them. The candidates (6,858 lines) are test_timers,
   test_drums, test_counters, test_out_variants, test_real_range, test_edge_detection, test_click_copy_stores and
   test_shift. Check each fact against a case before deleting it. [nothing]
 - **Rules for new tests, from now on.**
@@ -457,8 +482,9 @@ Sam agreed to these on 2026-11-15. The gate fixes are step 0 above.
   - What an instruction does is a conformance case. Engine agreement comes from the harness, never by hand.
   - A `how()` test goes through `how()` on a corpus program.
 - **Case tables and shared builders** only in files that change anyway.
-- **Two copy-family tests are loose.** test_copy_family_validation.py does not pin the converter caret's text. No test
-  covers a `send()` of a TXT range from an even start, such as `source=txt.select(2, 3)`.
+- **Two copy-family tests are loose.** test_copy_family_validation.py:604 pins the converter caret's place but not
+  its label text. No test covers a `send()` of a TXT range from an even start, such as `source=txt.select(2, 3)`.
+  test_send_receive_validation.py:493-501 covers single TXT starts only.
 - **Five fuzz patterns raise `IndexError`** in tests/fuzz/patterns.py. They do so for a tag set with a timer or a
   counter but no internal Bool and no writable number. A reviewer called them directly, and no one knows whether the
   fuzzer can reach that tag set. The likely cause is `_default_output`, which takes element 0 of an empty list
@@ -476,8 +502,8 @@ Sam agreed to these on 2026-11-15. The gate fixes are step 0 above.
 
 Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 
-- **laddercodec as a dependency.** pyrung requires laddercodec 0.8.1. The rest follows the plan's order (Sam,
-  2026-11-16).
+- **laddercodec as a dependency.** pyrung requires laddercodec 0.11.0, and the step count comes from
+  `laddercodec.steps()` (#201). The rest follows the plan's order (Sam, 2026-11-16).
   - The export goes through laddercodec (plan step 5, #185-#196, done 2026-12-06). laddercodec writes each cell's
     text, and its `lay_out()` lays out each rung. Every export runs `check()`, and `write_bundle()` writes a normal
     export. A small plain writer stays for the conformance stand-ins and for rows that a probe edits after the export.
@@ -487,16 +513,6 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
   Where pyrung and laddercodec disagree, the case is logged and the fix goes into laddercodec (Sam,
   2026-11-17). This replaces "the refusal wins". The pyrung sections of
   laddercodec's `csv-format.md` move here.
-- **Next: require laddercodec 0.10.0.** laddercodec 0.9.0 added `LayoutError.rows` for a rung that is too tall and
-  `LayoutError.term` for one that is too wide. `term` is the user's Contact object. laddercodec 0.10.0 makes its
-  messages count rungs and rows from 1. Its fields stay 0-based. [nothing]
-  - Use `term` and `rows` in src/pyrung/click/ladder/layout.py. Map `term` back to the leaf's path and line. Then
-    delete `_past_ae()` and the "needs N rows" parsing (`_ROWS_NEEDED`).
-  - `_CELL_PREFIX` in src/pyrung/click/ladder/_exporter.py strips "row N from 0" from a `check()` message. Change it
-    or drop it. laddercodec's rung numbers count CLICK rungs after the split, so they can differ from pyrung's rung
-    paths. A split rung and items on the rail both do that.
-  - 0.9.0 also changed how a Fill of a Real is spelled (3E+38, as Copy writes it). Check whether that changes any
-    conformance CSV. If it does, those subroutines go on the paste list in section 2.
 - **The allow= policy** (Sam, 2026-12-05). Sam agreed with five kinds of finding as the direction. Each later step
   comes to Sam before it changes behaviour. [Sam]
   - The five kinds:
@@ -506,31 +522,27 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
     - It has no CLICK address. The export always refuses it.
     - A pyrung rule refuses it. The export refuses it, and `allow=` writes it.
   - The rule is that a real export writes only cells that laddercodec builds with no `allow=`.
-  - Step 2, an unmapped tag refused in every cell, landed in #189. The later steps:
+  - Done so far:
+    - Step 2, an unmapped tag refused in every cell (#189).
+    - bob/warn-gaps (4a4abf1, in 0.24.0). Every finding the export refuses even with `allow=` is an error in both
+      modes, and an `allow=` that names one raises `ValueError` (`check_allowed_codes`, findings.py:564-583).
+      `_REFUSED_WHEN_ALLOWED` is gone, and `_NEVER_EXPORTED` (findings.py) holds the first and fourth kinds.
+  - The later steps:
     - 3. Make the rough export of `validate=False` a private hook that only validation uses. Check its callers first
       (devtools/build_release_assets.py:68 and ClickNick's mock_project.py:265).
-    - 4. One table of the five kinds in findings.py. It replaces `_REFUSED_WHEN_ALLOWED`, `warn_only`,
-      `export_ignores_allow` and the TXT special case, with no change in behaviour.
-    - 5. Retire or reroute the 3 Math paste probes.
-    - 6. Turn the rule on. About 17 tests flip. An `allow=` that names a code of the first or fourth kind raises
-      `ValueError`.
+    - 4. One table of the five kinds in findings.py. It replaces `warn_only` (validator.py:80) and the
+      per-family `export_ignores_allow` hooks (fields.py:119 and about a dozen family sites), with no change in
+      behaviour.
+    - 5. Retire or reroute the Math paste probes (`PASTE_PROBE_FINDINGS`, conformance/_build.py:55, written by
+      `_write_refused_cells`).
+    - 6. Turn the rule on. About 17 tests flip.
     - 7. Mark the `check()` codes of the second kind.
-  - Warn mode shows these findings as hints, and the export refuses them even with `allow=`:
-    - `CLK_PTR_BLOCK_OFFSET`
-    - `CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED`, including a `shift()` or `search()` over a pointer range such as
-      `c.select(ds[1], ds[2])`
-    - a drum event that is not an address
-    - a refused `math()` expression
-    - `toggle(immediate(C2))` gets the hint immediate-coil-not-y, and `toggle(immediate(X2))` gets
-      bank-not-allowed. Allowing either still fails on immediate-coil-not-y.
-  - The export's refusal list and `_REFUSED_WHEN_ALLOWED` are two separate lists.
   - A lowercase name such as `ds3` or `x1` exports as typed. No CLICK has read it.
   - A program whose last rung is a bare `end_early()` fails the export's round-trip check ("output object count
-    mismatch: expected 2, got 1").
-- **Points for the review with Sam** (under "After 0.22.0"). [Sam]
+    mismatch: expected 2, got 1"). Reproduced on 2026-12-10. The message is built at validator.py:281.
+- **Points for the review with Sam** (under "After 0.24.0"). [Sam]
   - A contact writes `X001.immediate` and a coil or toggle writes `immediate(Y001)`. Sam's reason was "one is
     accessing, the other is applying", and he did not claim it is the best spelling (Sam, 2026-12-05).
-  - When to take 0.10.0 (above).
 - **Add a `.python-version` file that holds 3.14.** pyclickplc added one. A fresh venv otherwise picks
   CPython 3.15, where the docs build fails because pyyaml has no wheel. Then the `UV_PYTHON` lines in
   .claude/bob/profile.md can go. [nothing]
@@ -539,9 +551,45 @@ Plan item 2. The order follows laddercodec's and pyclickplc's releases.
 
 All [nothing] unless marked.
 
+- **A call with no name keeps its source in memory for good.** `executing` keeps one parsed copy of the file for
+  each path and text it has seen, and never drops one. A rebuild of an unchanged file reuses its copy. Each
+  edited version, or each new temporary file, adds one. A user's own unnamed `Timer()` or `PumpType()` therefore
+  grows memory only while the file is being edited. Low priority. Free it after the name has been read, or read
+  the name without `executing` (clicky, 2026-12-10).
+  pyrung's own parse cache (`core/_source.py`, `lru_cache(maxsize=256)`) still adds about 0.5 MB per build of a
+  1,084-line program from a fresh temporary file, up to 256 entries. Sam ruled to keep 256 (2026-12-10). Sam also
+  chose that ClickNick runs the generated program from a string again now that 0.24.1 is out (#202 passes the
+  names), so this cache stores nothing for it. No per-path or deleted-file eviction for now (2026-12-10).
+- **Two For/Next findings point at a different rung from CLICK** (laddy, 2026-12-09).
+  - `CLK_FORLOOP_NESTING_DEPTH` is reported at the outermost For of a nest, where CLICK reports C010D at the 4th For.
+  - `CLK_FORLOOP_RETURN_INSIDE` is reported at the loop's For, where CLICK reports C0115 at the Return or End
+    inside the loop.
+
+  laddercodec's `check()` matches CLICK in both. Fix it by reading `check()`'s location, or by dropping pyrung's
+  copy of the rule (`click/validation/portability.py:696-745`).
+- **Tumbler's `PLCDateTime` exports 6 steps more than CLICK's own CSV** (128 against 122, laddercodec `steps()`).
+  One rung is probably laid out differently. Found by bob/lc011 (2026-12-09).
+- **No public step count.** #201 removed `estimate_steps`. Validation uses the internal `program_steps()`
+  (click/ladder/_exporter.py:127). A user counts with `laddercodec.steps(laddercodec.read_bundle(dir))` after
+  `bundle.write(dir)`. Add a wrapper only if someone asks.
+- **The step-count test covers a mapped program only** (tests/click/test_steps.py:274, from bob/lc011's review).
+  Add an unmapped one, which draws stand-in cells.
+
+- **`TagMap.validate()` raises RuntimeError on two NOP branches after a coil.** `with rung(x1, x2): out(y1)`, then
+  `with branch(): nop()` and `with branch(x3): nop()`. The export's normalizer raises "nop() ends its rung, so a
+  branch(...) cannot follow it" (core/rung.py:143, called from click/ladder/_exporter.py:490), and validate catches
+  only `LadderExportError`. Found by bob/validate-layout (2026-12-09), and reproduced on main 2026-12-10. The fix is a finding, or a `LadderExportError` from the normalizer.
+- **A link comment on a slot with no nickname is lost.** The nickname reader parses the comment's tags (`[link=...]`,
+  `[external]`, `physical` and the rest) only on a row with a nickname (`_row_comment`, click/tag_map/_nickname_io.py:822). A row
+  with no nickname keeps the comment as plain text (:802-810). So a user who moves Prox from X002 to X005 in CLICK, and
+  leaves `[link=Motor, on_delay=12s]` on X002, loses the link. The reload then drops it as "unlinked" with no notice.
+  The orchestrator ruled on 2026-12-09 that the link belongs to the address. The reader should parse the tags of a
+  row with no nickname and pass them to `slot()`, which already accepts `link=` and the other fields. ClickNick then
+  makes its linked_feedbacks agree, and clicky holds an xfail check for the case.
+
 - **A system command written by patch or over Modbus applies one scan late.** Patch `rtc.new_year4=2040` and
   `rtc.apply_date=True`. `year4` is still 2026 after scan 1 and 2040 after scan 2. `_prepare_scan` runs
-  `on_scan_start` before `apply_pre_scan` (runner.py). Reproduced on 2026-11-29.
+  `on_scan_start` (runner.py:5221) before `apply_pre_scan` (:5250). Reproduced on 2026-12-10.
 - **An import loses some comments and nicknames.** It loses the comments of named addresses and of named structure
   rows, and the nicknames of `:udt` rows.
 - **A timer in a `:block` or `:udt` cannot be imported** when `on_delay` uses it. The import raises `ValueError`,
@@ -559,15 +607,15 @@ All [nothing] unless marked.
 - **Import warnings point at api.py, not at the caller's line.** The `stacklevel` differs from warning to warning in
   click/codegen/analyzer.py. `skip_file_prefixes` would fix it, but it needs Python 3.12.
 - **The DAP launch notice lists `undecoded()` rungs but not `raw()` ones** (dap/handlers/lifecycle_launch.py).
-- **A bare `convert=to_text` raises `AttributeError`** ("'function' object has no attribute 'mode'"). `to_binary`
-  works without brackets. laddercodec never writes the bare form, so this matters least.
+- **A bare `convert=to_text` raises `AttributeError` at validate and export** ("'function' object has no attribute
+  'mode'"). It builds and steps. `to_binary` works without brackets. laddercodec never writes the bare form, so this matters least.
 - **`to_text(hex=<count>)` has no upper limit.** `to_text(hex=40)` exports a constant of 40 digits, and laddercodec
   accepts it. A CLICK reading of the Copy field's limit would set one. [CLICK]
 - **`patch()` and `force()` accept a name that no tag has,** and change nothing. An example is "SD21", which is now
   `rtc.month`. clicky asked that they raise (2026-12-03). First check what relies on it. That may be names that a
   program makes later, the soft PLC or DAP. It was offered to Sam as its own change. [Sam]
-  - A force or patch by the CLICK nickname of a system point, such as `_RTC_New_Month`, says "Unknown tag". The
-    address and the pyrung name work. Low priority.
+  - A force or patch by the CLICK nickname of a system point, such as `_RTC_New_Month`, said "Unknown tag". On a
+    bare `PLC` it now passes silently, like any unknown name. Check the DAP and TagMap paths. Low priority.
 - **Review the build refusals of forms that CLICK accepts** against Sam's ruling on surprising forms (under "Standing
   rulings").
 - **Text-past-bank messages say that CLICK's Copy refuses text past TXT1000 (OBJ-003).** For a hex constant no one
@@ -577,7 +625,7 @@ All [nothing] unless marked.
   `immediate()`.
 - **`run()` and `step()` disagree on a rung that turns on SC50** (`system.sys.cmd_mode_stop`). With `math(ds[1] + 1,
   ds[1])`, SC50 on at DS1 == 50 and a copy of SC11, 200 `step()` calls end at scan 149 and `run(200)` ends at scan
-  200. That breaks "equal stepping or decline". Checked on main 2026-12-07.
+  200. That breaks "equal stepping or decline". Reproduced on main 2026-12-10, without the SC11 copy.
 - **Two bank sets in one program.** `CompiledPLC` fills the pointer array of one set only, DS included.
 - **The jit declines every pointer into SC or SD.** It could skip the decline when a pointer's choices reach no
   system slot.
@@ -586,30 +634,32 @@ All [nothing] unless marked.
   possible, and neither is proved:
   - `handle_request()` sends queued events before its response, so a fast stop lands in the messages that the test
     throws away.
-  - `on_continue()` starts no worker while the last one is still ending, so a continue sent right after a stop is
-    lost. This one would also affect VS Code users.
-- **devtools/click_step_probe.py still says Guided Paste.** ClickNick's name for it is now Ladder > Compare with >
-  Folder..., and its window is Review Changes.
+  - `on_continue()` (dap/execution_flow.py:87-99) starts no worker while the last one is still ending, so a continue
+    sent right after a stop is lost. This one would also affect VS Code users.
 - **An export can take a hand-written block for the bank that has its name.** With `TagMap({L[1]: ds[101]})`, where
-  `L` is `Block("T", ...)`, a false T1 row or a second `CLK_NICKNAME_TOO_LONG` finding can appear. Skip a slot whose
+  `L` is `Block("T", ...)`, a false T1 row or a second `CLK_NICKNAME_TOO_LONG` finding can appear. A 2026-12-10
+  probe with `Block("T", INT, 1, 10)` showed no false T1 row, so the repro needs the exact case. Skip a slot whose
   tag is mapped to another address, by the TagMap or by `_hw_alias`.
 - **The conformance page lists only two known differences.** Move these to it, and off this list (the orchestrator,
   2026-11-28).
   - A decimal Math whose formula is only a DF stores the DF's -0.0 as +0.0 on a CLICK. pyrung keeps
     -0.0, as v0.18.1 did. `+ DF110` stored -0.0 on a CLICK. If a conformance case or a test ever pins this
     form, it expects pyrung's -0.0 and cites Sam's ruling.
-  - The P1AM-200's floats are 30-bit, so the generated code.py computes a decimal Math's integer steps as exact ints.
+  - The P1AM-200's floats have about 22 bits of precision (circuitpy.md:269), so the generated code.py computes a decimal Math's integer steps as exact ints.
     A zero that it stores in a Real can then be +0.0 where a CLICK stores -0.0. The desktop runners compute in
     doubles and match. docs/dialects/circuitpy.md already says so.
   - `3 ^ 41` into a DD stores 8192 less on a CLICK than the low bits of the nearest double. CLICK readings showed
     the rest of a CLICK's power model, which pyrung follows.
+  - The decimal export writes `-DF1 * 2` as `( 0 - DF1 ) * 2`. With DF1 = 0.0 the first stores -0.0 and the second
+    +0.0, so a re-import computes another zero (hex-minus-export HANDOFF, probed 2026-12-10). The sign-of-zero
+    ruling covers it.
 - **The formula parser's node classes.** `pyrung.click` exports `parse_click_formula` and `Formula` but not the node
   classes, such as `BinaryOp`. Export them if ClickNick needs to check a node's class.
   - ClickNick's Review Changes compares each Math formula as `pyrung.click.parse_click_formula(text, hex_mode=)`
     parses it (ClickNick #205). Keep its name, its None for an unconfirmed pair and its `ValueError` the same into
     the next release, or tell the clicknick session.
-- **The jit declines a scan that calls a helper with a default argument.** Four CircuitPython helpers take
-  `flags=None`: `_abs_int`, `_permissive_math`, `_pow_calc` and `_permissive_op` (circuitpy/codegen/_helpers.py). The
+- **The jit declines a scan that calls a helper with a default argument.** Three CircuitPython helpers take
+  `flags=None`: `_abs_int`, `_permissive_math` and `_permissive_op` (circuitpy/codegen/_helpers.py). The
   tracer in core/scan_trace.py declines any function with defaults, so such a scan runs on the compiled kernel
   instead.
 - **The jit declines a Math power with a variable exponent.** Let `math.log` into scan_trace's `_PURE_MATH`, so that
@@ -620,8 +670,8 @@ All [nothing] unless marked.
 - **A force on an unused address is lost at a reload.** Each ClickNick Write reloads, and the new runner does not know
   the tag, so the force goes. This is read in the code, not run. The links design holds such a force until a rung
   reaches the address, so the links build fixes it. [nothing, with links]
-- **A force on an unused Bool address is not type-checked.** `force X002 5` likely stores 5 as given, because the tag
-  has no type until a rung gives it one. This is read in the code, not run. Under the links design the force is
+- **A force on an unused Bool address is not type-checked.** A force on a name no rung uses stores 5 as given
+  (probed 2026-12-10), because the tag has no type until a rung gives it one. Under the links design the force is
   held until a rung gives the tag a type. Check the type then. [nothing, with links]
 - **More checks show the caret under the first match only.** #103 marks the refused argument in each copy-family
   finding. Every other check marks its token with `caret_of` (`core/validation/render.py`), which finds the first
@@ -632,18 +682,19 @@ All [nothing] unless marked.
 - **The kernel declines an `IntFlag` constant.** Stepping stores its number (`Fl.A | Fl.B` gives 3), so the kernel
   could compile it as it compiles an `IntEnum`. The decline is safe and only costs speed, so this is unplanned.
 - **Extra brackets in an exported `math()`.** The export brackets every operation inside a `math()` formula, whatever its
-  precedence (click/ladder/translator.py, the `BinaryExpr` branch of `_render_expression`, lines 718-731). CLICK's `SD20 * 10000 + SD21 * 100 + SD22`
+  precedence (click/ladder/translator.py, the `BinaryExpr` branch of `_render_expression`, lines 798-824). CLICK's `SD20 * 10000 + SD21 * 100 + SD22`
   comes back as `( ( SD20 * 10000 ) + ( SD21 * 100 ) ) + SD22`. So a paste writes the extra brackets into CLICK, and a long
   sum passes CLICK's formula length limit (OBJ-1008) sooner. ClickNick's Review Changes no longer shows such a rung
   as changed, because it compares formulas by their parse (ClickNick #205).
   Bracket an operand only when its precedence is lower than its parent's, or equal on the right of `-`, `/`, `MOD` or
   `^`, and keep the `( -5 )` sign rule. Check that rule against how CLICK reads a formula back first. [CLICK]
 - **Dead compare tables in `click/capabilities.py`.** Only a test reads `COMPARE_COMPATIBILITY`,
-  `COMPARE_CONSTANT_COMPATIBILITY`, `compare_compatible()` and `compare_constant_compatible()`.
+  `COMPARE_CONSTANT_COMPATIBILITY`, `compare_compatible()` and `compare_constant_compatible()`. The bank sets they
+  use (`_HEX_`, `_NUMERIC_` and `_TEXT_COMPARE_BANKS`, capabilities.py:26-28) go with them.
 - **The CLICK profile layer serves only the Done-bit check.** Merge `HardwareProfile` and its helpers into
   `_evaluate_done_bits` (click/validation/hardware.py). `TagMap.validate()` takes `profile=`, so its signature changes.
-- **devtools/ckp_check.py reads nicknames.csv as UTF-8** with `errors="replace"`, and the file is now cp1252.
-- **`_render_modbus_target` picks "send" or "receive" by the class name** (click/ladder/instructions.py). A renamed
+- **devtools/ckp_check.py reads nicknames.csv as UTF-8** (:138-139) with `errors="replace"`, and the file is now cp1252.
+- **`_send_receive_cell` picks "send" or "receive" by the class name** (click/ladder/instructions.py:686). A renamed
   class would make it say "receive". Use `isinstance`.
 - **`ladder_to_pyrung()` raises `ValueError` on every XD and YD operand,** such as `copy(DS1,YD5)`, which the export
   writes. `_OPERAND_PREFIXES` (click/codegen/constants.py) has no XD or YD.
@@ -653,14 +704,9 @@ All [nothing] unless marked.
     does not stop at a call rung's condition as the console does, and it can't see a call rung in another file.
   - The fix is for `performSlice` to ask the adapter for `pyrungSlice` through the extension host. That restores the
     `sliceResult` relay.
-  - `on_pyrung_slice`'s edge filter (graph_slice.py:247-254) needs a second fix. It drops the edge from a call
+  - `on_pyrung_slice`'s edge filter (dap/handlers/graph_slice.py:249-264) needs a second fix. It drops the edge from a call
     condition to its call rung, because the call rung writes nothing. The condition would show as a node with no
     edge. Keep that edge, and add the rung to `slice_rungs`, when the rung has `calls`.
-- **`CompiledPLC` leaves out a block slot that no rung uses.** When the program text writes `DS[1]` and no rung
-  reads or writes it, `PLC`'s state holds `DS1: 0` and `CompiledPLC`'s state has no `DS1`. The two engines must
-  hold the same tags, so `CompiledPLC` should carry the slot. The fuzz suite found it
-  (`tests/fuzz/reproducers/parity_20261117_indexed_unused_slot.py`, strict xfail
-  `test_unused_indexed_slot_parity`).
 - **The debugger shows a part of a rung that the scan never reached as "ran" or "false".** After a fired
   `end_early()` inside a rung, the debugger draws the trunk after it as enabled, and a branch after it keeps its old
   state. `return_early()`, `break_loop()` and `continue_loop()` do the same. The fix needs a "not reached" region
@@ -671,12 +717,13 @@ All [nothing] unless marked.
   causal/recorded.py and why.py (item 4 of the same review).
 - **Breakpoint conditions share no rule with the Watch.** `compile_condition_for_breakpoint` resolves no choice labels
   or `Pump.State` aliases, and a condition on an unknown tag never fires. Its users are breakpoint conditions,
-  logpoint conditions and data-breakpoint conditions (monitor_data_breakpoints.py:169). They should share the Watch's
+  logpoint conditions and data-breakpoint conditions (monitor_data_breakpoints.py:171). They should share the Watch's
   rule, with labels looked up at evaluation time because breakpoints outlive a reload. `to_conditions` (how() and
   causal) resolves labels but raises KeyError on a `Pump.State` alias.
 - **A For body rung with branches imports to code that fails.** The import writes `branch()` inside `forloop()`, and the DSL refuses it ("branch() is not permitted inside forloop()"). A NOP leg beside a coil hits it, and so do two coils on branches.
-- **A PDG cached before a later TagMap goes stale** (`program._cached_graph`, pdg.py ~1819). `writers_of` keeps only
-  the mapped tag while every engine writes on.
+- **A PDG cached before a later TagMap may go stale.** `_cached_graph` (core/program/context/_program.py:87-103)
+  now drops a graph when `metadata_edits()` changes, and a probe got a new graph after a `TagMap`. Check that the
+  new graph's `writers_of` names the mapped writers, then delete this line.
 - **CircuitPython codegen hides a tag mapped straight onto `yd` from Modbus** (`TagMap({OutWord: yd[1]})`, as
   docs/dialects/click.md:240 shows). Fold the slot into the Y bit image, or refuse the mapping.
 - **Loop coverage.** The guarded loop declines a Copy to text through a DS pointer, and a read through `dd[ZERO]`.
@@ -686,12 +733,13 @@ All [nothing] unless marked.
   opaque avoid escaping lockstep. `_set_time_mode` mid-run replay. Realtime
   dt as a Fraction. DAP Memory shows `_frac` in ns.
 - **The loop corpus's bookkeeping.** Its ~70k checked scans can prop up `fold_check.vacuous()`.
-  `production_constants` is re-run under `--fold-check` (fold_check.py:1459). `PARTS_THAT_DECLINE` records only the
+  `production_constants` (tests/conformance/loop_corpus.py:55) is re-run under `--fold-check`. `PARTS_THAT_DECLINE` records only the
   first reason. `ledger stop not judged` is missing from `_SKIPS_LISTED_BY_TEST`.
 - **DAP reload.** A Block in a module outside the program folder survives a reload, so re-running
   `slot(addr, default=new)` raises the conflict error.
 - **`cause(tag, to=nan)` says unreachable** on a NaN the program reaches. For `math(Source * 1.0, Mid)`, the crossings
-  reverse turns `Eq(Mid, {nan})` into an empty set (core/analysis/crossings/, which pilot shares).
+  reverse turns `Eq(Mid, {nan})` into an empty set (core/analysis/crossings/, which pilot shares). Reproduced
+  2026-12-10.
 - **`repr(plc.tags)` depends on which slots were asked for,** so `<not read yet>` shows for different slots on two
   PLCs. Display only.
 - **effect() raises TypeError after a slot rename between scans.** `effect("Src", scan=2)` gives "'>' not supported
@@ -702,22 +750,50 @@ All [nothing] unless marked.
   probe (2026-11-28). Check whether it ever finishes.
 - **send_receive wrappers rebind `backends.ClickClient` on every call** (send_receive/_core.py). A test that patches
   `_core.ClickClient` leaks the fake into `backends`.
-- **Comments left from the records work** in coast_run.py (689-690, 798-801, 856-857) and rung_firings.py (492-494).
-- **The P1AM runtime module never imports `random`.** render_runtime.py:30-35 writes `pyrung_rt.py` without it, and
-  `_rand_draw` (codegen `_helpers.py:386-396`) calls `random.randint`. code.py imports from `pyrung_rt` when the
-  program has a Modbus server or client (generate.py:151). So `randint()` with a tag bound should raise `NameError`
-  on the board. Read on main, not yet run.
+- **Comments left from the records work** in coast_run.py and rung_firings.py. The old line numbers now point at
+  plain code, so find the comments again by grep, or drop this line.
+- **The P1AM runtime module never imports `random`.** render_runtime.py:36-39 writes `pyrung_rt.py` without it, and
+  `_rand_draw` (codegen `_helpers.py:413-423`) calls `random.randint`. code.py imports from `pyrung_rt` when the
+  program has a Modbus server or client (generate.py:151). So `randint()` with a tag bound raises `NameError`
+  on the board. Confirmed by generating the code on 2026-12-10, not run on a board.
 - **The P1AM code does not save a retentive Block slot that only a pointer reaches.** A pointer adds the block's array
-  but no tags (circuitpy/codegen/context.py:359-361). `load_memory()` and `save_memory()` loop over
+  but no tags, and retentive tags come only from `referenced_tags` (circuitpy/codegen/context.py:419-424). `load_memory()` and `save_memory()` loop over
   `ctx.retentive_tags` only (render.py:694-704, :772, :807). To reproduce, write a `Block(retentive=True)` only
-  through `copy(5, b[P])` or `fill(5, b.select(a, z))`, then read code.py's `save_memory()`. Read on main.
+  through `copy(5, b[P])` or `fill(5, b.select(a, z))`, then read code.py's `save_memory()`. Reproduced 2026-12-10.
 - **A contact on the Done bit of a debounce, flasher or timed Out-coil timer is always off,** because those coils
-  never write Done. No CLICK finding warns about it.
+  never write Done. No CLICK finding warns about it (probed 2026-12-10 on a debounce).
 - **A program that stops itself.** After the stop, `run(n)`, `run_for` and `run_until` keep scanning. Repeated
   `step()` restarts the PLC. "Auto-restart from STOP" in docs/guides/runner.md covers only a stop made before the
-  call. Not checked on main.
+  call. Reproduced 2026-12-10. `run(10)` and `run_for` keep scanning, and repeated `step()` alternates stop and run.
 - **`simplified()` orders every subroutine rung after all of main** (simplified.py:495-497). A subroutine called
   from rung 1 that writes Y should resolve before rung 2 reads Y. No run has shown a wrong answer yet.
+
+Found by the 2026-12-10 sweep of the job notes:
+- **An `IntEnum` default breaks the P1AM code.** `Int("E1", default=E.A)` used in a `copy()` makes
+  `generate_circuitpy()` raise "Generated source is invalid: invalid syntax". The codegen writes
+  `repr(tag.default)`. Probed on main (conformance-round2 LEDGER NB-A).
+- **`map_to` takes a tag whose type differs from its block's.** `Bool("B").map_to(Block("D", TagType.INT, 1,
+  10)[2])` raises nothing. Probed on main (parse-sweep LEDGER:10, parse-packing REVIEW:29).
+- **A range in `immediate()` passes the function gate where a plain range does not.** runner.py:733-738 returns
+  True for `RangeArg(immediate=True)`, and its comment says nobody has decided which answer is right. Readers that
+  may skip `immediate()` the same way: `_ranges.fixed_tags`, `pack._plain_tag` and search.py:66 (parse-sweep
+  LEDGER:64, cleanup-b REVIEW N2). Sam (2026-12-10): ask a CLICK which forms it accepts (clicky). The answer likely
+  becomes a laddercodec rule, and pyrung then follows it. [CLICK]
+- **pyrung keeps its own copies of pyclickplc facts.** `_BIT_BANKS` is repeated in families/coils.py:35, copy.py:112
+  and math.py:62. `HEX_CONSTANT_BANKS` is built by hand (capabilities.py:56). The bank-name lists, timer and counter
+  pairs, value limits and `_hardware_tag`'s SC/SD types are copies too. pyclickplc 0.13.0 exports them
+  (pyclickplc-dedup LEDGER).
+- **Two refusals the DSL may no longer reach.** translator.py:652-662 refuses a quote among other characters in a
+  Fill, and click/ladder/instructions.py:~303 refuses a Fill of several characters. Check whether they are dead,
+  then delete them (char-invariant REVIEW R2-N1, R2-N3).
+- **A fork or how() taken before the first scan may lose `set_rtc()`.** It would also make how_compare's rtc row
+  read the wall clock (parse-lock REVIEW:229). A probe could not show it, because RTC values are computed on read.
+  Reproduce it first.
+- **A send/receive finding prints the stored index.** The call line shows `remote_start='XD2'` for XD1 while the
+  caret says XD1. `_addresses_for_count` (send_receive/helpers.py:32) counts XD and YD by raw index. Its effect on a
+  simulated transfer is unchecked (lc-sendrecv review).
+- **`walk_program` reports a drum's `outputs` and `events` as `Unknown(tuple)`**, so it reaches none of their tags
+  (parse-readers REVIEW-b). Unverified on main, because the walker moved.
 
 ## CompiledPLC writes read-only system registers
 
@@ -728,7 +804,7 @@ All [nothing] unless marked.
 
 ## Jit: fault flags as hook keys
 
-The fault flags are hook keys (`_HOOK_KEYS` at scan_trace.py:1819, `_HOOK_CELLS` at coast_run.py:953), so a trace in
+The fault flags are hook keys (`_HOOK_KEYS` at scan_trace.py:1848, `_HOOK_CELLS` at coast_run.py:992), so a trace in
 which a flag moves is declined. The scan-start hook never touches them once present. They could leave both lists
 while `scan_start_is_quiet` still requires them present, which also drops its per-scan `all()`. It needs the fold
 stage. [nothing]
@@ -741,7 +817,8 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
 - **System tags that pyrung never writes.** A CLICK changes `fault.plc_error` (SC19) and `fault.code` (SD1), and its firmware version (SD5-SD8) is not 0. pyrung leaves all of them at 0, so the facts hold them at 0. Read them on any pyrung PLC. A change would also add them to `RUNTIME_VALUES`.
 - **No watchdog stop** (Sam, 2026-11-17). pyrung runs a For loop of any length, and a CLICK's watchdog stops a scan that runs too long. A CLICK finding could estimate a For loop's work (iterations x body) and warn past a threshold. `with forloop(30000):` around `math(ds[1] + 1, ds[1])` runs all 30000 passes in one scan.
 - **`SUM ( Y015 : Y021 )` across the Y gap.** pyrung exports `y.select(15, 21).sum()` that way, because the aggregate check lets bit banks pass. No CLICK has read what it sums.
-- **Part modbus_raw: the Y gaps in slots 2 to 8 and `fc15_y_gap`.** No CLICK has run them. They write outputs, so they need `PYRUNG_CONFORMANCE_OUTPUTS=1` and Sam's go.
+- **Part modbus_raw: the Y gaps in slots 2 to 8 and `fc15_y_gap`.** No CLICK has run them (readings.toml:1979 has
+  an entry for `fc15_y_gap`, so check this claim first). They write outputs, so they need `PYRUNG_CONFORMANCE_OUTPUTS=1` and Sam's go.
 - **`flag_boxes/ton_ctu_by_pointer` (part follow_flags) can't tell whether a TON or a CTU clears SC44.** A new case would keep SC44 raised on every scan, with a pointer copy that faults on each scan, and put a TON or a CTU box alone after it.
 - **A TD write.** A CLICK was read dropping the whole ms that a timer had counted before the write. Two more things are unread. One is whether a CLICK keeps the fraction of a ms. The other is what a ladder `copy()` into `Timer[4].Acc` does on the scan that the on phase ends, in `flasher(Beacon, on=(Timer[3], 500), off=(Timer[4], 500))`.
 - **A Copy of the positive quiet NaN 7FC00000 from a DF into a DD.** A CLICK was read storing -2147483648 for the NaN FFFFFFFF only. pyrung stores -2147483648 for every NaN.
@@ -761,12 +838,12 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
 - **A Math step past 2\*\*53 rounds to a double.** The rounded value can land just past an exact corner, as in `13 ** (A + 15)`. No false domain has been found.
 - **`send()` drops the Send function code on import.** A one-register run sends FC06, and a 2-Char TXT send exports as FC16 with count 2. The bytes on the wire are the same, and a user has no way to ask pyrung for FC06.
 - **`X0001` is read as X001.** pyclickplc's address parser accepts leading zeros. `force X0001 true` forces X001 and echoes `Forced X0001=True`.
-- **A padded TCP address.** `ModbusTcpTarget` keeps `010.002.003.004` as typed in the CSV, the import, the runtime and the CircuitPython host. A CLICK and laddercodec 0.5.0 read it as `10.2.3.4`. On Windows `getaddrinfo` fails on it, and `inet_aton` reads `010` as octal 8.
-- **Forms that build and write nothing.** `forloop("0")`, `forloop(randint(df[1], 5))`, `shift(x.select(17, 20)).clock(...).reset(...)` and `fill(5, x.select(17, 20))` build and run on 0.20.0. bob/build-refusals found that they write nothing. Sam's fault-only ruling (2026-11-19) refuses such a form at build. Before a refusal, run each form over several input values and check that none writes. The full cases are in the r4 section of `pyrung-wt/buildbot/jobs/build-refusals/REVIEW.md`.
-- **Forms that build and raise in the scan.** `rung(DS1 + None > 5)`, `DS1 + [1]`, `DS1 + (DS2 > 1)`, `DS1 + 0 > None`, `math(ds[1] + [ds[2], ds[3]], c[5])`, `math(sqrt(ds.select(1, 3)), df[5])` and `run_function(f, ins={"a": ds[1] + None})` raise `TypeError` on `PLC`. A run on 0.20.0 confirmed the None, list, `sqrt()` and `run_function()` forms. Merging `refuse_text_operand` with `_bad_part` (operands.py:1206) into one check when each expression node is built would refuse them all. `test_pilot_avoid_raises` relies on the None form.
+- **A padded TCP address.** `ModbusTcpTarget` keeps `010.002.003.004` as typed in the CSV, the import, the runtime and the CircuitPython host. A CLICK and laddercodec 0.5.0 read it as `10.2.3.4` (not rechecked on 0.11.0). On Windows `getaddrinfo` fails on it, and `inet_aton` reads `010` as octal 8.
+- **Forms that build and write nothing.** `forloop("0")`, `forloop(randint(df[1], 5))`, `shift(x.select(17, 20)).clock(...).reset(...)` and `fill(5, x.select(17, 20))` build and run on 0.20.0 (`forloop("0")` still does on 0.24.0). bob/build-refusals found that they write nothing. Sam's fault-only ruling (2026-11-19) refuses such a form at build. Before a refusal, run each form over several input values and check that none writes. The full cases are in the r4 section of `pyrung-wt/buildbot/jobs/build-refusals/REVIEW.md`.
+- **Forms that build and raise in the scan.** `rung(DS1 + None > 5)`, `DS1 + [1]`, `DS1 + (DS2 > 1)`, `DS1 + 0 > None`, `math(ds[1] + [ds[2], ds[3]], c[5])`, `math(sqrt(ds.select(1, 3)), df[5])` and `run_function(f, ins={"a": ds[1] + None})` raise `TypeError` on `PLC` (`CompiledPLC` raises `UnsupportedValue`). A run on 0.20.0 confirmed the None, list, `sqrt()` and `run_function()` forms. Merging `refuse_text_operand` (condition.py:167) with `_bad_part` (operands.py:1209) into one check when each expression node is built would refuse them all. `test_pilot_avoid_raises` relies on the None form.
 - **`forloop(TXT1)` raises `ValueError` in the scan** on every runner and every version.
 - **A pointer range that changes length in the scan.** `pack_bits(c.select(1, ds[100]), ds[5])` with DS100 = 40 raises `ValueError` in the scan on `PLC` and `CompiledPLC`. So do `unpack_to_bits()` with a range that is too long and `blockcopy(ds.select(1, ds[100]), dd.select(1, 3))` with DS100 = 5. pyrung's CLICK check allows a pointer only in `copy()`.
-- **Integer growth in a rung expression.** `rung(DS[1] << DD[1] > 5)` with DD1 = 2^31-1 builds a 2^31-bit int on every scan (0.05 s, 357 MB peak). A product of two such values runs for minutes, and `lsh()` takes the same path. `CompiledPLC` raises `OverflowError` on a huge Dint product outside a Math, where `PLC` gives 0.0 (`_primitives.py:564`). The fix would bound every int operation in a rung expression to the double range, not one operator at a time.
+- **Integer growth in a rung expression.** `rung(DS[1] << DD[1] > 5)` with DD1 = 2^31-1 builds a 2^31-bit int on every scan (0.05 s, 357 MB peak). A product of two such values runs for minutes, and `lsh()` takes the same path. `CompiledPLC` raises `OverflowError` on a huge Dint product outside a Math, where `PLC` gives 0.0 (circuitpy/codegen/compile/_primitives.py, ~243-285). The fix would bound every int operation in a rung expression to the double range, not one operator at a time.
 - **A decimal Math of an Int into a Word.** `math(ds[1] + 1, dh[3])` builds and runs, and pyrung's CLICK check refuses it (bank-not-allowed). A decision would follow the Real-into-Word ruling.
 - **A Real Math into YD0u.** pyrung's CLICK check accepts `math(df[1], yd0u)`, and the build refusal of a Real Math into a Word rejects it.
 - **A pointer range adds no type to a `math()` mode.** `infer_calc_mode` (core/instruction/calc.py) finds the hex type of `dh.select(1, 2)` in `math(dh.select(1, 2), c[5])`, and finds no type in `dh.select(DS100, DS101)`. The mode stays decimal either way. So only the CLICK family findings in click/validation/families/math.py could tell the two apart.
@@ -784,12 +861,12 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
 - **The weak `_pyrung_hw_slot`** frees with the bank when the TagMap and ClickBlocks are dropped, and a store then faults. To reproduce, drop the TagMap and the ClickBlocks while a PLC runs, collect garbage, then step a scan that stores to the mapped tag.
 - **CircuitPython codegen corners.** A Char whose name holds a newline gives "unterminated string literal". The codegen never writes `_rand.N`, so a rung that reads a `randint()`'s `.tag` sees only its default. Its validation has no immediate checks, so a contact on an InputBlock element, or a coil on an OutputBlock element, gets no finding. Two `ClickBlocks()` calls give one bank two arrays, so after `copy(22, ds2[ptr])`, `copy(ds[ptr], Seen)` gives 22 in the core and 0 in code.py.
 - **A `randint()` whose expression is garbage-collected** while a rung reads its `.tag` is drawn by neither engine. To reproduce, read `randint(1, 5).tag` in a rung, keep no reference to the `randint()`, collect garbage, and step.
-- **`ClickDataProvider._resolve_xy_slot` raises for the XD and YD registers between the documented ones** (data_provider.py:269). The P1AM code maps them onto XD1 and YD1. Check against the 2026-11-10 modbus_raw readings first.
+- **`ClickDataProvider._resolve_xy_slot` raises for the XD and YD registers between the documented ones** (data_provider.py:258). The P1AM code maps them onto XD1 and YD1. Check against the 2026-11-10 modbus_raw readings first.
 
-- **The analyses negate an ordered compare on a Real as its opposite.** `~(X > 5)` becomes `X <= 5`, which is wrong when X is NaN. The sites are `simplified._negate` (simplified.py:995), crossing.py:264, validation/sat.py:58, validation/_common.py:1371 and pilot/corrections.py:1532. Patch a Real to NaN under `rung(~(X > 5))` and compare `simplified()` with stepping.
-- **`simplified()` resolves a read from the writer's last write** (`written_before`, simplified.py:451-459). Take a rung that writes T, reads T and writes T again. `simplified()` resolves the read from an earlier rung, and stepping gives the rung's own first write.
-- **A one-bit range of `sc` reads 0 in pyrung.** On a CLICK `sc.select(1, 1).sum()` reads the live SC1, as the Math advice text says (click/validation/families/math.py:155-160). A program that writes the form gets no finding.
-- **The avoid text quotes a tag operand.** `_render_avoid_expr` prints `{expr.operand!r}` (runner.py:859), so a stop prints `Count > 'Unk'`.
+- **The analyses negate an ordered compare on a Real as its opposite.** Not `X > 5` becomes `X <= 5`, which is wrong when X is NaN. The sites are `simplified._negate` (simplified.py:995), core/crossing.py:275, validation/sat.py:65, validation/_common.py:1304 and pilot/corrections.py:1532 and :1640. The DSL refuses `~(X > 5)`, so the repro needs a negation the analyses build, such as a compare under `Or()` in a NC branch. Patch a Real to NaN and compare `simplified_forms()` with stepping.
+- **`simplified_forms()` resolves a read from the writer's last write** (`written_before`, simplified.py:457). Take a rung that writes T, reads T and writes T again. `simplified_forms()` resolves the read from an earlier rung, and stepping gives the rung's own first write.
+- **A one-bit range of `sc` reads 0 in pyrung.** On a CLICK `sc.select(1, 1).sum()` reads the live SC1, as the Math advice text says (click/validation/families/math.py:150-157). A program that writes the form gets no finding.
+- **The avoid text quotes a tag operand.** `_render_avoid_expr` prints `{expr.operand!r}` (runner.py:895), so a stop prints `Count > 'Unk'`.
 - **A Block name clash** (not checked on main). Two Blocks with one name, or `"A"[10]` beside `"A1"[0]`, give one slot two values, 4 on `PLC` and 0 on `CompiledPLC` and in code.py. The P1AM code does not serve over Modbus a raw bank register that only a pointer reaches (render_modbus.py ~96).
 - **The guarded loop's read check uses `==`** (coast_run.py, not checked on main). A read that moves from 1 to True, or from 0.0 to -0.0, counts as unchanged.
 - **Import and refusal corners of boxes.** None is checked on main.
@@ -798,7 +875,7 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
   - `Rung(x1)` with `branch(x2): out` twice comes back as `rung(x1, x2)` with two outs.
   - A C000A CSV imports and then fails at build.
   - The order-dependence finding says "in the same rung" for a continued wire.
-- **A hand-drawn wire through B that splits at C imports as `.continued()`.** The row is `R,-,-,T:C2`. The analyzer's `_has_wire_trunk` reads only row 0, columns A and B.
+- **A hand-drawn wire through B that splits at C imports as `.continued()`.** The row is `R,-,-,T:C2`. The analyzer read only row 0, columns A and B (the old `_has_wire_trunk`, which is no longer in src).
 - **`Blk[P] > "A"` gets no `CLK_TEXT_ORDER_COMPARE`.** The check misses an ordering compare of a pointer-indexed Char.
 - **Drum questions no CLICK has answered.** Does a retentive drum's completion flag survive STOP -> RUN? What does a jump to a bad step do on the scan the rung returns? Is the event edge spent on that scan?
 - **Timer and flag questions no CLICK has answered.**
@@ -815,13 +892,15 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
   - `copy(flag, w, convert=to_binary())` writes 0 and leaves SC43 set.
 - **Inf and NaN in a few forms** (not checked on main). A bitwise operator in a condition raises on Inf or NaN. `randint()` with a Real bound of Inf or NaN crashes the input drain.
 - **Store corners no CLICK has read.** `randint(65000, 66000)` wraps each bound into the Int range on its own, so it draws -536..464. `copy(inf, ch, convert=to_binary())` leaves the text and sets SC43 on every backend.
-- **`rung_firings()` at the oldest kept scan returns `{}`** once one of that scan's columns is Unknown. The replay anchors at the floor. To reproduce, build a PLC with `history=300` that runs `math((Phase + 1) % 4, Phase)`, step it 5001 times, then call `rung_firings(4600)` (runner.py:2177-2195).
+- **`rung_firings()` at the oldest kept scan returns `{}`** once one of that scan's columns is Unknown. The replay anchors at the floor. The repro below did not reproduce on 2026-12-10, so it may need a Real or Unknown column. To reproduce, build a PLC with `history=300` that runs `math((Phase + 1) % 4, Phase)`, step it 5001 times, then call `rung_firings(4600)` (runner.py:2166-2200).
 - **A fork made mid-request keeps `busy=True`,** so it never gets the answer while its rung stays off. The DAP seek fork shows it.
-- **A `run_function` body that sets `battery_present` ends True on `PLC` and False on `CompiledPLC`.** A projected `cause()` still lets a body step its own PLC, because projected.py:347 and :376 build a ScanContext with no runner.
+- **A `run_function` body that sets `battery_present` ends True on `PLC` and False on `CompiledPLC`.** A projected `cause()` still lets a body step its own PLC, because projected.py:354 and :387 build a ScanContext with no runner.
 - **Adding an edge to a leg changes when the leg samples its other contacts.** In a bare body, `.reset(Y)` reads Y at rung entry. `.reset(Or(Y, rise(Z)))` reads Y live.
 - **Pointer-only slots.**
   - On `PLC`, STOP -> RUN loses a retentive slot that only a pointer reaches. The generated code keeps it.
   - In the P1AM code, a tag `map_to(ds[30])` with no pointer into DS reads 8302 over Modbus, unless `ds[30]` was indexed first.
+- **Two `end_early()` facts no CLICK has read.** Does a CLICK accept END between For and Next? pyrung refuses it.
+  What is END's step cost? (end-early HANDOFF section 6)
 
 ## Ideas, not scheduled
 
@@ -833,27 +912,36 @@ or a question to Sam until he reviews this list. Each line gives the case and ho
   it, and how() suggests the annotation without adding it. It suggests only when the logic is faster than a person
   can act. Printing a plant as its coil (B7) needs real T addresses, picked by the pane's snippet export. Still to
   name: a non-Bool rule's bit kind (`__set1__` proposed). See memory `project_clicknick_plant_pane`.
-- **A new structures API** (Sam, 2026-12-06). Not decided or scheduled. [Sam]
-  - Drop `clone()`. A structure becomes a class that inherits a base, as in `class PumpType(UDT): ...`.
-  - Calling the class makes tags: `Pump = PumpType(count=3)`, `GreenTimer = Timer()` and `T1 = Timer("T1")`.
-  - The name comes from the assignment, or it is passed explicitly.
-  - It is a clean break with no alias. One regex moves the about 900 uses of `Timer.clone` and `Counter.clone`.
-  - The traps:
-    - A name taken from the assignment fails for a tuple, an argument or a comprehension.
-    - A function that makes a structure makes duplicate names. Perhaps a duplicate structure name should raise.
-    - `Timer` is live tags today (`Timer[n]` in operands.py and in the emitter).
-    - The nickname importer builds classes at runtime (click/tag_map/_nickname_io.py).
-    - The codegen needs a rule for naming the class and the instance (`PumpType` and `Pump`).
-    - One-off equipment takes one more line.
-- **Faster project builds.** A read-only agent timed a copy of a 1188-rung project on 2026-12-03, under load. No
-  build step took over 1.1 s. ClickNick's own save is about 75% of a rebuild after a save, so no pyrung change is
-  asked for now. The leads, none built:
-  - `PLC()` repeats the walk over the program's tags (`_iter_tags_and_edge_names` in runner.py, kept per PLC). A
-    throwaway cache took the project's test run from 60.9 s to 45.4 s. That is an upper limit, and a real cache must
-    keep each PLC isolated.
-  - `check()` looks back over all earlier rungs (return_guards.py:90). That takes 6.4 s for 2000 rungs in one main.
-  - `_capture_source` line lookups take up to 0.3 s.
-  - ClickNick imports the CSVs twice.
+- **Faster project builds.** Sam asked on 2026-12-09 that building a program get faster, never slower, because it
+  sets how quickly ClickNick opens a program and starts the simulator. Landed so far:
+  - bob/build-speed (94d1c8d). `PLC()` walks the tags about 3x faster (8ff4373, 0.47 s to 0.16 s on the conformance
+    program), and a quadratic scan in `unconditional_write_before_read` is gone (a9ed97d).
+  - #200 (f930230). `validate()` lays out rungs with `lay_out()` and no longer writes CSV rows. The step limit and
+    NOP-with-no-coil findings read those rungs. validate on the conformance program went from 16.6 s to about 8 s
+    of CPU time.
+  - #201 (1a0df8d). laddercodec owns the step count (`steps()`) and the 8,000-step check. pyrung's `CLK_STEP_LIMIT`
+    finding reads `steps()` through `program_steps()`.
+
+  Still open:
+  - A real export still lays out each rung, then has `csv_rows(rungs)` lay it out again and read it back
+    (click/ladder/layout.py:168-173). laddercodec 0.11.0 accepts Circuits in `csv_rows`, which lays each out once.
+    Switch the export to pass Circuits. Check whether 0.11.0 holds laddercodec #225-#227 (read-back only when a
+    cell does not read back on its own) and the build-time `FieldError` that `click/validation/fields.py` would
+    take as a refusal.
+  - Compare laddercodec's NOP rule (`no-coil`, `contact-feeds-only-nop`, both C0003) with the old
+    `_evaluate_nop_no_coil`. A case only pyrung's rule caught goes to laddy, then to clicky.
+  - A test of NOP locations on edge, immediate and Or-fed NOPs, deferred from #200's review.
+  - Check that `CLK_STEP_LIMIT` still warns at 95% of the limit (validation/__init__.py:373-380). laddercodec's
+    check has no such warning.
+  - A `PLC()` cache across builds took a project's test run from 60.9 s to 45.4 s as a throwaway. That is an upper
+    limit, and a real cache must keep each PLC isolated.
+  - `check()` looks back over all earlier rungs (`return_early_guard_exprs`, return_guards.py:90 and :114). That
+    takes 6.4 s for 2000 rungs in one main, and about 2.4 s on the conformance program.
+  - `_capture_source` line lookups (core/_source.py:38) take up to 0.3 s.
+  - ClickNick may import the CSVs twice. It calls `ladder_to_pyrung` from several services, and nobody has traced
+    one open.
+  - ClickNick calls no `TagMap.validate()` (grep on 2026-12-10), so the 8 s matters only to pyrung users.
+  - Re-measure on a quiet machine with `devtools/build_timing.py --wall`.
 - **qev**, labqoat's small local decision model. Exploration only.
 - **Task programs** (CLICK's interrupts as named blocks with a `.when()` trigger) and **ASCII send/receive**. Both
   were designed in April 2026 and never built. The notes are in git history (`scratchpad/interrupt-plan.md` and
