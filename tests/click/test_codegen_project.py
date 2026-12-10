@@ -1140,7 +1140,11 @@ class TestProjectWithSubroutines:
         files = _project_from_program(logic, mapping, tmp_path)
 
         assert f"{_SUBROUTINES_DIR}/_sub_spare.py" in files
-        assert "with Program(subroutines=subroutines) as logic:" in files[_MAIN_PATH]
+        main_py = files[_MAIN_PATH]
+        assert "with Program(subroutines=subroutines) as logic:" in main_py
+        # Nothing in main uses call or the uncalled function, so main.py imports neither.
+        assert "call" not in pyrung_import_names(main_py)
+        assert "_sub_spare" not in main_py
         ns = _exec_project(files, tmp_path)
         assert list(ns["logic"].subroutines) == ["spare"]
         reproduced = pyrung_to_ladder(ns["logic"], ns["mapping"])
