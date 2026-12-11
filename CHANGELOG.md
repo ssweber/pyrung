@@ -16,8 +16,8 @@
 ### What's new
 
 - `sc.slot()` and `sd.slot()` at a system address now accept the address's own CLICK name, and CLICK's initial value with `default=`.
-- Tags, `slot()`, `Block`, `UDT` and `NamedArray` take `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
-- `TagMeta.unread` holds the flags in a bracket group that pyrung does not read. `format_tag_meta()` writes them back in the same group.
+- Tags, `slot()`, `Block`, `UDT` and `NamedArray` accept `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
+- `parse_tag_meta()` puts each flag that pyrung does not read in `TagMeta.unread`. `format_tag_meta()` writes those flags back in the same bracket group.
 
 ### Behaviour changes
 
