@@ -113,20 +113,23 @@ def _verify_codegen_identity(
     value back from the imported file.
 
     CLICK sets the Retentive cell of SC, SD, XD and YD, so the check ignores that cell on
-    both sides there. It compares the value of such a row only when the file says No.
+    both sides there and always compares the value, as the import keeps it.
     """
     mismatches: list[str] = []
     for key in sorted(imported.keys() | exported.keys()):
         blank = _blank_row(imported.get(key) or exported[key])
         want, got = imported.get(key, blank), exported.get(key, blank)
-        value = "" if want.retentive else want.initial_value
         if not want.can_edit_retentive:
-            if want.retentive or _same_value(want.memory_type, value, got.initial_value):
+            # The import ignores this Retentive cell and keeps the value, so the code must too.
+            value = want.initial_value
+            if _same_value(want.memory_type, value, got.initial_value):
                 continue
-        elif want.retentive == got.retentive and _same_value(
-            want.memory_type, value, got.initial_value
-        ):
-            continue
+        else:
+            value = "" if want.retentive else want.initial_value
+            if want.retentive == got.retentive and _same_value(
+                want.memory_type, value, got.initial_value
+            ):
+                continue
         name = want.nickname or got.nickname
         mismatches.append(
             f"{want.display_address}{f' ({name})' if name else ''}: the nickname CSV needs "

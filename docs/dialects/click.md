@@ -414,7 +414,7 @@ Export to CLICK nickname CSV for import into CLICK Programming Software:
 mapping.to_nickname_file("project.csv")
 ```
 
-Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. A name that pyrung makes is an exception. pyrung names an unnamed block slot after the block, such as `Alarms100`. It names each instance after the first in a `UDT` or `NamedArray` after the structure and the field, such as `Pump10_Speed`. The export leaves out such a name when it is too long, and the import makes it again.
+Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. A name that pyrung makes is an exception. pyrung names an unnamed block slot after the block, such as `Alarms100`. In a `UDT` or `NamedArray`, it names each field from the second instance on after the structure, the instance number and the field, such as `Pump10_Speed`. The export leaves out such a name when it is too long, and the import makes it again.
 
 #### Export a project that you imported
 
