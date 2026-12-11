@@ -105,7 +105,7 @@ mapping = TagMap([
 ], include_system=False)
 ```
 
-The generated code writes a retentive field as `Field()`, such as `Speed`, which is on a DS address. It writes a field that is not retentive with its value, such as `Running: Bool = False`.
+Generated code writes a retentive field, such as `Speed` on a DS address, as `Field()`. It writes a field that is not retentive with its value, such as `Running: Bool = False`.
 
 Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType("Config", always_number=True)`.
 

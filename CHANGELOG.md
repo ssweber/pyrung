@@ -28,6 +28,8 @@
   To compare only the flags that pyrung reads, compare `dataclasses.replace(meta, unread=())`.
 - A tag that `TagMap.from_nickname_file()` reads from a retentive row now starts at zero in simulation, in `how()` and in generated CircuitPython code, as a CLICK does (0.25.0 started it at the row's Initial Value). `TagMap.to_nickname_file()` still writes that Initial Value.
   If a test needs the old start value, `patch()` it in at the start, or untick Retentive on the row in CLICK.
+- `ladder_to_pyrung_project()` now writes a retentive named-array or UDT field as `Field()` (it wrote `= 0`). Validation now reports such a field when no rung writes it and a comparison or a timer preset reads it, as it already did for a retentive block.
+  Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
 
 ### Fixes
 
