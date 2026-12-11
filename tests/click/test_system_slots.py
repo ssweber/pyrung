@@ -19,6 +19,7 @@ from pyrung.click import (
     pyrung_to_ladder,
 )
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
+from pyrung.click.tag_map._nickname_io import nickname_records
 from pyrung.core import (
     PLC,
     Bool,
@@ -36,6 +37,10 @@ from pyrung.core import (
     search,
     system,
 )
+from pyrung.core.analysis.pdg import build_program_graph
+from pyrung.core.analysis.pilot.tide_tables import _read_table, _TableOperand
+from pyrung.core.analysis.prove.classify import _collect_structural_domains
+from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
@@ -96,7 +101,6 @@ def test_the_shared_system_tag_is_not_changed_by_a_bank(b):
     "setting",
     [
         {"name": "Month"},
-        {"default": 5},
         {"retentive": True},
         {"retentive": False},
         {"min": 1},
@@ -117,17 +121,108 @@ def test_a_setting_on_a_system_slot_is_refused(b, setting):
 
 
 def test_a_setting_on_a_range_with_a_system_slot_is_refused_whole(b):
-    with pytest.raises(ValueError, match=r"default on SC\[1\].*'system.sys.always_on'"):
-        b.sc.slot(1, 20, default=True)
+    with pytest.raises(ValueError, match=r"retentive on SC\[1\].*'system.sys.always_on'"):
+        b.sc.slot(1, 20, retentive=True)
     with pytest.raises(ValueError, match=r"retentive on SD\[29\]"):
         b.sd.slot(27, 30, retentive=True)
     assert b.sd.slot(27).retentive is False
     b.sc.slot(20, 30, retentive=True)
 
 
+def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_writes(b, engine):
+    year = b.sd[29]
+    b.sd.slot(29, default=2024)
+    b.sd.slot(13, default=1)
+    b.sc.slot(1, 20, default=True)
+    assert (b.sd.slot(29).default, b.sd.slot(13).default, b.sc.slot(2).default) == (2024, 1, True)
+    # The runtime sets each system tag, so the tags keep the type's zero.
+    assert (year.default, b.sd[13].default, b.sc[2].default) == (0, 0, False)
+
+    def body():
+        with rung():
+            copy(b.sd[29], b.ds[1])
+            copy(b.sd[13], b.ds[2])
+
+    plc = _start(engine, body)
+    plc.step()
+    assert _ds(plc, 1, 2) == [0, 10]
+
+    records = nickname_records(TagMap([], include_system=False), blocks=b)
+    by_address = {
+        (row.display_address, row.nickname, row.initial_value) for row in records.values()
+    }
+    assert {
+        ("SD13", "_Fixed_Scan_Time_Setup", "1"),
+        ("SD29", "_RTC_New_Year(4 digits)", "2024"),
+        ("SC2", "_1st_SCAN", "1"),
+    } <= by_address
+
+
+def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(b, engine, monkeypatch):
+    """Read SD29 through a pointer after `sd.slot(29, default=2024)`.
+
+    The runtime reads 0 there, so the value domains and PILOT's table reads must too.
+    """
+    b.sd.slot(29, default=2024)
+    ptr = Int("Ptr")
+    with Program(strict=False) as logic:
+        with rung():
+            copy(29, ptr)
+            copy(b.sd[ptr], b.ds[1])
+
+    plc = engine(logic, dt=0.01)
+    plc.step()
+    assert _ds(plc, 1, 1) == [0]
+
+    graph = build_program_graph(logic)
+    domains = _collect_structural_domains(logic, graph, _collect_all_exprs(logic, graph))
+    assert 29 in domains["Ptr"]
+    assert domains["DS1"] == (0,)
+    table = _TableOperand(index_tag="Ptr", eval_addr=lambda index: index, block=b.sd)
+    assert _read_table(table, 29, {}) == 0
+
+    hw = P1AM()
+    hw.slot(1, "P1-08SIM")
+    result = generate_circuitpy(logic, hw, target_scan_ms=1.0, runstop=None)
+    namespace = _run_single_scan_source(
+        result.code, monkeypatch, _StubBase(), runtime_source=result.runtime, scans=1
+    )
+    symbol = _context_for_program(logic, hw).symbol_for_tag(b.ds[1])
+    assert eval(symbol, {}, namespace) == 0
+
+
+def test_a_system_slot_refuses_a_name_that_is_not_text(b):
+    with pytest.raises(TypeError, match="name must be a string"):
+        b.sd.slot(43, name=None)
+
+
 def test_a_comment_on_a_system_slot_is_kept(b):
     b.sd.slot(29, comment="Year to set")
     assert (b.sd[29].name, b.sd[29].comment) == ("rtc.new_year4", "Year to set")
+
+
+def test_a_system_slot_accepts_its_own_click_name_and_changes_nothing(b):
+    b.sc.slot(2, name="_1st_SCAN")
+    b.sd.slot(29, name="_RTC_New_Year(4 digits)", comment="Year to set", public=True)
+
+    assert b.sc[2].name == "sys.first_scan" and not b.sc.slot(2).name_overridden
+    assert (b.sd[29].name, b.sd[29].comment, b.sd[29].public) == (
+        "rtc.new_year4",
+        "Year to set",
+        True,
+    )
+    assert not b.sd.slot(29).name_overridden
+    # The export writes a system point that holds a setting, with CLICK's own name.
+    records = nickname_records(TagMap([], include_system=False), blocks=b)
+    assert [(row.display_address, row.nickname, row.comment) for row in records.values()] == [
+        ("SD29", "_RTC_New_Year(4 digits)", "[public] Year to set")
+    ]
+
+
+@pytest.mark.parametrize("name", ["_1st_Scan", "_Always_ON", "First_Scan"])
+def test_a_system_slot_refuses_another_name(b, name):
+    with pytest.raises(ValueError, match=r"name on SC\[2\].*'system.sys.first_scan'"):
+        b.sc.slot(2, name=name)
 
 
 def test_an_import_with_settings_on_system_rows_runs(tmp_path):

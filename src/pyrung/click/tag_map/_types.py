@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from pyrung.core import Block, BlockRange, Tag
+
+if TYPE_CHECKING:
+    from ._parsers import TagMeta
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,21 @@ class StructuredImport:
     stride: int | None
 
 
+@dataclass(frozen=True)
+class SystemRowSettings:
+    """What a nickname CSV row sets at an SC or SD address that pyrung models.
+
+    These are the settings that a bank takes at a system point. *meta* holds only the
+    final, public and uom flags. *default* is None when the row holds the type's zero.
+    *comment_extra* holds the parts of the comment that pyrung does not read.
+    """
+
+    comment: str
+    meta: TagMeta | None
+    default: object
+    comment_extra: str = ""
+
+
 class StructureRuntime(Protocol):
     @property
     def count(self) -> int: ...
@@ -51,9 +69,6 @@ class StructureRuntime(Protocol):
 
     @property
     def _blocks(self) -> dict[str, Block]: ...
-
-    @property
-    def _pyrung_click_bg_color(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -79,4 +94,5 @@ class _BlockImportSpec:
     end_idx: int
     hardware_range: BlockRange
     hardware_addresses: tuple[int, ...]
-    bg_color: str | None = None
+    # The attributes of the opening marker that pyrung does not read, such as bg="Red".
+    marker_extra: str = ""

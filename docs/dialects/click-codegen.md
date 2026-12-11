@@ -69,8 +69,8 @@ With `nickname_csv=` pointing to a CSV that has named-array markers:
 
 ```python
 class ChannelType(NamedArray, base_type=Int):
-    Id = 0
-    Val = 0
+    Id = Field()
+    Val = Field()
 Channel = ChannelType("Channel", count=2)
 
 # in the program:
@@ -96,7 +96,7 @@ For UDTs (fields spanning different memory banks), per-field `map_to` is emitted
 ```python
 class MotorType(UDT):
     Running: Bool = False
-    Speed: Int = 0
+    Speed: Int = Field()
 Motor = MotorType("Motor", count=2)
 
 mapping = TagMap([
@@ -104,6 +104,8 @@ mapping = TagMap([
     Motor.Speed.map_to(ds.select(1001, 1002)),
 ], include_system=False)
 ```
+
+Generated code writes a retentive field, such as `Speed` on a DS address, as `Field()`. It writes a field that is not retentive with its value, such as `Running: Bool = False`.
 
 Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType("Config", always_number=True)`.
 
@@ -217,12 +219,20 @@ are the files that hold the program:
 ```
 src/plc/
   tags.py                  # slot aliases, structures, TagMap
+  system_tags.py           # the SC and SD rows of the nickname CSV
   main.py                  # Program context, main rungs, call() statements
   subroutines/
     __init__.py
     _sub_startup.py        # @subroutine("startup") decorated function
     _sub_alarm_handler.py
 ```
+
+With `nickname_csv=`, the project also holds two nickname files beside `project_to_csv.py`:
+
+- `nicknames.csv` is a copy of the file that you imported.
+- `nicknames.pyrung.csv` is what the generated code exported when you imported the project.
+
+`project_to_csv.py` reads both files and writes `nicknames.csv` back with only your edits changed. Keep both files, and don't edit `nicknames.pyrung.csv`. See [Export a project that you imported](click.md#export-a-project-that-you-imported).
 
 ### How subroutines are represented
 
@@ -254,6 +264,15 @@ The decorator keeps the CLICK subroutine name. The `_sub_` prefix stops the func
 ### Per-file imports
 
 Each generated file imports only what it uses. A subroutine that touches `X001` and `Y001` won't import `X002` or `DS1`. `tags.py` is the single source of truth for all tag declarations. Other files import from it.
+
+```python
+# system_tags.py
+sc.slot(7, comment='Heartbeat')
+sc.slot(26, name='_Watchdog Timer Error', comment='check wiring', public=True)
+_Watchdog_Timer_Error = sc[26]
+```
+
+`system_tags.py` holds two kinds of SC and SD row. A row with CLICK's own nickname, which starts with `_`, declares a tag such as `_Watchdog_Timer_Error`. A row at an address that a `system` tag reads, such as SC7, gets a `slot()` call with only the row's settings, and the rungs read that address through `system`. Every other SC or SD row goes in `tags.py`. See [Per-slot configuration](click.md#per-slot-configuration).
 
 ### Nickname and structure support
 

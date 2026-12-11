@@ -927,8 +927,11 @@ class CodegenContext:
             return literals
         block = binding.block
         holders = self._slot_holders(binding)
+        # A system point powers on at zero, as the runtime does. Its default is for the export.
         configured = {
-            addr: block._slot_field(addr, "default", UNSET) for addr in block._slot_config
+            addr: block._slot_field(addr, "default", UNSET)
+            for addr in block._slot_config
+            if addr not in block._system_names
         }
         configured = {addr: value for addr, value in configured.items() if value is not UNSET}
         values = self._factory_power_on_values(binding, {*holders, *configured})

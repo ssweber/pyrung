@@ -138,9 +138,41 @@ class _TagDecl:
     block_index: int  # address index (e.g. 1 for X001)
     comment: str  # inline comment (e.g. "# X001" when using nicknames)
     metadata: _TagMetadata = field(default_factory=_TagMetadata)
+    # The comment of the address's nickname CSV row, without its metadata.
+    address_comment: str = ""
+    # The whole comment of that row, metadata included.
+    row_comment: str = ""
+    # The parts of that row's comment that pyrung does not read.
+    comment_extra: str = ""
     default: object = None
     # The address's Retentive setting. None means that it is the default of the bank.
     retentive: bool | None = None
+
+    @property
+    def has_click_system_name(self) -> bool:
+        """True if the tag has CLICK's own name for an SC or SD address.
+
+        CLICK refuses a user nickname that starts with ``_``, so such a name at SC or SD is
+        CLICK's. The generated code declares such a tag in ``system_tags.py``, with only the
+        settings that a bank accepts at an address that ``system`` holds.
+        """
+        return self.block_var in ("sc", "sd") and self.tag_name.startswith("_")
+
+
+@dataclass
+class _SystemSlotDecl:
+    """The settings of an SC or SD address that a system tag holds.
+
+    ``system_tags.py`` sets them with ``slot()``, so the export writes the address's row.
+    """
+
+    block_var: str  # "sc" or "sd"
+    block_index: int
+    comment: str
+    metadata: _TagMetadata
+    # None when the row holds the type's zero.
+    default: object = None
+    comment_extra: str = ""
 
 
 @dataclass
@@ -192,6 +224,8 @@ class _BlockSlotDecl:
     default_overridden: bool
     comment: str
     comment_overridden: bool
+    comment_extra: str = ""
+    comment_extra_overridden: bool = False
     choices: dict[int | float | str, str] | None = None
     choices_overridden: bool = False
     readonly: bool = False
@@ -228,6 +262,8 @@ class _PlainBlockDecl:
     hw_start: int  # first mapped hardware address
     hw_end: int  # last mapped hardware address
     slots: dict[int, _BlockSlotDecl] = field(default_factory=dict)
+    # The attributes of the block's marker that pyrung does not read, such as bg="Red".
+    comment_extra: str = ""
 
 
 @dataclass
@@ -254,8 +290,14 @@ class _StructureDecl:
     # Per-slot default overrides (deviants only) — reconstructs values that the
     # field-level default / auto() sequence does not cover.
     field_slot_default: dict[tuple[str, int], object] = field(default_factory=dict)
-    # Comments of the rows that have no nickname.
+    # The comment of each slot that has one.
     field_slot_comment: dict[tuple[str, int], str] = field(default_factory=dict)
+    # The comment_extra of each slot that has one.
+    field_slot_comment_extra: dict[tuple[str, int], str] = field(default_factory=dict)
+    # The attributes of each field's marker that pyrung does not read, such as bg="Red".
+    field_marker_extra: dict[str, str] = field(default_factory=dict)
+    # The nickname of each slot whose nickname is not the structure's own name for it.
+    field_slot_name: dict[tuple[str, int], str] = field(default_factory=dict)
     field_hw: dict[str, _FieldHw] = field(default_factory=dict)  # per-field hw (for udt)
     always_number: bool = False
 
@@ -301,6 +343,10 @@ class _OperandCollection:
     # Settings that a one-instance structure or a timer cannot declare. The generated code
     # sets them through the bank, after the tag map.
     mapped_slot_settings: dict[tuple[str, int], dict[str, object]] = field(default_factory=dict)
+    # The metadata of the Done or Acc bit of a Timer or Counter. The generated code sets it
+    # with `bank.slot()` after the tag map, like `mapped_slot_settings`.
+    mapped_slot_metadata: dict[tuple[str, int], _TagMetadata] = field(default_factory=dict)
+    system_slots: list[_SystemSlotDecl] = field(default_factory=list)
     range_aliases: dict[str, str] = field(default_factory=dict)
     plain_blocks: list[_PlainBlockDecl] = field(default_factory=list)
     structures: list[_StructureDecl] = field(default_factory=list)
@@ -322,6 +368,8 @@ class _FileRefs:
     """Symbols referenced by a single generated file (main.py or a subroutine)."""
 
     tag_var_names: set[str] = field(default_factory=set)
+    # The tags with CLICK's own name for an SC or SD address. They live in system_tags.py.
+    system_tag_var_names: set[str] = field(default_factory=set)
     block_var_names: set[str] = field(default_factory=set)
     range_var_names: set[str] = field(default_factory=set)
     structure_names: set[str] = field(default_factory=set)

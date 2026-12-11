@@ -94,7 +94,14 @@ td.slot(1, 5, retentive=False, default=0)
 
 Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi-project workflows don't need manual cleanup.
 
-Retentive registers ignore their CSV initial value, matching hardware. The CLICK PLC applies the initial value at project download only. A retentive register keeps its last value afterward. pyrung therefore models retentive slots with their type's zero value, and codegen omits `default=` for them.
+A CLICK keeps the initial value of a retentive register in the project but never loads it. The register keeps its last value through a download and through STOP -> RUN. So when you import a nickname CSV, a tag from a retentive row starts at its type's zero, and generated code writes no `default=` for it. `TagMap.to_nickname_file()` writes the stored initial value back.
+
+```python
+sc.slot(7, comment="Heartbeat")
+sd.slot(13, default=1)
+```
+
+At an address that a `system` tag reads, `slot()` sets only what the nickname CSV export writes for the row. The runtime still sets the system tag. `default=` there is CLICK's initial value, and only the export reads it. `name=` there accepts only CLICK's own nickname for the address, and that name changes nothing.
 
 ### Text memory (TXT)
 
@@ -107,7 +114,7 @@ A TXT holds one byte. pyrung shows each byte as its Windows-1252 character, so a
 
 A CLICK loads most TXT initial values as written. These are the exceptions:
 
-- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`. Validation reports each one as `CLK_TXT_INITIAL_VALUE`, and the ladder export warns about it.
+- `€` and 26 other characters, such as `’`, load as other bytes. `€` loads as `¬`. Validation reports each one as `CLK_TXT_INITIAL_VALUE`, and the ladder export warns about it. A CLICK never loads the initial value of a retentive TXT, so a retentive TXT gets no `CLK_TXT_INITIAL_VALUE`.
 - CLICK's nickname import drops the whole row of a TXT whose initial value is a line feed or a carriage return. It keeps 1Ah, but then CLICK cannot open the project. Validation reports these three as the error `CLK_TXT_INITIAL_REFUSED`. The ladder export, `to_nickname_file()` and `ladder_to_pyrung_project()` refuse them.
 
 pyrung starts the TXT with the character you wrote, so the simulation and a CLICK differ. To start a TXT with one of these characters, `copy()` it on the first scan.
@@ -383,6 +390,29 @@ Nesting is not supported. A UDT field cannot itself be a named array (for exampl
 - Same name as both `:block` and `.attr:udt`
 - Duplicate `:named_array` or `:block` markers for the same name
 
+#### Comment parts that pyrung does not read
+
+```python
+Temp = Int("Temp", comment="Oven temp", readonly=True, comment_extra='<Cmd.Params bg="Green">')
+Lamp = Bool("Lamp", comment="Run lamp", public=True, comment_extra="[lock]")
+Alarms = Block("Alarms", TagType.BOOL, 1, 100, comment_extra='bg="Red"')
+```
+
+The export writes these rows:
+
+| Tag | Address Comment |
+|-----|-----------------|
+| `Temp` | `<Cmd.Params bg="Green"> [readonly] Oven temp` |
+| `Lamp` | `[public, lock] Run lamp` |
+| `Alarms[1]` | `<Alarms:block bg="Red">` |
+
+`comment_extra` holds the parts of an Address Comment that pyrung does not read. The import puts them there, and the export writes them back as they were.
+
+- On a tag or a `slot()`, it holds another tool's marker, such as `<Cmd.Params bg="Green">`. A flag that pyrung does not know, such as `lock`, comes after it in brackets. The export writes that flag into the same bracket group as the flags pyrung reads.
+- On a `Block`, it holds the attributes of the block's marker, such as `bg="Red"`. A `UDT` or `NamedArray` call takes it too. A `UDT` call also takes a mapping such as `{"Speed": 'bg="Red"'}`, because each field has its own marker.
+
+The import warns about each flag that pyrung does not know, except `lock`, so that you can check its spelling. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
+
 ### To nickname file
 
 Export to CLICK nickname CSV for import into CLICK Programming Software:
@@ -391,7 +421,34 @@ Export to CLICK nickname CSV for import into CLICK Programming Software:
 mapping.to_nickname_file("project.csv")
 ```
 
-Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it.
+Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. pyrung makes a name for an unnamed block slot, such as `Alarms100`, and for each structure field from the second instance on, such as `Pump10_Speed`. The export leaves out such a name when it is too long, and the import makes it again.
+
+#### Export a project that you imported
+
+```
+uv run python project_to_csv.py
+```
+
+The `project_to_csv.py` that `ladder_to_pyrung_project(..., nickname_csv=...)` generates writes `nicknames.csv` back with only your edits changed. If you made no edits, it writes the same rows as the file that you imported. The script passes two files from the project to the export:
+
+```python
+mapping.to_nickname_file(
+    output_dir / "nicknames.csv",
+    blocks=blocks,
+    base=here / "nicknames.csv",                # the file that you imported
+    base_export=here / "nicknames.pyrung.csv",  # the export at the import
+)
+```
+
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, the export compares the block markers, each flag and the text separately. If you change only the text, the markers and flags keep their spelling and place.
+
+If you change a row's Retentive setting, the export also writes the initial value from your code. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
+
+A block slot that no tag names gets no nickname. An export without `base` names it after the block, such as `Alarms3`. If you give an unnamed slot that same name, the export writes no nickname for it. Choose another name.
+
+Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so save a copy of `src/plc/` first, and make your edits again after the import. To export from your code alone, rename or delete `nicknames.csv`.
+
+If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`, which writes the stored initial values of retentive rows where the generated project writes 0.
 
 ## Validation
 

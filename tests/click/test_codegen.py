@@ -3531,6 +3531,70 @@ class TestNicknameMerge:
         namespace["mapping"].to_nickname_file(out_path)
         assert pyclickplc.read_csv(out_path) == pyclickplc.read_csv(nick_path)
 
+    def test_generated_code_keeps_the_comment_parts_pyrung_does_not_read(self, tmp_path: Path):
+        """Markers, their colours and unread flags go into comment_extra and come back out."""
+        import pyclickplc
+        from pyclickplc.addresses import AddressRecord, get_addr_key
+        from pyclickplc.banks import BANKS
+
+        logic, mapping = build_program(
+            """
+            with rung(X1):
+                on_delay(Tmr, preset=100, unit="Tms")
+            """
+        )
+        csv_dir = tmp_path / "csv"
+        pyrung_to_ladder(logic, mapping).write(csv_dir)
+        rows = {
+            ("T", 1): ("OvenTimer", '<Admin.Timers bg="Red"> Cure'),
+            ("TD", 1): ("", ""),
+            ("Y", 1): ("Lamp", "[public, lock] Run lamp"),
+            ("C", 1): ("Seq1", '<Seq:block bg="Blue"> First step'),
+            ("C", 2): ("Seq2", ""),
+            ("C", 3): ("Seq3", "</Seq:block>"),
+            ("DS", 1): ("Pump1_speed", '<Pump.speed:udt bg="Red">'),
+            ("DS", 2): ("Pump2_speed", "</Pump.speed:udt>"),
+            ("C", 11): ("Pump1_run", "<Pump.run:udt>"),
+            ("C", 12): ("Pump2_run", "</Pump.run:udt>"),
+            ("DS", 11): ("Zone1_temp", '<Zone:named_array(2,1) bg="Teal">'),
+            ("DS", 12): ("Zone2_temp", "</Zone:named_array(2,1)>"),
+            ("DS", 21): ("Spare", '<Cmd.Params bg="Green"> [readonly] Oven'),
+        }
+        nick_path = tmp_path / "nicknames.csv"
+        pyclickplc.write_csv(
+            nick_path,
+            {
+                get_addr_key(bank, index): AddressRecord(
+                    memory_type=bank,
+                    address=index,
+                    nickname=nickname,
+                    comment=comment,
+                    initial_value="0",
+                    retentive=False,
+                    data_type=BANKS[bank].data_type,
+                )
+                for (bank, index), (nickname, comment) in rows.items()
+            },
+        )
+
+        code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
+        assert "comment_extra='[lock]'" in code
+        assert "comment_extra='bg=\"Blue\"'" in code
+        assert "comment_extra={'speed': 'bg=\"Red\"'}" in code
+        assert "comment_extra='bg=\"Teal\"'" in code
+        assert "comment_extra='<Admin.Timers bg=\"Red\">'" in code
+        assert "comment_extra='<Cmd.Params bg=\"Green\">'" in code
+
+        namespace = exec_with_source(code)
+        out_path = tmp_path / "out.csv"
+        # A bank's slot() settings reach the export through blocks=.
+        banks = [value for value in namespace.values() if isinstance(value, Block)]
+        namespace["mapping"].to_nickname_file(out_path, blocks=banks)
+        exported = pyclickplc.read_csv(out_path)
+        for (bank, index), (_, want) in rows.items():
+            row = exported.get(get_addr_key(bank, index))
+            assert (row.comment if row is not None else "") == want, (bank, index)
+
     def test_named_counter(self):
         """Counter with nickname emits Counter() declaration."""
         _assert_codegen_full(
@@ -4551,10 +4615,10 @@ class TestStructuredCodegen:
         return files["src/plc/tags.py"]
 
     def _reconstruct_ids(self, code, count):
-        """Exec generated code and return the reconstructed Chan.id per-slot defaults."""
+        """Exec generated code and return the default of each Chan.id tag."""
         ns = exec_with_source(code)
         chan = ns["Chan"]
-        return [chan._blocks["id"].slot(i).default for i in range(1, count + 1)]
+        return [chan._blocks["id"][i].default for i in range(1, count + 1)]
 
     def test_named_array_auto_default_sequence(self, tmp_path: Path):
         """Divergent 1..N id defaults compress to auto() and reconstruct exactly."""
@@ -4606,7 +4670,7 @@ class TestStructuredCodegen:
         # Divergent source initials on a retentive field — pyrung's model discards
         # them, so codegen emits no default and validate=True must not raise.
         code = self._codegen_named_array_ids(tmp_path, [1, 2, 3], id_retentive=True)
-        assert "id = 0" in code
+        assert "id = Field()" in code
         assert "auto(" not in code
         assert "Chan.id.slot(" not in code
         assert self._reconstruct_ids(code, 3) == [0, 0, 0]
@@ -4618,7 +4682,7 @@ class TestStructuredCodegen:
             "pyrung.click.codegen.collector._summarize_field_defaults",
             lambda defaults, *, type_name, retentive: (defaults[0] if defaults else None, {}),
         )
-        with pytest.raises(CodegenIdentityError, match=r"Chan\.id\[2\]"):
+        with pytest.raises(CodegenIdentityError, match=r"DS103 \(Chan2_id\)"):
             self._codegen_named_array_ids(tmp_path, [1, 2, 3], validate=True)
         # validate=False bypasses the check (still collapses, but does not raise).
         code = self._codegen_named_array_ids(tmp_path, [1, 2, 3], validate=False)
@@ -5405,10 +5469,12 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
+        assert (
+            "ds.slot(301, name='Config1_timeout', retentive=False, default=100, "
+            "comment_extra='<Config.timeout />')" in code
+        )
         assert "Config1_timeout = ds[301]" in code
         assert "(UDT):" not in code
-        assert "Config.timeout" not in code
         assert "copy(Config1_timeout, Config1_timeout)" in code
 
     def test_mixed_structured_and_flat(self, tmp_path: Path):
@@ -5886,7 +5952,7 @@ class TestStructuredCodegen:
 
         # Retentive UDT field: initial_value=7 suppressed
         assert "default=7" not in code
-        assert "mode: Int = 0" in code
+        assert "mode: Int = Field()" in code
 
 
 class TestNop:

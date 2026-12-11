@@ -312,10 +312,12 @@ class _StructRuntime:
         final: bool = False,
         public: bool = False,
         kind: Literal["udt", "named_array"] = "udt",
+        comment_extra: str | Mapping[str, str] = "",
     ):
         _validate_name(name)
         _validate_count(count)
         _validate_fields_present(field_specs)
+        marker_extra = _marker_extra_by_field(comment_extra, field_specs)
 
         self.name = name
         self.count = count
@@ -325,7 +327,6 @@ class _StructRuntime:
         self.final = bool(final)
         self.public = bool(public)
         self._structure_kind = kind
-        self._pyrung_click_bg_color: str | None = None
         self._original_field_specs = field_specs
         self._field_specs: dict[str, _FieldSpec] = {}
         self._field_order: tuple[str, ...] = tuple(spec.name for spec in field_specs)
@@ -347,6 +348,7 @@ class _StructRuntime:
                     else _make_formatter(name, field_spec.name)
                 ),
                 default_factory=_make_default_factory(field_spec.default),
+                comment_extra=marker_extra.get(field_spec.name, ""),
             )
             block._pyrung_structure_runtime = self
             block._pyrung_structure_kind = self._structure_kind
@@ -480,6 +482,7 @@ class _NamedArrayRuntime(_StructRuntime):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str = "",
     ):
         _validate_stride(stride)
         if stride < len(field_specs):
@@ -500,6 +503,7 @@ class _NamedArrayRuntime(_StructRuntime):
             final=final,
             public=public,
             kind="named_array",
+            comment_extra=comment_extra,
         )
 
     def hardware_span(self, hw_start: int) -> tuple[int, int]:
@@ -826,6 +830,30 @@ def _validate_fields_present(fields: Sized) -> None:
         raise ValueError("At least one field is required.")
 
 
+def _marker_extra_by_field(
+    comment_extra: str | Mapping[str, str], field_specs: tuple[_FieldSpec, ...]
+) -> dict[str, str]:
+    """Return the ``comment_extra`` of each field's block, from the structure's argument.
+
+    A string goes to every field. A mapping names the fields that get one.
+    """
+    names = [spec.name for spec in field_specs]
+    if isinstance(comment_extra, str):
+        return dict.fromkeys(names, comment_extra)
+    if not isinstance(comment_extra, Mapping):
+        raise TypeError(
+            "comment_extra must be a string or a mapping of field name to string, got "
+            f"{type(comment_extra).__name__}."
+        )
+    unknown = set(comment_extra) - set(names)
+    if unknown:
+        raise ValueError(f"comment_extra names fields that do not exist: {sorted(unknown)}.")
+    for field_name, text in comment_extra.items():
+        if not isinstance(text, str):
+            raise TypeError(f"comment_extra for {field_name!r} must be a string.")
+    return dict(comment_extra)
+
+
 def _validate_field_names(field_names: Iterable[str]) -> None:
     for field_name in field_names:
         if field_name in _RESERVED_FIELD_NAMES:
@@ -1025,6 +1053,10 @@ class UDT(_StructClass, _base=True):
         Pump = PumpType(count=3)
 
     Each field is a block of *count* tags, such as ``Pump.Running[2]``.
+
+    ``comment_extra`` holds the attributes of each field's CLICK marker that pyrung does not
+    read, such as ``bg="Red"``. A string goes to every field's marker. A mapping such as
+    ``{"Running": 'bg="Red"'}`` gives each named field its own.
     """
 
     def __init__(
@@ -1037,6 +1069,7 @@ class UDT(_StructClass, _base=True):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str | Mapping[str, str] = "",
     ) -> None:
         cls = type(self)
         name = _struct_name(cls, name, sys._getframe(1))
@@ -1052,6 +1085,7 @@ class UDT(_StructClass, _base=True):
             external=external,
             final=final,
             public=public,
+            comment_extra=comment_extra,
         )
 
 
@@ -1067,6 +1101,9 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
 
     Each instance takes *stride* consecutive addresses, and its fields fill them from the
     front.
+
+    ``comment_extra`` holds the attributes of the structure's CLICK marker that pyrung does
+    not read, such as ``bg="Red"``.
     """
 
     _pyrung_source: ClassVar[str] = "named_array"
@@ -1104,10 +1141,13 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str = "",
     ) -> None:
         cls = type(self)
         name = _struct_name(cls, name, sys._getframe(1))
         _validate_count(count)
+        if not isinstance(comment_extra, str):
+            raise TypeError(f"comment_extra must be a string, got {type(comment_extra).__name__}.")
         _NamedArrayRuntime.__init__(
             self,
             name=name,
@@ -1122,6 +1162,7 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
             external=external,
             final=final,
             public=public,
+            comment_extra=comment_extra,
         )
 
 

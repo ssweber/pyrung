@@ -167,6 +167,9 @@ class Tag:
         default: Default value (None means use type default).
         retentive: Whether value survives power cycles.
         comment: Optional address comment metadata for CSV round-tripping.
+        comment_extra: The parts of a CLICK Address Comment that pyrung does not read,
+            such as another tool's ``<Cmd.Params bg="Green">`` marker. pyrung never reads
+            this text. The nickname CSV export writes it back into the comment.
     """
 
     name: str
@@ -185,6 +188,7 @@ class Tag:
     max: int | float | None = None
     uom: str | None = None
     band: BandMap | None = None
+    comment_extra: str = ""
     # Validation sometimes needs to distinguish an omitted default (which the
     # runtime fills with the type's zero) from an intentionally configured zero.
     _default_explicit: bool = field(init=False, repr=False, compare=False)
@@ -815,6 +819,7 @@ class _TagTypeBase(LiveTag):
         default: Any = None,
         retentive: bool | None = None,
         comment: str = "",
+        comment_extra: str = "",
         choices: type[IntEnum] | ChoiceMap | None = None,
         readonly: bool = False,
         external: bool = False,
@@ -837,6 +842,7 @@ class _TagTypeBase(LiveTag):
         default: Any = None,
         retentive: bool | None = None,
         comment: str = "",
+        comment_extra: str = "",
         choices: type[IntEnum] | ChoiceMap | None = None,
         readonly: bool = False,
         external: bool = False,
@@ -860,6 +866,8 @@ class _TagTypeBase(LiveTag):
             raise TypeError(f"{cls.__name__}() name must be a string.")
         if not isinstance(comment, str):
             raise TypeError(f"{cls.__name__}() comment must be a string.")
+        if not isinstance(comment_extra, str):
+            raise TypeError(f"{cls.__name__}() comment_extra must be a string.")
         normalized_choices = _normalize_choices(
             choices,
             tag_type=cls._tag_type,
@@ -882,6 +890,7 @@ class _TagTypeBase(LiveTag):
             max,
             uom,
             band,
+            comment_extra,
         )
 
 

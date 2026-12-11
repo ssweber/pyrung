@@ -9,6 +9,7 @@ Generates a Python project layout::
         __init__.py
         main.py
         tags.py
+        system_tags.py
         subroutines/
             __init__.py
             _sub_startup.py
@@ -27,6 +28,7 @@ from typing import TYPE_CHECKING
 from pyrung.click.codegen._syntax import _string_literal
 from pyrung.click.codegen.collector import _scan_file_refs
 from pyrung.click.codegen.emitter import (
+    _emit_click_system_aliases,
     _emit_physical_declarations,
     _emit_plain_block_declarations,
     _emit_rung_sequence,
@@ -35,6 +37,7 @@ from pyrung.click.codegen.emitter import (
     _emit_structure_declarations,
     _emit_tag_map,
     _emit_tc_clone_declarations,
+    _flat_tags,
     _has_flat_tags,
     _is_trailing_return,
     _prescan_expr_funcs,
@@ -114,6 +117,8 @@ def _generate_project(
 
     # tags.py
     files[f"{_PLC_PACKAGE_DIR}/tags.py"] = _generate_tags_file(collection)
+    if _has_click_system_tags(collection):
+        files[f"{_PLC_PACKAGE_DIR}/system_tags.py"] = _generate_system_tags_file(collection)
 
     # subroutines/
     if subroutines:
@@ -479,6 +484,10 @@ program on your computer.
 
 The export reads your edits in `src/plc/`. It writes the ladder CSV files and
 `nicknames.csv` to `csv_output/`.
+
+If this folder holds the `nicknames.csv` that you imported, the export writes
+that file back with only your edits changed. It needs `nicknames.pyrung.csv`
+for that. pyrung wrote that file at the import, so keep it and don't edit it.
 {into_click}"""
 
 
@@ -550,10 +559,15 @@ def _generate_export_file() -> str:
     configured-but-unmapped slots (plain nicknames and annotations, the bulk of
     the address table) are written — not just the handful of addresses reachable
     through TagMap ``map_to`` entries.
+
+    If the project holds the imported ``nicknames.csv``, the script passes it and
+    ``nicknames.pyrung.csv`` as the export's base. Without ``nicknames.pyrung.csv`` the
+    script stops before it writes anything, because an export without it loses rows.
     """
     return '''\
 """Export this pyrung project back to Click ladder CSV files."""
 
+import sys
 from pathlib import Path
 
 from pyrung.click import pyrung_to_ladder
@@ -562,10 +576,32 @@ from plc.tags import mapping, blocks
 
 here = Path(__file__).parent
 output_dir = here / "csv_output"
+
+# nicknames.csv is the nicknames CSV that you imported. nicknames.pyrung.csv is the
+# export of this project as pyrung generated it. The export compares your code with
+# nicknames.pyrung.csv and writes nicknames.csv back with only your edits changed.
+imported = here / "nicknames.csv"
+first_export = here / "nicknames.pyrung.csv"
+if imported.exists() and not first_export.exists():
+    sys.exit(
+        "Stopped: nicknames.pyrung.csv is missing. The export needs it to write "
+        "nicknames.csv back with only your edits changed. Without it, the export would "
+        "lose every part of nicknames.csv that pyrung does not read.\\n"
+        "To fix this, import the CLICK project again. ladder_to_pyrung_project() writes "
+        "nicknames.pyrung.csv. It also writes src/plc/ again, so save a copy of src/plc/ "
+        "first, and make your edits again after the import.\\n"
+        "To export from your code alone, rename or delete nicknames.csv."
+    )
+
 bundle = pyrung_to_ladder(logic, mapping)
 bundle.write(output_dir)
 
-mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)
+if imported.exists():
+    mapping.to_nickname_file(
+        output_dir / "nicknames.csv", blocks=blocks, base=imported, base_export=first_export
+    )
+else:
+    mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)
 
 print(f"Wrote CSV to {output_dir}")
 '''
@@ -590,9 +626,9 @@ def _generate_tags_file(collection: _OperandCollection) -> str:
         lines.append("")
 
     # Tag declarations
-    if _has_flat_tags(collection):
+    if _has_flat_tags(collection, click_system=False):
         lines.append("# --- Tags ---")
-        _emit_slot_aliases(lines, collection, suppress_comments=True)
+        _emit_slot_aliases(lines, collection, suppress_comments=True, click_system=False)
         lines.append("")
 
     if collection.timer_counter_clones:
@@ -619,6 +655,32 @@ def _generate_tags_file(collection: _OperandCollection) -> str:
     _emit_tag_map(lines, collection)
     lines.append("")
 
+    return "\n".join(lines) + "\n"
+
+
+def _has_click_system_tags(collection: _OperandCollection) -> bool:
+    return bool(collection.system_slots) or any(
+        decl.has_click_system_name for decl in _flat_tags(collection)
+    )
+
+
+def _generate_system_tags_file(collection: _OperandCollection) -> str:
+    """Generate system_tags.py, which holds the SC and SD rows that have CLICK's own nickname.
+
+    Each slot() call writes only the settings that a bank accepts at an address that
+    ``system`` holds, so the file still runs once pyrung models the address.
+    """
+    lines: list[str] = [
+        _GENERATED_HEADER,
+        "",
+        "# The SC and SD rows of the nickname CSV that have CLICK's own nickname.",
+        "# An address that `system` holds gets only its row's settings here, with no name.",
+        "from .tags import blocks",
+        "",
+        "sc, sd = blocks.sc, blocks.sd",
+        "",
+    ]
+    _emit_click_system_aliases(lines, collection)
     return "\n".join(lines) + "\n"
 
 
@@ -760,6 +822,9 @@ def _generate_main_file(
 
     # from .tags import mapping, ...
     _emit_tags_import_line(lines, refs, include_mapping=True, module=".tags")
+    # The export writes the SC and SD rows only after system_tags.py has run.
+    if _has_click_system_tags(collection) and not refs.system_tag_var_names:
+        lines.append("from . import system_tags  # noqa: F401")
 
     # from .subroutines.X import X, only for what main calls. subroutines= brings in the rest.
     if subroutines:
@@ -997,7 +1062,8 @@ Read these files in order:
 
 1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
 2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
-   `TagMap` that ties each tag to a CLICK address
+   `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`, if
+   present, holds the SC and SD rows of the nickname CSV
 3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
 4. `src/plc/subroutines/`: one file for each subroutine
 
@@ -1356,7 +1422,7 @@ def _emit_tags_import_line(
     include_mapping: bool = False,
     module: str = ".tags",
 ) -> None:
-    """Emit the package-relative tags import used by one logic module."""
+    """Emit the package-relative imports of tags.py and system_tags.py for one logic module."""
     names: list[str] = []
     if include_mapping:
         names.append("mapping")
@@ -1369,3 +1435,6 @@ def _emit_tags_import_line(
 
     if names:
         lines.append(f"from {module} import {', '.join(names)}")
+    if refs.system_tag_var_names:
+        system_module = module.removesuffix("tags") + "system_tags"
+        lines.append(f"from {system_module} import {', '.join(sorted(refs.system_tag_var_names))}")

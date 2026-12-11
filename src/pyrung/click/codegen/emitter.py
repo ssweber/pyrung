@@ -40,6 +40,8 @@ from pyrung.click.codegen.models import (
     _PlainBlockDecl,
     _StructureDecl,
     _SubroutineInfo,
+    _SystemSlotDecl,
+    _TagDecl,
     _TagMetadata,
 )
 from pyrung.click.codegen.shaping import _BlockItem, _BranchBlock, rung_blocks
@@ -179,12 +181,12 @@ def _type_default_value(type_name: str) -> object:
 
 def _structure_needs_field_import(collection: _OperandCollection) -> bool:
     for decl in collection.structures:
-        # A field needs the Field() wrapper whenever its retentive policy differs
-        # from its type default (e.g. a non-retentive Int, whose type default is
-        # retentive) — not only when it is explicitly retentive.
+        # A field needs the Field() wrapper when it is retentive, or when its retentive
+        # policy differs from its type default (e.g. a non-retentive Int).
         for field_name, type_name, _default in decl.fields:
             type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
-            if decl.field_retentive.get(field_name, False) != type_default_ret:
+            retentive = decl.field_retentive.get(field_name, False)
+            if retentive or retentive != type_default_ret:
                 return True
         if any(_has_metadata(meta) for meta in decl.field_metadata.values()):
             return True
@@ -240,9 +242,10 @@ def _generate_code(
         lines.append("")
 
     # Tag declarations (skip semantic-owned)
-    if _has_flat_tags(collection):
+    if _has_flat_tags(collection) or collection.system_slots:
         lines.append("# --- Tags ---")
         _emit_slot_aliases(lines, collection)
+        lines.extend(_system_slot_call(slot, collection) for slot in collection.system_slots)
         lines.append("")
 
     if collection.timer_counter_clones:
@@ -419,17 +422,123 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
         )
 
 
-def _has_flat_tags(collection: _OperandCollection) -> bool:
-    """True when at least one standalone tag declaration will be emitted."""
+def _flat_tags(collection: _OperandCollection) -> list[_TagDecl]:
+    """Return the standalone tags in bank and address order."""
+    block_order = {bv: i for i, (_, _, bv) in enumerate(_OPERAND_PREFIXES)}
+    return [
+        decl
+        for decl in sorted(
+            collection.tags.values(),
+            key=lambda t: (block_order.get(t.block_var, 99), t.block_index),
+        )
+        if decl.operand not in collection.semantic_operands
+        and decl.operand not in collection.timer_counter_operands
+    ]
+
+
+def _has_flat_tags(collection: _OperandCollection, *, click_system: bool = True) -> bool:
+    """True when at least one standalone tag declaration will be emitted.
+
+    ``click_system=False`` leaves out the tags with CLICK's own SC or SD name.
+    """
     has_unmapped_slots = bool(
         collection.unmapped_defaults
         or collection.unmapped_retentive
         or collection.unmapped_comments
     )
     return has_unmapped_slots or any(
-        op not in collection.semantic_operands and op not in collection.timer_counter_operands
-        for op in collection.tags
+        click_system or not decl.has_click_system_name for decl in _flat_tags(collection)
     )
+
+
+def _emit_click_system_aliases(lines: list[str], collection: _OperandCollection) -> None:
+    """Emit the SC and SD slots in bank and address order.
+
+    A tag with CLICK's own name gets ``sc.slot(n, name=...)`` and ``Name = sc[n]``. An
+    address that a system tag holds gets ``sc.slot(n, ...)`` with its row's settings and no
+    name, because the rungs read it through ``system``.
+    """
+    entries: list[tuple[tuple[bool, int], list[str]]] = []
+    for decl in _flat_tags(collection):
+        if decl.has_click_system_name:
+            kwargs = _slot_kwargs(decl, collection)
+            entries.append(
+                (
+                    (decl.block_var == "sd", decl.block_index),
+                    [
+                        f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})",
+                        f"{decl.var_name} = {decl.block_var}[{decl.block_index}]",
+                    ],
+                )
+            )
+    for slot in collection.system_slots:
+        entries.append(
+            ((slot.block_var == "sd", slot.block_index), [_system_slot_call(slot, collection)])
+        )
+    for _, entry_lines in sorted(entries):
+        lines.extend(entry_lines)
+
+
+def _system_slot_call(slot: _SystemSlotDecl, collection: _OperandCollection) -> str:
+    """Return the ``slot()`` call that sets a row's settings at an address ``system`` holds."""
+    kwargs: list[str] = []
+    if slot.comment:
+        kwargs.append(f"comment={slot.comment!r}")
+    _append_metadata_kwargs(kwargs, slot.metadata, collection)
+    if slot.default is not None:
+        kwargs.append(f"default={_format_literal(slot.default)}")
+    if slot.comment_extra:
+        kwargs.append(f"comment_extra={slot.comment_extra!r}")
+    return f"{slot.block_var}.slot({slot.block_index}, {', '.join(kwargs)})"
+
+
+def _refused_by_a_system_slot(meta: _TagMetadata) -> bool:
+    """True if *meta* holds a setting that a bank refuses at a system point."""
+    return (
+        meta.choices is not None
+        or meta.readonly
+        or meta.external
+        or meta.physical is not None
+        or meta.link is not None
+        or meta.min is not None
+        or meta.max is not None
+    )
+
+
+def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
+    """Return the keyword arguments of the ``slot()`` call that declares *decl*."""
+    kwargs: list[str] = []
+    has_default = decl.default is not None and decl.default != _type_default_value(decl.tag_type)
+    if decl.has_click_system_name:
+        # Write only what a bank accepts at a system point, so that the call still runs
+        # once pyrung models the address. The rest stays in the comment as written.
+        kwargs.append(f"name={decl.tag_name!r}")
+        if _refused_by_a_system_slot(decl.metadata):
+            if decl.row_comment:
+                kwargs.append(f"comment={decl.row_comment!r}")
+        else:
+            if decl.address_comment:
+                kwargs.append(f"comment={decl.address_comment!r}")
+            if decl.comment_extra:
+                kwargs.append(f"comment_extra={decl.comment_extra!r}")
+            _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        if has_default:
+            kwargs.append(f"default={_format_literal(decl.default)}")
+        return kwargs
+    # The export writes the nickname of a tag named after its own address only when the
+    # tag has metadata, so that the row reads back as a tag.
+    if decl.var_name != decl.operand or _has_metadata(decl.metadata):
+        kwargs.append(f"name={decl.tag_name!r}")
+    if decl.retentive is not None:
+        kwargs.append(f"retentive={decl.retentive}")
+    if has_default:
+        kwargs.append(f"default={_format_literal(decl.default)}")
+    if decl.address_comment:
+        kwargs.append(f"comment={decl.address_comment!r}")
+    if decl.comment_extra:
+        kwargs.append(f"comment_extra={decl.comment_extra!r}")
+    _append_metadata_kwargs(kwargs, decl.metadata, collection)
+    return kwargs
 
 
 def _emit_slot_aliases(
@@ -437,12 +546,15 @@ def _emit_slot_aliases(
     collection: _OperandCollection,
     *,
     suppress_comments: bool = False,
+    click_system: bool = True,
 ) -> None:
     """Emit block slot aliases for the un-annotated codegen path.
 
     Pass 1: ``block.slot(addr, name=..., default=...)`` for nicknamed or
     metadata-bearing tags.
     Pass 2: ``VarName = block[addr]`` alias assignments.
+
+    ``click_system=False`` leaves out the tags with CLICK's own SC or SD name.
     """
     block_order = {bv: i for i, (_, _, bv) in enumerate(_OPERAND_PREFIXES)}
     unmapped_slots = (
@@ -466,26 +578,12 @@ def _emit_slot_aliases(
         lines.append(f"{block_var}.slot({index}, {', '.join(kwargs)})")
 
     sorted_tags = [
-        decl
-        for decl in sorted(
-            collection.tags.values(),
-            key=lambda t: (block_order.get(t.block_var, 99), t.block_index),
-        )
-        if decl.operand not in collection.semantic_operands
-        and decl.operand not in collection.timer_counter_operands
+        decl for decl in _flat_tags(collection) if click_system or not decl.has_click_system_name
     ]
 
     # Pass 1: slot() calls
     for decl in sorted_tags:
-        has_nickname = decl.var_name != decl.operand
-        kwargs: list[str] = []
-        if has_nickname:
-            kwargs.append(f"name={decl.tag_name!r}")
-        if decl.retentive is not None:
-            kwargs.append(f"retentive={decl.retentive}")
-        if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
-            kwargs.append(f"default={_format_literal(decl.default)}")
-        _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        kwargs = _slot_kwargs(decl, collection)
         if kwargs:
             lines.append(f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})")
 
@@ -545,6 +643,8 @@ def _emit_plain_block_decl(
     block_retentive = bool(decl.slots) and all(slot.retentive for slot in decl.slots.values())
     if block_retentive:
         block_args.append("retentive=True")
+    if decl.comment_extra:
+        block_args.append(f"comment_extra={decl.comment_extra!r}")
     lines.append(f"{decl.var_name} = Block({', '.join(block_args)})")
     for slot in sorted(decl.slots.values(), key=lambda slot: slot.index):
         kwargs: list[str] = []
@@ -556,6 +656,8 @@ def _emit_plain_block_decl(
             kwargs.append(f"default={_format_literal(slot.default)}")
         if slot.comment_overridden:
             kwargs.append(f"comment={slot.comment!r}")
+        if slot.comment_extra_overridden:
+            kwargs.append(f"comment_extra={slot.comment_extra!r}")
         slot_meta = _TagMetadata(
             choices=slot.choices if slot.choices_overridden else None,
             readonly=slot.readonly if slot.readonly_overridden else False,
@@ -596,6 +698,16 @@ def _emit_structure_call(lines: list[str], decl: _StructureDecl) -> None:
         parts.append(f"count={decl.count}")
     if decl.always_number and decl.count == 1:
         parts.append("always_number=True")
+    marker_extra = [decl.field_marker_extra.get(field_name, "") for field_name, _, _ in decl.fields]
+    if len(set(marker_extra)) == 1:
+        if marker_extra[0]:
+            parts.append(f"comment_extra={marker_extra[0]!r}")
+    else:
+        # A udt has one marker per field, and the fields' markers differ.
+        items = ", ".join(
+            f"{field_name!r}: {extra!r}" for field_name, extra in decl.field_marker_extra.items()
+        )
+        parts.append(f"comment_extra={{{items}}}")
     lines.append(f"{decl.name} = {decl.class_name}({', '.join(parts)})")
 
 
@@ -613,7 +725,9 @@ def _emit_named_array_decl(
     for field_name, _type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
-        if retentive != type_default_ret or _has_metadata(metadata):
+        # A retentive field is written as Field(), never as a plain value. A plain value
+        # reads as an initial value, and a CLICK never loads one at a retentive address.
+        if retentive or retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")
@@ -640,7 +754,9 @@ def _emit_udt_decl(
         retentive = decl.field_retentive.get(field_name, False)
         type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
-        if retentive != type_default_ret or _has_metadata(metadata):
+        # A retentive field is written as Field(), never as a plain value. A plain value
+        # reads as an initial value, and a CLICK never loads one at a retentive address.
+        if retentive or retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")
@@ -674,16 +790,22 @@ def _emit_structure_slot_settings(lines: list[str], decl: _StructureDecl) -> Non
         decl.field_slot_retentive.keys()
         | decl.field_slot_default.keys()
         | decl.field_slot_comment.keys()
+        | decl.field_slot_comment_extra.keys()
+        | decl.field_slot_name.keys()
     )
     for field_name, index in sorted(keys):
         key = (field_name, index)
         kwargs: list[str] = []
+        if key in decl.field_slot_name:
+            kwargs.append(f"name={decl.field_slot_name[key]!r}")
         if key in decl.field_slot_retentive:
             kwargs.append(f"retentive={decl.field_slot_retentive[key]}")
         if key in decl.field_slot_default:
             kwargs.append(f"default={_format_literal(decl.field_slot_default[key])}")
         if key in decl.field_slot_comment:
             kwargs.append(f"comment={decl.field_slot_comment[key]!r}")
+        if key in decl.field_slot_comment_extra:
+            kwargs.append(f"comment_extra={decl.field_slot_comment_extra[key]!r}")
         lines.append(f"{decl.name}.{field_name}.slot({index}, {', '.join(kwargs)})")
 
 
@@ -1644,10 +1766,15 @@ def _emit_tag_map(lines: list[str], collection: _OperandCollection) -> None:
         lines.append("})")
 
     # Indexing the bank first makes slot() change the mapped tag itself.
-    for (block_var, index), settings in sorted(collection.mapped_slot_settings.items()):
-        kwargs = ", ".join(f"{key}={_format_literal(value)}" for key, value in settings.items())
+    keys = collection.mapped_slot_settings.keys() | collection.mapped_slot_metadata.keys()
+    for block_var, index in sorted(keys):
+        settings = collection.mapped_slot_settings.get((block_var, index), {})
+        kwargs = [f"{key}={_format_literal(value)}" for key, value in settings.items()]
+        metadata = collection.mapped_slot_metadata.get((block_var, index))
+        if metadata is not None:
+            _append_metadata_kwargs(kwargs, metadata, collection)
         lines.append(f"_ = {block_var}[{index}]  # so that slot() changes the mapped tag")
-        lines.append(f"{block_var}.slot({index}, {kwargs})")
+        lines.append(f"{block_var}.slot({index}, {', '.join(kwargs)})")
 
 
 def _emit_slot_overrides(lines: list[str], collection: _OperandCollection) -> None:

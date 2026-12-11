@@ -13,9 +13,31 @@
 
 ## Unreleased
 
+### What's new
+
+- The `project_to_csv.py` of a project made by `ladder_to_pyrung_project()` writes the imported `nicknames.csv` back with only your edits changed. `TagMap.to_nickname_file()` does the same in your own script with `base=` and `base_export=`. To get this in a project made by 0.25.0, import the CLICK project again. See [Export a project that you imported](https://pyrung.com/pyrung/dialects/click/#export-a-project-that-you-imported).
+- Tags, `slot()`, `Block`, `UDT` and `NamedArray` accept `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
+- `sc.slot()` and `sd.slot()` at an address that a `system` tag reads now accept CLICK's own nickname for the address, and CLICK's initial value as `default=`.
+
+### Behaviour changes
+
+- `TagMap.from_nickname_file()` and `parse_tag_meta()` now accept a flag that pyrung does not know, such as `readonyl` (0.25.0 raised `ValueError`). `TagMap.from_nickname_file()` warns about the flag, and the export writes it back.
+  Check the spelling of each flag that the warning names.
+- `parse_tag_meta()` now puts each flag that pyrung does not read, such as `lock`, in `TagMeta.unread` (0.25.0 dropped `lock`). `[lock]` alone gives a `TagMeta` (0.25.0 gave None). Two `TagMeta` are equal only when their `unread` flags match.
+  To compare only the flags that pyrung reads, compare `dataclasses.replace(meta, unread=())`.
+- A tag from a retentive row of a nickname CSV now starts at its type's zero in simulation, in `how()` and in generated CircuitPython code (it started at the row's Initial Value). A CLICK does the same. `TagMap.to_nickname_file()` still writes the Initial Value.
+  If a test needs the old start value, `patch()` it in at the start, or untick Retentive on the row in CLICK.
+- `ladder_to_pyrung_project()` now writes a retentive named-array or UDT field as `Field()` (it wrote `= 0`). Validation reports such a field when a comparison or a timer preset reads it and no rung writes it.
+  Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
+
 ### Fixes
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
+- Importing a nickname CSV and exporting it again now keeps every part of each Address Comment, such as another tool's `<Cmd.Params bg="Green">` marker and the `lock` flag (it dropped some). A project made by `ladder_to_pyrung_project()` now exports the comments and flags of its named addresses and the colour of each block marker (it dropped them).
+- `TagMap.to_nickname_file()` and a project made by `ladder_to_pyrung_project()` now export SC and SD rows with their nicknames, comments, initial values and flags (they dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
+- The ladder export no longer refuses a name over 24 characters that pyrung made, such as `Pump10_Speed_Setpoint_rpm`. The nickname CSV export leaves such a name out, and the import makes it again.
+- Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT.
+- Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 
 ## v0.25.0 (2026-12-10)
 

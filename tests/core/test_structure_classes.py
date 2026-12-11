@@ -557,3 +557,24 @@ def test_a_name_stops_being_shared_once_its_other_structure_is_freed(
     gc.collect()
     assert structure.names_shared_by_live_structures() == frozenset()
     assert first.name == "Pump"
+
+
+def test_comment_extra_goes_to_each_field_block() -> None:
+    pump = PumpType("Pump", comment_extra='bg="Red"')
+    assert {block.comment_extra for block in pump._blocks.values()} == {'bg="Red"'}
+
+    slots = SlotType("Slots", count=2, comment_extra='bg="Teal"')
+    assert {block.comment_extra for block in slots._blocks.values()} == {'bg="Teal"'}
+
+
+def test_udt_comment_extra_mapping_names_fields() -> None:
+    pump = PumpType("Pump", comment_extra={"Running": 'bg="Red"'})
+    assert pump._blocks["Running"].comment_extra == 'bg="Red"'
+    assert pump._blocks["Id"].comment_extra == ""
+
+    with pytest.raises(ValueError, match="Missing"):
+        PumpType("Pump", comment_extra={"Missing": 'bg="Red"'})
+    with pytest.raises(TypeError, match="comment_extra"):
+        PumpType("Pump", comment_extra=cast(Any, 3))
+    with pytest.raises(TypeError, match="comment_extra"):
+        SlotType("Slots", comment_extra=cast(Any, {"Cmd": 'bg="Red"'}))

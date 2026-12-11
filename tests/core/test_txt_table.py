@@ -283,8 +283,8 @@ def test_a_nickname_file_writes_each_initial_value_as_the_readings_imported_it(
     assert cells == {byte: ROWS[byte]["cell"] for byte in takes}
 
 
-def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
-    tag = Char("Greeting", default=default)
+def _txt_initial_value_findings(default: str, *, retentive: bool = False) -> tuple[Char, list[Any]]:
+    tag = Char("Greeting", default=default, retentive=retentive)
     with Program() as logic:
         with rung(tag == "A"):
             out(Bool("Hello"))
@@ -294,11 +294,15 @@ def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
     return tag, [f for f in found if f.code in codes]
 
 
-def _refused_message(default: str, reason: str = _DROPS_ROW) -> str:
-    return (
-        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason} "
-        f"Leave the default blank, and copy {default!r} into TXT1 on the first scan."
-    )
+_NEVER_LOADS = "A CLICK never loads the initial value of a retentive address."
+
+
+def _refused_message(default: str, reason: str = _DROPS_ROW, *, retentive: bool = False) -> str:
+    """A copy on the first scan would overwrite a retentive value, so it gets no copy."""
+    has = f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason}"
+    if retentive:
+        return f"{has} Leave the default blank. {_NEVER_LOADS}"
+    return f"{has} Leave the default blank, and copy {default!r} into TXT1 on the first scan."
 
 
 def test_an_initial_value_that_a_click_loads_as_another_byte_gets_a_hint(
@@ -342,8 +346,38 @@ def test_an_initial_value_that_a_click_loads_as_written_gets_no_finding(default:
     assert _txt_initial_value_findings(default)[1] == []
 
 
+def test_a_retentive_initial_value_gets_no_hint_but_a_refused_one_is_an_error() -> None:
+    """A CLICK never loads a retentive row's initial value, but the export still refuses one."""
+    assert _txt_initial_value_findings("€", retentive=True)[1] == []
+    findings = _txt_initial_value_findings("\n", retentive=True)[1]
+    assert [f.code for f in findings] == [CLK_TXT_INITIAL_REFUSED]
+    # A copy on the first scan would overwrite the retained value at every STOP -> RUN.
+    assert findings[0].message.endswith(f" Leave the default blank. {_NEVER_LOADS}")
+
+
+def test_an_imported_retentive_row_keeps_its_byte_and_gets_no_finding(tmp_path: Path) -> None:
+    path = tmp_path / "nicknames.csv"
+    tag = Char("Greeting", default="€", retentive=True)
+    TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    assert b",\x80,Yes," in path.read_bytes()
+    imported = TagMap.from_nickname_file(path)
+    greeting = next(e.logical for e in imported.tags() if e.logical.name == "Greeting")
+    assert greeting.retentive is True
+    assert greeting.default == "\x00"  # a CLICK never loads the initial value
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    report = imported.validate(logic)
+    found = [*report.errors, *report.warnings, *report.hints]
+    assert [f for f in found if f.code in (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)] == []
+    exported = tmp_path / "exported.csv"
+    imported.to_nickname_file(exported)
+    assert b",\x80,Yes," in exported.read_bytes()
+
+
 def test_a_nickname_file_carries_a_control_character(tmp_path: Path) -> None:
-    tag = Char("Greeting", default="\x07")
+    # Not retentive, because the import gives a retentive row a blank default.
+    tag = Char("Greeting", default="\x07", retentive=False)
     path = tmp_path / "nicknames.csv"
     TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     imported = TagMap.from_nickname_file(path)
@@ -441,7 +475,8 @@ def test_the_generated_server_serves_the_table_bytes_of_a_bank(
 
 def test_a_nickname_file_keeps_the_initial_value_that_the_program_shows(tmp_path: Path) -> None:
     """The nickname CSV is Windows-1252, so "€" is written as byte 80h and read back as "€"."""
-    tag, _ = _txt_initial_value_findings("\u20ac")
+    # Not retentive, because the import gives a retentive row a blank default.
+    tag = Char("Greeting", default="\u20ac", retentive=False)
     path = tmp_path / "nicknames.csv"
     TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert b",\x80," in path.read_bytes()
@@ -459,7 +494,7 @@ def test_a_nickname_file_keeps_the_initial_value_that_the_program_shows(tmp_path
 
 def test_the_ladder_export_warns_about_the_initial_value() -> None:
     blocks = ClickBlocks()
-    tag = Char("Greeting", default="\u20ac")
+    tag = Char("Greeting", default="\u20ac", retentive=False)
     with Program() as logic:
         with rung(tag == "A"):
             out(blocks.y[1])
@@ -479,7 +514,7 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     mapping = TagMap({tag: blocks.txt[1]}, include_system=False)
     with pytest.raises(LadderExportError) as refused:
         pyrung_to_ladder(logic, mapping, allow=allow)
-    assert _refused_message("\n") in str(refused.value)
+    assert _refused_message("\n", retentive=True) in str(refused.value)
     with pytest.raises(ValueError, match="allow= names CLK_TXT_INITIAL_REFUSED"):
         pyrung_to_ladder(logic, mapping, allow=(*allow, CLK_TXT_INITIAL_REFUSED))
 
@@ -495,7 +530,7 @@ def test_a_nickname_file_refuses_an_initial_value_that_click_cannot_take(
     with pytest.raises(ValueError) as refused:
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert str(refused.value) == (
-        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason)}\n --> tag_map"
+        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason, retentive=True)}\n --> tag_map"
     )
     assert not path.exists()
 
@@ -520,5 +555,10 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
         ladder_to_pyrung_project(
             bundle, nickname_csv=nicknames, output_dir=out_dir if output else None
         )
-    assert _refused_message("\n") in str(refused.value)
+    # The value is in the file, so the advice is to change the file. The row is retentive,
+    # and a copy on the first scan would overwrite its value.
+    assert (
+        "TXT1 (Greeting) has the initial value '\\n' (U+000A). "
+        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv. {_NEVER_LOADS}"
+    ) in str(refused.value)
     assert not out_dir.exists()

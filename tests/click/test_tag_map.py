@@ -13,6 +13,7 @@ from pyclickplc.banks import DataType
 from pyrung.click import ClickBlocks, SystemNicknameRepairRequired, TagMap
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
+from pyrung.click.tag_map._nickname_io import nickname_records
 from pyrung.click.tag_map._parsers import (
     TagMeta,
     _compose_address_comment,
@@ -531,13 +532,13 @@ def test_tag_meta_parser_preserves_deterministic_order_with_range_metadata():
 
 def test_tag_meta_parser_leaves_literal_bracket_text_untouched():
     meta, remaining = parse_tag_meta("[WIP] Motor speed")
-    comment, extracted_meta, bg_color = _extract_address_comment("[WIP] Motor speed")
+    comment, extracted_meta, extra, _ = _extract_address_comment("[WIP] Motor speed")
 
     assert meta is None
     assert remaining == "[WIP] Motor speed"
     assert comment == "[WIP] Motor speed"
     assert extracted_meta is None
-    assert bg_color is None
+    assert extra == ""
     assert _compose_address_comment(comment, tag_meta=extracted_meta) == "[WIP] Motor speed"
 
 
@@ -551,9 +552,8 @@ def test_nickname_file_round_trip_preserves_block_tag_meta_bg_color_and_comment(
         IDLE = 0
         RUN = 1
 
-    mode_block = Block("Mode", TagType.INT, 1, 1)
+    mode_block = Block("Mode", TagType.INT, 1, 1, comment_extra='bg="#FFCDD2"')
     mode_block.slot(1, comment="Motor speed", choices=Mode, readonly=True)
-    mode_block._pyrung_click_bg_color = "#FFCDD2"
     mapping = TagMap({mode_block: ds.select(501, 501)})
 
     path = tmp_path / "tag_meta_round_trip.csv"
@@ -565,15 +565,16 @@ def test_nickname_file_round_trip_preserves_block_tag_meta_bg_color_and_comment(
         record.comment == '<Mode:block bg="#FFCDD2" /> [readonly, choices=IDLE:0|RUN:1] Motor speed'
     )
 
-    comment, tag_meta, bg_color = _extract_address_comment(record.comment)
+    comment, tag_meta, extra, _ = _extract_address_comment(record.comment, "Mode:block")
     assert comment == "Motor speed"
     assert tag_meta == TagMeta(readonly=True, choices={0: "IDLE", 1: "RUN"})
-    assert bg_color == "#FFCDD2"
+    assert extra == ""
 
     restored = TagMap.from_nickname_file(path)
     restored_block = restored.blocks()[0].logical
 
-    assert getattr(restored_block, "_pyrung_click_bg_color", None) == "#FFCDD2"
+    assert restored_block.comment_extra == 'bg="#FFCDD2"'
+    assert restored_block[1].comment_extra == ""
     assert restored_block[1].comment == "Motor speed"
     assert restored_block[1].choices == {0: "IDLE", 1: "RUN"}
     assert restored_block[1].readonly is True
@@ -765,9 +766,13 @@ def test_from_nickname_file_hydrates_block_slot_runtime_policy(tmp_path):
     restored = TagMap.from_nickname_file(path)
     block = restored.blocks()[0].logical
     assert block[1].retentive is True
-    assert block[1].default is True
+    # A CLICK never loads a retentive row's initial value. The export writes it back.
+    assert block[1].default is False
     assert block[2].retentive is False
     assert block[2].default is False
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 401)].initial_value == "1"
 
 
 def test_from_nickname_file_sparse_block_rows_preserve_full_span(tmp_path):
@@ -867,8 +872,11 @@ def test_from_nickname_file_allows_blank_block_nickname_when_boundary_has_extra_
     assert restored.resolve(block, 2) == "C402"
     assert block[2].name == "AlarmCfg2"
     assert block[2].comment == "Boundary note"
-    assert block[2].default is True
+    assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 402)].initial_value == "1"
 
 
 def test_from_nickname_file_allows_blank_block_nickname_for_internal_metadata_row(tmp_path):
@@ -910,8 +918,11 @@ def test_from_nickname_file_allows_blank_block_nickname_for_internal_metadata_ro
     assert restored.resolve(block, 2) == "C502"
     assert block[2].name == "AlarmCfg2"
     assert block[2].comment == "Held state"
-    assert block[2].default is True
+    assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 502)].initial_value == "1"
 
 
 def test_from_nickname_file_rejects_invalid_block_nickname(tmp_path):
@@ -2663,59 +2674,222 @@ def test_no_stamp_for_non_input():
 
 
 # ===================================================================
-# The old lock flag in a nickname comment
+# The parts of a nickname comment that pyrung does not read
 # ===================================================================
 
 
 @pytest.mark.parametrize(
     ("comment", "meta", "rest"),
     [
-        ("[lock] Motor", None, "Motor"),
-        ("[readonly, lock] Motor", TagMeta(readonly=True), "Motor"),
-        ("[lock, readonly, min=0] Motor", TagMeta(readonly=True, min=0), "Motor"),
+        ("[lock] Motor", TagMeta(unread=("lock",)), "Motor"),
+        ("[readonly, lock] Motor", TagMeta(readonly=True, unread=("lock",)), "Motor"),
+        (
+            "[lock, readonly, min=0] Motor",
+            TagMeta(readonly=True, min=0, unread=("lock",)),
+            "Motor",
+        ),
+        ("[public, spare, lock] Motor", TagMeta(public=True, unread=("spare", "lock")), "Motor"),
     ],
 )
-def test_tag_meta_parser_drops_the_old_lock_flag(comment, meta, rest):
+def test_tag_meta_parser_keeps_the_tokens_it_does_not_read(comment, meta, rest):
     assert parse_tag_meta(comment) == (meta, rest)
 
 
-def test_from_nickname_file_drops_the_old_lock_flag_and_never_writes_it(tmp_path):
-    """An older pyrung wrote ``lock`` on output rows, so reading one must not fail."""
-    path = tmp_path / "old_lock.csv"
-    records = {
-        get_addr_key("Y", 1): AddressRecord(
-            memory_type="Y",
-            address=1,
-            nickname="Motor",
-            comment="[lock] Main motor",
-            initial_value="",
-            retentive=False,
-            data_type=DataType.BIT,
-        ),
-        get_addr_key("DS", 1): AddressRecord(
-            memory_type="DS",
-            address=1,
-            nickname="Speed",
-            comment="[readonly, lock] Line speed",
-            initial_value="0",
-            retentive=False,
-            data_type=DataType.INT,
-        ),
+@pytest.mark.parametrize(
+    "group", ["[readonly, lock]", "[lock]", "[public, lock, spare]", "[readonly, min=0, lock]"]
+)
+def test_format_tag_meta_writes_the_unread_tokens_in_the_same_group(group):
+    meta, rest = parse_tag_meta(group)
+    assert rest == ""
+    assert format_tag_meta(meta) == group
+
+
+def test_format_tag_meta_refuses_an_unread_token_that_would_split_the_group():
+    with pytest.raises(ValueError, match="token"):
+        format_tag_meta(TagMeta(unread=("a, b",)))
+
+
+def _write_rows(path, *rows: tuple[str, int, str, str]) -> None:
+    """Write a nicknames CSV of (memory type, address, nickname, comment) rows."""
+    data_types = {"C": DataType.BIT, "Y": DataType.BIT, "DS": DataType.INT}
+    pyclickplc.write_csv(
+        path,
+        {
+            get_addr_key(memory_type, address): AddressRecord(
+                memory_type=memory_type,
+                address=address,
+                nickname=nickname,
+                comment=comment,
+                initial_value="",
+                retentive=memory_type == "DS",
+                data_type=data_types[memory_type],
+            )
+            for memory_type, address, nickname, comment in rows
+        },
+    )
+
+
+def _round_trip_comments(tmp_path, *rows: tuple[str, int, str, str]) -> tuple[TagMap, dict]:
+    """Import *rows*, export them, and return the tag map and the exported comments."""
+    source = tmp_path / "in.csv"
+    _write_rows(source, *rows)
+    mapping = TagMap.from_nickname_file(source)
+    out = tmp_path / "out.csv"
+    mapping.to_nickname_file(out)
+    exported = pyclickplc.read_csv(out)
+    return mapping, {
+        (memory_type, address): exported[get_addr_key(memory_type, address)].comment
+        for memory_type, address, _, _ in rows
     }
-    pyclickplc.write_csv(path, records)
 
-    restored = TagMap.from_nickname_file(path)
-    by_name = {entry.logical.name: entry.logical for entry in restored.tags()}
+
+def test_lock_flag_is_kept_and_written_back(tmp_path):
+    """An older pyrung wrote ``lock`` on output rows. pyrung keeps it but does not read it."""
+    mapping, comments = _round_trip_comments(
+        tmp_path,
+        ("Y", 1, "Motor", "[lock] Main motor"),
+        ("DS", 1, "Speed", "[readonly, lock] Line speed"),
+    )
+    by_name = {entry.logical.name: entry.logical for entry in mapping.tags()}
     assert by_name["Motor"].comment == "Main motor"
+    assert by_name["Motor"].comment_extra == "[lock]"
     assert by_name["Speed"].comment == "Line speed"
+    assert by_name["Speed"].comment_extra == "[lock]"
     assert by_name["Speed"].readonly is True
-    assert not hasattr(by_name["Motor"], "lock")
+    assert comments == {
+        ("Y", 1): "[lock] Main motor",
+        ("DS", 1): "[readonly, lock] Line speed",
+    }
 
-    out = tmp_path / "rewritten.csv"
-    restored.to_nickname_file(out)
-    rows = pyclickplc.read_csv(out)
-    assert rows[get_addr_key("Y", 1)].comment == "Main motor"
-    assert rows[get_addr_key("DS", 1)].comment == "[readonly] Line speed"
+
+def test_block_marker_colour_lives_on_the_block(tmp_path):
+    mapping, comments = _round_trip_comments(
+        tmp_path,
+        ("C", 1, "Run1", '<Run:block bg="Red"> First'),
+        ("C", 2, "Run2", ""),
+        ("C", 3, "Run3", "</Run:block>"),
+    )
+    block = mapping.blocks()[0].logical
+    assert block.comment_extra == 'bg="Red"'
+    assert block.slot(1).comment == "First"
+    assert block.slot(1).comment_extra == ""
+    assert block.slot(3).comment == ""
+    assert block.slot(3).comment_extra == ""
+    assert comments == {
+        ("C", 1): '<Run:block bg="Red"> First',
+        ("C", 2): "",
+        ("C", 3): "</Run:block>",
+    }
+
+
+def test_first_slot_comment_that_starts_with_bg_is_text(tmp_path):
+    mapping, comments = _round_trip_comments(
+        tmp_path,
+        ("C", 1, "Run1", '<Run:block> bg="Blue" note'),
+        ("C", 2, "Run2", "</Run:block>"),
+    )
+    block = mapping.blocks()[0].logical
+    assert block.comment_extra == ""
+    assert block.slot(1).comment == 'bg="Blue" note'
+    assert comments[("C", 1)] == '<Run:block> bg="Blue" note'
+
+
+def test_foreign_marker_is_kept_as_written(tmp_path):
+    mapping, comments = _round_trip_comments(
+        tmp_path,
+        ("DS", 1, "Temp", '<Cmd.Params bg="Green"> [readonly] Oven temp'),
+        ("DS", 2, "Speed", "</Cmd.Params>"),
+        ("DS", 3, "Empty", ""),
+    )
+    by_name = {entry.logical.name: entry.logical for entry in mapping.tags()}
+    assert by_name["Temp"].comment == "Oven temp"
+    assert by_name["Temp"].comment_extra == '<Cmd.Params bg="Green">'
+    assert by_name["Temp"].readonly is True
+    assert by_name["Speed"].comment == ""
+    assert by_name["Speed"].comment_extra == "</Cmd.Params>"
+    assert by_name["Empty"].comment == ""
+    assert by_name["Empty"].comment_extra == ""
+    assert comments == {
+        ("DS", 1): '<Cmd.Params bg="Green"> [readonly] Oven temp',
+        ("DS", 2): "</Cmd.Params>",
+        ("DS", 3): "",
+    }
+
+
+def test_comment_in_another_order_gets_one_stable_order(tmp_path):
+    rows = (("DS", 1, "Mode", '[public, spare] Unit mode <Cmd.Ints bg="Green">'),)
+    with pytest.warns(UserWarning, match="spare"):
+        first, comments = _round_trip_comments(tmp_path, *rows)
+    assert comments[("DS", 1)] == '<Cmd.Ints bg="Green"> [public, spare] Unit mode'
+
+    again = tmp_path / "again"
+    again.mkdir()
+    rows = (("DS", 1, "Mode", comments[("DS", 1)]),)
+    with pytest.warns(UserWarning, match="spare"):
+        second, comments_again = _round_trip_comments(again, *rows)
+    assert comments_again == comments
+    tag_first = first.tags()[0].logical
+    tag_second = second.tags()[0].logical
+    assert (tag_first.comment, tag_first.comment_extra) == (
+        tag_second.comment,
+        tag_second.comment_extra,
+    )
+    assert tag_first.comment == "Unit mode"
+    assert tag_first.comment_extra == '<Cmd.Ints bg="Green"> [spare]'
+
+
+def test_unknown_flag_warns_at_import(tmp_path, recwarn):
+    path = tmp_path / "typo.csv"
+    _write_rows(
+        path, ("C", 1, "Pump", "[public, readonyl] Pump run"), ("C", 2, "Fan", "[lock] Fan")
+    )
+    mapping = TagMap.from_nickname_file(path)
+
+    messages = [str(warning.message) for warning in recwarn.list]
+    assert len(messages) == 1
+    assert "the flag 'readonyl'" in messages[0]
+    assert "C1" in messages[0]
+    assert "lock" not in messages[0]
+    pump = mapping.tags()[0].logical
+    assert pump.readonly is False
+    assert pump.public is True
+    assert pump.comment == "Pump run"
+    assert pump.comment_extra == "[readonyl]"
+
+
+def test_two_unknown_flags_warn_once(tmp_path, recwarn):
+    path = tmp_path / "typos.csv"
+    _write_rows(
+        path, ("C", 1, "Pump", "[public, readonyl] Pump"), ("C", 2, "Fan", "[public, spare] Fan")
+    )
+    TagMap.from_nickname_file(path)
+
+    messages = [str(warning.message) for warning in recwarn.list]
+    assert len(messages) == 1
+    assert "the flags 'readonyl' (Pump at C1), 'spare' (Fan at C2)" in messages[0]
+
+
+def test_row_with_no_nickname_keeps_its_whole_comment(tmp_path):
+    path = tmp_path / "unnamed.csv"
+    comment = '<Cmd.Params bg="Green"> [lock] spare register'
+    _write_rows(path, ("DS", 5, "", comment))
+    mapping = TagMap.from_nickname_file(path)
+    assert mapping._source_unmapped_comments == {("DS", 5): comment}
+
+
+def test_comment_extra_on_a_structure_is_written_in_its_marker(tmp_path):
+    rows = (
+        ("DS", 1, "Zone1_temp", '<Zone:named_array(2,1) bg="Teal"> Zone'),
+        ("DS", 2, "Zone2_temp", "</Zone:named_array(2,1)>"),
+    )
+    mapping, comments = _round_trip_comments(tmp_path, *rows)
+    zone = mapping.structure_by_name("Zone")
+    assert zone is not None
+    assert cast(Any, zone.runtime)._blocks["temp"].comment_extra == 'bg="Teal"'
+    assert comments == {
+        ("DS", 1): '<Zone:named_array(2,1) bg="Teal"> Zone',
+        ("DS", 2): "</Zone:named_array(2,1)>",
+    }
 
 
 def test_block_map_to_stamps_slot_identity_onto_bank():
@@ -2815,6 +2989,130 @@ def test_tag_named_after_its_address_exports_without_a_nickname(tmp_path):
     assert (back["DS1"].readonly, back["DS1"].min, back["DS1"].max) == (True, 0, 100)
     assert back["DS1"].comment == "speed"
     assert back["X001"].external is True
+
+
+def test_to_nickname_file_marks_the_fields_of_a_one_instance_udt(tmp_path):
+    from pyrung.core import UDT
+
+    class PumpType(UDT):
+        speed: Int
+        on: Bool
+
+    pump = PumpType("Pump")
+    mapping = TagMap([pump.speed.map_to(ds[11]), pump.on.map_to(c[11])], include_system=False)
+    path = tmp_path / "nicknames.csv"
+    mapping.to_nickname_file(path)
+
+    rows = pyclickplc.read_csv(path)
+    assert rows[get_addr_key("DS", 11)].comment == "<Pump.speed:udt />"
+    assert rows[get_addr_key("C", 11)].comment == "<Pump.on:udt />"
+    back = TagMap.from_nickname_file(path)
+    assert [(s.name, s.kind, s.count) for s in back.structures] == [("Pump", "udt", 1)]
+
+
+def test_to_nickname_file_round_trips_a_udt_mapped_one_instance_at_a_time(tmp_path):
+    from pyrung.core import UDT
+
+    class PumpType(UDT):
+        speed: Int
+
+    pump = PumpType("Pump", count=2)
+    mapping = TagMap({pump.speed[1]: ds[11], pump.speed[2]: ds[12]}, include_system=False)
+    path = tmp_path / "nicknames.csv"
+    mapping.to_nickname_file(path)
+
+    rows = pyclickplc.read_csv(path)
+    assert [rows[get_addr_key("DS", n)].comment for n in (11, 12)] == ["", ""]
+    back = TagMap.from_nickname_file(path)
+    assert sorted(e.logical.name for e in back.tags()) == ["Pump1_speed", "Pump2_speed"]
+
+
+def test_to_nickname_file_writes_a_named_sc_or_sd_slot():
+    blocks = ClickBlocks()
+    blocks.sc.slot(100, name="Port_2_Ready", comment="port two")
+    blocks.sd.slot(40, name="Port1_Bytes")
+    records = nickname_records(TagMap([], include_system=False), blocks=blocks)
+
+    assert [(r.display_address, r.nickname, r.comment) for r in records.values()] == [
+        ("SC100", "Port_2_Ready", "port two"),
+        ("SD40", "Port1_Bytes", ""),
+    ]
+
+
+def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_that_holds_a_setting():
+    blocks = ClickBlocks()
+    blocks.sc.slot(1, comment="always")
+    blocks.sd.slot(29, comment="Year to set", default=2024)
+    blocks.sc.slot(26, comment="check wiring")
+    blocks.sd.slot(150, comment="remote")
+    blocks.sd.slot(300, default=7)
+    records = nickname_records(TagMap([], include_system=False), blocks=blocks)
+
+    # SC1 and SD29 are system tags. CLICK names SC26 too, so each of these rows gets
+    # CLICK's own nickname. pyclickplc's catalog has no name for SD150 or SD300.
+    assert [
+        (row.display_address, row.nickname, row.initial_value, row.comment)
+        for row in records.values()
+    ] == [
+        ("SC1", "_Always_ON", "0", "always"),
+        ("SC26", "_Watchdog Timer Error", "0", "check wiring"),
+        ("SD29", "_RTC_New_Year(4 digits)", "2024", "Year to set"),
+        ("SD150", "", "0", "remote"),
+        ("SD300", "", "7", ""),
+    ]
+
+
+def test_a_nickname_file_round_trips_the_settings_of_a_system_address(tmp_path):
+    source = tmp_path / "in.csv"
+    source.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        'SC1,BIT,"_Always_ON",0,No,""\n'
+        'SC2,BIT,"_1st_SCAN",0,No,"first [public]"\n'
+        'SC7,BIT,"_1sec_Clock",0,No,"Heartbeat"\n'
+        'SD13,INT,"_Fixed_Scan_Time_Setup",1,No,""\n'
+        'SD29,INT,"_RTC_New_Year(4 digits)",0,No,"year [readonly]"\n',
+        encoding="utf-8",
+    )
+    exported = tmp_path / "out.csv"
+    TagMap.from_nickname_file(source).to_nickname_file(exported, blocks=ClickBlocks())
+
+    # SC1 holds only CLICK's own name, so the export leaves it out.
+    assert [
+        (row.display_address, row.nickname, row.initial_value, row.comment)
+        for row in pyclickplc.read_csv(exported).values()
+    ] == [
+        ("SC2", "_1st_SCAN", "0", "[public] first"),
+        ("SC7", "_1sec_Clock", "0", "Heartbeat"),
+        ("SD13", "_Fixed_Scan_Time_Setup", "1", ""),
+        ("SD29", "_RTC_New_Year(4 digits)", "0", "year [readonly]"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("comment", "public"),
+    [
+        ("[public, lock] Heartbeat", True),
+        ('<Cmd.Params bg="Green"> Heartbeat', False),
+        ('<Cmd.Params bg="Green"> [public] Heartbeat', True),
+    ],
+    ids=["lock_flag", "foreign_marker", "foreign_marker_and_flag"],
+)
+def test_a_system_address_keeps_the_comment_parts_pyrung_does_not_read(tmp_path, comment, public):
+    source = tmp_path / "in.csv"
+    source.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        f'SC7,BIT,"_1sec_Clock",0,No,"{comment.replace(chr(34), chr(34) * 2)}"\n',
+        encoding="utf-8",
+    )
+    mapping = TagMap.from_nickname_file(source)
+    settings = mapping._source_system_rows[("SC", 7)]
+    assert settings.comment == "Heartbeat"
+    assert (settings.meta is not None and settings.meta.public) is public
+
+    exported = tmp_path / "out.csv"
+    mapping.to_nickname_file(exported, blocks=ClickBlocks())
+    rows = pyclickplc.read_csv(exported)
+    assert rows[get_addr_key("SC", 7)].comment == comment
 
 
 def test_load_snapshot_reports_a_malformed_row_as_a_snapshot_error(tmp_path, monkeypatch):

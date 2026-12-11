@@ -1,15 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import importlib
+import linecache
+import sys
+import tempfile
+import uuid
+import warnings
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyclickplc
-from pyclickplc.addresses import format_address_display, parse_address
-from pyclickplc.banks import DEFAULT_RETENTIVE
+from pyclickplc.addresses import AddressRecord
 
 from pyrung.click.codegen.analyzer import _analyze_rungs
-from pyrung.click.codegen.collector import _builtin_retentive, _collect_operands
+from pyrung.click.codegen.collector import _collect_operands
 from pyrung.click.codegen.emitter import _generate_code
 from pyrung.click.codegen.parser import (
     _find_call_names,
@@ -18,147 +23,119 @@ from pyrung.click.codegen.parser import (
     _parse_subroutines,
 )
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
-from pyrung.click.tag_map._parsers import (
-    _hardware_block_for,
-    _parse_default,
-    _tag_type_for_memory_type,
-)
+from pyrung.click.tag_map._merge import _blank_row, _same_value
 from pyrung.click.validation.initial_values import _refuse_txt_initial_values
-from pyrung.core.storage import char_default
-from pyrung.core.structure import resolve_default
-from pyrung.core.tag import TagType
 
 if TYPE_CHECKING:
     from pyrung.click.codegen.models import _AnalyzedRung, _OperandCollection, _SubroutineInfo
     from pyrung.click.ladder.types import LadderBundle
     from pyrung.click.tag_map import TagMap
 
+#: The project file that holds the generated project's own export, written at import.
+_FIRST_EXPORT_FILE = "nicknames.pyrung.csv"
+
 
 class CodegenIdentityError(Exception):
     """Generated code would not rebuild the settings in the nickname CSV.
 
-    The ``validate=True`` check raises this error when the generated declarations would give
+    The ``validate=True`` check raises this error when the export of the generated code gives
     an address a different Retentive setting or initial value than its CSV row has.
     """
 
 
-def _declared_settings(
-    collection: _OperandCollection,
-) -> dict[tuple[str, int], tuple[str, bool, object]]:
-    """Return the name, Retentive setting and default that the declarations give each address.
+def _export_rows(mapping: TagMap, blocks: Iterable[Any]) -> dict[int, AddressRecord]:
+    """Return the rows that ``mapping.to_nickname_file(path, blocks=blocks)`` writes."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / _FIRST_EXPORT_FILE
+        mapping.to_nickname_file(path, blocks=blocks)
+        return pyclickplc.read_csv(path)
 
-    The keys are ``(memory_type, address)``. An address that no declaration sets is left out.
+
+def _export_of_code(code: str) -> dict[int, AddressRecord]:
+    """Run the code that ``ladder_to_pyrung`` generated and return the rows of its export."""
+    from pyrung.click import ClickBlockSet
+
+    # The DSL reads the source of some calls, so linecache must hold the code.
+    filename = f"<pyrung generated code {uuid.uuid4().hex}>"
+    linecache.cache[filename] = (len(code), None, code.splitlines(keepends=True), filename)
+    namespace: dict[str, Any] = {"__name__": "_pyrung_generated"}
+    try:
+        exec(compile(code, filename, "exec"), namespace)  # noqa: S102
+    finally:
+        linecache.cache.pop(filename, None)
+    blocks = ClickBlockSet(*(namespace[name] for name in ClickBlockSet._fields))
+    return _export_rows(namespace["mapping"], blocks)
+
+
+def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
+    """Import the project that ``ladder_to_pyrung_project`` generated and return its export.
+
+    The rows are those that the generated ``project_to_csv.py`` writes with no base. The
+    package gets a name of its own, so a ``plc`` package that the process has imported
+    stays as it is.
     """
-    declared: dict[tuple[str, int], tuple[str, bool, object]] = {}
+    from pyrung.click.codegen.project_emitter import _PLC_PACKAGE_DIR
 
-    def declare(
-        memory_type: str,
-        address: int,
-        retentive: bool | None,
-        default: object,
-        name: str | None = None,
-    ) -> None:
-        if memory_type not in DEFAULT_RETENTIVE:
-            return  # xd0u and yd0u
-        if retentive is None:
-            retentive = DEFAULT_RETENTIVE[memory_type]
-        name = name or format_address_display(memory_type, address)
-        declared[(memory_type, address)] = (name, retentive, default)
-
-    for operand, tag in collection.tags.items():
-        if operand in collection.semantic_operands or operand in collection.timer_counter_operands:
-            continue
-        declare(tag.block_var.upper(), tag.block_index, tag.retentive, tag.default)
-    unmapped = collection.unmapped_retentive.keys() | collection.unmapped_defaults.keys()
-    for bank, address in unmapped:
-        declare(
-            bank.upper(),
-            address,
-            collection.unmapped_retentive.get((bank, address)),
-            collection.unmapped_defaults.get((bank, address)),
-        )
-    for clone in collection.timer_counter_clones:
-        for field_name, operand in (("Done", clone.done_operand), ("Acc", clone.acc_operand)):
-            memory_type, address = parse_address(operand)
-            settings = collection.mapped_slot_settings.get((memory_type.lower(), address), {})
-            retentive = _builtin_retentive(clone.kind, field_name)
-            declare(
-                memory_type,
-                address,
-                clone.retentive.get(field_name, retentive),
-                settings.get("default"),
-            )
-    for block in collection.plain_blocks:
-        memory_type = block.hw_block_var.upper()
-        hardware = _hardware_block_for(memory_type).select(block.hw_start, block.hw_end)
-        slots = [slot for _, slot in sorted(block.slots.items())]
-        for address, slot in zip(hardware.addresses, slots, strict=True):
-            declare(
-                memory_type,
-                address,
-                slot.retentive,
-                slot.default if slot.default_overridden and not slot.retentive else None,
-                f"{block.name}[{slot.index}]",
-            )
-    for structure in collection.structures:
-        for field_name, _, base_default in structure.fields:
-            hw = structure.field_hw.get(field_name)
-            if hw is None:
-                continue
-            memory_type = hw.block_var.upper()
-            if structure.structure_type == "named_array":
-                stride = structure.stride or 1
-                addresses = [hw.start + i * stride for i in range(structure.count)]
-            else:
-                hardware = _hardware_block_for(memory_type).select(hw.start, hw.end)
-                addresses = list(hardware.addresses)
-            for index, address in enumerate(addresses, start=1):
-                key = (field_name, index)
-                retentive = structure.field_slot_retentive.get(
-                    key, structure.field_retentive[field_name]
-                )
-                declare(
-                    memory_type,
-                    address,
-                    retentive,
-                    structure.field_slot_default.get(key, resolve_default(base_default, index)),
-                    f"{structure.name}.{field_name}[{index}]",
-                )
-    return declared
+    package = f"_pyrung_generated_{uuid.uuid4().hex}"
+    prefix = f"{_PLC_PACKAGE_DIR}/"
+    with tempfile.TemporaryDirectory() as folder:
+        for rel_path, content in files.items():
+            if rel_path.startswith(prefix):
+                target = Path(folder, package, rel_path.removeprefix(prefix))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+        sys.path.insert(0, folder)
+        importlib.invalidate_caches()
+        try:
+            # project_to_csv.py imports main first, and main imports the other modules.
+            importlib.import_module(f"{package}.main")
+            tags = sys.modules[f"{package}.tags"]
+            return _export_rows(tags.mapping, tags.blocks)
+        finally:
+            sys.path.remove(folder)
+            for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
+                del sys.modules[name]
+            # The DSL reads the source of some calls, which puts each file in linecache.
+            for name in [n for n in linecache.cache if package in n]:
+                del linecache.cache[name]
 
 
 def _verify_codegen_identity(
-    collection: _OperandCollection,
-    structured_map: TagMap | None,
+    imported: Mapping[int, AddressRecord],
+    exported: Mapping[int, AddressRecord],
 ) -> None:
-    """Raise when a declaration would change a CSV row's Retentive setting or initial value.
+    """Raise when the generated code's export changes a row's Retentive setting or value.
 
-    The check reads the declarations and does not run the generated code. It expects a
-    retentive address to have the type default, because pyrung does not import the initial
-    value of a retentive address.
+    *imported* holds the rows of the nickname CSV. *exported* holds the rows that the
+    generated code exports with no base. A row that one side does not hold counts as a row
+    with nothing set. A CLICK never loads the initial value of a retentive address, so the
+    generated code starts that address at zero. The export with a base writes the stored
+    value back from the imported file.
+
+    CLICK sets the Retentive cell of SC, SD, XD and YD, so the check ignores that cell on
+    both sides there and always compares the value, as the import keeps it.
     """
-    if structured_map is None:
-        return
-
-    declared = _declared_settings(collection)
     mismatches: list[str] = []
-    for key, row in structured_map._source_rows.items():
-        if not row.can_edit_retentive:
-            continue
-        tag_type = _tag_type_for_memory_type(row.memory_type)
-        blank = _parse_default("", tag_type)
-        unset = (row.display_address, DEFAULT_RETENTIVE[row.memory_type], None)
-        name, retentive, default = declared.get(key, unset)
-        default = blank if default is None else default
-        source = blank if row.retentive else _parse_default(row.initial_value, tag_type)
-        if tag_type is TagType.CHAR:
-            default, source = char_default(default, name), char_default(source, name)
-        if (retentive, default) != (row.retentive, source):
-            mismatches.append(
-                f"{name}: {row.display_address} in the nickname CSV needs "
-                f"retentive={row.retentive}, default={source!r}, but the generated code has "
-                f"retentive={retentive}, default={default!r}"
-            )
+    for key in sorted(imported.keys() | exported.keys()):
+        blank = _blank_row(imported.get(key) or exported[key])
+        want, got = imported.get(key, blank), exported.get(key, blank)
+        if not want.can_edit_retentive:
+            # The import ignores this Retentive cell and keeps the value, so the code must too.
+            value = want.initial_value
+            if _same_value(want.memory_type, value, got.initial_value):
+                continue
+        else:
+            value = "" if want.retentive else want.initial_value
+            if want.retentive == got.retentive and _same_value(
+                want.memory_type, value, got.initial_value
+            ):
+                continue
+        name = want.nickname or got.nickname
+        mismatches.append(
+            f"{want.display_address}{f' ({name})' if name else ''}: the nickname CSV needs "
+            f"retentive={want.retentive}, initial value {value!r}, but the generated code "
+            f"exports retentive={got.retentive}, initial value {got.initial_value!r}"
+        )
 
     if mismatches:
         raise CodegenIdentityError(
@@ -309,9 +286,9 @@ def ladder_to_pyrung(
         output_path: Optional path to write the generated Python file.
             If ``None``, the code is returned as a string only.
         validate: When *True* (default), run three codegen self-checks.  A settings
-            check confirms that the declarations give each address the Retentive
-            setting and initial value of its nickname CSV row (it raises
-            :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
+            check runs the generated code and exports its nickname rows.  It confirms
+            that each address has the Retentive setting and initial value of its row
+            in the nickname CSV (it raises :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
             source contact is silently dropped for lack of wiring into an output.  A
             logic check confirms that every output in the generated code keeps the
             condition (each contact from its own cell), pins, CLICK rung and wire that
@@ -341,11 +318,13 @@ def ladder_to_pyrung(
 
     if validate:
         _verify_emitted_logic(analyzed, subroutines)
-        _verify_codegen_identity(collection, structured_map)
 
     code = _generate_code(
         analyzed, collection, nick_map, subroutines=subroutines, structured_map=structured_map
     )
+
+    if validate and nickname_csv is not None:
+        _verify_codegen_identity(pyclickplc.read_csv(nickname_csv), _export_of_code(code))
 
     if output_path is not None:
         out = Path(output_path)
@@ -404,6 +383,11 @@ def ladder_to_pyrung_project(
             and optional ``subroutines/*.csv`` files), or a
             :class:`LadderBundle` for in-memory round-trip without disk I/O.
         nickname_csv: Optional path to a Click nickname CSV file (Address.csv).
+            The project gets a copy of it as ``nicknames.csv``.  pyrung also runs
+            the generated code once and saves its export as
+            ``nicknames.pyrung.csv``.  The generated ``project_to_csv.py`` reads
+            both files, so its export writes ``nicknames.csv`` back with only
+            your edits changed.
         nicknames: Optional pre-parsed ``{operand: nickname}`` dict.
         analog_inputs: Analog input DF addresses supplied by project channel
             parameters; their generated tags are marked external.
@@ -424,7 +408,10 @@ def ladder_to_pyrung_project(
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
-            dropped contacts only warn.
+            dropped contacts only warn.  If the generated code raises when pyrung
+            runs it to write ``nicknames.pyrung.csv``, the error goes up when
+            *validate* is True.  When *False*, pyrung warns and writes the other
+            files.
         host_guides: File names of the guides that the tool building the
             project writes itself, such as ``["AGENTS.mytool.md",
             "README.mytool.md"]``.  Each name is a bare file name in
@@ -463,7 +450,6 @@ def ladder_to_pyrung_project(
 
     if validate:
         _verify_emitted_logic(analyzed, subroutines)
-        _verify_codegen_identity(collection, structured_map)
 
     files = _generate_project(
         analyzed,
@@ -478,6 +464,7 @@ def ladder_to_pyrung_project(
 
     # Include nickname CSV in output for round-trip support
     nickname_records = None
+    first_export = None
     if nickname_csv is not None:
         nick_path = Path(nickname_csv)
         if nick_path.exists():
@@ -485,8 +472,35 @@ def ladder_to_pyrung_project(
             nickname_records = pyclickplc.read_csv(nick_path)
             # pyclickplc refuses to write a TXT initial value that CLICK cannot take.  pyrung's
             # finding says what to do instead, before any file is written.
-            _refuse_txt_initial_values(nickname_records.values(), str(nick_path))
+            _refuse_txt_initial_values(
+                nickname_records.values(),
+                str(nick_path),
+                dict.fromkeys(nickname_records, nick_path.name),
+            )
             files["nicknames.csv"] = pyclickplc.format_csv(nickname_records).replace("\r\n", "\n")
+            # project_to_csv.py compares the user's code with this export of the code as
+            # generated, so that the export writes nicknames.csv back with only their edits.
+            # Saving it now means that a later pyrung cannot change it.
+            try:
+                first_export = _export_of_project(files)
+            except Exception as exc:
+                if validate:
+                    raise
+                # Without validation, the user still gets the code, to find the fault in it.
+                warnings.warn(
+                    f"pyrung wrote no {_FIRST_EXPORT_FILE}, because the generated code "
+                    f"raised {type(exc).__name__}: {exc}. This is a bug in pyrung. Please "
+                    "report it with your nickname CSV. Without that file, project_to_csv.py "
+                    "stops before it writes anything. To export from your code alone, "
+                    "rename or delete nicknames.csv.",
+                    stacklevel=2,
+                )
+            else:
+                if validate:
+                    _verify_codegen_identity(nickname_records, first_export)
+                files[_FIRST_EXPORT_FILE] = pyclickplc.format_csv(first_export).replace(
+                    "\r\n", "\n"
+                )
 
     if output_dir is not None:
         out_dir = Path(output_dir)
@@ -502,6 +516,8 @@ def ladder_to_pyrung_project(
             fpath.parent.mkdir(parents=True, exist_ok=True)
             if rel_path == "nicknames.csv" and nickname_records is not None:
                 pyclickplc.write_csv(fpath, nickname_records)
+            elif rel_path == _FIRST_EXPORT_FILE and first_export is not None:
+                pyclickplc.write_csv(fpath, first_export)
             else:
                 fpath.write_text(content, encoding="utf-8")
 

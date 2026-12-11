@@ -207,11 +207,13 @@ class TestTagMetaParser:
         assert format_tag_meta(TagMeta()) == ""
         assert format_tag_meta(None) == ""
 
-    def test_unrecognized_token_still_raises(self):
-        from pyrung.click.tag_map._parsers import parse_tag_meta
+    def test_unrecognized_token_is_kept_unread(self):
+        from pyrung.click.tag_map._parsers import TagMeta, format_tag_meta, parse_tag_meta
 
-        with pytest.raises(ValueError, match="Unsupported bracket metadata token"):
-            parse_tag_meta("[external, bogus]")
+        meta, rest = parse_tag_meta("[external, bogus] note")
+        assert meta == TagMeta(external=True, unread=("bogus",))
+        assert rest == "note"
+        assert format_tag_meta(meta) == "[external, bogus]"
 
 
 # ===========================================================================

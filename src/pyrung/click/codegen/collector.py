@@ -32,6 +32,7 @@ from pyrung.click.codegen.models import (
     _RangeDecl,
     _SemanticRender,
     _StructureDecl,
+    _SystemSlotDecl,
     _TagDecl,
     _TagMetadata,
     _TimerCounterCloneDecl,
@@ -364,26 +365,24 @@ def _enrich_with_ownership(
                 hw = tag_entry.hardware
         return hw
 
-    def _keep_unnamed_comment(
+    def _keep_slot_setting(
         si: StructuredImport,
         field_name: str,
         index: int,
-        comment: str,
-        slot_comments: dict[tuple[str, int], str],
+        setting: str,
+        value: str,
+        slot_values: dict[tuple[str, int], str],
     ) -> None:
-        """Record *comment* for the generated code when its row has no nickname."""
+        """Record the nickname or comment of one structure slot for the generated code."""
         hw = _resolve_hw_tag(cast(Any, si.runtime)._blocks[field_name]._tag_at(index))
-        if not comment or hw is None:
+        if hw is None:
             return
         memory_type, address = parse_address(_hw_address_name(hw))
-        row = structured_map._source_rows.get((memory_type, address))
-        if row is None or row.nickname:
-            return
         if si.count > 1:
-            slot_comments[(field_name, index)] = comment
+            slot_values[(field_name, index)] = value
         else:
             key = (_MEM_TO_BLOCK[memory_type], address)
-            collection.mapped_slot_settings.setdefault(key, {})["comment"] = comment
+            collection.mapped_slot_settings.setdefault(key, {})[setting] = value
 
     def _ensure_structure_decl(structure_name: str) -> _StructureDecl | None:
         existing = seen_structures.get(structure_name)
@@ -404,6 +403,13 @@ def _enrich_with_ownership(
         field_slot_default: dict[tuple[str, int], object] = {}
         field_slot_retentive: dict[tuple[str, int], bool] = {}
         field_slot_comment: dict[tuple[str, int], str] = {}
+        field_slot_comment_extra: dict[tuple[str, int], str] = {}
+        field_slot_name: dict[tuple[str, int], str] = {}
+        field_marker_extra = {
+            fn: runtime._blocks[fn].comment_extra
+            for fn in field_names
+            if runtime._blocks[fn].comment_extra
+        }
         for fn in field_names:
             block = runtime._blocks[fn]
             type_name = _TAG_TYPE_MAP.get(block.type.name, block.type.name)
@@ -412,7 +418,14 @@ def _enrich_with_ownership(
             for idx, slot in enumerate(slots, start=1):
                 if slot.retentive != field_retentive[fn]:
                     field_slot_retentive[(fn, idx)] = slot.retentive
-                _keep_unnamed_comment(si, fn, idx, slot.comment, field_slot_comment)
+                if slot.name_overridden:
+                    _keep_slot_setting(si, fn, idx, "name", slot.name, field_slot_name)
+                if slot.comment:
+                    _keep_slot_setting(si, fn, idx, "comment", slot.comment, field_slot_comment)
+                if slot.comment_extra:
+                    _keep_slot_setting(
+                        si, fn, idx, "comment_extra", slot.comment_extra, field_slot_comment_extra
+                    )
             # A retentive slot has the type default, whatever its initial value.
             blank = _type_default_value(type_name)
             slot_defaults = [
@@ -493,6 +506,9 @@ def _enrich_with_ownership(
             field_retentive=field_retentive,
             field_slot_retentive=field_slot_retentive,
             field_slot_comment=field_slot_comment,
+            field_slot_comment_extra=field_slot_comment_extra,
+            field_marker_extra=field_marker_extra,
+            field_slot_name=field_slot_name,
             field_metadata=field_metadata,
             field_slot_metadata=field_slot_metadata,
             field_slot_default=field_slot_default,
@@ -546,6 +562,7 @@ def _enrich_with_ownership(
             hw_block_var=_MEM_TO_BLOCK.get(mem_type, mem_type.lower()),
             hw_start=hw_start,
             hw_end=hw_end,
+            comment_extra=logical_block.comment_extra,
         )
         for logical_addr in entry.logical_addresses:
             slot = logical_block.slot(logical_addr)
@@ -559,6 +576,8 @@ def _enrich_with_ownership(
                 default_overridden=slot.default_overridden,
                 comment=slot.comment,
                 comment_overridden=slot.comment_overridden,
+                comment_extra=slot.comment_extra,
+                comment_extra_overridden=slot.comment_extra_overridden,
                 choices=metadata.choices,
                 choices_overridden=slot.choices_overridden,
                 readonly=metadata.readonly,
@@ -735,11 +754,27 @@ def _enrich_with_ownership(
     # Make each Timer and Counter follow the retentive policy and the comments that its
     # addresses carry.
     _conform_clone_to_addresses(collection, structured_map, tag_by_hardware)
+    # The Timer or Counter call has no parameter for one field's metadata.
+    for clone in collection.timer_counter_clones:
+        for operand in (clone.done_operand, clone.acc_operand):
+            logical_tag = tag_by_hardware.get(operand)
+            if logical_tag is None:
+                continue
+            metadata = _metadata_from_tag(logical_tag)
+            if not _metadata_is_empty(metadata):
+                memory_type, index = parse_address(operand)
+                key = (_MEM_TO_BLOCK[memory_type], index)
+                collection.mapped_slot_metadata[key] = _register_metadata(metadata)
     clone_operands = {
         operand
         for decl in collection.timer_counter_clones
         for operand in (decl.done_operand, decl.acc_operand)
     }
+
+    def _row_comment(hw_name: str) -> str:
+        row = structured_map._source_rows.get(parse_address(hw_name))
+        return row.comment if row is not None else ""
+
     for operand, decl in collection.tags.items():
         if operand in collection.semantic_operands or operand in collection.timer_counter_operands:
             continue
@@ -747,6 +782,9 @@ def _enrich_with_ownership(
         if logical_tag is None:
             continue
         decl.metadata = _register_metadata(_metadata_from_tag(logical_tag))
+        decl.address_comment = logical_tag.comment or ""
+        decl.row_comment = _row_comment(operand)
+        decl.comment_extra = logical_tag.comment_extra
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
         decl.retentive = _retentive_override(operand, logical_tag)
@@ -778,6 +816,9 @@ def _enrich_with_ownership(
             block_index=index,
             comment=f"  # {hw_name}",
             metadata=metadata,
+            address_comment=logical_tag.comment or "",
+            row_comment=_row_comment(hw_name),
+            comment_extra=logical_tag.comment_extra,
         )
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
@@ -818,6 +859,23 @@ def _enrich_with_ownership(
         _, _tag_type, block_var, _index = parsed
         collection.unmapped_comments[(block_var, index)] = comment
         collection.used_blocks.add(block_var)
+
+    for (memory_type, index), settings in sorted(structured_map._source_system_rows.items()):
+        meta = settings.meta
+        block_var = _MEM_TO_BLOCK[memory_type]
+        collection.used_blocks.add(block_var)
+        collection.system_slots.append(
+            _SystemSlotDecl(
+                block_var=block_var,
+                block_index=index,
+                comment=settings.comment,
+                metadata=_TagMetadata(final=meta.final, public=meta.public, uom=meta.uom)
+                if meta is not None
+                else _TagMetadata(),
+                default=settings.default,
+                comment_extra=settings.comment_extra,
+            )
+        )
 
 
 def _build_partial_range_comment(
@@ -916,6 +974,11 @@ def _conform_clone_to_addresses(
                 retentive = bool(logical.retentive)
                 comment = logical.comment or ""
                 default = logical.default
+                if logical.comment_extra:
+                    # The Timer or Counter call has no parameter for it.
+                    key = (memory_type.lower(), index)
+                    settings = collection.mapped_slot_settings.setdefault(key, {})
+                    settings["comment_extra"] = logical.comment_extra
             else:
                 retentive = structured_map._source_unmapped_retentive.get(
                     (memory_type, index), DEFAULT_RETENTIVE[memory_type]
@@ -1469,4 +1532,8 @@ def _ref_operands_in_text(
         if render is not None:
             _record_semantic_ref(render)
         elif operand in collection.tags:
-            refs.tag_var_names.add(collection.tags[operand].var_name)
+            decl = collection.tags[operand]
+            if decl.has_click_system_name:
+                refs.system_tag_var_names.add(decl.var_name)
+            else:
+                refs.tag_var_names.add(decl.var_name)
