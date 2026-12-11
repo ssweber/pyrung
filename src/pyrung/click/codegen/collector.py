@@ -852,9 +852,7 @@ def _enrich_with_ownership(
                 block_var=block_var,
                 block_index=index,
                 comment=settings.comment,
-                metadata=_TagMetadata(
-                    final=meta.final, public=meta.public, uom=meta.uom
-                )
+                metadata=_TagMetadata(final=meta.final, public=meta.public, uom=meta.uom)
                 if meta is not None
                 else _TagMetadata(),
                 default=settings.default,

@@ -144,7 +144,9 @@ def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_wr
     assert _ds(plc, 1, 2) == [0, 10]
 
     records = nickname_records(TagMap([], include_system=False), blocks=b)
-    by_address = {(row.display_address, row.nickname, row.initial_value) for row in records.values()}
+    by_address = {
+        (row.display_address, row.nickname, row.initial_value) for row in records.values()
+    }
     assert {
         ("SD13", "_Fixed_Scan_Time_Setup", "1"),
         ("SD29", "_RTC_New_Year(4 digits)", "2024"),
