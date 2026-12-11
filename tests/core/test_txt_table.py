@@ -549,5 +549,9 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
         ladder_to_pyrung_project(
             bundle, nickname_csv=nicknames, output_dir=out_dir if output else None
         )
-    assert _refused_message("\n") in str(refused.value)
+    # The value is in the file, so the advice is to change the file.
+    assert (
+        "TXT1 (Greeting) has the initial value '\\n' (U+000A). "
+        f"{_DROPS_ROW} Change the Initial Value of TXT1 in nicknames.csv."
+    ) in str(refused.value)
     assert not out_dir.exists()

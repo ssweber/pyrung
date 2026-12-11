@@ -1,10 +1,10 @@
 """Three-way merge of nickname CSV rows, so an export keeps what the imported file wrote.
 
-The export rebuilds every row from the program, and the program does not hold everything a
-CLICK file can hold: spelling such as hex ``037F``, comment spacing, rows that no tag names.
+The export rebuilds every row from the program. The program does not hold everything that a
+CLICK file can hold, such as hex spelled ``037F``, comment spacing and rows that no tag names.
 The merge compares the current export with the export of the program as it was first
-generated. Where the two mean the same, the user changed nothing, and the imported file's
-text is written.
+generated. Where the two mean the same, the user changed nothing, so the merge writes the
+imported file's text.
 """
 
 from __future__ import annotations

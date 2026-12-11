@@ -416,6 +416,25 @@ mapping.to_nickname_file("project.csv")
 
 Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it.
 
+#### Export a project that you imported
+
+```python
+mapping.to_nickname_file(
+    "out/nicknames.csv",
+    blocks=blocks,
+    base="nicknames.csv",                # the file that you imported
+    base_export="nicknames.pyrung.csv",  # the export of the project before any edit
+)
+```
+
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it, so an export with no edits gives back `base` row for row. That includes rows that no tag names, SC and SD rows, hex spelled `037F`, and comment spacing. A cell that you changed is written from your code.
+
+- An Address Comment merges part by part: each block marker, each bracket token and the free text. If you change only the text, the markers and flags keep the file's spelling and place.
+- If you change a row's Retentive setting, the row also takes the initial value from your code.
+- If you delete a tag, its nickname and comment go. A retentive row keeps its stored initial value on the address, because a CLICK keeps that value with the address.
+
+`merge_nickname_records(base, base_export, current)` does the same merge on rows that you read with `pyclickplc.read_csv()`.
+
 ## Validation
 
 After mapping, validate your program against CLICK hardware restrictions:
