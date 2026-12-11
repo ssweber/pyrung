@@ -69,7 +69,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "retentive_initial": Known(
-        "A retentive row's initial value is exported as 0.",
+        "The generated project exports a retentive row's initial value as 0. The generated"
+        " code starts the tag at 0, as a CLICK does, and does not keep the stored value. The"
+        " tag map alone writes the stored value back.",
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "value_form": Known(
@@ -360,9 +362,8 @@ def losses_of(imported: Path, exported: Path) -> dict[str, list[str]]:
 #: Differences that the comparison leaves out, and why.
 CODEGEN_EXCLUSIONS: dict[str, str] = {
     "retentive_initial": (
-        "The generated code gives a retentive address the zero of its type as its initial"
-        " value, on purpose. What it should write waits on a hardware answer: does a CLICK"
-        " load the initial value of a retentive address?"
+        "The generated project exports a retentive row's initial value as the zero of its"
+        " type. The tag map alone writes the stored value. KNOWN_LOSSES counts this loss."
     ),
     "unnamed_row_kept": (
         "The tag map holds the settings of a row that has no nickname and no block or"
@@ -532,6 +533,14 @@ def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, n
     """
     rows = codegen_differences(tag_map_exports[name], exports[name])
     assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
+
+
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_tag_map_export_keeps_retentive_initial_values(tag_map_exports, name: str):
+    """The tag map's own export writes the initial value of each imported retentive row."""
+    _csv_dir, nicknames = INPUTS[name]
+    rows = losses_of(nicknames, tag_map_exports[name].path).get("retentive_initial", [])
+    assert not rows, f"{len(rows)} rows changed:\n{_show(rows)}"
 
 
 def test_shapes_import_as_structures():

@@ -766,9 +766,13 @@ def test_from_nickname_file_hydrates_block_slot_runtime_policy(tmp_path):
     restored = TagMap.from_nickname_file(path)
     block = restored.blocks()[0].logical
     assert block[1].retentive is True
-    assert block[1].default is True
+    # A CLICK never loads a retentive row's initial value. The export writes it back.
+    assert block[1].default is False
     assert block[2].retentive is False
     assert block[2].default is False
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 401)].initial_value == "1"
 
 
 def test_from_nickname_file_sparse_block_rows_preserve_full_span(tmp_path):
@@ -868,7 +872,7 @@ def test_from_nickname_file_allows_blank_block_nickname_when_boundary_has_extra_
     assert restored.resolve(block, 2) == "C402"
     assert block[2].name == "AlarmCfg2"
     assert block[2].comment == "Boundary note"
-    assert block[2].default is True
+    assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
 
 
@@ -911,7 +915,7 @@ def test_from_nickname_file_allows_blank_block_nickname_for_internal_metadata_ro
     assert restored.resolve(block, 2) == "C502"
     assert block[2].name == "AlarmCfg2"
     assert block[2].comment == "Held state"
-    assert block[2].default is True
+    assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
 
 
