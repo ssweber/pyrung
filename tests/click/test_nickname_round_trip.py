@@ -21,8 +21,9 @@ from pathlib import Path
 import pytest
 from pyclickplc.blocks import parse_block_tag
 
-from pyrung.click import TagMap
+from pyrung.click import TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
+from pyrung.click.ladder.types import LadderExportError
 from pyrung.click.tag_map._parsers import parse_tag_meta
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -40,7 +41,7 @@ INPUTS: dict[str, tuple[Path, Path]] = {
     ),
 }
 
-#: The calls that ``project_to_csv.py`` makes for the nicknames file.
+#: The line of ``project_to_csv.py`` that writes the nicknames file.
 EXPORT_CALL = 'mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)'
 
 
@@ -79,11 +80,12 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "marker_form": Known(
-        "A block marker is written in another form. block(start=0) becomes block(0).",
-        frozenset({"shapes"}),
+        "A block marker is written in another form. block(start=0) becomes block(0), and"
+        " named_array becomes named_array(1,20).",
+        frozenset({"tumbler", "shapes"}),
     ),
     "meta_dropped": Known(
-        "A row's bracket metadata (flags, choices, min, max) is dropped or changed.",
+        "A row that had bracket metadata (flags, choices, min, max) exports with none.",
         frozenset({"shapes"}),
     ),
     "meta_added": Known(
@@ -91,18 +93,15 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler"}),
     ),
     "comment_layout": Known(
-        "A comment keeps its parts and writes them in another order. Flags are sorted and text"
-        " before a marker moves after it.",
+        "A comment keeps its marker, metadata and text and writes them in another order. Flags"
+        " are sorted and text before a marker moves after it.",
         frozenset({"tumbler", "shapes"}),
     ),
     "lock_flag": Known(
         "The lock flag is dropped. Open question for Sam: keep it as text, or keep dropping it.",
-        frozenset({"tumbler", "conveyor", "shapes"}),
+        frozenset({"conveyor", "shapes"}),
     ),
 }
-
-COLUMNS = ("Data Type", "Nickname", "Initial Value", "Retentive", "Address Comment")
-
 
 # ---------------------------------------------------------------------------
 # The round trip
@@ -112,7 +111,10 @@ COLUMNS = ("Data Type", "Nickname", "Initial Value", "Retentive", "Address Comme
 def read_rows(path: Path) -> dict[str, dict[str, str]]:
     """Return the CSV rows by address, with every cell as text."""
     with open(path, newline="", encoding="cp1252") as handle:
-        return {row["Address"]: row for row in csv.DictReader(handle)}
+        rows = list(csv.DictReader(handle))
+    addresses = [row["Address"] for row in rows]
+    assert len(addresses) == len(set(addresses)), f"{path} holds an address twice"
+    return {row["Address"]: row for row in rows}
 
 
 def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
@@ -131,8 +133,17 @@ def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
     sys.path.insert(0, str(workdir / "src"))
     forget_project()
     try:
+        # The same steps as project_to_csv.py.
+        main = importlib.import_module("plc.main")
         tags = importlib.import_module("plc.tags")
-        exported = workdir / "exported_nicknames.csv"
+        output_dir = workdir / "csv_output"
+        try:
+            pyrung_to_ladder(main.logic, tags.mapping).write(output_dir)
+        except LadderExportError:
+            # The tumbler fixture holds a 25-character nickname, and the ladder export
+            # refuses it. The nicknames export does not read the ladder, so it still runs.
+            output_dir.mkdir(exist_ok=True)
+        exported = output_dir / "nicknames.csv"
         tags.mapping.to_nickname_file(exported, blocks=tags.blocks)
     finally:
         sys.path.remove(str(workdir / "src"))
@@ -148,21 +159,28 @@ _BRACKET_GROUP = re.compile(r"\[[^\[\]]*\]")
 _START_FORM = re.compile(r"\(start=(\d+)\)")
 
 
+def _has_lock(comment: str) -> bool:
+    """Return True if a bracket group of *comment* holds the ``lock`` flag."""
+    return any(
+        "lock" in [t.strip() for t in group[1:-1].split(",")]
+        for group in _BRACKET_GROUP.findall(comment)
+    )
+
+
 def _without_lock(comment: str) -> str:
-    """Return *comment* with the ``lock`` flag taken out of its bracket groups."""
+    """Return *comment* with the ``lock`` token cut out of its bracket groups.
+
+    Only the group changes. A group left empty goes, with the space before it.
+    """
 
     def strip_group(match: re.Match[str]) -> str:
         tokens = [t.strip() for t in match.group()[1:-1].split(",")]
         if "lock" not in tokens:
             return match.group()
         kept = [t for t in tokens if t != "lock"]
-        return f"[{', '.join(kept)}]" if kept else ""
+        return f"[{', '.join(kept)}]" if kept else "\0"
 
-    return re.sub(r"\s{2,}", " ", _BRACKET_GROUP.sub(strip_group, comment)).strip()
-
-
-def _has_lock(comment: str) -> bool:
-    return _without_lock(comment) != comment.strip()
+    return re.sub(r"\s*\0", "", _BRACKET_GROUP.sub(strip_group, comment)).strip()
 
 
 def _same_value(column_type: str, before: str, after: str) -> bool:
@@ -179,8 +197,28 @@ def _same_value(column_type: str, before: str, after: str) -> bool:
     return before == after
 
 
+def _marker_text(comment: str) -> str | None:
+    """Return the block marker as the comment writes it, or None."""
+    for match in re.finditer(r"</?[^<>]*>", comment):
+        if parse_block_tag(match.group()).name is not None:
+            return match.group()
+    return None
+
+
+def _free_text(rest: str) -> str:
+    """Return *rest* with its metadata groups cut out. Spacing inside the text stays."""
+    return _BRACKET_GROUP.sub(
+        lambda m: "" if parse_tag_meta(m.group())[0] is not None else m.group(), rest
+    ).strip()
+
+
 def _comment_losses(before: str, after: str) -> set[str]:
-    """Name the ways the comment *after* differs from *before*."""
+    """Name the ways the comment *after* differs from *before*.
+
+    A difference that no category names is ``other:...``. ``comment_layout`` is only for a
+    comment that keeps every part and moves them: the same marker text, the same metadata,
+    the same free text, in another order or position.
+    """
     found: set[str] = set()
     if _has_lock(before) and not _has_lock(after):
         found.add("lock_flag")
@@ -189,27 +227,54 @@ def _comment_losses(before: str, after: str) -> set[str]:
         return found
 
     tag_before, tag_after = parse_block_tag(before), parse_block_tag(after)
-    meta_before, text_before = parse_tag_meta(tag_before.remaining_text)
-    meta_after, text_after = parse_tag_meta(tag_after.remaining_text)
+    meta_before, _ = parse_tag_meta(tag_before.remaining_text)
+    meta_after, _ = parse_tag_meta(tag_after.remaining_text)
+    text_before = _free_text(tag_before.remaining_text)
+    text_after = _free_text(tag_after.remaining_text)
+    marker_before, marker_after = _marker_text(before), _marker_text(after)
 
-    named = False
-    if tag_before.name is not None:
-        if tag_after.name is None or tag_before.bg_color != tag_after.bg_color:
-            found.add("marker_dropped")
-            named = True
-        elif (_START_FORM.sub(r"(\1)", tag_before.name), tag_before.tag_type) == (
-            _START_FORM.sub(r"(\1)", tag_after.name),
-            tag_after.tag_type,
-        ) and tag_before.name != tag_after.name:
-            found.add("marker_form")
-            named = True
+    differs = False
+    if tag_before.name is None and tag_after.name is not None:
+        found.add("other:marker_gained")
+        differs = True
+    elif tag_before.name is not None and tag_after.name is None:
+        found.add("marker_dropped")
+        differs = True
+    elif tag_before.name is not None and tag_after.name is not None:
+        if (tag_before.name, tag_before.tag_type) != (tag_after.name, tag_after.tag_type):
+            same_form = tag_before.tag_type == tag_after.tag_type and (
+                _START_FORM.sub(r"(\1)", tag_before.name)
+                == _START_FORM.sub(r"(\1)", tag_after.name)
+                or (
+                    # A named_array written with no arguments gets its (count,stride) back.
+                    re.fullmatch(rf"{re.escape(tag_before.name)}\(\d+,\d+\)", tag_after.name)
+                    is not None
+                    and tag_before.name.endswith(":named_array")
+                )
+            )
+            found.add("marker_form" if same_form else "other:marker_changed")
+            differs = True
+        if tag_before.bg_color != tag_after.bg_color:
+            found.add("marker_dropped" if tag_after.bg_color is None else "other:marker_bg")
+            differs = True
+        if not differs and marker_before != marker_after:
+            found.add("other:marker_spacing")
+            differs = True
     if meta_before != meta_after:
-        found.add("meta_added" if meta_before is None else "meta_dropped")
-        named = True
-    if text_before.strip() != text_after.strip():
-        found.add("comment_text")
-        named = True
-    if not named:
+        if meta_before is None:
+            found.add("meta_added")
+        elif meta_after is None:
+            found.add("meta_dropped")
+        else:
+            found.add("other:meta_changed")
+        differs = True
+    if text_before != text_after:
+        if text_before and not text_after:
+            found.add("comment_text")
+        else:
+            found.add("other:text_changed")
+        differs = True
+    if not differs:
         found.add("comment_layout")
     return found
 
@@ -239,7 +304,11 @@ def row_losses(
     if before["Initial Value"] != after["Initial Value"]:
         if _same_value(before["Data Type"], before["Initial Value"], after["Initial Value"]):
             found.add("value_form")
-        elif before["Retentive"] == "Yes":
+        elif before["Retentive"] == "Yes" and _same_value(
+            before["Data Type"],
+            "0" if before["Data Type"] != "TEXT" else "",
+            after["Initial Value"],
+        ):
             found.add("retentive_initial")
         else:
             found.add("other:initial_value")
@@ -327,3 +396,61 @@ def test_inputs_hold_their_rows(name: str, at_least: int):
 def test_known_losses_name_real_inputs():
     for category, known in KNOWN_LOSSES.items():
         assert known.shown_by <= set(INPUTS), category
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        ("<Foo:block>", "<Bar:block>", {"other:marker_changed"}),
+        ("<Foo:block>", "<Foo:named_array(2,1)>", {"other:marker_changed"}),
+        ("<Foo:block>", "<Foo />", {"other:marker_changed"}),
+        ("hi", "<Foo:block> hi", {"other:marker_gained"}),
+        ("<Foo:block>", "</Foo:block>", {"other:marker_changed"}),
+        ("<Foo:named_array(2,3)>", "<Foo:named_array(3,3)>", {"other:marker_changed"}),
+        ("<Foo:block(10)>", "<Foo:block(11)>", {"other:marker_changed"}),
+        ("<Foo:block(start=0)>", "<Foo:block(1)>", {"other:marker_changed"}),
+        ("<Foo:block(start=0)>", "<Foo:block(0)>", {"marker_form"}),
+        ("<Foo:named_array>", "<Foo:named_array(1,20)>", {"marker_form"}),
+        ("<Foo:block>", "<Foo:block >", {"other:marker_spacing"}),
+        ('<Foo:block bg="Red">', "<Foo:block>", {"marker_dropped"}),
+        ("<Foo:block>", "", {"marker_dropped"}),
+        ("a b", "a  b", {"other:text_changed"}),
+        ("a  b", "a b", {"other:text_changed"}),
+        ("a b [public]", "a b  [public]", {"comment_layout"}),
+        ("a  b [lock]", "a  b", {"lock_flag"}),
+        ("a  b [public, lock]", "a b [public]", {"lock_flag", "other:text_changed"}),
+        ("[public, lock] a", "[public] a", {"lock_flag"}),
+        ("[public, final]", "[final, public]", {"comment_layout"}),
+        ("a <Foo:block>", "<Foo:block> a", {"comment_layout"}),
+        ("[public]", "[public, external]", {"other:meta_changed"}),
+        ("[max=5]", "[max=6]", {"other:meta_changed"}),
+        ("[public]", "", {"meta_dropped"}),
+        ("", "[external]", {"meta_added"}),
+        ("a note", "", {"comment_text"}),
+        ("a note", "another", {"other:text_changed"}),
+    ],
+)
+def test_comment_classifier(before: str, after: str, expected: set[str]):
+    assert _comment_losses(before, after) == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "before", "after", "expected"),
+    [
+        ("INT", "5", "0", {"retentive_initial"}),
+        ("INT", "5", "7", {"other:initial_value"}),
+        ("HEX", "037F", "37F", {"value_form"}),
+        ("FLOAT", "0", "0.0", {"value_form"}),
+        ("TEXT", "A", "", {"retentive_initial"}),
+    ],
+)
+def test_initial_value_classifier(kind: str, before: str, after: str, expected: set[str]):
+    row = {
+        "Address": "DS1",
+        "Data Type": kind,
+        "Nickname": "n",
+        "Initial Value": before,
+        "Retentive": "Yes",
+        "Address Comment": "",
+    }
+    assert row_losses("DS1", row, {**row, "Initial Value": after}) == expected
