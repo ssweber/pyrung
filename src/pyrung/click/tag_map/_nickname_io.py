@@ -44,7 +44,7 @@ from ._parsers import (
     _is_marker_only_boundary_row,
     _parse_default,
     _parse_structured_block_name,
-    _power_up_default,
+    _simulation_default,
     _tag_type_for_memory_type,
 )
 from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
@@ -454,7 +454,7 @@ def tag_map_from_nickname_file(
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
         settings: dict[str, Any] = {
             "retentive": row.retentive,
-            "default": _power_up_default(row, block.type),
+            "default": _simulation_default(row, block.type),
             "comment": comment,
             "comment_extra": comment_extra,
             "choices": meta.choices,
@@ -927,7 +927,7 @@ def tag_map_from_nickname_file(
                 name=row.nickname,
                 type=logical_type,
                 retentive=row.retentive,
-                default=_power_up_default(row, logical_type),
+                default=_simulation_default(row, logical_type),
                 comment=comment,
                 comment_extra=comment_extra,
                 choices=_normalize_choices(
