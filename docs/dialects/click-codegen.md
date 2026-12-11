@@ -256,7 +256,7 @@ The decorator keeps the CLICK subroutine name. The `_sub_` prefix stops the func
 
 Each generated file imports only what it uses. A subroutine that touches `X001` and `Y001` won't import `X002` or `DS1`. `tags.py` is the single source of truth for all tag declarations. Other files import from it.
 
-An SC or SD address whose nickname is CLICK's own, such as SC26 `_Watchdog Timer Error`, gets a plain alias in `system_tags.py`. CLICK's names start with `_`, which a user's nickname cannot. The generated code never sets the name of such an address, and the export leaves out its row.
+An SC or SD address whose nickname is CLICK's own, such as SC26 `_Watchdog Timer Error`, gets a plain alias in `system_tags.py`. CLICK's names start with `_`. CLICK refuses a nickname of yours that starts with `_`. The generated code never sets the name of such an address. `project_to_csv.py` leaves its row out of `nicknames.csv`.
 
 ### Nickname and structure support
 

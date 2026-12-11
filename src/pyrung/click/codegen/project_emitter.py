@@ -640,7 +640,8 @@ def _generate_system_tags_file(collection: _OperandCollection) -> str:
     lines: list[str] = [
         _GENERATED_HEADER,
         "",
-        "# Each SC or SD address that has CLICK's own name in the nickname CSV.",
+        "# An alias for each SC or SD address that CLICK names in the nickname CSV.",
+        "# pyrung never sets these names.",
         "from .tags import blocks",
         "",
         "sc, sd = blocks.sc, blocks.sd",
