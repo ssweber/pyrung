@@ -343,7 +343,8 @@ def test_an_initial_value_that_a_click_loads_as_written_gets_no_finding(default:
 
 
 def test_a_nickname_file_carries_a_control_character(tmp_path: Path) -> None:
-    tag = Char("Greeting", default="\x07")
+    # Not retentive, because the import gives a retentive row a blank default.
+    tag = Char("Greeting", default="\x07", retentive=False)
     path = tmp_path / "nicknames.csv"
     TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     imported = TagMap.from_nickname_file(path)
@@ -441,7 +442,8 @@ def test_the_generated_server_serves_the_table_bytes_of_a_bank(
 
 def test_a_nickname_file_keeps_the_initial_value_that_the_program_shows(tmp_path: Path) -> None:
     """The nickname CSV is Windows-1252, so "€" is written as byte 80h and read back as "€"."""
-    tag, _ = _txt_initial_value_findings("\u20ac")
+    # Not retentive, because the import gives a retentive row a blank default.
+    tag = Char("Greeting", default="\u20ac", retentive=False)
     path = tmp_path / "nicknames.csv"
     TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert b",\x80," in path.read_bytes()
