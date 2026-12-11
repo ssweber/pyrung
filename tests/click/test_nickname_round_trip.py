@@ -142,6 +142,9 @@ def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
         except LadderExportError:
             # The tumbler fixture holds a 25-character nickname, and the ladder export
             # refuses it. The nicknames export does not read the ladder, so it still runs.
+            # Any other input must export its ladder.
+            if csv_dir != INPUTS["tumbler"][0]:
+                raise
             output_dir.mkdir(exist_ok=True)
         exported = output_dir / "nicknames.csv"
         tags.mapping.to_nickname_file(exported, blocks=tags.blocks)
