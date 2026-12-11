@@ -85,7 +85,7 @@ class RoundTrip:
 
     #: The first export that the import saved, which is the base export of the merge.
     plain: Path
-    #: The export of the program alone, made after the import.
+    #: The export of ``project_to_csv.py`` with neither nickname file in the project.
     plain_now: Path
     #: The export of ``project_to_csv.py``. ``KNOWN_LOSSES`` reads this one.
     merged: Path
@@ -96,30 +96,9 @@ def generate(csv_dir: Path, nicknames: Path | None, workdir: Path) -> None:
     ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames, output_dir=workdir)
 
 
-class _NoLadder:
-    """A ladder bundle that writes only the output folder."""
-
-    def write(self, output_dir: Path) -> None:
-        output_dir.mkdir(parents=True, exist_ok=True)
-
-
-def run_export(workdir: Path, *, ladder_may_fail: bool = False) -> Path:
-    """Run the generated ``project_to_csv.py`` of *workdir* and return its nicknames CSV.
-
-    With *ladder_may_fail*, a ladder that the export refuses writes no ladder files. The
-    script still writes the nicknames CSV, which does not read the ladder.
-    """
-    real = pyrung_to_ladder
-
-    def to_ladder(*args: object, **kwargs: object) -> object:
-        try:
-            return real(*args, **kwargs)
-        except LadderExportError:
-            if not ladder_may_fail:
-                raise
-            return _NoLadder()
-
-    with project(workdir), patch.object(pyrung.click, "pyrung_to_ladder", to_ladder):
+def run_export(workdir: Path) -> Path:
+    """Run the generated ``project_to_csv.py`` of *workdir* and return its nicknames CSV."""
+    with project(workdir):
         runpy.run_path(str(workdir / "project_to_csv.py"), run_name="__main__")
     return workdir / "csv_output" / "nicknames.csv"
 
@@ -151,12 +130,15 @@ def project(workdir: Path) -> Iterator[types.ModuleType]:
 def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> RoundTrip:
     """Import, write the project, run its export with no edits, and return the exported CSVs."""
     generate(csv_dir, nicknames, workdir)
-    # The tumbler fixture holds a 25-character nickname, and the ladder export refuses it.
-    # Any other input must export its ladder.
-    merged = run_export(workdir, ladder_may_fail=csv_dir == INPUTS["tumbler"][0])
-    plain_now = workdir / "plain_now.csv"
-    with project(workdir) as tags:
-        tags.mapping.to_nickname_file(plain_now, blocks=tags.blocks)
+    merged = run_export(workdir).replace(workdir / "merged.csv")
+    # With neither nickname file, the script exports what the code holds.
+    aside = workdir / "aside"
+    aside.mkdir()
+    for name in ("nicknames.csv", "nicknames.pyrung.csv"):
+        (workdir / name).replace(aside / name)
+    plain_now = run_export(workdir).replace(workdir / "plain_now.csv")
+    for name in ("nicknames.csv", "nicknames.pyrung.csv"):
+        (aside / name).replace(workdir / name)
     return RoundTrip(workdir / "nicknames.pyrung.csv", plain_now, merged)
 
 
@@ -521,7 +503,7 @@ def test_round_trip_writes_the_imported_rows(exports: dict[str, RoundTrip], name
 def test_the_saved_first_export_is_the_export_of_the_generated_code(
     exports: dict[str, RoundTrip], name: str
 ):
-    """The import saves what the generated project exports with no base, row for row."""
+    """The import saves what ``project_to_csv.py`` exports from the code alone, row for row."""
     assert read_rows(exports[name].plain) == read_rows(exports[name].plain_now)
 
 
@@ -541,14 +523,29 @@ def test_the_export_stops_without_the_first_export(shapes_base, tmp_path: Path):
     assert not (workdir / "csv_output").exists()
 
 
-def test_the_export_without_the_imported_file_writes_the_code_alone(shapes_base, tmp_path: Path):
-    """With neither file, the script exports what the code holds, as it advises."""
-    base_dir, base_export = shapes_base
+SYSTEM_ROWS = [
+    "SC202,BIT,,1,Yes,",
+    "SD13,INT,,1,Yes,",
+    "SD21,INT,Nick21,5,Yes,",
+    "SD150,INT,,5,Yes,",
+    "SD300,INT,MyThing,5,Yes,note",
+    "SD301,INT,Other,7,No,",
+]
+
+
+def test_a_yes_on_system_rows_keeps_the_value_and_writes_the_file_back(tmp_path: Path):
+    """CLICK sets the Retentive cell of SC and SD, so the import keeps the value of each row."""
+    csv_dir = tmp_path / "csv"
+    shutil.copytree(INPUTS["shapes"][0], csv_dir)
+    header = "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment"
+    (csv_dir / "nicknames.csv").write_text("\n".join([header, *SYSTEM_ROWS]) + "\n")
     workdir = tmp_path / "project"
-    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
-    (workdir / "nicknames.csv").unlink()
-    (workdir / "nicknames.pyrung.csv").unlink()
-    assert read_rows(run_export(workdir)) == read_rows(base_export)
+    generate(csv_dir, csv_dir / "nicknames.csv", workdir)
+    first = read_rows(workdir / "nicknames.pyrung.csv")
+    expected = {"SC202": "1", "SD13": "1", "SD21": "5", "SD150": "5", "SD300": "5", "SD301": "7"}
+    assert {a: first[a]["Initial Value"] for a in expected} == expected
+    assert {first[a]["Retentive"] for a in expected} == {"No"}
+    assert read_rows(run_export(workdir)) == read_rows(csv_dir / "nicknames.csv")
 
 
 def test_an_import_without_a_nickname_file_saves_no_first_export(tmp_path: Path):

@@ -106,16 +106,22 @@ def _verify_codegen_identity(
     generated code exports with no base. A row that one side does not hold counts as a row
     with nothing set. A CLICK never loads the initial value of a retentive address, so the
     generated code starts that address at zero. The export with a base writes the stored
-    value back from the imported file. CLICK sets the Retentive cell of some banks, such as
-    SC and SD, so the check compares that cell only where a user can set it.
+    value back from the imported file.
+
+    CLICK sets the Retentive cell of SC, SD, XD and YD, so the check ignores that cell on
+    both sides there. It compares the value of such a row only when the file says No.
     """
     mismatches: list[str] = []
     for key in sorted(imported.keys() | exported.keys()):
         blank = _blank_row(imported.get(key) or exported[key])
         want, got = imported.get(key, blank), exported.get(key, blank)
-        value = "" if got.retentive else want.initial_value
-        same_retentive = want.retentive == got.retentive or not want.can_edit_retentive
-        if same_retentive and _same_value(want.memory_type, value, got.initial_value):
+        value = "" if want.retentive else want.initial_value
+        if not want.can_edit_retentive:
+            if want.retentive or _same_value(want.memory_type, value, got.initial_value):
+                continue
+        elif want.retentive == got.retentive and _same_value(
+            want.memory_type, value, got.initial_value
+        ):
             continue
         name = want.nickname or got.nickname
         mismatches.append(

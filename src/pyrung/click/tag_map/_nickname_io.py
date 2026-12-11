@@ -22,7 +22,7 @@ from pyclickplc.addresses import (
 from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, MEMORY_TYPE_BASES
 from pyclickplc.blocks import compute_all_block_ranges, format_block_tag, parse_block_tag
 from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
-from pyclickplc.validation import validate_nickname
+from pyclickplc.validation import NICKNAME_MAX_LENGTH, validate_nickname
 
 from pyrung.click.system_mappings import SYSTEM_CLICK_NICKNAMES_BY_BANK
 from pyrung.core import Block, Counter, Physical, Tag, Timer
@@ -281,8 +281,20 @@ def tag_map_from_nickname_file(
 
     records = pyclickplc.read_csv(path)
     # pyclickplc keeps the file as written. CLICK strips the spaces around a nickname.
+    # CLICK sets the Retentive cell of SC, SD, XD and YD, so the import reads a Yes that
+    # someone typed there as the bank's setting. The export writes the cell back from the
+    # file when it gets the file as its base.
     rows = sorted(
-        (replace(row, nickname=row.nickname.strip()) for row in records.values()),
+        (
+            replace(
+                row,
+                nickname=row.nickname.strip(),
+                retentive=row.retentive
+                if row.can_edit_retentive
+                else DEFAULT_RETENTIVE.get(row.memory_type, False),
+            )
+            for row in records.values()
+        ),
         key=lambda row: (MEMORY_TYPE_BASES[row.memory_type], row.address),
     )
     _refuse_names_that_differ_in_case(rows, path)
@@ -1067,6 +1079,27 @@ def values_from_file(self, records: dict[int, AddressRecord]) -> dict[int, str]:
     return found
 
 
+def _made_name_too_long(tag: Tag, *, structure: bool) -> bool:
+    """Return True if the export leaves out *tag*'s name, which pyrung made for its slot.
+
+    CLICK refuses a nickname over 24 characters. A block names an unnamed slot after the
+    block, and a structure names each instance after the structure and the field. The import
+    makes these names again, so the export can leave one out. A structure's first instance
+    keeps its name, because the import reads the field's name from it. Validation reports
+    that name if it is too long.
+    """
+    if len(tag.name) <= NICKNAME_MAX_LENGTH:
+        return False
+    # The block that made the tag. Mapping the tag onto a bank does not change it.
+    block = getattr(tag, "_pyrung_home_block", None)
+    address = getattr(tag, "_pyrung_home_addr", None)
+    if not isinstance(block, Block) or address is None:
+        return False
+    if block.slot(address).name_overridden or tag.name != block._format_tag_name(address):
+        return False
+    return not structure or address != block.start
+
+
 def _records_and_made_up(
     self,
     *,
@@ -1138,6 +1171,8 @@ def _records_and_made_up(
         nickname = entry.logical.name
         if tag_meta is None and nickname == self._hardware_address_name(entry.hardware):
             nickname = ""
+        if provenance is not None and _made_name_too_long(entry.logical, structure=True):
+            nickname = ""
         records[get_addr_key(memory_type, address)] = AddressRecord(
             memory_type=memory_type,
             address=address,
@@ -1202,6 +1237,10 @@ def _records_and_made_up(
                 and not entry.logical.slot(logical_addr).name_overridden
             ):
                 made_up.add(get_addr_key(memory_type, hardware_addr))
+            if effective_nickname == slot.name and _made_name_too_long(
+                slot, structure=provenance is not None
+            ):
+                effective_nickname = ""
 
             records[get_addr_key(memory_type, hardware_addr)] = AddressRecord(
                 memory_type=memory_type,
