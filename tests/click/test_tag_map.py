@@ -3087,9 +3087,7 @@ def test_a_nickname_file_round_trips_the_settings_of_a_system_address(tmp_path):
     ],
     ids=["lock_flag", "foreign_marker", "foreign_marker_and_flag"],
 )
-def test_a_system_address_keeps_the_comment_parts_pyrung_does_not_read(
-    tmp_path, comment, public
-):
+def test_a_system_address_keeps_the_comment_parts_pyrung_does_not_read(tmp_path, comment, public):
     source = tmp_path / "in.csv"
     source.write_text(
         "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
