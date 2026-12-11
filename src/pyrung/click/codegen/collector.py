@@ -1485,4 +1485,8 @@ def _ref_operands_in_text(
         if render is not None:
             _record_semantic_ref(render)
         elif operand in collection.tags:
-            refs.tag_var_names.add(collection.tags[operand].var_name)
+            decl = collection.tags[operand]
+            if decl.has_click_system_name:
+                refs.system_tag_var_names.add(decl.var_name)
+            else:
+                refs.tag_var_names.add(decl.var_name)

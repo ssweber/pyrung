@@ -144,6 +144,16 @@ class _TagDecl:
     # The address's Retentive setting. None means that it is the default of the bank.
     retentive: bool | None = None
 
+    @property
+    def has_click_system_name(self) -> bool:
+        """True if the tag has CLICK's own name for an SC or SD address.
+
+        CLICK refuses a user nickname that starts with ``_``, so such a name at SC or SD is
+        CLICK's. The generated code gives the tag a plain alias and never sets its name,
+        because the bank refuses a name at an address that ``system`` holds.
+        """
+        return self.block_var in ("sc", "sd") and self.tag_name.startswith("_")
+
 
 @dataclass
 class _TimerCounterCloneDecl:
@@ -329,6 +339,8 @@ class _FileRefs:
     """Symbols referenced by a single generated file (main.py or a subroutine)."""
 
     tag_var_names: set[str] = field(default_factory=set)
+    # The tags with CLICK's own name for an SC or SD address. They live in system_tags.py.
+    system_tag_var_names: set[str] = field(default_factory=set)
     block_var_names: set[str] = field(default_factory=set)
     range_var_names: set[str] = field(default_factory=set)
     structure_names: set[str] = field(default_factory=set)

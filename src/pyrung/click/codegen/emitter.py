@@ -40,6 +40,7 @@ from pyrung.click.codegen.models import (
     _PlainBlockDecl,
     _StructureDecl,
     _SubroutineInfo,
+    _TagDecl,
     _TagMetadata,
 )
 from pyrung.click.codegen.shaping import _BlockItem, _BranchBlock, rung_blocks
@@ -419,17 +420,43 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
         )
 
 
-def _has_flat_tags(collection: _OperandCollection) -> bool:
-    """True when at least one standalone tag declaration will be emitted."""
+def _flat_tags(collection: _OperandCollection) -> list[_TagDecl]:
+    """Return the standalone tags in bank and address order."""
+    block_order = {bv: i for i, (_, _, bv) in enumerate(_OPERAND_PREFIXES)}
+    return [
+        decl
+        for decl in sorted(
+            collection.tags.values(),
+            key=lambda t: (block_order.get(t.block_var, 99), t.block_index),
+        )
+        if decl.operand not in collection.semantic_operands
+        and decl.operand not in collection.timer_counter_operands
+    ]
+
+
+def _has_flat_tags(collection: _OperandCollection, *, click_system: bool = True) -> bool:
+    """True when at least one standalone tag declaration will be emitted.
+
+    ``click_system=False`` leaves out the tags with CLICK's own SC or SD name.
+    """
     has_unmapped_slots = bool(
         collection.unmapped_defaults
         or collection.unmapped_retentive
         or collection.unmapped_comments
     )
     return has_unmapped_slots or any(
-        op not in collection.semantic_operands and op not in collection.timer_counter_operands
-        for op in collection.tags
+        click_system or not decl.has_click_system_name for decl in _flat_tags(collection)
     )
+
+
+def _emit_click_system_aliases(lines: list[str], collection: _OperandCollection) -> None:
+    """Emit ``Name = sc[n]`` for each tag with CLICK's own SC or SD name."""
+    for decl in _flat_tags(collection):
+        if decl.has_click_system_name:
+            lines.append(
+                f"{decl.var_name} = {decl.block_var}[{decl.block_index}]"
+                f"  # {decl.operand} {decl.tag_name}"
+            )
 
 
 def _emit_slot_aliases(
@@ -437,12 +464,16 @@ def _emit_slot_aliases(
     collection: _OperandCollection,
     *,
     suppress_comments: bool = False,
+    click_system: bool = True,
 ) -> None:
     """Emit block slot aliases for the un-annotated codegen path.
 
     Pass 1: ``block.slot(addr, name=..., default=...)`` for nicknamed or
     metadata-bearing tags.
     Pass 2: ``VarName = block[addr]`` alias assignments.
+
+    A tag with CLICK's own SC or SD name gets only its alias, and only when
+    *click_system* is True.
     """
     block_order = {bv: i for i, (_, _, bv) in enumerate(_OPERAND_PREFIXES)}
     unmapped_slots = (
@@ -466,17 +497,13 @@ def _emit_slot_aliases(
         lines.append(f"{block_var}.slot({index}, {', '.join(kwargs)})")
 
     sorted_tags = [
-        decl
-        for decl in sorted(
-            collection.tags.values(),
-            key=lambda t: (block_order.get(t.block_var, 99), t.block_index),
-        )
-        if decl.operand not in collection.semantic_operands
-        and decl.operand not in collection.timer_counter_operands
+        decl for decl in _flat_tags(collection) if click_system or not decl.has_click_system_name
     ]
 
     # Pass 1: slot() calls
     for decl in sorted_tags:
+        if decl.has_click_system_name:
+            continue
         has_nickname = decl.var_name != decl.operand
         kwargs: list[str] = []
         # The export writes the nickname of a tag named after its own address only when the

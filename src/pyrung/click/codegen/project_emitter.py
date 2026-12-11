@@ -9,6 +9,7 @@ Generates a Python project layout::
         __init__.py
         main.py
         tags.py
+        system_tags.py
         subroutines/
             __init__.py
             _sub_startup.py
@@ -27,6 +28,7 @@ from typing import TYPE_CHECKING
 from pyrung.click.codegen._syntax import _string_literal
 from pyrung.click.codegen.collector import _scan_file_refs
 from pyrung.click.codegen.emitter import (
+    _emit_click_system_aliases,
     _emit_physical_declarations,
     _emit_plain_block_declarations,
     _emit_rung_sequence,
@@ -35,6 +37,7 @@ from pyrung.click.codegen.emitter import (
     _emit_structure_declarations,
     _emit_tag_map,
     _emit_tc_clone_declarations,
+    _flat_tags,
     _has_flat_tags,
     _is_trailing_return,
     _prescan_expr_funcs,
@@ -114,6 +117,8 @@ def _generate_project(
 
     # tags.py
     files[f"{_PLC_PACKAGE_DIR}/tags.py"] = _generate_tags_file(collection)
+    if _has_click_system_tags(collection):
+        files[f"{_PLC_PACKAGE_DIR}/system_tags.py"] = _generate_system_tags_file(collection)
 
     # subroutines/
     if subroutines:
@@ -590,9 +595,9 @@ def _generate_tags_file(collection: _OperandCollection) -> str:
         lines.append("")
 
     # Tag declarations
-    if _has_flat_tags(collection):
+    if _has_flat_tags(collection, click_system=False):
         lines.append("# --- Tags ---")
-        _emit_slot_aliases(lines, collection, suppress_comments=True)
+        _emit_slot_aliases(lines, collection, suppress_comments=True, click_system=False)
         lines.append("")
 
     if collection.timer_counter_clones:
@@ -619,6 +624,29 @@ def _generate_tags_file(collection: _OperandCollection) -> str:
     _emit_tag_map(lines, collection)
     lines.append("")
 
+    return "\n".join(lines) + "\n"
+
+
+def _has_click_system_tags(collection: _OperandCollection) -> bool:
+    return any(decl.has_click_system_name for decl in _flat_tags(collection))
+
+
+def _generate_system_tags_file(collection: _OperandCollection) -> str:
+    """Generate system_tags.py: an alias for each SC or SD address that has CLICK's own name.
+
+    These aliases never set a name. CLICK names the address, and the bank refuses a name at
+    an address that ``system`` holds.
+    """
+    lines: list[str] = [
+        _GENERATED_HEADER,
+        "",
+        "# Each SC or SD address that has CLICK's own name in the nickname CSV.",
+        "from .tags import blocks",
+        "",
+        "sc, sd = blocks.sc, blocks.sd",
+        "",
+    ]
+    _emit_click_system_aliases(lines, collection)
     return "\n".join(lines) + "\n"
 
 
@@ -997,7 +1025,8 @@ Read these files in order:
 
 1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
 2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
-   `TagMap` that ties each tag to a CLICK address
+   `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`, if
+   present, names the SC and SD addresses by CLICK's own names
 3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
 4. `src/plc/subroutines/`: one file for each subroutine
 
@@ -1356,7 +1385,7 @@ def _emit_tags_import_line(
     include_mapping: bool = False,
     module: str = ".tags",
 ) -> None:
-    """Emit the package-relative tags import used by one logic module."""
+    """Emit the package-relative imports of tags.py and system_tags.py for one logic module."""
     names: list[str] = []
     if include_mapping:
         names.append("mapping")
@@ -1369,3 +1398,6 @@ def _emit_tags_import_line(
 
     if names:
         lines.append(f"from {module} import {', '.join(names)}")
+    if refs.system_tag_var_names:
+        system_module = module.removesuffix("tags") + "system_tags"
+        lines.append(f"from {system_module} import {', '.join(sorted(refs.system_tag_var_names))}")

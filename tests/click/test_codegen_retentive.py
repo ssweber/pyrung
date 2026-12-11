@@ -602,17 +602,32 @@ def test_project_export_keeps_the_nicknames_and_marker_of_a_udt(
             assert row.nickname == nickname, row
 
 
-def test_project_export_keeps_named_sc_and_sd_addresses(tmp_path: Path) -> None:
-    main, nicknames = _write(tmp_path, [], ("out(C500)",))
+def test_project_puts_click_sc_and_sd_names_in_system_tags(tmp_path: Path) -> None:
+    main, nicknames = _write(tmp_path, [], ("out(SC100)", "out(C500)"))
     nicknames.write_text(
         "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
         'SC100,BIT,"_Port_2_Ready_Flag",0,No,"port two"\n'
-        'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly] bytes in"\n',
+        'SC101,BIT,"My_Flag",0,No,"mine"\n'
+        'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly] bytes in"\n'
+        'SD150,INT,"_RemotePLC_Connect_Cnt",0,No,""\n'
+        'SD1000,INT,"My_Word",0,No,"[public] word"\n',
         encoding="utf-8",
     )
-    code = ladder_to_pyrung_project(main, nickname_csv=nicknames)["src/plc/tags.py"]
+    files = ladder_to_pyrung_project(main, nickname_csv=nicknames)
+    tags, system_tags = files["src/plc/tags.py"], files["src/plc/system_tags.py"]
+    assert "_Port_2_Ready_Flag = sc[100]  # SC100 _Port_2_Ready_Flag" in system_tags
+    assert "_RemotePLC_Connect_Cnt = sd[150]" in system_tags
+    assert "_Port" not in tags and "_RemotePLC" not in tags
+    assert "sc.slot(101, name='My_Flag', comment='mine')" in tags
+    assert "from .system_tags import _Port_2_Ready_Flag" in files["src/plc/main.py"]
+    single = ladder_to_pyrung(main, nickname_csv=nicknames)
+    assert "_Port_2_Ready_Flag = sc[100]" in single and "name='_" not in single
+
     namespace: dict[str, Any] = {}
-    exec_with_source(code, namespace)
+    exec_with_source(tags, namespace)
     _check_matches_tag_map(namespace, nicknames, tmp_path)
     exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
-    assert [row.display_address for row in exported.values()] == ["SC100", "SD40"]
+    assert [(row.display_address, row.nickname) for row in exported.values()] == [
+        ("SC101", "My_Flag"),
+        ("SD1000", "My_Word"),
+    ]
