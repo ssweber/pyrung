@@ -102,6 +102,8 @@ with Program() as logic:
         reset(Running)
     with rung(~EstopOK):
         reset(Running)
+    with rung(~Auto, ~Manual):
+        reset(Running)
 
     comment("Motor output - EstopOK gates all outputs")
     with rung(EstopOK):

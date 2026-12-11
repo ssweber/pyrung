@@ -70,6 +70,8 @@ with Program() as logic:
         reset(Running)
     with rung(~EstopOK):
         reset(Running)
+    with rung(~Auto, ~Manual):
+        reset(Running)
 
     comment("State machine")
     with rung(State == IDLE, rise(EntrySensor)):
