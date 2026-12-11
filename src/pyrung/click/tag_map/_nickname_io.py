@@ -307,7 +307,7 @@ def tag_map_from_nickname_file(
     seen_semantic_block_names: set[str] = set()
     udt_groups: dict[str, list[tuple[_BlockImportSpec, str]]] = defaultdict(list)
     physical_defs: dict[str, Physical] = {}
-    # A flag that pyrung does not read goes to comment_extra unseen. Most are misspelt.
+    # A misspelt flag would go to comment_extra unseen, so the import warns about it.
     unknown_flags: list[str] = []
 
     for row in rows:
@@ -335,9 +335,8 @@ def tag_map_from_nickname_file(
         physical_defs[tag_meta.physical] = physical
     if unknown_flags:
         warnings.warn(
-            f"pyrung does not know these flags in {Path(path).name}: "
-            f"{', '.join(unknown_flags)}. The export writes each one back unchanged. "
-            "Check their spelling.",
+            f"pyrung does not know the flags {', '.join(unknown_flags)} in {Path(path).name}. "
+            "The export writes each one back as it was. Check their spelling.",
             stacklevel=3,
         )
 
