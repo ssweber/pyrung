@@ -1,12 +1,14 @@
 """A nicknames CSV that goes through import and export comes back with the same rows.
 
-A user imports a CLICK project with ``ladder_to_pyrung_project``, then runs the generated
-``project_to_csv.py`` with no edits. The exported nicknames CSV must hold the rows that the
-imported one held. Nothing imported is lost and no row is added.
+A user imports a CLICK project with ``ladder_to_pyrung_project``, then exports it with no
+edits. The export passes the imported file as ``base=`` and the program's first export as
+``base_export=``. The exported nicknames CSV must hold the rows that the imported one held.
+Nothing imported is lost and no row is added.
 
-Each way a row can change is one category in ``KNOWN_LOSSES``. Each category is a strict xfail
-on the inputs where it shows today. A fix removes its category from ``KNOWN_LOSSES`` and nothing
-else. A row that changes in a way no category names fails ``test_no_unnamed_loss``.
+The test names each way a row changed, such as ``rows_added``. ``KNOWN_LOSSES`` lists the
+ways that are allowed today, with the reason, and it is empty. ``test_no_unnamed_loss``
+fails on any other change. The edit cases at the end check that an edit changes only the
+cells it touches.
 """
 
 from __future__ import annotations
@@ -14,7 +16,11 @@ from __future__ import annotations
 import csv
 import importlib
 import re
+import shutil
 import sys
+import types
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,48 +62,7 @@ class Known:
     shown_by: frozenset[str]
 
 
-KNOWN_LOSSES: dict[str, Known] = {
-    "rows_added": Known(
-        "The export holds rows, or nicknames on rows, that the import did not hold. Blank"
-        " slots inside a block get invented nicknames.",
-        frozenset({"tumbler", "shapes"}),
-    ),
-    "sc_sd_dropped": Known(
-        "The export leaves out a row at an SC or SD address that pyrung models as a system tag"
-        " when the row holds only CLICK's own nickname. Such a row has a nickname that starts"
-        " with `_`, no comment and the value 0, such as SC1 `_Always_ON`.",
-        frozenset({"tumbler", "conveyor", "shapes"}),
-    ),
-    "retentive_initial": Known(
-        "The generated project exports a retentive row's initial value as 0. The generated"
-        " code starts the tag at 0, as a CLICK does, and does not keep the stored value. The"
-        " tag map alone writes the stored value back.",
-        frozenset({"tumbler", "conveyor", "shapes"}),
-    ),
-    "value_form": Known(
-        "An initial value is written in another form. Hex 037F becomes 37F and float 0 becomes 0.0.",
-        frozenset({"tumbler", "shapes"}),
-    ),
-    "comment_spaces": Known(
-        "A run of spaces in a comment's free text becomes one space, and the spaces at its"
-        " ends are dropped.",
-        frozenset({"tumbler"}),
-    ),
-    "marker_form": Known(
-        "A block marker is written in another form. block(start=0) becomes block(0), and"
-        " named_array becomes named_array(1,20).",
-        frozenset({"tumbler", "shapes"}),
-    ),
-    "meta_added": Known(
-        "The export adds bracket metadata the import did not hold, such as [external] on an X row.",
-        frozenset({"tumbler"}),
-    ),
-    "comment_layout": Known(
-        "A comment keeps its marker, metadata and text and writes them in another order or"
-        " with a space between them. Flags are sorted and text before a marker moves after it.",
-        frozenset({"tumbler", "shapes"}),
-    ),
-}
+KNOWN_LOSSES: dict[str, Known] = {}
 
 # ---------------------------------------------------------------------------
 # The round trip
@@ -113,14 +78,29 @@ def read_rows(path: Path) -> dict[str, dict[str, str]]:
     return {row["Address"]: row for row in rows}
 
 
-def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
-    """Import, write the project, run its export with no edits, and return the exported CSV."""
+@dataclass(frozen=True)
+class RoundTrip:
+    """The two exports of a generated project with no edits."""
+
+    #: The export of the program alone, which is also the base export of the merge.
+    plain: Path
+    #: The export merged with the imported file. ``KNOWN_LOSSES`` reads this one.
+    merged: Path
+
+
+def generate(csv_dir: Path, nicknames: Path, workdir: Path) -> None:
+    """Import *csv_dir* and *nicknames* and write the generated project into *workdir*."""
     files = ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames)
     assert EXPORT_CALL in files["project_to_csv.py"], "the generated export no longer matches"
     for relative, text in files.items():
         target = workdir / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+
+
+@contextmanager
+def project(workdir: Path) -> Iterator[types.ModuleType]:
+    """Import the generated project in *workdir* and yield its ``plc.tags`` module."""
 
     def forget_project() -> None:
         for name in [n for n in sys.modules if n == "plc" or n.startswith("plc.")]:
@@ -129,9 +109,18 @@ def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
     sys.path.insert(0, str(workdir / "src"))
     forget_project()
     try:
+        yield importlib.import_module("plc.tags")
+    finally:
+        sys.path.remove(str(workdir / "src"))
+        forget_project()
+
+
+def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> RoundTrip:
+    """Import, write the project, run its export with no edits, and return the exported CSVs."""
+    generate(csv_dir, nicknames, workdir)
+    with project(workdir) as tags:
         # The same steps as project_to_csv.py.
         main = importlib.import_module("plc.main")
-        tags = importlib.import_module("plc.tags")
         output_dir = workdir / "csv_output"
         try:
             pyrung_to_ladder(main.logic, tags.mapping).write(output_dir)
@@ -142,12 +131,11 @@ def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> Path:
             if csv_dir != INPUTS["tumbler"][0]:
                 raise
             output_dir.mkdir(exist_ok=True)
-        exported = output_dir / "nicknames.csv"
-        tags.mapping.to_nickname_file(exported, blocks=tags.blocks)
-    finally:
-        sys.path.remove(str(workdir / "src"))
-        forget_project()
-    return exported
+        plain = output_dir / "nicknames.pyrung.csv"
+        tags.mapping.to_nickname_file(plain, blocks=tags.blocks)
+        merged = output_dir / "nicknames.csv"
+        tags.mapping.to_nickname_file(merged, blocks=tags.blocks, base=nicknames, base_export=plain)
+    return RoundTrip(plain, merged)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +351,8 @@ def losses_of(imported: Path, exported: Path) -> dict[str, list[str]]:
 CODEGEN_EXCLUSIONS: dict[str, str] = {
     "retentive_initial": (
         "The generated project exports a retentive row's initial value as the zero of its"
-        " type. The tag map alone writes the stored value. KNOWN_LOSSES counts this loss."
+        " type. The tag map alone writes the stored value. The merge with the imported file"
+        " writes it back."
     ),
     "unnamed_row_kept": (
         "The tag map holds the settings of a row that has no nickname and no block or"
@@ -475,8 +464,8 @@ def codegen_differences(by_tag_map: TagMapExport, by_code: Path) -> list[str]:
 
 
 @pytest.fixture(scope="module")
-def exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Run each input through the round trip once and return the exported CSV."""
+def exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, RoundTrip]:
+    """Run each input through the round trip once and return the exported CSVs."""
     return {
         name: round_trip(csv_dir, nicknames, tmp_path_factory.mktemp(name))
         for name, (csv_dir, nicknames) in INPUTS.items()
@@ -484,19 +473,8 @@ def exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
 
 
 @pytest.fixture(scope="module")
-def losses(exports: dict[str, Path]) -> dict[str, dict[str, list[str]]]:
-    return {name: losses_of(INPUTS[name][1], exported) for name, exported in exports.items()}
-
-
-def _params() -> list:
-    params = []
-    for name in INPUTS:
-        for category, known in KNOWN_LOSSES.items():
-            marks = []
-            if name in known.shown_by:
-                marks.append(pytest.mark.xfail(strict=True, reason=known.reason))
-            params.append(pytest.param(name, category, marks=marks, id=f"{name}-{category}"))
-    return params
+def losses(exports: dict[str, RoundTrip]) -> dict[str, dict[str, list[str]]]:
+    return {name: losses_of(INPUTS[name][1], trip.merged) for name, trip in exports.items()}
 
 
 def _show(rows: list[str], limit: int = 8) -> str:
@@ -504,17 +482,17 @@ def _show(rows: list[str], limit: int = 8) -> str:
     return "\n".join(rows[:limit]) + more
 
 
-@pytest.mark.parametrize(("name", "category"), _params())
-def test_round_trip_keeps_rows(losses, name: str, category: str):
-    rows = losses[name].get(category, [])
-    assert not rows, f"{len(rows)} rows changed ({category}):\n{_show(rows)}"
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_no_unnamed_loss(losses, name: str):
+    """No row changes in a way that KNOWN_LOSSES does not allow."""
+    other = {k: v for k, v in losses[name].items() if k not in KNOWN_LOSSES}
+    assert not other, "\n".join(f"{k}:\n{_show(v)}" for k, v in other.items())
 
 
 @pytest.mark.parametrize("name", list(INPUTS))
-def test_no_unnamed_loss(losses, name: str):
-    """A row changes in a way that no category in KNOWN_LOSSES names."""
-    other = {k: v for k, v in losses[name].items() if k not in KNOWN_LOSSES}
-    assert not other, "\n".join(f"{k}:\n{_show(v)}" for k, v in other.items())
+def test_round_trip_writes_the_imported_rows(exports: dict[str, RoundTrip], name: str):
+    """With no edits, every cell of the export is the imported file's text."""
+    assert read_rows(exports[name].merged) == read_rows(INPUTS[name][1])
 
 
 @pytest.fixture(scope="module")
@@ -531,7 +509,7 @@ def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, n
 
     ``CODEGEN_EXCLUSIONS`` lists the differences that this test leaves out.
     """
-    rows = codegen_differences(tag_map_exports[name], exports[name])
+    rows = codegen_differences(tag_map_exports[name], exports[name].plain)
     assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
 
 
@@ -651,3 +629,90 @@ def test_dropped_row_classifier(
         "Address Comment": comment,
     }
     assert row_losses(address, row, None) == expected
+
+
+# ---------------------------------------------------------------------------
+# Edits
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def shapes_base(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Generate the shapes project once, and return its folder and its first export."""
+    csv_dir, nicknames = INPUTS["shapes"]
+    workdir = tmp_path_factory.mktemp("shapes-base")
+    generate(csv_dir, nicknames, workdir)
+    base_export = workdir / "nicknames.pyrung.csv"
+    with project(workdir) as tags:
+        tags.mapping.to_nickname_file(base_export, blocks=tags.blocks)
+    return workdir, base_export
+
+
+#: Each edit to the generated ``tags.py``, and the rows it changes. A row maps to the cells
+#: that change, or to None if the export leaves the row out.
+EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
+    "rename": (
+        ("ds.slot(1, name='Setpoint',", "ds.slot(1, name='SetpointPsi',"),
+        {"DS1": {"Nickname": "SetpointPsi"}},
+    ),
+    "comment-text": (
+        ("comment='Guard door'", "comment='Guard gate'"),
+        {"X004": {"Address Comment": "Guard gate [external, final]"}},
+    ),
+    "comment-text-before-marker": (
+        ("AlarmFlags.slot(1, comment='Alarm flags')", "AlarmFlags.slot(1, comment='Alarm bits')"),
+        {"C10": {"Address Comment": "Alarm bits <AlarmFlags:block>"}},
+    ),
+    "add-flag": (
+        ("x.slot(2, name='StopBtn', external=True)", "x.slot(2, name='StopBtn', external=True, public=True)"),
+        {"X002": {"Address Comment": "[external, public]"}},
+    ),
+    # A CLICK keeps a retentive value with the address, so the stored 2 stays on DS4.
+    "delete-retentive": (
+        ("ds.slot(4, name='State', choices={0: 'IDLE', 1: 'RUN', 2: 'FAULT'}, public=True)\n", ""),
+        {"DS4": {"Nickname": "", "Address Comment": ""}},
+    ),
+    "delete": (
+        ("ds.slot(3, name='Recipe', retentive=False, default=-5)\n", ""),
+        {"DS3": None},
+    ),
+    # The Retentive change also takes the program's initial value, so the stored 100000 goes.
+    "flip-retentive": (
+        ("dd.slot(1, name='TotalCount')", "dd.slot(1, name='TotalCount', retentive=False)"),
+        {"DD1": {"Initial Value": "0", "Retentive": "No"}},
+    ),
+    "change-default": (
+        ("default=-5)", "default=-7)"),
+        {"DS3": {"Initial Value": "-7"}},
+    ),
+    "change-hex-default": (
+        ("default=16,", "default=32,"),
+        {"DH2": {"Initial Value": "20"}},
+    ),
+}
+
+
+@pytest.mark.parametrize("edit", list(EDITS))
+def test_an_edit_changes_only_its_cells(shapes_base, tmp_path: Path, edit: str):
+    base_dir, base_export = shapes_base
+    (old, new), changed = EDITS[edit]
+    workdir = tmp_path / "edited"
+    shutil.copytree(base_dir, workdir)
+    tags_py = workdir / "src" / "plc" / "tags.py"
+    text = tags_py.read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    tags_py.write_text(text.replace(old, new), encoding="utf-8")
+    nicknames = INPUTS["shapes"][1]
+    exported = workdir / "nicknames.csv"
+    with project(workdir) as tags:
+        tags.mapping.to_nickname_file(
+            exported, blocks=tags.blocks, base=nicknames, base_export=base_export
+        )
+
+    expected = read_rows(nicknames)
+    for address, cells in changed.items():
+        if cells is None:
+            del expected[address]
+        else:
+            expected[address] = {**expected[address], **cells}
+    assert read_rows(exported) == expected

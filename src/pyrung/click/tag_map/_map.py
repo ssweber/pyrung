@@ -146,6 +146,8 @@ class TagMap:
         self._structure_warnings: tuple[str, ...] = ()
         self._named_array_spans: dict[str, tuple[str, int, int]] = {}
         self._source_rows: dict[tuple[str, int], AddressRecord] = {}
+        # The nickname file that from_nickname_file read, or None.
+        self._source_path: str | None = None
         self._source_unmapped_defaults: dict[tuple[str, int], object] = {}
         self._source_unmapped_retentive: dict[tuple[str, int], bool] = {}
         self._source_unmapped_comments: dict[tuple[str, int], str] = {}
@@ -274,9 +276,20 @@ class TagMap:
         path: str | Path,
         *,
         blocks: Iterable[Any] | None = None,
+        base: str | Path | None = None,
+        base_export: str | Path | None = None,
     ) -> int:
-        """Write this mapping to a Click nickname CSV file."""
-        return write_tag_map_to_nickname_file(self, path, blocks=blocks)
+        """Write this mapping to a Click nickname CSV file and return the number of rows.
+
+        *base* is the path of the nickname file that you imported. *base_export* is the path
+        of the file that this program wrote right after the import, before any edit. Pass
+        both, and each cell of the export holds *base*'s text unless your code changed that
+        cell since then. So an export with no edits writes *base* back row for row.
+        ``merge_nickname_records`` gives the full rule.
+        """
+        return write_tag_map_to_nickname_file(
+            self, path, blocks=blocks, base=base, base_export=base_export
+        )
 
     def resolve(self, source: Tag | Block | str, index: int | None = None) -> str:
         """Resolve a logical source to a hardware address string."""

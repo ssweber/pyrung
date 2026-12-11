@@ -29,6 +29,7 @@ from pyrung.core import Block, Counter, Physical, Tag, Timer
 from pyrung.core.tag import MappingEntry, _normalize_choices
 
 from ._errors import OldCommentFormError, SystemNicknameRepair, SystemNicknameRepairRequired
+from ._merge import merge_nickname_records
 from ._parsers import (
     _HARDWARE_BLOCK_CACHE,
     _OLD_FLAG_TOKENS,
@@ -954,6 +955,7 @@ def tag_map_from_nickname_file(
     mapping._structure_warnings = tuple(structure_warnings)
     mapping._named_array_spans = named_array_spans
     mapping._source_rows = {(row.memory_type, row.address): row for row in rows}
+    mapping._source_path = str(path)
     mapping._source_unmapped_defaults = unmapped_defaults
     mapping._source_unmapped_retentive = unmapped_retentive
     mapping._source_unmapped_comments = unmapped_comments
@@ -966,6 +968,8 @@ def write_tag_map_to_nickname_file(
     path: str | Path,
     *,
     blocks: Iterable[Any] | None = None,
+    base: str | Path | None = None,
+    base_export: str | Path | None = None,
 ) -> int:
     """Write mapped addresses to a Click nickname CSV file.
 
@@ -974,6 +978,10 @@ def write_tag_map_to_nickname_file(
     ``:named_array(...)``) or raw grouping tags for non-semantic
     comments. Unmapped addresses are omitted.
 
+    With *base* and *base_export*, the export keeps the imported file. Each cell holds the
+    text that *base* wrote, unless the program changed it since *base_export* was written.
+    ``merge_nickname_records`` describes the rule.
+
     Args:
         path: Destination CSV path. Parent directories must exist.
         blocks: Extra blocks to scan for configured-but-unmapped slots.
@@ -981,19 +989,33 @@ def write_tag_map_to_nickname_file(
             non-Block items (e.g. standalone tags) are silently skipped.
             A block that this TagMap maps is skipped, because its rows are written
             already.
+        base: The path of the nickname CSV file that you imported.
+        base_export: The path of the nickname CSV file that the program wrote right after
+            the import, before any edit.
 
     Returns:
         Number of rows written.
 
     Raises:
         ValueError: A TXT initial value is one that CLICK cannot take, such as a line
-            feed.  pyclickplc refuses to write it.
+            feed.  pyclickplc refuses to write it.  Or only one of *base* and
+            *base_export* is given.
     """
     from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 
-    records = nickname_records(self, blocks=blocks)
-    _refuse_txt_initial_values(records.values(), "tag_map")
-    return pyclickplc.write_csv(path, records)
+    if (base is None) != (base_export is None):
+        raise ValueError("Pass both base= and base_export=, or neither.")
+    records, restored = _records_and_restored(self, blocks=blocks)
+    source = Path(self._source_path).name if self._source_path else "the imported nickname file"
+    _refuse_txt_initial_values(records.values(), "tag_map", dict.fromkeys(restored, source))
+    if base is None or base_export is None:
+        return pyclickplc.write_csv(path, records)
+
+    base_rows = pyclickplc.read_csv(base)
+    merged = merge_nickname_records(base_rows, pyclickplc.read_csv(base_export), records)
+    # The current rows passed above, so a refused value in the merge comes from the base file.
+    _refuse_txt_initial_values(merged.values(), "tag_map", dict.fromkeys(merged, Path(base).name))
+    return pyclickplc.write_csv(path, merged)
 
 
 def nickname_records(
@@ -1002,6 +1024,16 @@ def nickname_records(
     blocks: Iterable[Any] | None = None,
 ) -> dict[int, AddressRecord]:
     """Build the nickname CSV rows ``write_tag_map_to_nickname_file`` writes, keyed by address."""
+    return _records_and_restored(self, blocks=blocks)[0]
+
+
+def _records_and_restored(
+    self,
+    *,
+    blocks: Iterable[Any] | None = None,
+) -> tuple[dict[int, AddressRecord], set[int]]:
+    """Return the rows of ``nickname_records`` and the keys of the rows that hold an imported
+    retentive row's stored initial value."""
     records: dict[int, AddressRecord] = {}
 
     def block_tag_name_for_entry(entry: _BlockEntry) -> str | None:
@@ -1268,19 +1300,21 @@ def nickname_records(
         )
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
-    _restore_retentive_initial_values(records, self._source_rows)
-    return records
+    restored = _restore_retentive_initial_values(records, self._source_rows)
+    return records, restored
 
 
 def _restore_retentive_initial_values(
     records: dict[int, AddressRecord], source_rows: dict[tuple[str, int], AddressRecord]
-) -> None:
+) -> set[int]:
     """Write each imported retentive row's stored initial value back into *records*.
 
     The import gives a retentive row the type zero, because a CLICK never loads its initial
     value. The project still stores that value, so the export writes it back. A row keeps its
     exported value if the tag is no longer retentive or its default is not the type zero.
+    Return the keys of the rows that got the stored value.
     """
+    restored: set[int] = set()
     for record_key, record in records.items():
         source = source_rows.get((record.memory_type, record.address))
         if source is None or not (source.retentive and record.retentive):
@@ -1291,6 +1325,8 @@ def _restore_retentive_initial_values(
         if _parse_default(record.initial_value, tag_type) != _parse_default("", tag_type):
             continue
         records[record_key] = replace(record, initial_value=source.initial_value)
+        restored.add(record_key)
+    return restored
 
 
 __all__ = ["nickname_records", "tag_map_from_nickname_file", "write_tag_map_to_nickname_file"]

@@ -485,7 +485,11 @@ def ladder_to_pyrung_project(
             nickname_records = pyclickplc.read_csv(nick_path)
             # pyclickplc refuses to write a TXT initial value that CLICK cannot take.  pyrung's
             # finding says what to do instead, before any file is written.
-            _refuse_txt_initial_values(nickname_records.values(), str(nick_path))
+            _refuse_txt_initial_values(
+                nickname_records.values(),
+                str(nick_path),
+                dict.fromkeys(nickname_records, nick_path.name),
+            )
             files["nicknames.csv"] = pyclickplc.format_csv(nickname_records).replace("\r\n", "\n")
 
     if output_dir is not None:

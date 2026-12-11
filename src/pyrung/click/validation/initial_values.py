@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from pyclickplc.addresses import AddressRecord, format_address_display
@@ -40,9 +40,13 @@ _TXT_INITIAL_LOADS: tuple[int | str, ...] = tuple(
 
 
 def _txt_initial_value_finding(
-    record: AddressRecord, mode: ValidationMode, location: str
+    record: AddressRecord, mode: ValidationMode, location: str, in_file: str | None = None
 ) -> ClickFinding | None:
-    """Return the finding for *record*'s TXT initial value, or None if a CLICK loads it."""
+    """Return the finding for *record*'s TXT initial value, or None if a CLICK loads it.
+
+    Pass *in_file* when the value comes from a nickname file, not from a tag's default. The
+    advice then says to change the file, because no default in the program sets it.
+    """
     value = record.initial_value
     if record.memory_type != "TXT" or len(value) != 1 or not holds_char(value):
         return None
@@ -53,13 +57,15 @@ def _txt_initial_value_finding(
     named = f"{address} ({record.nickname})" if record.nickname else address
     has = f"{named} has the initial value {value!r} ({code_point(value)})."
     if isinstance(loads, str):
+        advice = (
+            f"Change the Initial Value of {address} in {in_file}."
+            if in_file is not None
+            else f"Leave the default blank, and copy {value!r} into {address} on the first scan."
+        )
         return ClickFinding(
             code=CLK_TXT_INITIAL_REFUSED,
             severity=_route_severity(CLK_TXT_INITIAL_REFUSED, mode),
-            message=(
-                f"{has} {loads} Leave the default blank, and copy {value!r} into {address} on "
-                "the first scan."
-            ),
+            message=f"{has} {loads} {advice}",
             location=location,
         )
     return ClickFinding(
@@ -74,12 +80,22 @@ def _txt_initial_value_finding(
     )
 
 
-def _refuse_txt_initial_values(records: Iterable[AddressRecord], location: str) -> None:
+def _refuse_txt_initial_values(
+    records: Iterable[AddressRecord],
+    location: str,
+    in_file: Mapping[int, str] | None = None,
+) -> None:
     """Raise ``ValueError`` with the finding for each TXT initial value that CLICK cannot take.
 
     pyclickplc refuses to write such a nickname file.  This gives pyrung's words first.
+    *in_file* maps the address key of each record whose value comes from a nickname file to
+    that file's name.
     """
-    findings = (_txt_initial_value_finding(record, "strict", location) for record in records)
+    in_file = in_file or {}
+    findings = (
+        _txt_initial_value_finding(record, "strict", location, in_file.get(record.addr_key))
+        for record in records
+    )
     refused = [
         str(finding)
         for finding in findings
