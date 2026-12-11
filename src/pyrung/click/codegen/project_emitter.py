@@ -643,7 +643,7 @@ def _generate_system_tags_file(collection: _OperandCollection) -> str:
         _GENERATED_HEADER,
         "",
         "# The SC and SD rows of the nickname CSV that have CLICK's own nickname.",
-        "# A row whose address the rungs read through `system` sets only its settings here.",
+        "# An address that `system` holds gets only its row's settings here, with no name.",
         "from .tags import blocks",
         "",
         "sc, sd = blocks.sc, blocks.sd",
