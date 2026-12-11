@@ -61,7 +61,7 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "sc_sd_dropped": Known(
-        "SC and SD rows are not exported, including a set value such as SD13 = 1.",
+        "Rows at CLICK system points (SC1 `_Always_ON`, SD13 = 1) are not exported.",
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "retentive_initial": Known(
@@ -73,7 +73,8 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "comment_spaces": Known(
-        "A run of spaces in a comment's free text becomes one space.",
+        "A run of spaces in a comment's free text becomes one space, and the spaces at its"
+        " ends are dropped.",
         frozenset({"tumbler"}),
     ),
     "marker_dropped": Known(
@@ -351,7 +352,8 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
         "The tag map holds the settings of a row that has no nickname and no block or"
         " structure field, such as a gap in a named array. Its own export leaves those"
         " settings out. The generated code sets that row on its bank, and its export writes"
-        " the row. So the tag map loses the row, not the generated code."
+        " the row. So the comparison checks that row against the input row, with its initial"
+        " value in any form."
     ),
     "marker_bg": (
         "The generated code drops the bg= colour of a block or structure marker, because no"
@@ -368,8 +370,8 @@ class TagMapExport:
     """The export of a tag map alone, and the rows whose settings the export leaves out."""
 
     path: Path
-    #: The addresses of the rows that have no nickname and no block or structure field.
-    unnamed: frozenset[str]
+    #: The input rows that have no nickname and no block or structure field, by address.
+    unnamed: dict[str, dict[str, str]]
 
 
 def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
@@ -385,9 +387,9 @@ def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
         | mapping._source_unmapped_retentive.keys()
         | mapping._source_unmapped_defaults.keys()
     )
-    return TagMapExport(
-        exported, frozenset(format_address_display(bank, address) for bank, address in unnamed)
-    )
+    source = read_rows(nicknames)
+    addresses = (format_address_display(bank, address) for bank, address in unnamed)
+    return TagMapExport(exported, {address: source[address] for address in addresses})
 
 
 def codegen_differences(
@@ -400,12 +402,16 @@ def codegen_differences(
     """
     expected, actual = read_rows(by_tag_map.path), read_rows(by_code)
     found: list[str] = []
-    for address in sorted(expected.keys() | actual.keys()):
-        if address in by_tag_map.unnamed:
-            continue  # unnamed_row_kept
+    for address in sorted(expected.keys() | actual.keys() | by_tag_map.unnamed.keys()):
         want, got = expected.get(address), actual.get(address)
+        if address in by_tag_map.unnamed:
+            want = by_tag_map.unnamed[address]  # unnamed_row_kept
         if want is not None and got is not None:
             got = dict(got)
+            if address in by_tag_map.unnamed and _same_value(
+                got["Data Type"], want["Initial Value"], got["Initial Value"]
+            ):
+                got["Initial Value"] = want["Initial Value"]  # value_form, from the input row
             if (
                 want["Retentive"] == got["Retentive"] == "Yes"
                 and got["Initial Value"] != want["Initial Value"]

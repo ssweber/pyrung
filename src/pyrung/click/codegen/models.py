@@ -305,7 +305,8 @@ class _OperandCollection:
     # Settings that a one-instance structure or a timer cannot declare. The generated code
     # sets them through the bank, after the tag map.
     mapped_slot_settings: dict[tuple[str, int], dict[str, object]] = field(default_factory=dict)
-    # Metadata that a timer's Done or Acc carries. The generated code sets it the same way.
+    # The metadata of the Done or Acc bit of a Timer or Counter. The generated code sets it
+    # with `bank.slot()` after the tag map, like `mapped_slot_settings`.
     mapped_slot_metadata: dict[tuple[str, int], _TagMetadata] = field(default_factory=dict)
     range_aliases: dict[str, str] = field(default_factory=dict)
     plain_blocks: list[_PlainBlockDecl] = field(default_factory=list)

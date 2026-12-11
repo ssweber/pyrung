@@ -16,7 +16,9 @@
 ### Fixes
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
-- A project made by `ladder_to_pyrung_project()` now keeps its named SC and SD addresses, and the comments and flags (such as `[public]`) of its named addresses, when you export it.
+- A project made by `ladder_to_pyrung_project()` now exports the comments and flags (such as `[public]`) of its named addresses.
+- It also exports the SC and SD nicknames that are not CLICK system names.
+- Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 
 ## v0.25.0 (2026-12-10)
 

@@ -13,6 +13,7 @@ from pyclickplc.banks import DataType
 from pyrung.click import ClickBlocks, SystemNicknameRepairRequired, TagMap
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
+from pyrung.click.tag_map._nickname_io import nickname_records
 from pyrung.click.tag_map._parsers import (
     TagMeta,
     _compose_address_comment,
@@ -2815,6 +2816,64 @@ def test_tag_named_after_its_address_exports_without_a_nickname(tmp_path):
     assert (back["DS1"].readonly, back["DS1"].min, back["DS1"].max) == (True, 0, 100)
     assert back["DS1"].comment == "speed"
     assert back["X001"].external is True
+
+
+def test_to_nickname_file_marks_the_fields_of_a_one_instance_udt(tmp_path):
+    from pyrung.core import UDT
+
+    class PumpType(UDT):
+        speed: Int
+        on: Bool
+
+    pump = PumpType("Pump")
+    mapping = TagMap([pump.speed.map_to(ds[11]), pump.on.map_to(c[11])], include_system=False)
+    path = tmp_path / "nicknames.csv"
+    mapping.to_nickname_file(path)
+
+    rows = pyclickplc.read_csv(path)
+    assert rows[get_addr_key("DS", 11)].comment == "<Pump.speed:udt />"
+    assert rows[get_addr_key("C", 11)].comment == "<Pump.on:udt />"
+    back = TagMap.from_nickname_file(path)
+    assert [(s.name, s.kind, s.count) for s in back.structures] == [("Pump", "udt", 1)]
+
+
+def test_to_nickname_file_round_trips_a_udt_mapped_one_instance_at_a_time(tmp_path):
+    from pyrung.core import UDT
+
+    class PumpType(UDT):
+        speed: Int
+
+    pump = PumpType("Pump", count=2)
+    mapping = TagMap({pump.speed[1]: ds[11], pump.speed[2]: ds[12]}, include_system=False)
+    path = tmp_path / "nicknames.csv"
+    mapping.to_nickname_file(path)
+
+    rows = pyclickplc.read_csv(path)
+    assert [rows[get_addr_key("DS", n)].comment for n in (11, 12)] == ["", ""]
+    back = TagMap.from_nickname_file(path)
+    assert sorted(e.logical.name for e in back.tags()) == ["Pump1_speed", "Pump2_speed"]
+
+
+def test_to_nickname_file_writes_a_named_sc_or_sd_slot():
+    blocks = ClickBlocks()
+    blocks.sc.slot(100, name="Port_2_Ready", comment="port two")
+    blocks.sd.slot(40, name="Port1_Bytes")
+    records = nickname_records(TagMap([], include_system=False), blocks=blocks)
+
+    assert [(r.display_address, r.nickname, r.comment) for r in records.values()] == [
+        ("SC100", "Port_2_Ready", "port two"),
+        ("SD40", "Port1_Bytes", ""),
+    ]
+
+
+def test_to_nickname_file_skips_an_sc_or_sd_slot_without_a_nickname():
+    blocks = ClickBlocks()
+    blocks.sc.slot(1, comment="always")
+    blocks.sd.slot(29, comment="Year to set")
+    blocks.sc.slot(100, comment="port two")
+    records = nickname_records(TagMap([], include_system=False), blocks=blocks)
+
+    assert not records
 
 
 def test_load_snapshot_reports_a_malformed_row_as_a_snapshot_error(tmp_path, monkeypatch):

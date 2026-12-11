@@ -50,10 +50,14 @@ if TYPE_CHECKING:
 #: counter banks adds them.
 _PLAIN_DATA_BANKS = frozenset({"X", "Y", "C", "DS", "DD", "DH", "DF", "TXT"})
 
-#: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT, CTD, SC or
-#: SD address that the tag map does not hold has its settings only on its bank.  Code
-#: generated from a nickname CSV names an SC or SD address that way.
-_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD", "SC", "SD"}
+#: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT or CTD
+#: address that the tag map does not hold has its settings only on its bank.
+_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD"}
+
+#: Generated code names an SC or SD address with `sc.slot(n, name=...)` on the bank, not in
+#: the tag map.  The export writes such a slot only when it has a nickname, so a comment
+#: alone adds no row.  A bank refuses a nickname at a CLICK system point.
+_NAMED_SLOT_BANKS = frozenset({"SC", "SD"})
 
 
 def _tag_meta_from_hints(
@@ -926,6 +930,7 @@ def nickname_records(
         if (
             provenance is not None
             and provenance[0] == "udt"
+            and provenance[2].count == 1
             and not isinstance(provenance[2], (Timer, Counter))
         ):
             owner_name = f"{provenance[1]}.{entry.logical._pyrung_structure_field}"
@@ -1041,7 +1046,8 @@ def nickname_records(
                 seen_block_ids.add(bid)
                 all_blocks.append(blk)
     for bank in all_blocks:
-        if bank.name not in _EXPORTED_BANKS:
+        named_only = bank.name in _NAMED_SLOT_BANKS
+        if bank.name not in _EXPORTED_BANKS and not named_only:
             continue
         config = BANKS[bank.name]
         valid_ranges = config.valid_ranges or ((config.min_addr, config.max_addr),)
@@ -1052,6 +1058,8 @@ def nickname_records(
             if addr_key in records:
                 continue
             slot = bank.slot(address)
+            if named_only and not slot.name_overridden:
+                continue
             tag_meta = _tag_meta_from_hints(
                 choices=slot.choices,
                 readonly=slot.readonly,
