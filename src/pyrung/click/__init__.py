@@ -84,7 +84,10 @@ from typing import NamedTuple, cast
 from pyclickplc.addresses import format_address_display
 from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, BankConfig, DataType
 
-from pyrung.click.system_mappings import SYSTEM_TAG_NAMES_BY_BANK
+from pyrung.click.system_mappings import (
+    SYSTEM_CLICK_NICKNAMES_BY_BANK,
+    SYSTEM_TAG_NAMES_BY_BANK,
+)
 from pyrung.core import (
     Block,
     Bool,
@@ -169,6 +172,7 @@ def _block_from_bank_config(config: BankConfig) -> Block | InputBlock | OutputBl
     # pyrung has no memory there, so the read gives 0.
     block._past_end_keeps = name in _PAST_END_KEEPS
     block._system_names = SYSTEM_TAG_NAMES_BY_BANK.get(name, {})
+    block._system_own_names = SYSTEM_CLICK_NICKNAMES_BY_BANK.get(name, {})
     return block
 
 

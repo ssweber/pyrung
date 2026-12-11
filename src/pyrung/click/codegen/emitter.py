@@ -450,13 +450,54 @@ def _has_flat_tags(collection: _OperandCollection, *, click_system: bool = True)
 
 
 def _emit_click_system_aliases(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit ``Name = sc[n]`` for each tag with CLICK's own SC or SD name."""
+    """Emit ``sc.slot(n, name=...)`` and ``Name = sc[n]`` for each tag with CLICK's own name."""
     for decl in _flat_tags(collection):
         if decl.has_click_system_name:
-            lines.append(
-                f"{decl.var_name} = {decl.block_var}[{decl.block_index}]"
-                f"  # {decl.operand} {decl.tag_name}"
-            )
+            kwargs = _slot_kwargs(decl, collection)
+            lines.append(f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})")
+            lines.append(f"{decl.var_name} = {decl.block_var}[{decl.block_index}]")
+
+
+def _refused_by_a_system_slot(meta: _TagMetadata) -> bool:
+    """True if *meta* holds a setting that a bank refuses at a system point."""
+    return (
+        meta.choices is not None
+        or meta.readonly
+        or meta.external
+        or meta.physical is not None
+        or meta.link is not None
+        or meta.min is not None
+        or meta.max is not None
+    )
+
+
+def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
+    """Return the keyword arguments of the ``slot()`` call that declares *decl*."""
+    kwargs: list[str] = []
+    if decl.has_click_system_name:
+        # Write only what a bank accepts at a system point, so that the call still runs
+        # once pyrung models the address. The rest stays in the comment as written.
+        kwargs.append(f"name={decl.tag_name!r}")
+        if _refused_by_a_system_slot(decl.metadata):
+            if decl.row_comment:
+                kwargs.append(f"comment={decl.row_comment!r}")
+            return kwargs
+        if decl.address_comment:
+            kwargs.append(f"comment={decl.address_comment!r}")
+        _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        return kwargs
+    # The export writes the nickname of a tag named after its own address only when the
+    # tag has metadata, so that the row reads back as a tag.
+    if decl.var_name != decl.operand or _has_metadata(decl.metadata):
+        kwargs.append(f"name={decl.tag_name!r}")
+    if decl.retentive is not None:
+        kwargs.append(f"retentive={decl.retentive}")
+    if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
+        kwargs.append(f"default={_format_literal(decl.default)}")
+    if decl.address_comment:
+        kwargs.append(f"comment={decl.address_comment!r}")
+    _append_metadata_kwargs(kwargs, decl.metadata, collection)
+    return kwargs
 
 
 def _emit_slot_aliases(
@@ -472,8 +513,7 @@ def _emit_slot_aliases(
     metadata-bearing tags.
     Pass 2: ``VarName = block[addr]`` alias assignments.
 
-    A tag with CLICK's own SC or SD name gets only its alias, and only when
-    *click_system* is True.
+    ``click_system=False`` leaves out the tags with CLICK's own SC or SD name.
     """
     block_order = {bv: i for i, (_, _, bv) in enumerate(_OPERAND_PREFIXES)}
     unmapped_slots = (
@@ -502,21 +542,7 @@ def _emit_slot_aliases(
 
     # Pass 1: slot() calls
     for decl in sorted_tags:
-        if decl.has_click_system_name:
-            continue
-        has_nickname = decl.var_name != decl.operand
-        kwargs: list[str] = []
-        # The export writes the nickname of a tag named after its own address only when the
-        # tag has metadata, so that the row reads back as a tag.
-        if has_nickname or _has_metadata(decl.metadata):
-            kwargs.append(f"name={decl.tag_name!r}")
-        if decl.retentive is not None:
-            kwargs.append(f"retentive={decl.retentive}")
-        if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
-            kwargs.append(f"default={_format_literal(decl.default)}")
-        if decl.address_comment:
-            kwargs.append(f"comment={decl.address_comment!r}")
-        _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        kwargs = _slot_kwargs(decl, collection)
         if kwargs:
             lines.append(f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})")
 

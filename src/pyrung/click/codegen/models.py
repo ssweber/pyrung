@@ -140,6 +140,8 @@ class _TagDecl:
     metadata: _TagMetadata = field(default_factory=_TagMetadata)
     # The comment of the address's nickname CSV row, without its metadata.
     address_comment: str = ""
+    # The whole comment of that row, metadata included.
+    row_comment: str = ""
     default: object = None
     # The address's Retentive setting. None means that it is the default of the bank.
     retentive: bool | None = None
@@ -149,8 +151,8 @@ class _TagDecl:
         """True if the tag has CLICK's own name for an SC or SD address.
 
         CLICK refuses a user nickname that starts with ``_``, so such a name at SC or SD is
-        CLICK's. The generated code gives the tag a plain alias and never sets its name,
-        because the bank refuses a name at an address that ``system`` holds.
+        CLICK's. The generated code declares such a tag in ``system_tags.py``, with only the
+        settings that a bank accepts at an address that ``system`` holds.
         """
         return self.block_var in ("sc", "sd") and self.tag_name.startswith("_")
 

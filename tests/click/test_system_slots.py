@@ -19,6 +19,7 @@ from pyrung.click import (
     pyrung_to_ladder,
 )
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
+from pyrung.click.tag_map._nickname_io import nickname_records
 from pyrung.core import (
     PLC,
     Bool,
@@ -128,6 +129,26 @@ def test_a_setting_on_a_range_with_a_system_slot_is_refused_whole(b):
 def test_a_comment_on_a_system_slot_is_kept(b):
     b.sd.slot(29, comment="Year to set")
     assert (b.sd[29].name, b.sd[29].comment) == ("rtc.new_year4", "Year to set")
+
+
+def test_a_system_slot_accepts_its_own_click_name_and_changes_nothing(b):
+    b.sc.slot(2, name="_1st_SCAN")
+    b.sd.slot(29, name="_RTC_New_Year(4 digits)", comment="Year to set", public=True)
+
+    assert b.sc[2].name == "sys.first_scan" and not b.sc.slot(2).name_overridden
+    assert (b.sd[29].name, b.sd[29].comment, b.sd[29].public) == (
+        "rtc.new_year4",
+        "Year to set",
+        True,
+    )
+    assert not b.sd.slot(29).name_overridden
+    assert nickname_records(TagMap([], include_system=False), blocks=b) == {}
+
+
+@pytest.mark.parametrize("name", ["_1st_Scan", "_Always_ON", "First_Scan"])
+def test_a_system_slot_refuses_another_name(b, name):
+    with pytest.raises(ValueError, match=r"name on SC\[2\].*'system.sys.first_scan'"):
+        b.sc.slot(2, name=name)
 
 
 def test_an_import_with_settings_on_system_rows_runs(tmp_path):

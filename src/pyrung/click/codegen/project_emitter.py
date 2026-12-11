@@ -632,16 +632,15 @@ def _has_click_system_tags(collection: _OperandCollection) -> bool:
 
 
 def _generate_system_tags_file(collection: _OperandCollection) -> str:
-    """Generate system_tags.py: an alias for each SC or SD address that has CLICK's own name.
+    """Generate system_tags.py: each SC or SD address that has CLICK's own name.
 
-    These aliases never set a name. CLICK names the address, and the bank refuses a name at
-    an address that ``system`` holds.
+    Each slot() call writes only the settings that a bank accepts at an address that
+    ``system`` holds, so the file still runs once pyrung models the address.
     """
     lines: list[str] = [
         _GENERATED_HEADER,
         "",
-        "# An alias for each SC or SD address that CLICK names in the nickname CSV.",
-        "# pyrung never sets these names.",
+        "# Each SC or SD address that has CLICK's own name in the nickname CSV.",
         "from .tags import blocks",
         "",
         "sc, sd = blocks.sc, blocks.sd",
@@ -789,6 +788,9 @@ def _generate_main_file(
 
     # from .tags import mapping, ...
     _emit_tags_import_line(lines, refs, include_mapping=True, module=".tags")
+    # The export writes the SC and SD rows only after system_tags.py has run.
+    if _has_click_system_tags(collection) and not refs.system_tag_var_names:
+        lines.append("from . import system_tags  # noqa: F401")
 
     # from .subroutines.X import X, only for what main calls. subroutines= brings in the rest.
     if subroutines:
@@ -1027,7 +1029,7 @@ Read these files in order:
 1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
 2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
    `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`, if
-   present, names the SC and SD addresses by CLICK's own names
+   present, declares the SC and SD addresses that CLICK names
 3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
 4. `src/plc/subroutines/`: one file for each subroutine
 

@@ -606,28 +606,45 @@ def test_project_puts_click_sc_and_sd_names_in_system_tags(tmp_path: Path) -> No
     main, nicknames = _write(tmp_path, [], ("out(SC100)", "out(C500)"))
     nicknames.write_text(
         "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
-        'SC100,BIT,"_Port_2_Ready_Flag",0,No,"port two"\n'
+        'SC100,BIT,"_Port_2_Ready_Flag",0,No,"[public] check wiring"\n'
         'SC101,BIT,"My_Flag",0,No,"mine"\n'
-        'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly] bytes in"\n'
+        'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly, public] bytes in"\n'
         'SD150,INT,"_RemotePLC_Connect_Cnt",0,No,""\n'
         'SD1000,INT,"My_Word",0,No,"[public] word"\n',
         encoding="utf-8",
     )
     files = ladder_to_pyrung_project(main, nickname_csv=nicknames)
     tags, system_tags = files["src/plc/tags.py"], files["src/plc/system_tags.py"]
-    assert "_Port_2_Ready_Flag = sc[100]  # SC100 _Port_2_Ready_Flag" in system_tags
-    assert "_RemotePLC_Connect_Cnt = sd[150]" in system_tags
+    assert (
+        "sc.slot(100, name='_Port_2_Ready_Flag', comment='check wiring', public=True)\n"
+        "_Port_2_Ready_Flag = sc[100]\n"
+    ) in system_tags
+    # A bank refuses readonly= at a system point, so the flags stay in the comment.
+    assert (
+        "sd.slot(40, name='_Port1_Received_Data_Len', comment='[readonly, public] bytes in')"
+    ) in system_tags
+    assert "sd.slot(150, name='_RemotePLC_Connect_Cnt')\n" in system_tags
     assert "_Port" not in tags and "_RemotePLC" not in tags
     assert "sc.slot(101, name='My_Flag', comment='mine')" in tags
     assert "from .system_tags import _Port_2_Ready_Flag" in files["src/plc/main.py"]
+    # main imports system_tags.py when it uses none of its names, so the export has the rows.
+    (tmp_path / "unused").mkdir()
+    unused_main, _ = _write(tmp_path / "unused", [], ("out(C500)",))
+    unused = ladder_to_pyrung_project(unused_main, nickname_csv=nicknames)
+    assert "from . import system_tags  # noqa: F401" in unused["src/plc/main.py"]
     single = ladder_to_pyrung(main, nickname_csv=nicknames)
-    assert "_Port_2_Ready_Flag = sc[100]" in single and "name='_" not in single
+    assert "sc.slot(100, name='_Port_2_Ready_Flag'" in single
 
     namespace: dict[str, Any] = {}
     exec_with_source(tags, namespace)
+    exec_with_source(system_tags.replace("from .tags import blocks\n", ""), namespace)
+    assert namespace["_Port_2_Ready_Flag"].name == "_Port_2_Ready_Flag"
     _check_matches_tag_map(namespace, nicknames, tmp_path)
     exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
-    assert [(row.display_address, row.nickname) for row in exported.values()] == [
-        ("SC101", "My_Flag"),
-        ("SD1000", "My_Word"),
+    assert [(row.display_address, row.nickname, row.comment) for row in exported.values()] == [
+        ("SC100", "_Port_2_Ready_Flag", "[public] check wiring"),
+        ("SC101", "My_Flag", "mine"),
+        ("SD40", "_Port1_Received_Data_Len", "[readonly, public] bytes in"),
+        ("SD150", "_RemotePLC_Connect_Cnt", ""),
+        ("SD1000", "My_Word", "[public] word"),
     ]

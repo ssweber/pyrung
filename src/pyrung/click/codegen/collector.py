@@ -754,6 +754,11 @@ def _enrich_with_ownership(
         for decl in collection.timer_counter_clones
         for operand in (decl.done_operand, decl.acc_operand)
     }
+
+    def _row_comment(hw_name: str) -> str:
+        row = structured_map._source_rows.get(parse_address(hw_name))
+        return row.comment if row is not None else ""
+
     for operand, decl in collection.tags.items():
         if operand in collection.semantic_operands or operand in collection.timer_counter_operands:
             continue
@@ -762,6 +767,7 @@ def _enrich_with_ownership(
             continue
         decl.metadata = _register_metadata(_metadata_from_tag(logical_tag))
         decl.address_comment = logical_tag.comment or ""
+        decl.row_comment = _row_comment(operand)
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
         decl.retentive = _retentive_override(operand, logical_tag)
@@ -794,6 +800,7 @@ def _enrich_with_ownership(
             comment=f"  # {hw_name}",
             metadata=metadata,
             address_comment=logical_tag.comment or "",
+            row_comment=_row_comment(hw_name),
         )
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default

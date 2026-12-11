@@ -479,6 +479,11 @@ class Block:
     _system_names: Mapping[int, str] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    # The PLC's own nickname for each system point.  ``slot(name=)`` accepts it there and
+    # changes nothing, so code generated from a nickname CSV can name the slot.
+    _system_own_names: Mapping[int, str] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     # The set is weak, so that listing a Block here does not keep it alive after its
     # program is gone.
@@ -903,7 +908,8 @@ class Block:
         Args:
             addr: Slot address (always required).
             end: If given, defines an inclusive range ``[addr, end]``.
-            name: Custom tag name (single-slot only).
+            name: Custom tag name (single-slot only). A system point takes only the PLC's
+                own nickname for it, which changes nothing.
             retentive: Retentive policy override.
             default: Default value override.
             comment: Comment override (empty string clears).
@@ -915,6 +921,12 @@ class Block:
             return self._slot_range(addr, end, retentive=retentive, default=default)
 
         self._validate_address(addr)
+        if (
+            name is not UNSET
+            and name == self._system_own_names.get(addr)
+            and addr not in self._mapped_tags
+        ):
+            name = UNSET
 
         has_config = (
             name is not UNSET

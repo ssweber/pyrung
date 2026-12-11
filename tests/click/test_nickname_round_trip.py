@@ -61,9 +61,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "sc_sd_dropped": Known(
-        "Rows at CLICK system points (SC1 `_Always_ON`, SD13 = 1) are not exported. Nor are"
-        " the SC and SD rows with CLICK's own name (SC26 `_Watchdog Timer Error`). The merge"
-        " of the export with the imported CSV restores them, not the generated code.",
+        "The rows of the SC and SD addresses that pyrung models as system tags are not"
+        " exported, with their comments and values (SC1 `_Always_ON`, SC7 `Heartbeat`,"
+        " SD13 = 1). Every other SC or SD row round-trips.",
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "retentive_initial": Known(
@@ -345,11 +345,6 @@ def losses_of(imported: Path, exported: Path) -> dict[str, list[str]]:
 
 #: Differences that the comparison leaves out, and why.
 CODEGEN_EXCLUSIONS: dict[str, str] = {
-    "sc_sd_dropped": (
-        "The generated code never names an SC or SD address with CLICK's own name, which"
-        " starts with _. So its export leaves out the row that the tag map writes. The merge"
-        " of the export with the imported CSV restores the row."
-    ),
     "retentive_initial": (
         "The generated code gives a retentive address the zero of its type as its initial"
         " value, on purpose. What it should write waits on a hardware answer: does a CLICK"
@@ -413,13 +408,6 @@ def codegen_differences(
         want, got = expected.get(address), actual.get(address)
         if address in by_tag_map.unnamed:
             want = by_tag_map.unnamed[address]  # unnamed_row_kept
-        if (
-            got is None
-            and want is not None
-            and address.startswith(("SC", "SD"))
-            and want["Nickname"].startswith("_")
-        ):
-            continue  # sc_sd_dropped
         if want is not None and got is not None:
             got = dict(got)
             if address in by_tag_map.unnamed and _same_value(
