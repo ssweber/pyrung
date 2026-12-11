@@ -674,9 +674,9 @@ class Block:
         """Return the retentive flag and the power-on value that the runtime gives a slot."""
         retentive = self._slot_field(addr, "retentive", self.retentive)
         if self._is_system_point(addr):
-            # The runtime starts a system tag at the type's zero, and static facts read
-            # this value. A default on the slot is only the PLC's initial value for the
-            # address, which `_slot_initial_value` returns for the nickname export.
+            # The tag here is a system tag, and its default is the type's zero. Static facts
+            # read this value, so a default on the slot must not reach them. That default is
+            # only the PLC's initial value, which `_slot_initial_value` returns for the export.
             return retentive, self._type_default()
         default = self._slot_field(addr, "default", UNSET)
         if default is UNSET:
