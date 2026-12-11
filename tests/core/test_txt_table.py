@@ -283,8 +283,10 @@ def test_a_nickname_file_writes_each_initial_value_as_the_readings_imported_it(
     assert cells == {byte: ROWS[byte]["cell"] for byte in takes}
 
 
-def _txt_initial_value_findings(default: str) -> tuple[Char, list[Any]]:
-    tag = Char("Greeting", default=default)
+def _txt_initial_value_findings(
+    default: str, *, retentive: bool = False
+) -> tuple[Char, list[Any]]:
+    tag = Char("Greeting", default=default, retentive=retentive)
     with Program() as logic:
         with rung(tag == "A"):
             out(Bool("Hello"))
@@ -340,6 +342,33 @@ def test_an_initial_value_that_a_click_cannot_take_is_an_error(default: str, rea
 @pytest.mark.parametrize("default", ["A", "\t", "\x07", "\x1f", "\xe9", "\x81", ""], ids=repr)
 def test_an_initial_value_that_a_click_loads_as_written_gets_no_finding(default: str) -> None:
     assert _txt_initial_value_findings(default)[1] == []
+
+
+def test_a_retentive_initial_value_gets_no_hint_but_a_refused_one_is_an_error() -> None:
+    """A CLICK never loads a retentive row's initial value, but the export still refuses one."""
+    assert _txt_initial_value_findings("€", retentive=True)[1] == []
+    findings = _txt_initial_value_findings("\n", retentive=True)[1]
+    assert [f.code for f in findings] == [CLK_TXT_INITIAL_REFUSED]
+
+
+def test_an_imported_retentive_row_keeps_its_byte_and_gets_no_finding(tmp_path: Path) -> None:
+    path = tmp_path / "nicknames.csv"
+    tag = Char("Greeting", default="€", retentive=True)
+    TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
+    assert b",\x80,Yes," in path.read_bytes()
+    imported = TagMap.from_nickname_file(path)
+    greeting = next(e.logical for e in imported.tags() if e.logical.name == "Greeting")
+    assert greeting.retentive is True
+    assert greeting.default == "\x00"  # a CLICK never loads the initial value
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    report = imported.validate(logic)
+    found = [*report.errors, *report.warnings, *report.hints]
+    assert [f for f in found if f.code in (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)] == []
+    exported = tmp_path / "exported.csv"
+    imported.to_nickname_file(exported)
+    assert b",\x80,Yes," in exported.read_bytes()
 
 
 def test_a_nickname_file_carries_a_control_character(tmp_path: Path) -> None:
@@ -461,7 +490,7 @@ def test_a_nickname_file_keeps_the_initial_value_that_the_program_shows(tmp_path
 
 def test_the_ladder_export_warns_about_the_initial_value() -> None:
     blocks = ClickBlocks()
-    tag = Char("Greeting", default="\u20ac")
+    tag = Char("Greeting", default="\u20ac", retentive=False)
     with Program() as logic:
         with rung(tag == "A"):
             out(blocks.y[1])

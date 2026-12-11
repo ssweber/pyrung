@@ -874,6 +874,9 @@ def test_from_nickname_file_allows_blank_block_nickname_when_boundary_has_extra_
     assert block[2].comment == "Boundary note"
     assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 402)].initial_value == "1"
 
 
 def test_from_nickname_file_allows_blank_block_nickname_for_internal_metadata_row(tmp_path):
@@ -917,6 +920,9 @@ def test_from_nickname_file_allows_blank_block_nickname_for_internal_metadata_ro
     assert block[2].comment == "Held state"
     assert block[2].default is False  # a retentive row starts at zero
     assert block[2].retentive is True
+    exported = tmp_path / "exported.csv"
+    restored.to_nickname_file(exported)
+    assert pyclickplc.read_csv(exported)[get_addr_key("C", 502)].initial_value == "1"
 
 
 def test_from_nickname_file_rejects_invalid_block_nickname(tmp_path):

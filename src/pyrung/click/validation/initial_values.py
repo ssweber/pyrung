@@ -95,14 +95,24 @@ def _evaluate_txt_initial_values(
     tag_map: TagMap,
     mode: ValidationMode,
 ) -> list[ClickFinding]:
-    """Return a finding for each TXT initial value that a CLICK does not load as written."""
+    """Return a finding for each TXT initial value that a CLICK does not load as written.
+
+    A CLICK never loads the initial value of a retentive row, so such a row gets no
+    CLK_TXT_INITIAL_VALUE. It still gets CLK_TXT_INITIAL_REFUSED, because the export refuses
+    to write that value.
+    """
     records = nickname_records(tag_map, blocks=_program_banks(program))
     first_locations = _first_tag_locations(facts)
-    findings = (
-        _txt_initial_value_finding(record, mode, first_locations.get(record.nickname, "tag_map"))
-        for _, record in sorted(records.items())
-    )
-    return [finding for finding in findings if finding is not None]
+    found: list[ClickFinding] = []
+    for _, record in sorted(records.items()):
+        location = first_locations.get(record.nickname, "tag_map")
+        finding = _txt_initial_value_finding(record, mode, location)
+        if finding is None:
+            continue
+        if record.retentive and finding.code == CLK_TXT_INITIAL_VALUE:
+            continue
+        found.append(finding)
+    return found
 
 
 __all__ = [
