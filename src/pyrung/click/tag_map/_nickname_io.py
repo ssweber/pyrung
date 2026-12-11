@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import types
+import warnings
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -30,19 +31,20 @@ from pyrung.core.tag import MappingEntry, _normalize_choices
 from ._errors import OldCommentFormError, SystemNicknameRepair, SystemNicknameRepairRequired
 from ._parsers import (
     _HARDWARE_BLOCK_CACHE,
+    _OLD_FLAG_TOKENS,
     TagMeta,
     _build_block_spec,
+    _CommentParts,
     _compose_address_comment,
     _default_logical_block_start,
     _extract_address_comment,
     _format_default,
+    _format_marker,
     _hardware_block_for,
     _is_marker_only_boundary_row,
     _parse_default,
     _parse_structured_block_name,
     _tag_type_for_memory_type,
-    _unknown_meta_tokens,
-    _without_block_marker,
 )
 from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
 
@@ -163,8 +165,8 @@ def _naming(row: AddressRecord) -> Iterator[None]:
         raise ValueError(f"{prefix}{exc}") from exc
 
 
-def _row_comment(row: AddressRecord, block_name: str | None = None) -> tuple[str, TagMeta | None]:
-    """Return *row*'s comment text and metadata, as `_extract_address_comment` splits them."""
+def _row_comment(row: AddressRecord, block_name: str | None = None) -> _CommentParts:
+    """Split *row*'s comment as `_extract_address_comment` does, naming the row on an error."""
     with _naming(row):
         return _extract_address_comment(row.comment, block_name)
 
@@ -173,11 +175,13 @@ def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
     """Return what *row* sets at an address that pyrung models as a system tag, or None.
 
     A bank takes only a comment, the final, public and uom flags and an initial value at
-    a system point. A row with any other flag or a block marker keeps its whole comment as
-    text, so the export writes the comment as the row held it.
+    a system point. A row with any other flag, a flag that pyrung does not read or a block
+    marker keeps its whole comment as text, so the export writes the comment as the row
+    held it.
     """
-    comment, meta = _row_comment(row)
-    if parse_block_tag(row.comment).name is not None or (
+    parts = _row_comment(row)
+    comment, meta = parts.text, parts.meta
+    if parts.extra != "" or (
         meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
     ):
         comment, meta = row.comment.strip(), None
@@ -190,7 +194,13 @@ def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
 
 
 def _system_row_record(
-    memory_type: str, address: int, *, comment: str, meta: TagMeta | None, default: object
+    memory_type: str,
+    address: int,
+    *,
+    comment: str,
+    meta: TagMeta | None,
+    default: object,
+    comment_extra: str = "",
 ) -> AddressRecord:
     """Return the row of an SC or SD address that pyrung models, with CLICK's own nickname.
 
@@ -201,7 +211,7 @@ def _system_row_record(
         memory_type=memory_type,
         address=address,
         nickname=SYSTEM_CLICK_NICKNAMES_BY_BANK[memory_type][address],
-        comment=_compose_address_comment(comment, tag_meta=meta),
+        comment=_compose_address_comment(comment, tag_meta=meta, comment_extra=comment_extra),
         initial_value=_format_default(
             _parse_default("", tag_type) if default is None else default, tag_type
         ),
@@ -289,8 +299,7 @@ def tag_map_from_nickname_file(
     named_array_spans: dict[str, tuple[str, int, int]] = {}
     seen_names: dict[str, tuple[str, int]] = {}
     covered_rows: set[int] = set()
-    # The rows on the gap addresses of a named array, by index, with the array's marker name.
-    gap_rows: dict[int, str] = {}
+    gap_rows: set[int] = set()
     unmapped_defaults: dict[tuple[str, int], object] = {}
     unmapped_retentive: dict[tuple[str, int], bool] = {}
     unmapped_comments: dict[tuple[str, int], str] = {}
@@ -298,15 +307,17 @@ def tag_map_from_nickname_file(
     seen_semantic_block_names: set[str] = set()
     udt_groups: dict[str, list[tuple[_BlockImportSpec, str]]] = defaultdict(list)
     physical_defs: dict[str, Physical] = {}
+    # A flag that pyrung does not read goes to comment_extra unseen. Most are misspelt.
+    unknown_flags: list[str] = []
 
     for row in rows:
-        _, tag_meta = _row_comment(row)
-        # An unknown token stays in the comment, so a misspelt flag would pass unseen.
-        structure_warnings.extend(
-            f"{_row_label(row)}: pyrung does not read {token!r} in the bracket metadata. "
-            "It stays in the comment. Check its spelling."
-            for token in _unknown_meta_tokens(row.comment)
+        row_parts = _row_comment(row)
+        unknown_flags.extend(
+            f"{token!r} ({_row_label(row)})"
+            for token in row_parts.unread
+            if token not in _OLD_FLAG_TOKENS
         )
+        tag_meta = row_parts.meta
         if tag_meta is None or tag_meta.physical is None:
             continue
         if not _tag_meta_has_physical_details(tag_meta):
@@ -322,6 +333,13 @@ def tag_map_from_nickname_file(
                 "same details, or use another name."
             )
         physical_defs[tag_meta.physical] = physical
+    if unknown_flags:
+        warnings.warn(
+            f"pyrung does not know these flags in {Path(path).name}: "
+            f"{', '.join(unknown_flags)}. The export writes each one back unchanged. "
+            "Check their spelling.",
+            stacklevel=3,
+        )
 
     from pyrung.core import UDT, Field, NamedArray
 
@@ -405,13 +423,16 @@ def tag_map_from_nickname_file(
             )
         seen_names[name] = (memory_type, address)
 
-    def apply_row_settings(block: Block, addr: int, row: AddressRecord, block_name: str) -> None:
+    def apply_row_settings(
+        block: Block, addr: int, row: AddressRecord, block_name: str | None = None
+    ) -> None:
         """Copy *row*'s retentive setting, initial value, comment and metadata to one slot.
 
-        *block_name* names the marker that the slot's block was built from.
+        *block_name* names the marker that *block* was made from. Any other marker goes to
+        the slot's ``comment_extra``.
         """
         sv = block.slot(addr)
-        comment, tag_meta = _row_comment(row, block_name)
+        comment, tag_meta, comment_extra, _ = _row_comment(row, block_name)
         meta = tag_meta if tag_meta is not None else TagMeta()
         with _naming(row):
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
@@ -419,6 +440,7 @@ def tag_map_from_nickname_file(
             "retentive": row.retentive,
             "default": _parse_default(row.initial_value, block.type),
             "comment": comment,
+            "comment_extra": comment_extra,
             "choices": meta.choices,
             "readonly": meta.readonly,
             "external": meta.external,
@@ -436,6 +458,7 @@ def tag_map_from_nickname_file(
                 block.slot(addr, **changed)
 
     def apply_block_rows(logical_block: Block, spec: _BlockImportSpec) -> None:
+        logical_block.comment_extra = spec.marker_extra
         logical_addresses = tuple(
             logical_block.select(logical_block.start, logical_block.end).addresses
         )
@@ -715,7 +738,7 @@ def tag_map_from_nickname_file(
                     f"pyrung imported the named array {base_name!r} as separate tags, because "
                     "it has a gap before a named field."
                 )
-                # No structure writes the marker again, so each row keeps it in its comment.
+                # The rows keep the named array's markers, because the export writes none.
                 covered_rows.difference_update(range(spec.start_idx, spec.end_idx + 1))
                 continue
 
@@ -729,7 +752,12 @@ def tag_map_from_nickname_file(
                 lambda ns, body=runtime_namespace: ns.update(body),
             )
             inferred_always_number = use_always_number and count == 1
-            runtime = runtime_type(base_name, count=count, always_number=inferred_always_number)
+            runtime = runtime_type(
+                base_name,
+                count=count,
+                always_number=inferred_always_number,
+                comment_extra=spec.marker_extra,
+            )
             runtime_blocks = runtime._blocks
 
             for field, offset in ordered_fields_with_offsets:
@@ -750,7 +778,7 @@ def tag_map_from_nickname_file(
                     apply_row_settings(block, instance, row, spec.name)
 
             # What is left is on gap addresses, which the bank holds and no field does.
-            gap_rows.update(dict.fromkeys(blank_rows.values(), spec.name))
+            gap_rows.update(blank_rows.values())
             covered_rows.difference_update(blank_rows.values())
 
             mappings.extend(runtime.map_to(spec.hardware_range))
@@ -862,8 +890,8 @@ def tag_map_from_nickname_file(
                 continue
             key = (row.memory_type, row.address)
             comment = row.comment
-            if idx in gap_rows:  # the export writes the named array's marker again
-                comment = _without_block_marker(comment, gap_rows[idx])
+            if idx in gap_rows:  # the block marker is not part of the comment
+                comment = parse_block_tag(comment).remaining_text.strip()
             if comment != "":
                 unmapped_comments[key] = comment
             if not row.is_default_retentive:
@@ -877,7 +905,7 @@ def tag_map_from_nickname_file(
 
         memory_type = row.memory_type
         logical_type = _tag_type_for_memory_type(memory_type)
-        comment, tag_meta = _row_comment(row)
+        comment, tag_meta, comment_extra, _ = _row_comment(row)
         with _naming(row):
             logical = Tag(
                 name=row.nickname,
@@ -885,6 +913,7 @@ def tag_map_from_nickname_file(
                 retentive=row.retentive,
                 default=_parse_default(row.initial_value, logical_type),
                 comment=comment,
+                comment_extra=comment_extra,
                 choices=_normalize_choices(
                     tag_meta.choices if tag_meta is not None else None,
                     tag_type=logical_type,
@@ -987,8 +1016,13 @@ def nickname_records(
             and provenance[2].count == 1
             and not isinstance(provenance[2], (Timer, Counter))
         ):
-            owner_name = f"{provenance[1]}.{entry.logical._pyrung_structure_field}"
-            block_tag = format_block_tag(f"{owner_name}:udt", "self-closing")
+            field_name = cast(str, entry.logical._pyrung_structure_field)
+            owner_name = f"{provenance[1]}.{field_name}"
+            block_tag = _format_marker(
+                f"{owner_name}:udt",
+                "self-closing",
+                provenance[2]._blocks[field_name].comment_extra,
+            )
         tag_meta = _tag_meta_from_hints(
             choices=getattr(entry.logical, "choices", None),
             readonly=getattr(entry.logical, "readonly", False),
@@ -1002,7 +1036,9 @@ def nickname_records(
             uom=getattr(entry.logical, "uom", None),
             owner_name=owner_name,
         )
-        comment = _compose_address_comment(entry.logical.comment, block_tag, tag_meta)
+        comment = _compose_address_comment(
+            entry.logical.comment, block_tag, tag_meta, entry.logical.comment_extra
+        )
         # A tag named after its own address (``T101`` at T101) and carrying no
         # metadata gets no nickname.  Its comment, default and retentive flag still
         # round-trip as the row's.  A tag with metadata keeps its name, because a row
@@ -1024,6 +1060,7 @@ def nickname_records(
         if not entry.hardware_addresses:
             continue
         block_tag_name = block_tag_name_for_entry(entry)
+        marker_extra = entry.logical.comment_extra
         provenance = self._structure_provenance(entry.logical)
         structure_owner_name: str | None = None
         if provenance is not None:
@@ -1043,9 +1080,9 @@ def nickname_records(
             block_tag = ""
             if block_tag_name is not None:
                 if block_len == 1:
-                    block_tag = format_block_tag(block_tag_name, "self-closing")
+                    block_tag = _format_marker(block_tag_name, "self-closing", marker_extra)
                 elif i == 0:
-                    block_tag = format_block_tag(block_tag_name, "open")
+                    block_tag = _format_marker(block_tag_name, "open", marker_extra)
                 elif i == block_len - 1:
                     block_tag = format_block_tag(block_tag_name, "close")
 
@@ -1072,7 +1109,9 @@ def nickname_records(
                 memory_type=memory_type,
                 address=hardware_addr,
                 nickname=effective_nickname,
-                comment=_compose_address_comment(slot.comment, block_tag, tag_meta),
+                comment=_compose_address_comment(
+                    slot.comment, block_tag, tag_meta, slot.comment_extra
+                ),
                 initial_value=_format_default(slot.default, slot.type),
                 retentive=slot.retentive,
                 data_type=BANKS[memory_type].data_type,
@@ -1131,7 +1170,12 @@ def nickname_records(
             # A system point's row always has CLICK's own nickname.
             if bank._is_system_point(address):
                 records[addr_key] = _system_row_record(
-                    bank.name, address, comment=slot.comment, meta=tag_meta, default=slot.default
+                    bank.name,
+                    address,
+                    comment=slot.comment,
+                    meta=tag_meta,
+                    default=slot.default,
+                    comment_extra=slot.comment_extra,
                 )
                 continue
             nickname = slot.name if slot.name_overridden else ""
@@ -1143,7 +1187,9 @@ def nickname_records(
                 memory_type=bank.name,
                 address=address,
                 nickname=nickname,
-                comment=_compose_address_comment(slot.comment, tag_meta=tag_meta),
+                comment=_compose_address_comment(
+                    slot.comment, tag_meta=tag_meta, comment_extra=slot.comment_extra
+                ),
                 initial_value=_format_default(slot.default, bank.type),
                 retentive=slot.retentive,
                 data_type=BANKS[bank.name].data_type,
@@ -1163,10 +1209,12 @@ def nickname_records(
                 data_type=BANKS[memory_type].data_type,
             )
             return
-        existing_comment, existing_meta = _row_comment(existing)
+        existing_parts = _row_comment(existing)
         records[addr_key] = replace(
             existing,
-            comment=_compose_address_comment(existing_comment, block_tag, existing_meta),
+            comment=_compose_address_comment(
+                existing_parts.text, block_tag, existing_parts.meta, existing_parts.extra
+            ),
         )
 
     for structure in self._structures:
@@ -1183,16 +1231,24 @@ def nickname_records(
             if getattr(structure.runtime, "always_number", False) and structure.count == 1
             else ""
         )
+        # A named array's marker attributes are on each field's block. Any one will do.
+        marker_extra = next(iter(structure.runtime._blocks.values())).comment_extra
         block_name = (
             f"{structure.name}:named_array({structure.count},{stride}{always_number_suffix})"
         )
         if structure.count * stride == 1:
             write_boundary_comment(
-                memory_type, start_address, format_block_tag(block_name, "self-closing")
+                memory_type,
+                start_address,
+                _format_marker(block_name, "self-closing", marker_extra),
             )
             continue
 
-        write_boundary_comment(memory_type, start_address, format_block_tag(block_name, "open"))
+        write_boundary_comment(
+            memory_type,
+            start_address,
+            _format_marker(block_name, "open", marker_extra),
+        )
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
     return records

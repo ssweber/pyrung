@@ -43,6 +43,7 @@ class Tag:
     max: int | float | None
     uom: str | None
     band: BandMap | None
+    comment_extra: str
     _pyrung_structure_runtime: Any | None
     _pyrung_structure_kind: Literal["udt", "named_array"] | None
     _pyrung_structure_name: str | None
@@ -67,6 +68,7 @@ class Tag:
         max: int | float | None = None,
         uom: str | None = None,
         band: BandMap | None = None,
+        comment_extra: str = "",
     ) -> None: ...
     def __hash__(self) -> int: ...
     def __eq__(self, other: object) -> Condition: ...  # ty: ignore[invalid-method-override]
@@ -142,6 +144,7 @@ class _TagTypeBase(LiveTag):
         default: Any = None,
         retentive: bool | None = None,
         comment: str = "",
+        comment_extra: str = "",
         choices: Any = None,
         readonly: bool = False,
         external: bool = False,
@@ -161,6 +164,7 @@ class _TagTypeBase(LiveTag):
         default: Any = None,
         retentive: bool | None = None,
         comment: str = "",
+        comment_extra: str = "",
         choices: Any = None,
         readonly: bool = False,
         external: bool = False,

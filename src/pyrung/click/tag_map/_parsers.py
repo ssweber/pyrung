@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
+from typing import Literal, NamedTuple
 
 from pyclickplc.addresses import AddressRecord, format_address_display, parse_address
 from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, DataType
@@ -87,6 +87,9 @@ class TagMeta:
     min: int | float | None = None
     max: int | float | None = None
     uom: str | None = None
+    # The tokens of a metadata group that pyrung does not read, such as ``lock``, in the
+    # order they were written. ``format_tag_meta`` writes them at the end of the group.
+    unread: tuple[str, ...] = ()
 
     def physical_values(self) -> dict[str, str | bool]:
         """Return the response keys that this comment sets, in table order.
@@ -429,6 +432,7 @@ def _build_block_spec(rows: list[AddressRecord], block_range: ClickBlockRange) -
         end_idx=block_range.end_idx,
         hardware_range=hardware_range,
         hardware_addresses=hardware_addresses,
+        marker_extra=_marker_extra(start_row.comment),
     )
 
 
@@ -487,9 +491,9 @@ def _parse_tag_meta_choices(raw: str) -> ChoiceMap:
 
 
 _BOOL_FLAG_TOKENS = frozenset({"readonly", "external", "final", "public"})
-#: Flags that an older pyrung or ClickNick wrote and pyrung does not read. One of them
-#: first in a group still makes the group metadata, so the flags after it are read.
-_UNREAD_FLAG_TOKENS = frozenset({"lock"})
+#: Flags that an older pyrung or ClickNick wrote. pyrung does not read them, but a group that
+#: starts with one is metadata, and the reader does not warn about them.
+_OLD_FLAG_TOKENS = frozenset({"lock"})
 _PHYSICAL_FLAG_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if key.is_flag)
 _PHYSICAL_VALUE_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if not key.is_flag)
 _VALUE_TOKENS = frozenset(
@@ -518,24 +522,18 @@ def _is_tag_meta(tokens: list[str]) -> bool:
         return False
     return (
         first in _BOOL_FLAG_TOKENS
-        or first in _UNREAD_FLAG_TOKENS
+        or first in _OLD_FLAG_TOKENS
         or first.startswith("choices=")
         or any(first.startswith(f"{name}=") for name in _VALUE_TOKENS)
         or first.startswith(_OLD_FORM_TOKENS)
     )
 
 
-def _parse_tag_meta_group(content: str) -> tuple[TagMeta, list[str]] | None:
-    """Read one metadata group, or return None if the group is the user's text.
-
-    Return the metadata and the tokens that pyrung does not read, such as ``lock``. The
-    caller keeps those tokens in the comment text, because no argument holds them.
-    """
+def _parse_tag_meta_group(content: str) -> TagMeta | None:
     tokens = [token.strip() for token in content.split(",") if token.strip()]
     if not _is_tag_meta(tokens):
         return None
 
-    unread: list[str] = []
     flags: dict[str, bool] = {}
     choices: ChoiceMap | None = None
     link: str | None = None
@@ -545,6 +543,7 @@ def _parse_tag_meta_group(content: str) -> tuple[TagMeta, list[str]] | None:
     min_val: int | float | None = None
     max_val: int | float | None = None
     uom: str | None = None
+    unread: list[str] = []
     for token in tokens:
         if token in _BOOL_FLAG_TOKENS:
             flags[token] = True
@@ -598,7 +597,7 @@ def _parse_tag_meta_group(content: str) -> tuple[TagMeta, list[str]] | None:
             continue
         unread.append(token)
 
-    meta = TagMeta(
+    return TagMeta(
         readonly=flags.get("readonly", False),
         choices=choices,
         external=flags.get("external", False),
@@ -610,9 +609,9 @@ def _parse_tag_meta_group(content: str) -> tuple[TagMeta, list[str]] | None:
         min=min_val,
         max=max_val,
         uom=uom,
+        unread=tuple(unread),
         **response,  # ty: ignore[invalid-argument-type]
     )
-    return meta, unread
 
 
 def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
@@ -620,15 +619,17 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
 
     For ``"Tank level [min=0, max=100, uom=gal]"`` it returns a ``TagMeta`` with those
     three fields, and ``"Tank level"``. For a comment with no metadata it returns None
-    and the text. A bracket group that is not metadata stays in the text. A token that
-    pyrung does not read also stays in the text. For ``"[public, lock]"`` the text is
-    ``"[lock]"``. Raise ``ValueError`` if the comment sets ``choices=`` twice or a value
-    that the field does not accept.
+    and the text. A bracket group that is not metadata stays in the text. A token of a
+    metadata group that pyrung does not read goes to ``TagMeta.unread``, so
+    ``"[readonly, lock]"`` returns ``TagMeta(readonly=True, unread=("lock",))``. Raise
+    ``ValueError`` if the comment sets ``choices=`` twice or a value that the field
+    does not accept.
     """
     if comment == "":
         return None, ""
 
     remaining_parts: list[str] = []
+    unread: list[str] = []
     readonly = False
     choices: ChoiceMap | None = None
     external = False
@@ -645,16 +646,10 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
 
     for match in _TAG_META_GROUP_RE.finditer(comment):
         remaining_parts.append(comment[cursor : match.start()])
-        group = _parse_tag_meta_group(match.group()[1:-1].strip())
-        if group is None:
+        parsed = _parse_tag_meta_group(match.group()[1:-1].strip())
+        if parsed is None:
             remaining_parts.append(match.group())
         else:
-            parsed, unread = group
-            if unread:
-                # No argument holds these tokens, so they stay in the text. A group that
-                # holds nothing else stays as it was written.
-                kept = f"[{', '.join(unread)}]" if parsed != TagMeta() else match.group()
-                remaining_parts.append(kept)
             readonly = readonly or parsed.readonly
             external = external or parsed.external
             final = final or parsed.final
@@ -676,6 +671,7 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
                 if choices is not None:
                     raise ValueError("Bracket metadata can give choices= only once.")
                 choices = parsed.choices
+            unread.extend(parsed.unread)
         cursor = match.end()
 
     remaining_parts.append(comment[cursor:])
@@ -694,6 +690,7 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
         and min_val is None
         and max_val is None
         and uom is None
+        and not unread
     ):
         return None, remaining_text
     return TagMeta(
@@ -708,28 +705,16 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
         min=min_val,
         max=max_val,
         uom=uom,
+        unread=tuple(unread),
         **response,  # ty: ignore[invalid-argument-type]
     ), remaining_text
-
-
-def _unknown_meta_tokens(comment: str) -> list[str]:
-    """Return the tokens in *comment*'s metadata groups that pyrung does not know.
-
-    Such a token is most likely a misspelt flag, as ``finall`` in ``[readonly, finall]``.
-    ``lock`` is left out, because older versions of pyrung and ClickNick wrote it.
-    """
-    unknown: list[str] = []
-    for match in _TAG_META_GROUP_RE.finditer(comment):
-        group = _parse_tag_meta_group(match.group()[1:-1].strip())
-        if group is not None:
-            unknown.extend(token for token in group[1] if token not in _UNREAD_FLAG_TOKENS)
-    return unknown
 
 
 def format_tag_meta(meta: TagMeta | None) -> str:
     """Write *meta* as the bracket group that :func:`parse_tag_meta` reads back.
 
-    The result looks like ``"[min=0, max=100, uom=gal]"``. For None, or a ``TagMeta``
+    The result looks like ``"[min=0, max=100, uom=gal]"``. The tokens of
+    ``TagMeta.unread`` come last, as in ``"[readonly, lock]"``. For None, or a ``TagMeta``
     with every field unset, it returns ``""``. Raise ``ValueError`` if a value can't be
     written in a comment, or if a physical flag has no ``link=`` or ``physical=``.
     """
@@ -749,6 +734,7 @@ def format_tag_meta(meta: TagMeta | None) -> str:
         and meta.min is None
         and meta.max is None
         and meta.uom is None
+        and not meta.unread
     ):
         return ""
 
@@ -809,76 +795,128 @@ def format_tag_meta(meta: TagMeta | None) -> str:
     if flags and meta.link is None and meta.physical is None:
         # A flag answers a linked command.  The reader takes a group of flags alone as text.
         raise ValueError(f"{flags[0]} in bracket metadata needs link= or physical= beside it.")
+    for token in meta.unread:
+        if token != token.strip() or token == "" or re.search(r"[,\[\]]", token):
+            raise ValueError(f"Invalid bracket metadata token {token!r}.")
+        tokens.append(token)
     return f"[{', '.join(tokens)}]"
 
 
-#: A marker's colour at the start of a comment's text, as the reader leaves it there.
-_LEADING_COLOUR_RE = re.compile(r"""bg="(?P<colour>[^"']+)"(?:\s+|$)""")
-#: A bracket group at the start of a comment's text.
-_LEADING_GROUP_RE = re.compile(r"\[(?P<content>[^\[\]]*)\]\s*")
+class _CommentParts(NamedTuple):
+    """An Address Comment, split into the parts that pyrung reads and the rest."""
+
+    #: The user's own text.
+    text: str
+    #: The metadata that pyrung reads. Its ``unread`` is empty.
+    meta: TagMeta | None
+    #: The parts that pyrung does not read, for ``comment_extra``.
+    extra: str
+    #: The metadata tokens that pyrung does not read. ``extra`` ends with them.
+    unread: tuple[str, ...]
 
 
-def _without_block_marker(comment: str, block_name: str) -> str:
-    """Return *comment* without the marker of the block named *block_name*.
+def _find_marker(comment: str) -> tuple[int, int] | None:
+    """Return the start and end of the block marker that ``parse_block_tag`` reads, or None."""
+    pos = 0
+    while (start := comment.find("<", pos)) != -1:
+        end = comment.find(">", start)
+        if end == -1:
+            return None
+        # parse_block_tag tries each "<" in turn. A marker found at the first "<" of this
+        # slice leaves no text.
+        parsed = parse_block_tag(comment[start : end + 1])
+        if parsed.name is not None and parsed.remaining_text == "":
+            return start, end + 1
+        pos = start + 1
+    return None
 
-    The export writes that marker again from the block. No argument sets the marker's
-    ``bg=`` colour, so the colour stays at the start of the text. Any other marker stays
-    where it was.
+
+def _marker_extra(comment: str) -> str:
+    """Return the attributes of *comment*'s opening marker that pyrung does not read.
+
+    For ``<Alarms:block bg="Red">`` it returns ``bg="Red"``, as written.
     """
-    parsed = parse_block_tag(comment)
-    if parsed.name != block_name:
-        return comment
-    text = parsed.remaining_text.strip()
-    if parsed.bg_color is None:
-        return text
-    return f'bg="{parsed.bg_color}" {text}'.rstrip()
+    span = _find_marker(comment)
+    if span is None:
+        return ""
+    marker = comment[span[0] : span[1]]
+    parsed = parse_block_tag(marker)
+    assert parsed.name is not None
+    if parsed.tag_type == "close":
+        return ""
+    content = marker[1:-1].strip()
+    if parsed.tag_type == "self-closing":
+        content = content[:-1].rstrip()
+    if content.startswith(parsed.name):
+        return content[len(parsed.name) :].strip()
+    return f'bg="{parsed.bg_color}"' if parsed.bg_color else ""
 
 
-def _extract_address_comment(
-    comment: str, block_name: str | None = None
-) -> tuple[str, TagMeta | None]:
-    """Split an Address Comment into the tag's comment text and its metadata.
+def _format_marker(
+    name: str, tag_type: Literal["open", "close", "self-closing"], extra: str = ""
+) -> str:
+    """Return a block marker with *extra*, the attributes that pyrung does not read."""
+    if not extra or tag_type == "close":
+        return format_block_tag(name, tag_type)
+    if tag_type == "self-closing":
+        return f"<{name} {extra} />"
+    return f"<{name} {extra}>"
 
-    Pass *block_name* when the reader built a block or structure from the row's marker,
-    and the text leaves that marker out. The text holds every other part that the reader
-    does not turn into an argument.
+
+def _extract_address_comment(comment: str, block_name: str | None = None) -> _CommentParts:
+    """Split an Address Comment into the parts that pyrung reads and the rest.
+
+    Pass *block_name* when the reader made a block or structure from the row's marker.
+    The parts leave that marker out, because the export writes it again from the block.
+    Any other marker goes to ``extra`` as written. A group of the metadata tokens that
+    pyrung does not read follows it, such as ``[lock]``.
     """
-    if block_name is not None:
-        comment = _without_block_marker(comment, block_name)
-    meta, remaining_text = parse_tag_meta(comment)
-    return remaining_text.strip(), meta
+    extra: list[str] = []
+    span = _find_marker(comment)
+    if span is not None:
+        marker = comment[span[0] : span[1]]
+        if parse_block_tag(marker).name != block_name:
+            extra.append(marker)
+        comment = comment[: span[0]] + comment[span[1] :]
+    meta, text = parse_tag_meta(comment)
+    unread: tuple[str, ...] = ()
+    if meta is not None and meta.unread:
+        unread = meta.unread
+        extra.append(f"[{', '.join(unread)}]")
+        meta = replace(meta, unread=())
+        if meta == TagMeta():
+            meta = None
+    return _CommentParts(text.strip(), meta, " ".join(extra), unread)
+
+
+#: The group of metadata tokens that pyrung does not read, at the end of ``comment_extra``.
+_EXTRA_GROUP_RE = re.compile(r"\[(?P<tokens>[^\[\]]*)\]\s*$")
 
 
 def _compose_address_comment(
     comment: str,
     block_tag: str = "",
     tag_meta: TagMeta | None = None,
+    comment_extra: str = "",
 ) -> str:
-    """Join a block marker, metadata and comment text into one Address Comment.
+    """Join a block marker, ``comment_extra``, metadata and text into one Address Comment.
 
-    The reader can leave a marker's colour, or a group of flags that pyrung does not read
-    such as ``[lock]``, at the start of the text. This function puts the colour back
-    inside an opening marker and the flags back into the metadata group.
+    A bracket group at the end of *comment_extra* holds metadata tokens that pyrung does
+    not read. They go into the one metadata group, after the tokens that pyrung reads.
     """
-    text = comment.strip()
-    marker = parse_block_tag(block_tag)
-    colour = _LEADING_COLOUR_RE.match(text)
-    if (
-        colour is not None
-        and marker.name is not None
-        and marker.tag_type in ("open", "self-closing")
-        and marker.bg_color is None
-    ):
-        block_tag = format_block_tag(marker.name, marker.tag_type, bg_color=colour["colour"])
-        text = text[colour.end() :]
+    extra = comment_extra.strip()
+    group = _EXTRA_GROUP_RE.search(extra)
+    tokens = (
+        tuple(token.strip() for token in group["tokens"].split(",") if token.strip())
+        if group is not None
+        else ()
+    )
+    if group is not None and tokens:
+        extra = extra[: group.start()].rstrip()
+        meta = tag_meta if tag_meta is not None else TagMeta()
+        tag_meta = replace(meta, unread=(*meta.unread, *tokens))
     meta_text = format_tag_meta(tag_meta)
-    flags = _LEADING_GROUP_RE.match(text)
-    if meta_text and flags is not None:
-        tokens = [token.strip() for token in flags["content"].split(",")]
-        if all(token in _UNREAD_FLAG_TOKENS for token in tokens):
-            meta_text = f"{meta_text[:-1]}, {', '.join(tokens)}]"
-            text = text[flags.end() :]
-    parts = [part for part in (block_tag, meta_text, text) if part]
+    parts = [part for part in (block_tag, extra, meta_text, comment.strip()) if part]
     return " ".join(parts)
 
 
@@ -886,8 +924,7 @@ def _is_marker_only_boundary_row(row: AddressRecord, *, block_name: str) -> bool
     parsed = parse_block_tag(row.comment)
     if parsed.name != block_name:
         return False
-    # A colour stays in the slot's comment, so a row that has one is not marker-only.
-    if parsed.remaining_text.strip() != "" or parsed.bg_color is not None:
+    if parsed.remaining_text.strip() != "":
         return False
     if row.nickname != "":
         return False

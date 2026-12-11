@@ -403,7 +403,13 @@ def _enrich_with_ownership(
         field_slot_default: dict[tuple[str, int], object] = {}
         field_slot_retentive: dict[tuple[str, int], bool] = {}
         field_slot_comment: dict[tuple[str, int], str] = {}
+        field_slot_comment_extra: dict[tuple[str, int], str] = {}
         field_slot_name: dict[tuple[str, int], str] = {}
+        field_marker_extra = {
+            fn: runtime._blocks[fn].comment_extra
+            for fn in field_names
+            if runtime._blocks[fn].comment_extra
+        }
         for fn in field_names:
             block = runtime._blocks[fn]
             type_name = _TAG_TYPE_MAP.get(block.type.name, block.type.name)
@@ -416,6 +422,10 @@ def _enrich_with_ownership(
                     _keep_slot_setting(si, fn, idx, "name", slot.name, field_slot_name)
                 if slot.comment:
                     _keep_slot_setting(si, fn, idx, "comment", slot.comment, field_slot_comment)
+                if slot.comment_extra:
+                    _keep_slot_setting(
+                        si, fn, idx, "comment_extra", slot.comment_extra, field_slot_comment_extra
+                    )
             # A retentive slot has the type default, whatever its initial value.
             blank = _type_default_value(type_name)
             slot_defaults = [
@@ -496,6 +506,8 @@ def _enrich_with_ownership(
             field_retentive=field_retentive,
             field_slot_retentive=field_slot_retentive,
             field_slot_comment=field_slot_comment,
+            field_slot_comment_extra=field_slot_comment_extra,
+            field_marker_extra=field_marker_extra,
             field_slot_name=field_slot_name,
             field_metadata=field_metadata,
             field_slot_metadata=field_slot_metadata,
@@ -550,6 +562,7 @@ def _enrich_with_ownership(
             hw_block_var=_MEM_TO_BLOCK.get(mem_type, mem_type.lower()),
             hw_start=hw_start,
             hw_end=hw_end,
+            comment_extra=logical_block.comment_extra,
         )
         for logical_addr in entry.logical_addresses:
             slot = logical_block.slot(logical_addr)
@@ -563,6 +576,8 @@ def _enrich_with_ownership(
                 default_overridden=slot.default_overridden,
                 comment=slot.comment,
                 comment_overridden=slot.comment_overridden,
+                comment_extra=slot.comment_extra,
+                comment_extra_overridden=slot.comment_extra_overridden,
                 choices=metadata.choices,
                 choices_overridden=slot.choices_overridden,
                 readonly=metadata.readonly,
@@ -769,6 +784,7 @@ def _enrich_with_ownership(
         decl.metadata = _register_metadata(_metadata_from_tag(logical_tag))
         decl.address_comment = logical_tag.comment or ""
         decl.row_comment = _row_comment(operand)
+        decl.comment_extra = logical_tag.comment_extra
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
         decl.retentive = _retentive_override(operand, logical_tag)
@@ -802,6 +818,7 @@ def _enrich_with_ownership(
             metadata=metadata,
             address_comment=logical_tag.comment or "",
             row_comment=_row_comment(hw_name),
+            comment_extra=logical_tag.comment_extra,
         )
         if logical_tag.default is not None and not logical_tag.retentive:
             decl.default = logical_tag.default
@@ -956,6 +973,11 @@ def _conform_clone_to_addresses(
                 retentive = bool(logical.retentive)
                 comment = logical.comment or ""
                 default = logical.default
+                if logical.comment_extra:
+                    # The Timer or Counter call has no parameter for it.
+                    key = (memory_type.lower(), index)
+                    settings = collection.mapped_slot_settings.setdefault(key, {})
+                    settings["comment_extra"] = logical.comment_extra
             else:
                 retentive = structured_map._source_unmapped_retentive.get(
                     (memory_type, index), DEFAULT_RETENTIVE[memory_type]

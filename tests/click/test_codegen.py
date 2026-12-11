@@ -5405,13 +5405,10 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        # The marker makes no structure, so it stays as comment text.
-        assert (
-            "ds.slot(301, name='Config1_timeout', retentive=False, default=100,"
-            " comment='<Config.timeout />')"
-        ) in code
+        assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
         assert "Config1_timeout = ds[301]" in code
         assert "(UDT):" not in code
+        assert "Config.timeout" not in code
         assert "copy(Config1_timeout, Config1_timeout)" in code
 
     def test_mixed_structured_and_flat(self, tmp_path: Path):

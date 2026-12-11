@@ -113,6 +113,7 @@ class _StructRuntime:
         final: bool = False,
         public: bool = False,
         kind: Literal["udt", "named_array"] = "udt",
+        comment_extra: str | Mapping[str, str] = "",
     ) -> None: ...
     @property
     def fields(self) -> dict[str, _FieldInfo]: ...
@@ -141,6 +142,7 @@ class _NamedArrayRuntime(_StructRuntime):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str = "",
     ) -> None: ...
     def hardware_span(self, hw_start: int) -> tuple[int, int]: ...
     def map_to(self, target: BlockRange) -> list[MappingEntry]: ...
@@ -158,6 +160,7 @@ class UDT(_StructRuntime):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str | Mapping[str, str] = "",
     ) -> None: ...
 
 class NamedArray(_NamedArrayRuntime):
@@ -173,6 +176,7 @@ class NamedArray(_NamedArrayRuntime):
         external: bool = False,
         final: bool = False,
         public: bool = False,
+        comment_extra: str = "",
     ) -> None: ...
 
 class _DoneAccStruct(_DoneAccRuntime):

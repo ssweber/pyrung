@@ -51,6 +51,7 @@ class SlotConfig:
     retentive: Any = UNSET
     default: Any = UNSET
     comment: Any = UNSET
+    comment_extra: Any = UNSET
     choices: Any = UNSET
     readonly: Any = UNSET
     external: Any = UNSET
@@ -105,6 +106,10 @@ class SlotView:
     @property
     def comment(self) -> str:
         return self._block._effective_slot_comment(self._addr)
+
+    @property
+    def comment_extra(self) -> str:
+        return self._block._effective_slot_comment_extra(self._addr)
 
     @property
     def choices(self) -> ChoiceMap | None:
@@ -165,6 +170,10 @@ class SlotView:
     @property
     def comment_overridden(self) -> bool:
         return self._overridden("comment")
+
+    @property
+    def comment_extra_overridden(self) -> bool:
+        return self._overridden("comment_extra")
 
     @property
     def choices_overridden(self) -> bool:
@@ -412,6 +421,9 @@ class Block:
         address_formatter: Optional callable ``(block_name, addr) → str``
             that overrides default tag name generation. Used by dialects
             for canonical display names like ``"X001"``.
+        comment_extra: The attributes of the block's CLICK marker that pyrung does not
+            read, such as ``bg="Red"``. The nickname CSV export writes them inside the
+            block's opening marker, as in ``<Alarms:block bg="Red">``.
 
     Example:
         ```python
@@ -437,6 +449,7 @@ class Block:
     valid_ranges: tuple[tuple[int, int], ...] | None = None
     address_formatter: Callable[[str, int], str] | None = None
     default_factory: Callable[[int], Any] | None = None
+    comment_extra: str = field(default="", kw_only=True, repr=False)
     _tag_cache: dict[int, LiveTag] = field(default_factory=dict, repr=False)
     _slot_config: dict[int, SlotConfig] = field(default_factory=dict, repr=False)
     _mapped_tags: dict[int, Tag] = field(default_factory=dict, repr=False)
@@ -490,6 +503,10 @@ class Block:
 
     def __post_init__(self):
         Block._all_instances.add(self)
+        if not isinstance(self.comment_extra, str):
+            raise TypeError(
+                f"comment_extra must be a string, got {type(self.comment_extra).__name__}."
+            )
         if self.start < 0:
             raise ValueError(f"start must be >= 0, got {self.start}")
         if self.end < self.start:
@@ -576,6 +593,7 @@ class Block:
                     retentive=retentive,
                     default=default,
                     comment=comment,
+                    comment_extra=self._effective_slot_comment_extra(addr),
                     choices=hints.choices,
                     readonly=hints.readonly,
                     external=hints.external,
@@ -624,6 +642,7 @@ class Block:
         min: int | float | None = None,
         max: int | float | None = None,
         uom: str | None = None,
+        comment_extra: str = "",
     ) -> LiveTag:
         tag = LiveTag(
             name=self._effective_slot_name(addr),
@@ -631,6 +650,7 @@ class Block:
             retentive=retentive,
             default=default,
             comment=comment,
+            comment_extra=comment_extra,
             choices=choices,
             readonly=readonly,
             external=external,
@@ -743,6 +763,15 @@ class Block:
             return mapped.comment
         return ""
 
+    def _effective_slot_comment_extra(self, addr: int) -> str:
+        comment_extra = self._slot_field(addr, "comment_extra", UNSET)
+        if comment_extra is not UNSET:
+            return comment_extra
+        mapped = self._mapped_tags.get(addr)
+        if mapped is not None:
+            return mapped.comment_extra
+        return ""
+
     def _effective_slot_hints(self, addr: int) -> _SlotHints:
         mapped = self._mapped_tags.get(addr)
         if mapped is not None:
@@ -795,6 +824,7 @@ class Block:
             "retentive": retentive,
             "default": default,
             "comment": self._effective_slot_comment(addr),
+            "comment_extra": self._effective_slot_comment_extra(addr),
         }
         for field_name, value in inherited.items():
             if getattr(entry, field_name) is not UNSET:
@@ -869,6 +899,7 @@ class Block:
         retentive: bool = ...,
         default: Any = ...,
         comment: str = ...,
+        comment_extra: str = ...,
         choices: ChoiceMap | None = ...,
         readonly: bool = ...,
         external: bool = ...,
@@ -903,6 +934,7 @@ class Block:
         retentive: bool | None = None,
         default: object = UNSET,
         comment: object = UNSET,
+        comment_extra: object = UNSET,
         choices: object = UNSET,
         readonly: object = UNSET,
         external: object = UNSET,
@@ -936,6 +968,9 @@ class Block:
             default: Default value override. At a system point it is only the PLC's
                 initial value for the address. The runtime still sets the system tag.
             comment: Comment override (empty string clears).
+            comment_extra: The parts of the slot's CLICK Address Comment that pyrung does
+                not read, such as another tool's marker. pyrung never reads this text. The
+                nickname CSV export writes it back into the comment.
 
         Returns:
             `SlotView` for a single slot, `RangeSlotView` for a range.
@@ -956,6 +991,7 @@ class Block:
             or retentive is not None
             or default is not UNSET
             or comment is not UNSET
+            or comment_extra is not UNSET
             or choices is not UNSET
             or readonly is not UNSET
             or external is not UNSET
@@ -992,6 +1028,12 @@ class Block:
                 if not isinstance(comment, str):
                     raise TypeError(f"comment must be a string, got {type(comment).__name__}.")
                 self._apply_slot_override(addr, "comment", comment)
+            if comment_extra is not UNSET:
+                if not isinstance(comment_extra, str):
+                    raise TypeError(
+                        f"comment_extra must be a string, got {type(comment_extra).__name__}."
+                    )
+                self._apply_slot_override(addr, "comment_extra", comment_extra)
             if choices is not UNSET:
                 normalized = _normalize_choices(
                     choices,
@@ -1326,6 +1368,7 @@ class InputBlock(Block):
         min: int | float | None = None,
         max: int | float | None = None,
         uom: str | None = None,
+        comment_extra: str = "",
     ) -> LiveInputTag:
         tag = LiveInputTag(
             name=self._effective_slot_name(addr),
@@ -1333,6 +1376,7 @@ class InputBlock(Block):
             retentive=retentive,
             default=default,
             comment=comment,
+            comment_extra=comment_extra,
             choices=choices,
             readonly=readonly,
             external=external,
@@ -1430,6 +1474,7 @@ class OutputBlock(Block):
         min: int | float | None = None,
         max: int | float | None = None,
         uom: str | None = None,
+        comment_extra: str = "",
     ) -> LiveOutputTag:
         tag = LiveOutputTag(
             name=self._effective_slot_name(addr),
@@ -1437,6 +1482,7 @@ class OutputBlock(Block):
             retentive=retentive,
             default=default,
             comment=comment,
+            comment_extra=comment_extra,
             choices=choices,
             readonly=readonly,
             external=external,
@@ -1982,6 +2028,7 @@ class _TypedBlockBase(Block):
         valid_ranges: tuple[tuple[int, int], ...] | None = None,
         address_formatter: Callable[[str, int], str] | None = None,
         default_factory: Callable[[int], Any] | None = None,
+        comment_extra: str = "",
     ):
         import sys
 
@@ -1999,6 +2046,7 @@ class _TypedBlockBase(Block):
             valid_ranges=valid_ranges,
             address_formatter=address_formatter,
             default_factory=default_factory,
+            comment_extra=comment_extra,
         )
 
 

@@ -142,6 +142,8 @@ class _TagDecl:
     address_comment: str = ""
     # The whole comment of that row, metadata included.
     row_comment: str = ""
+    # The parts of that row's comment that pyrung does not read.
+    comment_extra: str = ""
     default: object = None
     # The address's Retentive setting. None means that it is the default of the bank.
     retentive: bool | None = None
@@ -221,6 +223,8 @@ class _BlockSlotDecl:
     default_overridden: bool
     comment: str
     comment_overridden: bool
+    comment_extra: str = ""
+    comment_extra_overridden: bool = False
     choices: dict[int | float | str, str] | None = None
     choices_overridden: bool = False
     readonly: bool = False
@@ -257,6 +261,8 @@ class _PlainBlockDecl:
     hw_start: int  # first mapped hardware address
     hw_end: int  # last mapped hardware address
     slots: dict[int, _BlockSlotDecl] = field(default_factory=dict)
+    # The attributes of the block's marker that pyrung does not read, such as bg="Red".
+    comment_extra: str = ""
 
 
 @dataclass
@@ -285,6 +291,10 @@ class _StructureDecl:
     field_slot_default: dict[tuple[str, int], object] = field(default_factory=dict)
     # The comment of each slot that has one.
     field_slot_comment: dict[tuple[str, int], str] = field(default_factory=dict)
+    # The comment_extra of each slot that has one.
+    field_slot_comment_extra: dict[tuple[str, int], str] = field(default_factory=dict)
+    # The attributes of each field's marker that pyrung does not read, such as bg="Red".
+    field_marker_extra: dict[str, str] = field(default_factory=dict)
     # The nickname of each slot whose nickname is not the structure's own name for it.
     field_slot_name: dict[tuple[str, int], str] = field(default_factory=dict)
     field_hw: dict[str, _FieldHw] = field(default_factory=dict)  # per-field hw (for udt)

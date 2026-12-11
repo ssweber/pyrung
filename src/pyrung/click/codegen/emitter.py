@@ -517,6 +517,8 @@ def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
         else:
             if decl.address_comment:
                 kwargs.append(f"comment={decl.address_comment!r}")
+            if decl.comment_extra:
+                kwargs.append(f"comment_extra={decl.comment_extra!r}")
             _append_metadata_kwargs(kwargs, decl.metadata, collection)
         if has_default:
             kwargs.append(f"default={_format_literal(decl.default)}")
@@ -531,6 +533,8 @@ def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
         kwargs.append(f"default={_format_literal(decl.default)}")
     if decl.address_comment:
         kwargs.append(f"comment={decl.address_comment!r}")
+    if decl.comment_extra:
+        kwargs.append(f"comment_extra={decl.comment_extra!r}")
     _append_metadata_kwargs(kwargs, decl.metadata, collection)
     return kwargs
 
@@ -637,6 +641,8 @@ def _emit_plain_block_decl(
     block_retentive = bool(decl.slots) and all(slot.retentive for slot in decl.slots.values())
     if block_retentive:
         block_args.append("retentive=True")
+    if decl.comment_extra:
+        block_args.append(f"comment_extra={decl.comment_extra!r}")
     lines.append(f"{decl.var_name} = Block({', '.join(block_args)})")
     for slot in sorted(decl.slots.values(), key=lambda slot: slot.index):
         kwargs: list[str] = []
@@ -648,6 +654,8 @@ def _emit_plain_block_decl(
             kwargs.append(f"default={_format_literal(slot.default)}")
         if slot.comment_overridden:
             kwargs.append(f"comment={slot.comment!r}")
+        if slot.comment_extra_overridden:
+            kwargs.append(f"comment_extra={slot.comment_extra!r}")
         slot_meta = _TagMetadata(
             choices=slot.choices if slot.choices_overridden else None,
             readonly=slot.readonly if slot.readonly_overridden else False,
@@ -688,6 +696,16 @@ def _emit_structure_call(lines: list[str], decl: _StructureDecl) -> None:
         parts.append(f"count={decl.count}")
     if decl.always_number and decl.count == 1:
         parts.append("always_number=True")
+    marker_extra = [decl.field_marker_extra.get(field_name, "") for field_name, _, _ in decl.fields]
+    if len(set(marker_extra)) == 1:
+        if marker_extra[0]:
+            parts.append(f"comment_extra={marker_extra[0]!r}")
+    else:
+        # A udt has one marker per field, and the fields' markers differ.
+        items = ", ".join(
+            f"{field_name!r}: {extra!r}" for field_name, extra in decl.field_marker_extra.items()
+        )
+        parts.append(f"comment_extra={{{items}}}")
     lines.append(f"{decl.name} = {decl.class_name}({', '.join(parts)})")
 
 
@@ -766,6 +784,7 @@ def _emit_structure_slot_settings(lines: list[str], decl: _StructureDecl) -> Non
         decl.field_slot_retentive.keys()
         | decl.field_slot_default.keys()
         | decl.field_slot_comment.keys()
+        | decl.field_slot_comment_extra.keys()
         | decl.field_slot_name.keys()
     )
     for field_name, index in sorted(keys):
@@ -779,6 +798,8 @@ def _emit_structure_slot_settings(lines: list[str], decl: _StructureDecl) -> Non
             kwargs.append(f"default={_format_literal(decl.field_slot_default[key])}")
         if key in decl.field_slot_comment:
             kwargs.append(f"comment={decl.field_slot_comment[key]!r}")
+        if key in decl.field_slot_comment_extra:
+            kwargs.append(f"comment_extra={decl.field_slot_comment_extra[key]!r}")
         lines.append(f"{decl.name}.{field_name}.slot({index}, {', '.join(kwargs)})")
 
 

@@ -92,3 +92,5 @@ class _BlockImportSpec:
     end_idx: int
     hardware_range: BlockRange
     hardware_addresses: tuple[int, ...]
+    # The attributes of the opening marker that pyrung does not read, such as bg="Red".
+    marker_extra: str = ""
