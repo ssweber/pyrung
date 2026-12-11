@@ -1717,7 +1717,9 @@ def test_nickname_csv_is_copied_into_the_project(tmp_path: Path, raw: bytes):
     assert "\r" not in files["nicknames.pyrung.csv"]
     first_export = pyclickplc.read_csv(out_dir / "nicknames.pyrung.csv")
     assert first_export[get_addr_key("DS", 1)].nickname == "Café"
-    assert pyclickplc.format_csv(first_export).replace("\r\n", "\n") == files["nicknames.pyrung.csv"]
+    assert (
+        pyclickplc.format_csv(first_export).replace("\r\n", "\n") == files["nicknames.pyrung.csv"]
+    )
 
 
 def test_nickname_csv_written_by_pyrung_is_copied_into_the_project(tmp_path: Path):
