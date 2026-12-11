@@ -20,6 +20,10 @@ from pyrung.click import (
 )
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._nickname_io import nickname_records
+from pyrung.core.analysis.pdg import build_program_graph
+from pyrung.core.analysis.pilot.tide_tables import _read_table, _TableOperand
+from pyrung.core.analysis.prove.classify import _collect_structural_domains
+from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core import (
     PLC,
     Bool,
@@ -152,6 +156,41 @@ def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_wr
         ("SD29", "_RTC_New_Year(4 digits)", "2024"),
         ("SC2", "_1st_SCAN", "1"),
     } <= by_address
+
+
+def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(
+    b, engine, monkeypatch
+):
+    """Read SD29 through a pointer after `sd.slot(29, default=2024)`.
+
+    The runtime reads 0 there, so the value domains and PILOT's table reads must too.
+    """
+    b.sd.slot(29, default=2024)
+    ptr = Int("Ptr")
+    with Program(strict=False) as logic:
+        with rung():
+            copy(29, ptr)
+            copy(b.sd[ptr], b.ds[1])
+
+    plc = engine(logic, dt=0.01)
+    plc.step()
+    assert _ds(plc, 1, 1) == [0]
+
+    graph = build_program_graph(logic)
+    domains = _collect_structural_domains(logic, graph, _collect_all_exprs(logic, graph))
+    assert 29 in domains["Ptr"]
+    assert domains["DS1"] == (0,)
+    table = _TableOperand(index_tag="Ptr", eval_addr=lambda index: index, block=b.sd)
+    assert _read_table(table, 29, {}) == 0
+
+    hw = P1AM()
+    hw.slot(1, "P1-08SIM")
+    result = generate_circuitpy(logic, hw, target_scan_ms=1.0, runstop=None)
+    namespace = _run_single_scan_source(
+        result.code, monkeypatch, _StubBase(), runtime_source=result.runtime, scans=1
+    )
+    symbol = _context_for_program(logic, hw).symbol_for_tag(b.ds[1])
+    assert eval(symbol, {}, namespace) == 0
 
 
 def test_a_system_slot_refuses_a_name_that_is_not_text(b):

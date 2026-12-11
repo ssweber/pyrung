@@ -100,7 +100,7 @@ class SlotView:
 
     @property
     def default(self) -> Any:
-        return self._block._effective_slot_policy(self._addr)[1]
+        return self._block._slot_initial_value(self._addr)
 
     @property
     def comment(self) -> str:
@@ -569,12 +569,7 @@ class Block:
                 self._tag_cache[addr] = self._annotate_tag(cast(LiveTag, mapped), addr)
             else:
                 retentive, default = self._effective_slot_policy(addr)
-                # The runtime starts a system tag at its own value. So the tag keeps the
-                # type's zero, and a default on the slot is only the PLC's initial value
-                # for the address, which the nickname export writes.
                 system_point = addr in self._system_names
-                if system_point:
-                    default = self._type_default()
                 comment = self._effective_slot_comment(addr)
                 hints = self._effective_slot_hints(addr)
                 tag = self._new_tag_for_slot(
@@ -676,7 +671,13 @@ class Block:
         return inherited if value is UNSET else value
 
     def _effective_slot_policy(self, addr: int) -> tuple[bool, Any]:
+        """Return the retentive flag and the power-on value that the runtime gives a slot."""
         retentive = self._slot_field(addr, "retentive", self.retentive)
+        if self._is_system_point(addr):
+            # The runtime starts a system tag at the type's zero, and static facts read
+            # this value. A default on the slot is only the PLC's initial value for the
+            # address, which `_slot_initial_value` returns for the nickname export.
+            return retentive, self._type_default()
         default = self._slot_field(addr, "default", UNSET)
         if default is UNSET:
             mapped = self._mapped_tags.get(addr)
@@ -690,6 +691,18 @@ class Block:
             # A factory's default and a default from slot() meet the same rule as a tag's.
             default = char_default(default, f"Slot {self.name}[{addr}]")
         return retentive, default
+
+    def _slot_initial_value(self, addr: int) -> Any:
+        """Return the slot's initial value as the PLC's project file holds it.
+
+        It differs from the runtime's power-on value only at a system point that has a
+        default. There it is that default.
+        """
+        if self._is_system_point(addr):
+            configured = self._slot_field(addr, "default", UNSET)
+            if configured is not UNSET:
+                return configured
+        return self._effective_slot_policy(addr)[1]
 
     def _factory_default(self, addr: int) -> Any:
         """Return what the factory gives a slot.  The factory is asked once for each slot.
@@ -824,7 +837,7 @@ class Block:
         setattr(entry, field_name, new_value)
         note_metadata_edit()
         if field_name == "default" and self._is_system_point(addr):
-            return  # the tag keeps the type's zero, as _get_tag explains
+            return  # the tag keeps the type's zero, as _effective_slot_policy explains
         if addr in self._tag_cache:
             object.__setattr__(self._tag_cache[addr], field_name, held)
 
