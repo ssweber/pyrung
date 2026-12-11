@@ -498,7 +498,10 @@ def tag_map_from_nickname_file(
                     address=row.address,
                     name=row.nickname,
                 )
-                if row.nickname != sv.name:
+                # Name the slot even when the nickname is the name the block would make up,
+                # such as Pump1. Generated code then writes name=, and the export treats
+                # the name as the user's.
+                if not sv.name_overridden or row.nickname != sv.name:
                     logical_block.slot(logical_addr, name=row.nickname)
 
             apply_row_settings(logical_block, logical_addr, row, spec.name)
@@ -1031,17 +1034,29 @@ def values_from_file(self, records: dict[int, AddressRecord]) -> dict[int, str]:
     """Return the name of the imported nickname file for each row that holds its value.
 
     A row holds the file's value when its initial value is the one that the file wrote for
-    that address. Advice about such a value says to change the file, because no default in
-    the program sets it.
+    that address. Only the rows of the tags and blocks that this map holds count, because
+    ``from_nickname_file`` made them from the file. A bank slot passed in ``blocks=`` never
+    counts. Advice about a value from the file says to change the file, because no default
+    in the program sets it.
     """
     if self._source_path is None:
         return {}
+    held: set[int] = set()
+    for entry in self._tag_entries_tuple:
+        held.add(get_addr_key(*self._parse_hardware_tag(entry.hardware)))
+    for entry in self._block_entries_tuple:
+        if not entry.hardware_addresses:
+            continue
+        hardware = entry.hardware.block
+        memory_type, _ = self._parse_hardware_tag(hardware._tag_at(entry.hardware_addresses[0]))
+        held.update(get_addr_key(memory_type, address) for address in entry.hardware_addresses)
     name = Path(self._source_path).name
     found: dict[int, str] = {}
     for key, record in records.items():
         source = self._source_rows.get((record.memory_type, record.address))
         if (
-            source is not None
+            key in held
+            and source is not None
             and not source.is_default_initial_value
             and source.initial_value == record.initial_value
         ):

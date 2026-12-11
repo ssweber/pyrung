@@ -695,7 +695,9 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
         ("default=-5)", "default=-7)"),
         {"DS3": {"Initial Value": "-7"}},
     ),
-    # The block's unnamed slots get no names, though the plain export makes up new ones.
+    # The block's unnamed slots get no names, though an export without a base names them
+    # after the block. C12 and C1002 keep the names AlarmFlags3 and CmdBits11 from the
+    # file, though each is the name that its block would give the slot.
     "rename-block": (
         ('Block("CmdBits",', 'Block("Cmds",'),
         {
@@ -709,6 +711,10 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
             "C10": {"Address Comment": "Alarm flags <Alarms:block>"},
             "C16": {"Address Comment": "</Alarms:block> End of alarm flags"},
         },
+    ),
+    "rename-slot-named-like-its-block": (
+        ("name='CmdBits11'", "name='CmdReady'"),
+        {"C1002": {"Nickname": "CmdReady"}},
     ),
     "system-comment": (
         ("sc.slot(7, comment='Heartbeat')", "sc.slot(7, comment='Pulse')"),

@@ -61,21 +61,27 @@ def _txt_initial_value_finding(
         if in_file is not None
         else "Leave the default blank"
     )
+    # A copy on the first scan would overwrite a retentive value at every STOP -> RUN.
+    retentive = record.retentive
     if isinstance(loads, str):
+        then = "." if retentive else f", and copy {value!r} into {address} on the first scan."
         return ClickFinding(
             code=CLK_TXT_INITIAL_REFUSED,
             severity=_route_severity(CLK_TXT_INITIAL_REFUSED, mode),
-            message=f"{has} {loads} {clear}, and copy {value!r} into {address} on the first scan.",
+            message=f"{has} {loads} {clear}{then}",
             location=location,
         )
+    then = (
+        "."
+        if retentive
+        else f", and store {value!r} with copy() in a rung on system.sys.first_scan."
+    )
     return ClickFinding(
         code=CLK_TXT_INITIAL_VALUE,
         severity=_route_severity(CLK_TXT_INITIAL_VALUE, mode),
         message=f"{has} A CLICK starts {address} with the byte {loads:02X}h instead.",
         location=location,
-        suggestion=(
-            f"{clear}, and store {value!r} with copy() in a rung on system.sys.first_scan."
-        ),
+        suggestion=f"{clear}{then}",
     )
 
 

@@ -294,11 +294,12 @@ def _txt_initial_value_findings(default: str, *, retentive: bool = False) -> tup
     return tag, [f for f in found if f.code in codes]
 
 
-def _refused_message(default: str, reason: str = _DROPS_ROW) -> str:
-    return (
-        f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason} "
-        f"Leave the default blank, and copy {default!r} into TXT1 on the first scan."
-    )
+def _refused_message(default: str, reason: str = _DROPS_ROW, *, retentive: bool = False) -> str:
+    """A copy on the first scan would overwrite a retentive value, so it gets no copy."""
+    has = f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason}"
+    if retentive:
+        return f"{has} Leave the default blank."
+    return f"{has} Leave the default blank, and copy {default!r} into TXT1 on the first scan."
 
 
 def test_an_initial_value_that_a_click_loads_as_another_byte_gets_a_hint(
@@ -347,6 +348,8 @@ def test_a_retentive_initial_value_gets_no_hint_but_a_refused_one_is_an_error() 
     assert _txt_initial_value_findings("€", retentive=True)[1] == []
     findings = _txt_initial_value_findings("\n", retentive=True)[1]
     assert [f.code for f in findings] == [CLK_TXT_INITIAL_REFUSED]
+    # A copy on the first scan would overwrite the retained value at every STOP -> RUN.
+    assert findings[0].message.endswith(" Leave the default blank.")
 
 
 def test_an_imported_retentive_row_keeps_its_byte_and_gets_no_finding(tmp_path: Path) -> None:
@@ -508,7 +511,7 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     mapping = TagMap({tag: blocks.txt[1]}, include_system=False)
     with pytest.raises(LadderExportError) as refused:
         pyrung_to_ladder(logic, mapping, allow=allow)
-    assert _refused_message("\n") in str(refused.value)
+    assert _refused_message("\n", retentive=True) in str(refused.value)
     with pytest.raises(ValueError, match="allow= names CLK_TXT_INITIAL_REFUSED"):
         pyrung_to_ladder(logic, mapping, allow=(*allow, CLK_TXT_INITIAL_REFUSED))
 
@@ -524,7 +527,7 @@ def test_a_nickname_file_refuses_an_initial_value_that_click_cannot_take(
     with pytest.raises(ValueError) as refused:
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert str(refused.value) == (
-        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason)}\n --> tag_map"
+        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason, retentive=True)}\n --> tag_map"
     )
     assert not path.exists()
 
@@ -549,10 +552,10 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
         ladder_to_pyrung_project(
             bundle, nickname_csv=nicknames, output_dir=out_dir if output else None
         )
-    # The value is in the file, so the advice is to change the file.
+    # The value is in the file, so the advice is to change the file. The row is retentive,
+    # and a copy on the first scan would overwrite its value.
     assert (
         "TXT1 (Greeting) has the initial value '\\n' (U+000A). "
-        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv, and copy '\\n' into "
-        "TXT1 on the first scan."
+        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv."
     ) in str(refused.value)
     assert not out_dir.exists()

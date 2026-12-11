@@ -211,12 +211,13 @@ def _is_blank(record: AddressRecord) -> bool:
 
 
 def _merge_nickname(base: str, old: str, new: str, made_up: bool) -> str:
-    """Return the merged nickname. *made_up* says that the program named no tag at *new*.
+    """Return the merged nickname of one row.
 
-    The export gives an unnamed block slot a name made from the block's name, so renaming
-    the block changes that name. Such a name never reaches the result. The result is
-    blank only if the base export wrote the base's own name and the program no longer
-    names the slot.
+    Pass *made_up* as True when no tag in the program names the slot. The export then
+    writes the block's name and the slot number, such as ``Alarms3``. That name changes
+    when the block is renamed, but the user never wrote it. A made-up name is never
+    written to the result. The result is blank only when the base export wrote the base's
+    own name and the program no longer names the slot.
     """
     if new == old:
         return base

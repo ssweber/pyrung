@@ -142,8 +142,12 @@ def _write(path: Path, *lines: str) -> Path:
     return path
 
 
-def _file_advice(name: str) -> str:
-    return f"Clear the Initial Value of TXT1 in {name}, and copy '\\n' into TXT1 on the first scan."
+def _file_advice(name: str, retentive: str = "No") -> str:
+    """A copy on the first scan would overwrite a retentive value, so it gets no copy."""
+    clear = f"Clear the Initial Value of TXT1 in {name}"
+    if retentive == "Yes":
+        return f"{clear}."
+    return f"{clear}, and copy '\\n' into TXT1 on the first scan."
 
 
 def test_a_refused_value_in_the_base_names_the_base_file(tmp_path: Path):
@@ -154,7 +158,7 @@ def test_a_refused_value_in_the_base_names_the_base_file(tmp_path: Path):
     mapping = TagMap({tag: ClickBlocks().txt[1]}, include_system=False)
     with pytest.raises(ValueError) as refused:
         mapping.to_nickname_file(tmp_path / "out.csv", base=base, base_export=first)
-    assert _file_advice("nicknames.csv") in str(refused.value)
+    assert _file_advice("nicknames.csv", "Yes") in str(refused.value)
 
 
 @pytest.mark.parametrize("retentive", ["Yes", "No"])
@@ -164,7 +168,7 @@ def test_a_refused_value_from_the_imported_file_names_the_file(tmp_path: Path, r
     mapping = TagMap.from_nickname_file(path)
     with pytest.raises(ValueError) as refused:
         mapping.to_nickname_file(tmp_path / "out.csv")
-    assert _file_advice("hand.csv") in str(refused.value)
+    assert _file_advice("hand.csv", retentive) in str(refused.value)
 
     greeting = next(e.logical for e in mapping.tags() if e.logical.name == "Greeting")
     with Program() as logic:
@@ -172,7 +176,7 @@ def test_a_refused_value_from_the_imported_file_names_the_file(tmp_path: Path, r
             out(Bool("Hello"))
     report = mapping.validate(logic)
     messages = [f.message for f in report.errors if f.code == CLK_TXT_INITIAL_REFUSED]
-    assert len(messages) == 1 and messages[0].endswith(_file_advice("hand.csv"))
+    assert len(messages) == 1 and messages[0].endswith(_file_advice("hand.csv", retentive))
 
 
 def test_a_value_from_the_imported_file_gets_file_advice_in_its_hint(tmp_path: Path):
@@ -187,4 +191,21 @@ def test_a_value_from_the_imported_file_gets_file_advice_in_its_hint(tmp_path: P
     assert [f.suggestion for f in hints] == [
         "Clear the Initial Value of TXT1 in hand.csv, and store '\u20ac' with copy() in a rung"
         " on system.sys.first_scan."
+    ]
+
+
+def test_a_bank_slot_at_a_row_that_the_map_does_not_hold_gets_no_file_advice(tmp_path: Path):
+    """The program sets TXT2's value, though the file wrote the same value at TXT2."""
+    path = _write(tmp_path / "hand.csv", 'TXT1,TEXT,"Greeting","A",No,""', 'TXT2,TEXT,"",€,No,""')
+    mapping = TagMap.from_nickname_file(path)
+    blocks = ClickBlocks()
+    blocks.txt.slot(2, default="\u20ac", retentive=False)
+    with Program() as logic:
+        with rung(blocks.txt[2] == "A"):
+            out(Bool("Hello"))
+    report = mapping.validate(logic)
+    hints = [f for f in report.hints if f.code == CLK_TXT_INITIAL_VALUE]
+    assert [f.suggestion for f in hints] == [
+        "Leave the default blank, and store '\u20ac' with copy() in a rung on"
+        " system.sys.first_scan."
     ]
