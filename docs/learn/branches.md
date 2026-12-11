@@ -73,7 +73,9 @@ with Program() as logic:
             out(StatusLight)
 ```
 
-This is the **gate pattern**. The parent rung holds your master condition, and every branch inside inherits that permission automatically. Lose the gate, lose all the outputs, atomically, in one scan. `EstopOK` reads as "safety is satisfied" so the gate uses the raw tag with no `~`. The reset rungs use `~StopCircuitOK` and `~EstopOK` because those fire when the NC circuits open. That's the same `~` convention from [Lesson 3](latch-reset.md). The last reset rung stops the belt when you turn the selector to OFF, which is neither Auto nor Manual. Without it, the latch keeps `Running` on after the mode that allowed the start is gone.
+This is the **gate pattern**. The parent rung holds your master condition, and every branch inside inherits that permission automatically. Lose the gate, lose all the outputs, atomically, in one scan. `EstopOK` reads as "safety is satisfied" so the gate uses the raw tag with no `~`. The reset rungs use `~StopCircuitOK` and `~EstopOK` because those fire when the NC circuits open. That's the same `~` convention from [Lesson 3](latch-reset.md).
+
+The last reset rung stops the belt when neither Auto nor Manual is on. Without it, `Running` stays latched after you switch both modes off.
 
 The gate pattern is *the* textbook ladder structure for any permission or interlock, such as guard doors, light curtains, and machine-enabled flags. Real fail-safe E-stop wiring lives in [Lesson 11](hardware.md). Here, the gate is general-purpose.
 

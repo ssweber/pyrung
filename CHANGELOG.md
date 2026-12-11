@@ -15,7 +15,7 @@
 
 ### Fixes
 
-- The conveyor example and the tutorial stop the belt when the selector leaves both Auto and Manual. They kept it running.
+- The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
 
 ## v0.25.0 (2026-12-10)
 
