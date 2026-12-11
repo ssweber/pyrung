@@ -2837,7 +2837,7 @@ def test_unknown_flag_warns_at_import(tmp_path, recwarn):
 
     messages = [str(warning.message) for warning in recwarn.list]
     assert len(messages) == 1
-    assert "'readonyl'" in messages[0]
+    assert "the flag 'readonyl'" in messages[0]
     assert "C1" in messages[0]
     assert "lock" not in messages[0]
     pump = mapping.tags()[0].logical
@@ -2845,6 +2845,18 @@ def test_unknown_flag_warns_at_import(tmp_path, recwarn):
     assert pump.public is True
     assert pump.comment == "Pump run"
     assert pump.comment_extra == "[readonyl]"
+
+
+def test_two_unknown_flags_warn_once(tmp_path, recwarn):
+    path = tmp_path / "typos.csv"
+    _write_rows(
+        path, ("C", 1, "Pump", "[public, readonyl] Pump"), ("C", 2, "Fan", "[public, spare] Fan")
+    )
+    TagMap.from_nickname_file(path)
+
+    messages = [str(warning.message) for warning in recwarn.list]
+    assert len(messages) == 1
+    assert "the flags 'readonyl' (Pump at C1), 'spare' (Fan at C2)" in messages[0]
 
 
 def test_row_with_no_nickname_keeps_its_whole_comment(tmp_path):
@@ -3064,6 +3076,35 @@ def test_a_nickname_file_round_trips_the_settings_of_a_system_address(tmp_path):
         ("SD13", "_Fixed_Scan_Time_Setup", "1", ""),
         ("SD29", "_RTC_New_Year(4 digits)", "0", "year [readonly]"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("comment", "public"),
+    [
+        ("[public, lock] Heartbeat", True),
+        ('<Cmd.Params bg="Green"> Heartbeat', False),
+        ('<Cmd.Params bg="Green"> [public] Heartbeat', True),
+    ],
+    ids=["lock_flag", "foreign_marker", "foreign_marker_and_flag"],
+)
+def test_a_system_address_keeps_the_comment_parts_pyrung_does_not_read(
+    tmp_path, comment, public
+):
+    source = tmp_path / "in.csv"
+    source.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        f'SC7,BIT,"_1sec_Clock",0,No,"{comment.replace(chr(34), chr(34) * 2)}"\n',
+        encoding="utf-8",
+    )
+    mapping = TagMap.from_nickname_file(source)
+    settings = mapping._source_system_rows[("SC", 7)]
+    assert settings.comment == "Heartbeat"
+    assert (settings.meta is not None and settings.meta.public) is public
+
+    exported = tmp_path / "out.csv"
+    mapping.to_nickname_file(exported, blocks=ClickBlocks())
+    rows = pyclickplc.read_csv(exported)
+    assert rows[get_addr_key("SC", 7)].comment == comment
 
 
 def test_load_snapshot_reports_a_malformed_row_as_a_snapshot_error(tmp_path, monkeypatch):

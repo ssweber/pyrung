@@ -16,13 +16,15 @@
 ### What's new
 
 - `sc.slot()` and `sd.slot()` at a system address now accept the address's own CLICK name, and CLICK's initial value with `default=`.
-- Tags, `slot()`, `Block`, `UDT` and `NamedArray` take `comment_extra=`, the parts of a CLICK Address Comment that pyrung does not read. The nickname CSV export writes them back.
-- `TagMeta.unread` holds the flags of a bracket group that pyrung does not read, and `format_tag_meta()` writes them back in the same group.
+- Tags, `slot()`, `Block`, `UDT` and `NamedArray` take `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
+- `TagMeta.unread` holds the flags in a bracket group that pyrung does not read. `format_tag_meta()` writes them back in the same group.
 
 ### Behaviour changes
 
-- A flag that pyrung does not know, such as `readonyl` in `[public, readonyl]`, no longer stops `TagMap.from_nickname_file()` or `parse_tag_meta()`. The import warns, keeps the flag and writes it back.
+- `TagMap.from_nickname_file()` and `parse_tag_meta()` now accept a flag that pyrung does not know, such as `readonyl`. The import warns and keeps the flag, and the export writes it back. 0.25.0 raised `ValueError`.
   Check the spelling of each flag that the warning names.
+- `parse_tag_meta()` now puts the `lock` flag in `TagMeta.unread` (0.25.0 dropped it). `[lock]` alone gives a `TagMeta` (0.25.0 gave None). Two `TagMeta` are equal only when their `unread` flags match.
+  To compare only the flags that pyrung reads, compare `dataclasses.replace(meta, unread=())`.
 
 ### Fixes
 

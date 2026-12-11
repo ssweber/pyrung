@@ -392,9 +392,14 @@ class TagMapExport:
 
 
 def _refused_at_a_system_point(comment: str) -> bool:
-    """Return True if *comment* holds a flag other than final, public or uom."""
+    """Return True if *comment* holds a flag other than final, public or uom.
+
+    A flag that pyrung does not read goes to ``comment_extra``, which a bank takes there.
+    """
     meta, _ = parse_tag_meta(comment)
-    return meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
+    return meta is not None and meta != TagMeta(
+        final=meta.final, public=meta.public, uom=meta.uom, unread=meta.unread
+    )
 
 
 def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:

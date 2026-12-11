@@ -487,6 +487,8 @@ def _system_slot_call(slot: _SystemSlotDecl, collection: _OperandCollection) -> 
     _append_metadata_kwargs(kwargs, slot.metadata, collection)
     if slot.default is not None:
         kwargs.append(f"default={_format_literal(slot.default)}")
+    if slot.comment_extra:
+        kwargs.append(f"comment_extra={slot.comment_extra!r}")
     return f"{slot.block_var}.slot({slot.block_index}, {', '.join(kwargs)})"
 
 

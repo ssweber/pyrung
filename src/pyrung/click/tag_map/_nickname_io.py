@@ -174,23 +174,33 @@ def _row_comment(row: AddressRecord, block_name: str | None = None) -> _CommentP
 def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
     """Return what *row* sets at an address that pyrung models as a system tag, or None.
 
-    A bank takes only a comment, the final, public and uom flags and an initial value at
-    a system point. A row with any other flag, a flag that pyrung does not read or a block
-    marker keeps its whole comment as text, so the export writes the comment as the row
-    held it.
+    A bank takes a comment, comment_extra, the final, public and uom flags and an initial
+    value at a system point. A row with another flag that pyrung reads, or with a pyrung
+    block marker, keeps its whole comment as text. The export then writes the comment as
+    the row held it.
     """
-    parts = _row_comment(row)
-    comment, meta = parts.text, parts.meta
-    if parts.extra != "" or (
+    comment, meta, comment_extra, _ = _row_comment(row)
+    if _has_pyrung_marker(row.comment) or (
         meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
     ):
-        comment, meta = row.comment.strip(), None
+        comment, meta, comment_extra = row.comment.strip(), None, ""
     default = None
     if not row.is_default_initial_value:
         default = _parse_default(row.initial_value, _tag_type_for_memory_type(row.memory_type))
-    if comment == "" and meta is None and default is None:
+    if comment == "" and comment_extra == "" and meta is None and default is None:
         return None
-    return SystemRowSettings(comment, meta, default)
+    return SystemRowSettings(comment, meta, default, comment_extra)
+
+
+def _has_pyrung_marker(comment: str) -> bool:
+    """Return True if the marker that *comment* holds is a pyrung block or structure marker."""
+    name = parse_block_tag(comment).name
+    if name is None:
+        return False
+    try:
+        return _parse_structured_block_name(name)[0] != "group"
+    except ValueError:  # a pyrung marker written wrong
+        return True
 
 
 def _system_row_record(
@@ -333,7 +343,13 @@ def tag_map_from_nickname_file(
                 "same details, or use another name."
             )
         physical_defs[tag_meta.physical] = physical
-    if unknown_flags:
+    if len(unknown_flags) == 1:
+        warnings.warn(
+            f"pyrung does not know the flag {unknown_flags[0]} in {Path(path).name}. "
+            "The export writes it back as it was. Check its spelling.",
+            stacklevel=3,
+        )
+    elif unknown_flags:
         warnings.warn(
             f"pyrung does not know the flags {', '.join(unknown_flags)} in {Path(path).name}. "
             "The export writes each one back as it was. Check their spelling.",
@@ -1123,6 +1139,7 @@ def nickname_records(
             comment=settings.comment,
             meta=settings.meta,
             default=settings.default,
+            comment_extra=settings.comment_extra,
         )
 
     # Bank-resident scalars carry identity on the public Click bank slots

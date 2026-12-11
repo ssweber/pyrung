@@ -51,11 +51,13 @@ class SystemRowSettings:
 
     These are the settings that a bank takes at a system point. *meta* holds only the
     final, public and uom flags. *default* is None when the row holds the type's zero.
+    *comment_extra* holds the parts of the comment that pyrung does not read.
     """
 
     comment: str
     meta: TagMeta | None
     default: object
+    comment_extra: str = ""
 
 
 class StructureRuntime(Protocol):

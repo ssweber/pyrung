@@ -172,6 +172,7 @@ class _SystemSlotDecl:
     metadata: _TagMetadata
     # None when the row holds the type's zero.
     default: object = None
+    comment_extra: str = ""
 
 
 @dataclass

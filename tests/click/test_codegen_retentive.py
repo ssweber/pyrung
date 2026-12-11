@@ -680,6 +680,34 @@ def test_project_keeps_the_sc_and_sd_rows_in_system_tags(tmp_path: Path) -> None
     ]
 
 
+def test_project_keeps_the_comment_parts_pyrung_does_not_read_at_a_system_address(
+    tmp_path: Path,
+) -> None:
+    main, nicknames = _write(tmp_path, [], ("out(C500)",))
+    nicknames.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        'SC2,BIT,"_1st_SCAN",0,No,"<Cmd.Params bg=""Green""> first pass"\n'
+        'SC7,BIT,"_1sec_Clock",0,No,"[public, lock] Heartbeat"\n',
+        encoding="utf-8",
+    )
+    files = ladder_to_pyrung_project(main, nickname_csv=nicknames)
+    tags, system_tags = files["src/plc/tags.py"], files["src/plc/system_tags.py"]
+    assert (
+        "sc.slot(2, comment='first pass', comment_extra='<Cmd.Params bg=\"Green\">')\n"
+    ) in system_tags
+    assert "sc.slot(7, comment='Heartbeat', public=True, comment_extra='[lock]')\n" in system_tags
+
+    namespace: dict[str, Any] = {}
+    exec_with_source(tags, namespace)
+    exec_with_source(system_tags.replace("from .tags import blocks\n", ""), namespace)
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+    exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
+    assert [(row.display_address, row.comment) for row in exported.values()] == [
+        ("SC2", '<Cmd.Params bg="Green"> first pass'),
+        ("SC7", "[public, lock] Heartbeat"),
+    ]
+
+
 def test_project_exports_an_sc_or_sd_row_that_has_a_setting_and_no_nickname(
     tmp_path: Path,
 ) -> None:

@@ -822,8 +822,8 @@ def _find_marker(comment: str) -> tuple[int, int] | None:
         end = comment.find(">", start)
         if end == -1:
             return None
-        # parse_block_tag tries each "<" in turn. A marker found at the first "<" of this
-        # slice leaves no text.
+        # The slice holds one "<...>" and nothing else. When parse_block_tag reads it with no
+        # text left over, the whole slice is a marker.
         parsed = parse_block_tag(comment[start : end + 1])
         if parsed.name is not None and parsed.remaining_text == "":
             return start, end + 1

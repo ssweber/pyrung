@@ -873,6 +873,7 @@ def _enrich_with_ownership(
                 if meta is not None
                 else _TagMetadata(),
                 default=settings.default,
+                comment_extra=settings.comment_extra,
             )
         )
 
