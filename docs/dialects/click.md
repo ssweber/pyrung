@@ -94,7 +94,7 @@ td.slot(1, 5, retentive=False, default=0)
 
 Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi-project workflows don't need manual cleanup.
 
-Retentive registers ignore their CSV initial value, matching hardware. The CLICK PLC applies the initial value at project download only. A retentive register keeps its last value afterward. pyrung therefore models retentive slots with their type's zero value, and codegen omits `default=` for them.
+A CLICK keeps the initial value of a retentive register in the project but never loads it. The register keeps its last value through a download and through STOP -> RUN. So when you import a nickname CSV, a tag from a retentive row starts at its type's zero, and generated code writes no `default=` for it. `TagMap.to_nickname_file()` writes the stored initial value back.
 
 ### Text memory (TXT)
 
