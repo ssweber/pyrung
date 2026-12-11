@@ -44,6 +44,7 @@ from ._parsers import (
     _is_marker_only_boundary_row,
     _parse_default,
     _parse_structured_block_name,
+    _power_up_default,
     _tag_type_for_memory_type,
 )
 from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
@@ -453,7 +454,7 @@ def tag_map_from_nickname_file(
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
         settings: dict[str, Any] = {
             "retentive": row.retentive,
-            "default": _parse_default(row.initial_value, block.type),
+            "default": _power_up_default(row, block.type),
             "comment": comment,
             "comment_extra": comment_extra,
             "choices": meta.choices,
@@ -926,7 +927,7 @@ def tag_map_from_nickname_file(
                 name=row.nickname,
                 type=logical_type,
                 retentive=row.retentive,
-                default=_parse_default(row.initial_value, logical_type),
+                default=_power_up_default(row, logical_type),
                 comment=comment,
                 comment_extra=comment_extra,
                 choices=_normalize_choices(
@@ -1267,7 +1268,29 @@ def nickname_records(
         )
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
+    _restore_retentive_initial_values(records, self._source_rows)
     return records
+
+
+def _restore_retentive_initial_values(
+    records: dict[int, AddressRecord], source_rows: dict[tuple[str, int], AddressRecord]
+) -> None:
+    """Write each imported retentive row's stored initial value back into *records*.
+
+    The import gives a retentive row the type zero, because a CLICK never loads its initial
+    value. The project still stores that value, so the export writes it back. A row keeps its
+    exported value if the tag is no longer retentive or its default is not the type zero.
+    """
+    for record_key, record in records.items():
+        source = source_rows.get((record.memory_type, record.address))
+        if source is None or not (source.retentive and record.retentive):
+            continue
+        if source.is_default_initial_value:
+            continue
+        tag_type = _tag_type_for_memory_type(record.memory_type)
+        if _parse_default(record.initial_value, tag_type) != _parse_default("", tag_type):
+            continue
+        records[record_key] = replace(record, initial_value=source.initial_value)
 
 
 __all__ = ["nickname_records", "tag_map_from_nickname_file", "write_tag_map_to_nickname_file"]

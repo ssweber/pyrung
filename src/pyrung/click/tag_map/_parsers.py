@@ -202,11 +202,10 @@ def _hardware_block_for(memory_type: str) -> Block | InputBlock | OutputBlock:
 def _parse_default(initial_value: str, tag_type: TagType) -> object:
     """Parse a CSV initial_value string into a typed Python default.
 
-    Click applies the initial value at project download only.  Non-retentive
-    registers are then reset to this value on every power-up, so it is the
-    correct simulation default.  Retentive registers keep their last value
-    across power cycles; codegen suppresses their initial_value and uses the
-    type zero instead (handled in collector/emitter, not here).
+    A download loads no initial value. A CLICK loads the initial value of a non-retentive
+    address at each STOP -> RUN, so that value is its simulation default. A CLICK never loads
+    the initial value of a retentive address. This function does not read the Retentive cell.
+    ``_power_up_default`` does.
     """
     if initial_value == "":
         if tag_type == TagType.BOOL:
@@ -240,6 +239,16 @@ def _parse_default(initial_value: str, tag_type: TagType) -> object:
     if tag_type == TagType.BOOL:
         return False
     return 0
+
+
+def _power_up_default(row: AddressRecord, tag_type: TagType) -> object:
+    """Return the value that *row*'s address has when a CLICK goes to RUN.
+
+    A CLICK keeps a retentive row's initial value in the project but never loads it. So for a
+    retentive row this function returns the type zero. The tag map's export writes the stored
+    value back.
+    """
+    return _parse_default("" if row.retentive else row.initial_value, tag_type)
 
 
 def _format_default(value: object, tag_type: TagType) -> str:
