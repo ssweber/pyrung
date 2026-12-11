@@ -1005,15 +1005,15 @@ def write_tag_map_to_nickname_file(
 
     if (base is None) != (base_export is None):
         raise ValueError("Pass both base= and base_export=, or neither.")
-    records, restored = _records_and_restored(self, blocks=blocks)
-    source = Path(self._source_path).name if self._source_path else "the imported nickname file"
-    _refuse_txt_initial_values(records.values(), "tag_map", dict.fromkeys(restored, source))
+    records, made_up = _records_and_made_up(self, blocks=blocks)
+    _refuse_txt_initial_values(records.values(), "tag_map", values_from_file(self, records))
     if base is None or base_export is None:
         return pyclickplc.write_csv(path, records)
 
-    base_rows = pyclickplc.read_csv(base)
-    merged = merge_nickname_records(base_rows, pyclickplc.read_csv(base_export), records)
-    # The current rows passed above, so a refused value in the merge comes from the base file.
+    merged = merge_nickname_records(
+        pyclickplc.read_csv(base), pyclickplc.read_csv(base_export), records, made_up=made_up
+    )
+    # The check above passed every current row. A refused value here comes from the base file.
     _refuse_txt_initial_values(merged.values(), "tag_map", dict.fromkeys(merged, Path(base).name))
     return pyclickplc.write_csv(path, merged)
 
@@ -1024,19 +1024,43 @@ def nickname_records(
     blocks: Iterable[Any] | None = None,
 ) -> dict[int, AddressRecord]:
     """Build the nickname CSV rows ``write_tag_map_to_nickname_file`` writes, keyed by address."""
-    return _records_and_restored(self, blocks=blocks)[0]
+    return _records_and_made_up(self, blocks=blocks)[0]
 
 
-def _records_and_restored(
+def values_from_file(self, records: dict[int, AddressRecord]) -> dict[int, str]:
+    """Return the name of the imported nickname file for each row that holds its value.
+
+    A row holds the file's value when its initial value is the one that the file wrote for
+    that address. Advice about such a value says to change the file, because no default in
+    the program sets it.
+    """
+    if self._source_path is None:
+        return {}
+    name = Path(self._source_path).name
+    found: dict[int, str] = {}
+    for key, record in records.items():
+        source = self._source_rows.get((record.memory_type, record.address))
+        if (
+            source is not None
+            and not source.is_default_initial_value
+            and source.initial_value == record.initial_value
+        ):
+            found[key] = name
+    return found
+
+
+def _records_and_made_up(
     self,
     *,
     blocks: Iterable[Any] | None = None,
 ) -> tuple[dict[int, AddressRecord], set[int]]:
-    """Return the rows of ``nickname_records`` and the keys of the restored rows.
+    """Return the rows of ``nickname_records`` and the keys of the rows with a made-up name.
 
-    A restored row holds the stored initial value of an imported retentive row.
+    A block slot that no tag names gets the name that the block makes for it, such as
+    ``Alarms3``. The merge must not write that name, because renaming the block changes it.
     """
     records: dict[int, AddressRecord] = {}
+    made_up: set[int] = set()
 
     def block_tag_name_for_entry(entry: _BlockEntry) -> str | None:
         provenance = self._structure_provenance(entry.logical)
@@ -1154,6 +1178,12 @@ def _records_and_restored(
             hw_effective = hw_block._effective_slot_name(hardware_addr)
             hw_default = hw_block._format_tag_name(hardware_addr)
             effective_nickname = hw_effective if hw_effective != hw_default else slot.name
+            if (
+                provenance is None
+                and effective_nickname == entry.logical._format_tag_name(logical_addr)
+                and not entry.logical.slot(logical_addr).name_overridden
+            ):
+                made_up.add(get_addr_key(memory_type, hardware_addr))
 
             records[get_addr_key(memory_type, hardware_addr)] = AddressRecord(
                 memory_type=memory_type,
@@ -1302,21 +1332,19 @@ def _records_and_restored(
         )
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
-    restored = _restore_retentive_initial_values(records, self._source_rows)
-    return records, restored
+    _restore_retentive_initial_values(records, self._source_rows)
+    return records, made_up
 
 
 def _restore_retentive_initial_values(
     records: dict[int, AddressRecord], source_rows: dict[tuple[str, int], AddressRecord]
-) -> set[int]:
+) -> None:
     """Write each imported retentive row's stored initial value back into *records*.
 
     The import gives a retentive row the type zero, because a CLICK never loads its initial
     value. The project still stores that value, so the export writes it back. A row keeps its
     exported value if the tag is no longer retentive or its default is not the type zero.
-    Return the keys of the rows that got the stored value.
     """
-    restored: set[int] = set()
     for record_key, record in records.items():
         source = source_rows.get((record.memory_type, record.address))
         if source is None or not (source.retentive and record.retentive):
@@ -1327,8 +1355,6 @@ def _restore_retentive_initial_values(
         if _parse_default(record.initial_value, tag_type) != _parse_default("", tag_type):
             continue
         records[record_key] = replace(record, initial_value=source.initial_value)
-        restored.add(record_key)
-    return restored
 
 
 __all__ = ["nickname_records", "tag_map_from_nickname_file", "write_tag_map_to_nickname_file"]

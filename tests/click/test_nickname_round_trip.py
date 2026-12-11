@@ -100,7 +100,11 @@ def generate(csv_dir: Path, nicknames: Path, workdir: Path) -> None:
 
 @contextmanager
 def project(workdir: Path) -> Iterator[types.ModuleType]:
-    """Import the generated project in *workdir* and yield its ``plc.tags`` module."""
+    """Import the generated project in *workdir* and yield its ``plc.tags`` module.
+
+    It also imports ``plc.system_tags``, as ``plc.main`` does, because that module sets the
+    SC and SD rows.
+    """
 
     def forget_project() -> None:
         for name in [n for n in sys.modules if n == "plc" or n.startswith("plc.")]:
@@ -109,7 +113,10 @@ def project(workdir: Path) -> Iterator[types.ModuleType]:
     sys.path.insert(0, str(workdir / "src"))
     forget_project()
     try:
-        yield importlib.import_module("plc.tags")
+        tags = importlib.import_module("plc.tags")
+        if (workdir / "src" / "plc" / "system_tags.py").exists():
+            importlib.import_module("plc.system_tags")
+        yield tags
     finally:
         sys.path.remove(str(workdir / "src"))
         forget_project()
@@ -688,6 +695,29 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
         ("default=-5)", "default=-7)"),
         {"DS3": {"Initial Value": "-7"}},
     ),
+    # The block's unnamed slots get no names, though the plain export makes up new ones.
+    "rename-block": (
+        ('Block("CmdBits",', 'Block("Cmds",'),
+        {
+            "C1001": {"Address Comment": "<Cmds:block(10)>"},
+            "C1010": {"Address Comment": "</Cmds:block(10)>"},
+        },
+    ),
+    "rename-block-with-text": (
+        ('Block("AlarmFlags",', 'Block("Alarms",'),
+        {
+            "C10": {"Address Comment": "Alarm flags <Alarms:block>"},
+            "C16": {"Address Comment": "</Alarms:block> End of alarm flags"},
+        },
+    ),
+    "system-comment": (
+        ("sc.slot(7, comment='Heartbeat')", "sc.slot(7, comment='Pulse')"),
+        {"SC7": {"Address Comment": "Pulse"}},
+    ),
+    "system-default": (
+        ("sd.slot(13, default=1)", "sd.slot(13, default=2)"),
+        {"SD13": {"Initial Value": "2"}},
+    ),
     "change-hex-default": (
         ("default=16,", "default=32,"),
         {"DH2": {"Initial Value": "20"}},
@@ -700,11 +730,16 @@ def test_an_edit_changes_only_its_cells(shapes_base, tmp_path: Path, edit: str):
     base_dir, base_export = shapes_base
     (old, new), changed = EDITS[edit]
     workdir = tmp_path / "edited"
-    shutil.copytree(base_dir, workdir)
-    tags_py = workdir / "src" / "plc" / "tags.py"
-    text = tags_py.read_text(encoding="utf-8")
-    assert text.count(old) == 1, old
-    tags_py.write_text(text.replace(old, new), encoding="utf-8")
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    for module in ("tags.py", "system_tags.py"):
+        source = workdir / "src" / "plc" / module
+        text = source.read_text(encoding="utf-8")
+        if old in text:
+            assert text.count(old) == 1, old
+            source.write_text(text.replace(old, new), encoding="utf-8")
+            break
+    else:
+        raise AssertionError(f"no generated module holds {old!r}")
     nicknames = INPUTS["shapes"][1]
     exported = workdir / "nicknames.csv"
     with project(workdir) as tags:

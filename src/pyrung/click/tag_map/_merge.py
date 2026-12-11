@@ -10,7 +10,7 @@ imported file's text.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from typing import NamedTuple
 
@@ -107,9 +107,9 @@ def _parts(comment: str) -> _Parts:
 def _merge_comment(base: str, base_export: str, current: str) -> str:
     """Return the comment of *base* with each part that *current* changed from *base_export*.
 
-    The parts are the block markers, each metadata token and the free text. A part that the
-    user did not change keeps the text that *base* wrote, spacing included. If the merged
-    comment does not read back as metadata, the result is *current*.
+    The parts are the block markers, each metadata token and the free text. For a part that
+    the user did not change, the result holds the text that *base* wrote, spacing included.
+    If ``parse_tag_meta`` refuses the merged comment, the function returns *current*.
     """
     if current == base_export:
         return base
@@ -210,7 +210,24 @@ def _is_blank(record: AddressRecord) -> bool:
     )
 
 
-def _merge_row(base: AddressRecord, old: AddressRecord, new: AddressRecord) -> AddressRecord:
+def _merge_nickname(base: str, old: str, new: str, made_up: bool) -> str:
+    """Return the merged nickname. *made_up* says that the program named no tag at *new*.
+
+    The export gives an unnamed block slot a name made from the block's name, so renaming
+    the block changes that name. Such a name never reaches the result. The result is
+    blank only if the base export wrote the base's own name and the program no longer
+    names the slot.
+    """
+    if new == old:
+        return base
+    if not made_up:
+        return new
+    return "" if old == base else base
+
+
+def _merge_row(
+    base: AddressRecord, old: AddressRecord, new: AddressRecord, made_up: bool = False
+) -> AddressRecord:
     """Return *base* with each cell that *new* changed from *old*."""
     if new.retentive != old.retentive:
         retentive, initial_value = new.retentive, new.initial_value
@@ -220,7 +237,7 @@ def _merge_row(base: AddressRecord, old: AddressRecord, new: AddressRecord) -> A
         initial_value = base.initial_value if same else new.initial_value
     return replace(
         base,
-        nickname=base.nickname if new.nickname == old.nickname else new.nickname,
+        nickname=_merge_nickname(base.nickname, old.nickname, new.nickname, made_up),
         comment=_merge_comment(base.comment, old.comment, new.comment),
         initial_value=initial_value,
         retentive=retentive,
@@ -231,6 +248,8 @@ def merge_nickname_records(
     base: Mapping[int, AddressRecord],
     base_export: Mapping[int, AddressRecord],
     current: Mapping[int, AddressRecord],
+    *,
+    made_up: Collection[int] = (),
 ) -> dict[int, AddressRecord]:
     """Return the nickname rows that keep *base* wherever *current* did not change it.
 
@@ -246,13 +265,20 @@ def merge_nickname_records(
     by part: each block marker, each bracket token and the free text. A row that one side
     does not hold counts as a row with nothing set. The result leaves out a row with nothing
     set, unless *base* holds that row as written.
+
+    *made_up* holds the keys of the *current* rows whose nickname the export made from a
+    block's name, because no tag names that slot. Such a name is never written. If
+    *base_export* wrote *base*'s nickname there, the program no longer names the slot, and
+    the result has no nickname.
     """
     merged: dict[int, AddressRecord] = {}
     for key in base.keys() | base_export.keys() | current.keys():
         sample = base.get(key) or base_export.get(key) or current[key]
         blank = _blank_row(sample)
         row_base = base.get(key, blank)
-        row = _merge_row(row_base, base_export.get(key, blank), current.get(key, blank))
+        row = _merge_row(
+            row_base, base_export.get(key, blank), current.get(key, blank), key in made_up
+        )
         if row == row_base and key in base:
             merged[key] = base[key]
         elif not _is_blank(row):

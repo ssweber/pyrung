@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 from pyclickplc.addresses import AddressRecord
 
-from pyrung import Char
+from pyrung import Bool, Char, Program, out, rung
 from pyrung.click import ClickBlocks, TagMap, merge_nickname_records
 from pyrung.click.tag_map._merge import _merge_comment
+from pyrung.click.validation import CLK_TXT_INITIAL_REFUSED, CLK_TXT_INITIAL_VALUE
 
 
 def row(address: str, nickname: str = "", value: str = "", retentive=None, comment: str = ""):
@@ -141,6 +142,10 @@ def _write(path: Path, *lines: str) -> Path:
     return path
 
 
+def _file_advice(name: str) -> str:
+    return f"Clear the Initial Value of TXT1 in {name}, and copy '\\n' into TXT1 on the first scan."
+
+
 def test_a_refused_value_in_the_base_names_the_base_file(tmp_path: Path):
     """The value comes from the file, so the advice is to change the file."""
     base = _write(tmp_path / "nicknames.csv", 'TXT1,TEXT,"Greeting","\n",Yes,""')
@@ -149,12 +154,37 @@ def test_a_refused_value_in_the_base_names_the_base_file(tmp_path: Path):
     mapping = TagMap({tag: ClickBlocks().txt[1]}, include_system=False)
     with pytest.raises(ValueError) as refused:
         mapping.to_nickname_file(tmp_path / "out.csv", base=base, base_export=first)
-    assert "Change the Initial Value of TXT1 in nicknames.csv." in str(refused.value)
+    assert _file_advice("nicknames.csv") in str(refused.value)
 
 
-def test_a_refused_stored_value_names_the_imported_file(tmp_path: Path):
-    """A retentive row's stored value comes from the imported file, not from a default."""
-    path = _write(tmp_path / "hand.csv", 'TXT1,TEXT,"Greeting","\n",Yes,""')
+@pytest.mark.parametrize("retentive", ["Yes", "No"])
+def test_a_refused_value_from_the_imported_file_names_the_file(tmp_path: Path, retentive: str):
+    """No default in the program sets the value, so the advice is to change the file."""
+    path = _write(tmp_path / "hand.csv", f'TXT1,TEXT,"Greeting","\n",{retentive},""')
+    mapping = TagMap.from_nickname_file(path)
     with pytest.raises(ValueError) as refused:
-        TagMap.from_nickname_file(path).to_nickname_file(tmp_path / "out.csv")
-    assert "Change the Initial Value of TXT1 in hand.csv." in str(refused.value)
+        mapping.to_nickname_file(tmp_path / "out.csv")
+    assert _file_advice("hand.csv") in str(refused.value)
+
+    greeting = next(e.logical for e in mapping.tags() if e.logical.name == "Greeting")
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    report = mapping.validate(logic)
+    messages = [f.message for f in report.errors if f.code == CLK_TXT_INITIAL_REFUSED]
+    assert len(messages) == 1 and messages[0].endswith(_file_advice("hand.csv"))
+
+
+def test_a_value_from_the_imported_file_gets_file_advice_in_its_hint(tmp_path: Path):
+    path = _write(tmp_path / "hand.csv", 'TXT1,TEXT,"Greeting",€,No,""')
+    mapping = TagMap.from_nickname_file(path)
+    greeting = next(e.logical for e in mapping.tags() if e.logical.name == "Greeting")
+    with Program() as logic:
+        with rung(greeting == "A"):
+            out(Bool("Hello"))
+    report = mapping.validate(logic)
+    hints = [f for f in report.hints if f.code == CLK_TXT_INITIAL_VALUE]
+    assert [f.suggestion for f in hints] == [
+        "Clear the Initial Value of TXT1 in hand.csv, and store '\u20ac' with copy() in a rung"
+        " on system.sys.first_scan."
+    ]

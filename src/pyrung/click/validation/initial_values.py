@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from pyclickplc.addresses import AddressRecord, format_address_display
 
-from pyrung.click.tag_map._nickname_io import nickname_records
+from pyrung.click.tag_map._nickname_io import nickname_records, values_from_file
 from pyrung.core.storage import TXT_CHARS, char_to_byte, code_point, holds_char
 
 from .findings import (
@@ -56,16 +56,16 @@ def _txt_initial_value_finding(
     address = format_address_display(record.memory_type, record.address)
     named = f"{address} ({record.nickname})" if record.nickname else address
     has = f"{named} has the initial value {value!r} ({code_point(value)})."
+    clear = (
+        f"Clear the Initial Value of {address} in {in_file}"
+        if in_file is not None
+        else "Leave the default blank"
+    )
     if isinstance(loads, str):
-        advice = (
-            f"Change the Initial Value of {address} in {in_file}."
-            if in_file is not None
-            else f"Leave the default blank, and copy {value!r} into {address} on the first scan."
-        )
         return ClickFinding(
             code=CLK_TXT_INITIAL_REFUSED,
             severity=_route_severity(CLK_TXT_INITIAL_REFUSED, mode),
-            message=f"{has} {loads} {advice}",
+            message=f"{has} {loads} {clear}, and copy {value!r} into {address} on the first scan.",
             location=location,
         )
     return ClickFinding(
@@ -74,8 +74,7 @@ def _txt_initial_value_finding(
         message=f"{has} A CLICK starts {address} with the byte {loads:02X}h instead.",
         location=location,
         suggestion=(
-            f"Leave the default blank, and store {value!r} with copy() in a rung on "
-            "system.sys.first_scan."
+            f"{clear}, and store {value!r} with copy() in a rung on system.sys.first_scan."
         ),
     )
 
@@ -118,11 +117,12 @@ def _evaluate_txt_initial_values(
     to write that value.
     """
     records = nickname_records(tag_map, blocks=_program_banks(program))
+    in_file = values_from_file(tag_map, records)
     first_locations = _first_tag_locations(facts)
     found: list[ClickFinding] = []
-    for _, record in sorted(records.items()):
+    for key, record in sorted(records.items()):
         location = first_locations.get(record.nickname, "tag_map")
-        finding = _txt_initial_value_finding(record, mode, location)
+        finding = _txt_initial_value_finding(record, mode, location, in_file.get(key))
         if finding is None:
             continue
         if record.retentive and finding.code == CLK_TXT_INITIAL_VALUE:

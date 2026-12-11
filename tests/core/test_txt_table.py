@@ -552,6 +552,7 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
     # The value is in the file, so the advice is to change the file.
     assert (
         "TXT1 (Greeting) has the initial value '\\n' (U+000A). "
-        f"{_DROPS_ROW} Change the Initial Value of TXT1 in nicknames.csv."
+        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv, and copy '\\n' into "
+        "TXT1 on the first scan."
     ) in str(refused.value)
     assert not out_dir.exists()

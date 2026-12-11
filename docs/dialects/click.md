@@ -418,20 +418,31 @@ Mapped tags and blocks emit rows with canonical logical names, initial values, r
 
 #### Export a project that you imported
 
+Right after `ladder_to_pyrung_project()` writes the project, and before you edit it, save the project's first export:
+
+```python
+mapping.to_nickname_file("nicknames.pyrung.csv", blocks=blocks)
+```
+
+Then pass that file and the imported file to every later export:
+
 ```python
 mapping.to_nickname_file(
     "out/nicknames.csv",
     blocks=blocks,
     base="nicknames.csv",                # the file that you imported
-    base_export="nicknames.pyrung.csv",  # the export of the project before any edit
+    base_export="nicknames.pyrung.csv",  # the first export, before any edit
 )
 ```
 
-The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it, so an export with no edits gives back `base` row for row. That includes rows that no tag names, SC and SD rows, hex spelled `037F`, and comment spacing. A cell that you changed is written from your code.
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. An export with no edits gives back `base` row for row, including rows that no tag names, SC and SD rows, hex spelled `037F`, and comment spacing. A cell that you changed is written from your code.
 
-- An Address Comment merges part by part: each block marker, each bracket token and the free text. If you change only the text, the markers and flags keep the file's spelling and place.
+- An Address Comment merges in parts. The parts are each block marker, each bracket token and the free text. If you change only the text, the markers and flags keep the file's spelling and place.
 - If you change a row's Retentive setting, the row also takes the initial value from your code.
-- If you delete a tag, its nickname and comment go. A retentive row keeps its stored initial value on the address, because a CLICK keeps that value with the address.
+- If you delete a tag, its nickname and comment go. A retentive row keeps its stored initial value on the address. A CLICK keeps that value with the address too.
+- A block slot that no tag names gets no nickname, even though the plain export makes one up for it, such as `Alarms3`.
+
+If you edit the project before you save `base_export`, the export cannot see those edits. It writes `base`'s cells over them. `base_export` must also come from the project that was generated from `base`. A file from another project makes every difference look like an edit.
 
 `merge_nickname_records(base, base_export, current)` does the same merge on rows that you read with `pyclickplc.read_csv()`.
 
