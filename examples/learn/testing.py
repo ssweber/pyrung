@@ -63,6 +63,8 @@ with Program() as logic:
         reset(Running)
     with rung(~EstopOK):
         reset(Running)
+    with rung(~Auto, ~Manual):
+        reset(Running)
 
     # State machine (lesson 7)
     comment("IDLE to DETECTING: box arrives")

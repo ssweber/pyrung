@@ -82,6 +82,26 @@ def test_estop_overrides_start(click_conveyor: ModuleType) -> None:
         assert click_conveyor.ConveyorMotor.value is False
 
 
+def test_selector_off_stops_the_motor(click_conveyor: ModuleType) -> None:
+    runner = click_conveyor.runner
+    _set_nc_inputs(click_conveyor)
+
+    with runner:
+        click_conveyor.Auto.value = True
+        click_conveyor.StartBtn.value = True
+        runner.step()
+
+    # Selector to OFF: neither Auto nor Manual
+    with runner:
+        click_conveyor.StartBtn.value = False
+        click_conveyor.Auto.value = False
+        runner.step()
+
+    with runner:
+        assert click_conveyor.Running.value is False
+        assert click_conveyor.ConveyorMotor.value is False
+
+
 def test_sort_large_box(click_conveyor: ModuleType) -> None:
     """Large box: diverter extends during sorting phase."""
     runner = click_conveyor.runner
