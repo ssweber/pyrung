@@ -565,7 +565,7 @@ def test_nickname_file_round_trip_preserves_block_tag_meta_bg_color_and_comment(
         record.comment == '<Mode:block bg="#FFCDD2" /> [readonly, choices=IDLE:0|RUN:1] Motor speed'
     )
 
-    comment, tag_meta = _extract_address_comment(record.comment)
+    comment, tag_meta = _extract_address_comment(record.comment, "Mode:block")
     assert comment == 'bg="#FFCDD2" Motor speed'
     assert tag_meta == TagMeta(readonly=True, choices={0: "IDLE", 1: "RUN"})
 

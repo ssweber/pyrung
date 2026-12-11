@@ -621,9 +621,9 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
     For ``"Tank level [min=0, max=100, uom=gal]"`` it returns a ``TagMeta`` with those
     three fields, and ``"Tank level"``. For a comment with no metadata it returns None
     and the text. A bracket group that is not metadata stays in the text. A token that
-    pyrung does not read, such as ``lock`` in ``"[public, lock]"``, stays in the text in a
-    bracket group of its own: ``"[lock]"``. Raise ``ValueError`` if the comment sets
-    ``choices=`` twice or a value that the field does not accept.
+    pyrung does not read also stays in the text. For ``"[public, lock]"`` the text is
+    ``"[lock]"``. Raise ``ValueError`` if the comment sets ``choices=`` twice or a value
+    that the field does not accept.
     """
     if comment == "":
         return None, ""
@@ -710,6 +710,20 @@ def parse_tag_meta(comment: str) -> tuple[TagMeta | None, str]:
         uom=uom,
         **response,  # ty: ignore[invalid-argument-type]
     ), remaining_text
+
+
+def _unknown_meta_tokens(comment: str) -> list[str]:
+    """Return the tokens in *comment*'s metadata groups that pyrung does not know.
+
+    Such a token is most likely a misspelt flag, as ``finall`` in ``[readonly, finall]``.
+    ``lock`` is left out, because older versions of pyrung and ClickNick wrote it.
+    """
+    unknown: list[str] = []
+    for match in _TAG_META_GROUP_RE.finditer(comment):
+        group = _parse_tag_meta_group(match.group()[1:-1].strip())
+        if group is not None:
+            unknown.extend(token for token in group[1] if token not in _UNREAD_FLAG_TOKENS)
+    return unknown
 
 
 def format_tag_meta(meta: TagMeta | None) -> str:
@@ -804,24 +818,15 @@ _LEADING_COLOUR_RE = re.compile(r"""bg="(?P<colour>[^"']+)"(?:\s+|$)""")
 _LEADING_GROUP_RE = re.compile(r"\[(?P<content>[^\[\]]*)\]\s*")
 
 
-def _is_pyrung_marker(name: str) -> bool:
-    """Return True if the reader turns a marker of this *name* into a block or structure."""
-    try:
-        return _parse_structured_block_name(name)[0] != "group"
-    except ValueError:
-        # The reader refuses this marker with its own message when it reads the ranges.
-        return True
+def _without_block_marker(comment: str, block_name: str) -> str:
+    """Return *comment* without the marker of the block named *block_name*.
 
-
-def _without_pyrung_marker(comment: str) -> str:
-    """Return *comment* without pyrung's own block marker.
-
-    No argument sets a marker's ``bg=`` colour, so the colour stays at the start of the
-    text. A marker that pyrung does not read, such as ClickNick's ``<Cmd.Params>``,
-    stays where it was.
+    The export writes that marker again from the block. No argument sets the marker's
+    ``bg=`` colour, so the colour stays at the start of the text. Any other marker stays
+    where it was.
     """
     parsed = parse_block_tag(comment)
-    if parsed.name is None or not _is_pyrung_marker(parsed.name):
+    if parsed.name != block_name:
         return comment
     text = parsed.remaining_text.strip()
     if parsed.bg_color is None:
@@ -829,12 +834,18 @@ def _without_pyrung_marker(comment: str) -> str:
     return f'bg="{parsed.bg_color}" {text}'.rstrip()
 
 
-def _extract_address_comment(comment: str) -> tuple[str, TagMeta | None]:
+def _extract_address_comment(
+    comment: str, block_name: str | None = None
+) -> tuple[str, TagMeta | None]:
     """Split an Address Comment into the tag's comment text and its metadata.
 
-    The text holds every part that the reader does not turn into an argument.
+    Pass *block_name* when the reader built a block or structure from the row's marker,
+    and the text leaves that marker out. The text holds every other part that the reader
+    does not turn into an argument.
     """
-    meta, remaining_text = parse_tag_meta(_without_pyrung_marker(comment))
+    if block_name is not None:
+        comment = _without_block_marker(comment, block_name)
+    meta, remaining_text = parse_tag_meta(comment)
     return remaining_text.strip(), meta
 
 

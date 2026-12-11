@@ -41,7 +41,8 @@ from ._parsers import (
     _parse_default,
     _parse_structured_block_name,
     _tag_type_for_memory_type,
-    _without_pyrung_marker,
+    _unknown_meta_tokens,
+    _without_block_marker,
 )
 from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
 
@@ -162,9 +163,10 @@ def _naming(row: AddressRecord) -> Iterator[None]:
         raise ValueError(f"{prefix}{exc}") from exc
 
 
-def _row_comment(row: AddressRecord) -> tuple[str, TagMeta | None]:
+def _row_comment(row: AddressRecord, block_name: str | None = None) -> tuple[str, TagMeta | None]:
+    """Return *row*'s comment text and metadata, as `_extract_address_comment` splits them."""
     with _naming(row):
-        return _extract_address_comment(row.comment)
+        return _extract_address_comment(row.comment, block_name)
 
 
 def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
@@ -287,7 +289,8 @@ def tag_map_from_nickname_file(
     named_array_spans: dict[str, tuple[str, int, int]] = {}
     seen_names: dict[str, tuple[str, int]] = {}
     covered_rows: set[int] = set()
-    gap_rows: set[int] = set()
+    # The rows on the gap addresses of a named array, by index, with the array's marker name.
+    gap_rows: dict[int, str] = {}
     unmapped_defaults: dict[tuple[str, int], object] = {}
     unmapped_retentive: dict[tuple[str, int], bool] = {}
     unmapped_comments: dict[tuple[str, int], str] = {}
@@ -298,6 +301,12 @@ def tag_map_from_nickname_file(
 
     for row in rows:
         _, tag_meta = _row_comment(row)
+        # An unknown token stays in the comment, so a misspelt flag would pass unseen.
+        structure_warnings.extend(
+            f"{_row_label(row)}: pyrung does not read {token!r} in the bracket metadata. "
+            "It stays in the comment. Check its spelling."
+            for token in _unknown_meta_tokens(row.comment)
+        )
         if tag_meta is None or tag_meta.physical is None:
             continue
         if not _tag_meta_has_physical_details(tag_meta):
@@ -396,10 +405,13 @@ def tag_map_from_nickname_file(
             )
         seen_names[name] = (memory_type, address)
 
-    def apply_row_settings(block: Block, addr: int, row: AddressRecord) -> None:
-        """Copy *row*'s retentive setting, initial value, comment and metadata to one slot."""
+    def apply_row_settings(block: Block, addr: int, row: AddressRecord, block_name: str) -> None:
+        """Copy *row*'s retentive setting, initial value, comment and metadata to one slot.
+
+        *block_name* names the marker that the slot's block was built from.
+        """
         sv = block.slot(addr)
-        comment, tag_meta = _row_comment(row)
+        comment, tag_meta = _row_comment(row, block_name)
         meta = tag_meta if tag_meta is not None else TagMeta()
         with _naming(row):
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
@@ -449,7 +461,7 @@ def tag_map_from_nickname_file(
                 if row.nickname != sv.name:
                     logical_block.slot(logical_addr, name=row.nickname)
 
-            apply_row_settings(logical_block, logical_addr, row)
+            apply_row_settings(logical_block, logical_addr, row, spec.name)
 
     def inferred_block_start(spec: _BlockImportSpec, explicit_start: int | None) -> int:
         if explicit_start is not None:
@@ -703,9 +715,8 @@ def tag_map_from_nickname_file(
                     f"pyrung imported the named array {base_name!r} as separate tags, because "
                     "it has a gap before a named field."
                 )
-                span_rows = range(spec.start_idx, spec.end_idx + 1)
-                gap_rows.update(span_rows)
-                covered_rows.difference_update(span_rows)
+                # No structure writes the marker again, so each row keeps it in its comment.
+                covered_rows.difference_update(range(spec.start_idx, spec.end_idx + 1))
                 continue
 
             runtime_namespace: dict[str, object] = {"__module__": __name__}
@@ -730,16 +741,16 @@ def tag_map_from_nickname_file(
                         if blank_idx is not None and not _is_marker_only_boundary_row(
                             rows[blank_idx], block_name=spec.name
                         ):
-                            apply_row_settings(block, instance, rows[blank_idx])
+                            apply_row_settings(block, instance, rows[blank_idx], spec.name)
                         continue
                     sv = block.slot(instance)
                     if row.nickname != sv.name:
                         block.slot(instance, name=row.nickname)
 
-                    apply_row_settings(block, instance, row)
+                    apply_row_settings(block, instance, row, spec.name)
 
             # What is left is on gap addresses, which the bank holds and no field does.
-            gap_rows.update(blank_rows.values())
+            gap_rows.update(dict.fromkeys(blank_rows.values(), spec.name))
             covered_rows.difference_update(blank_rows.values())
 
             mappings.extend(runtime.map_to(spec.hardware_range))
@@ -851,8 +862,8 @@ def tag_map_from_nickname_file(
                 continue
             key = (row.memory_type, row.address)
             comment = row.comment
-            if idx in gap_rows:  # the block marker is not part of the comment
-                comment = _without_pyrung_marker(comment)
+            if idx in gap_rows:  # the export writes the named array's marker again
+                comment = _without_block_marker(comment, gap_rows[idx])
             if comment != "":
                 unmapped_comments[key] = comment
             if not row.is_default_retentive:
