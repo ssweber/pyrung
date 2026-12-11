@@ -566,6 +566,16 @@ def test_project_export_keeps_the_metadata_of_a_timer_or_counter(
     _check_matches_tag_map(namespace, nicknames, tmp_path)
 
 
+def test_project_export_keeps_a_tag_named_after_its_address(tmp_path: Path) -> None:
+    rows = [("X021", "X021", False, "[public] start"), ("C500", "C500", False, "lamp")]
+    _, namespace, nicknames = _import(tmp_path, "project", rows)
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+    exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
+    x021, c500 = (exported[get_addr_key(*parse_address(a))] for a in ("X021", "C500"))
+    assert (x021.nickname, x021.comment) == ("X021", "[external, public] start")
+    assert (c500.nickname, c500.comment) == ("", "lamp")
+
+
 @pytest.mark.parametrize(
     "rows",
     [

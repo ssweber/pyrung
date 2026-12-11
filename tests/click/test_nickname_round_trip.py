@@ -416,9 +416,10 @@ def codegen_differences(
                 )
             ):
                 got["Initial Value"] = want["Initial Value"]  # retentive_initial
-            if ignore_bg and _MARKER_BG.sub(r"\1", want["Address Comment"]) == got[
-                "Address Comment"
-            ]:
+            if (
+                ignore_bg
+                and _MARKER_BG.sub(r"\1", want["Address Comment"]) == got["Address Comment"]
+            ):
                 got["Address Comment"] = want["Address Comment"]  # marker_bg
         if want != got:
             found.append(

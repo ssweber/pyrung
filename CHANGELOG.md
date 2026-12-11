@@ -16,6 +16,7 @@
 ### Fixes
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
+- A project made by `ladder_to_pyrung_project()` now keeps its named SC and SD addresses, and the comments and flags (such as `[public]`) of its named addresses, when you export it.
 
 ## v0.25.0 (2026-12-10)
 
