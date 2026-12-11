@@ -26,7 +26,7 @@ from pyrung.click.tag_map._merge import _blank_row, _same_value
 from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 
 if TYPE_CHECKING:
-    from pyrung.click.codegen.models import _AnalyzedRung, _SubroutineInfo
+    from pyrung.click.codegen.models import _AnalyzedRung, _OperandCollection, _SubroutineInfo
     from pyrung.click.ladder.types import LadderBundle
     from pyrung.click.tag_map import TagMap
 

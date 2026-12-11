@@ -464,8 +464,18 @@ def _clear_clone_retentive(collection: Any) -> None:
         (_flat("DS", 101, False, False), (), _clear("unmapped_retentive"), "DS101"),
         (_flat("C", 101, False, False), (), _clear("unmapped_defaults"), "C101"),
         (_block("DS", 101, False, True), (), _clear_block_retentive, r"DS101 \(G1\)"),
-        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_retentive"), r"DS102 \(Named\)"),
-        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_default"), r"DS102 \(Named\)"),
+        (
+            _udt("DS", 101, False, True),
+            (),
+            _clear_structure("field_slot_retentive"),
+            r"DS102 \(Named\)",
+        ),
+        (
+            _udt("DS", 101, False, True),
+            (),
+            _clear_structure("field_slot_default"),
+            r"DS102 \(Named\)",
+        ),
         (
             _named_array("DS", 101, False, True),
             (),
