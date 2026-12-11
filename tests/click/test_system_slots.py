@@ -97,7 +97,6 @@ def test_the_shared_system_tag_is_not_changed_by_a_bank(b):
     "setting",
     [
         {"name": "Month"},
-        {"default": 5},
         {"retentive": True},
         {"retentive": False},
         {"min": 1},
@@ -118,12 +117,44 @@ def test_a_setting_on_a_system_slot_is_refused(b, setting):
 
 
 def test_a_setting_on_a_range_with_a_system_slot_is_refused_whole(b):
-    with pytest.raises(ValueError, match=r"default on SC\[1\].*'system.sys.always_on'"):
-        b.sc.slot(1, 20, default=True)
+    with pytest.raises(ValueError, match=r"retentive on SC\[1\].*'system.sys.always_on'"):
+        b.sc.slot(1, 20, retentive=True)
     with pytest.raises(ValueError, match=r"retentive on SD\[29\]"):
         b.sd.slot(27, 30, retentive=True)
     assert b.sd.slot(27).retentive is False
     b.sc.slot(20, 30, retentive=True)
+
+
+def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_writes(b, engine):
+    year = b.sd[29]
+    b.sd.slot(29, default=2024)
+    b.sd.slot(13, default=1)
+    b.sc.slot(1, 20, default=True)
+    assert (b.sd.slot(29).default, b.sd.slot(13).default, b.sc.slot(2).default) == (2024, 1, True)
+    # The runtime sets each system tag, so the tags keep the type's zero.
+    assert (year.default, b.sd[13].default, b.sc[2].default) == (0, 0, False)
+
+    def body():
+        with rung():
+            copy(b.sd[29], b.ds[1])
+            copy(b.sd[13], b.ds[2])
+
+    plc = _start(engine, body)
+    plc.step()
+    assert _ds(plc, 1, 2) == [0, 10]
+
+    records = nickname_records(TagMap([], include_system=False), blocks=b)
+    by_address = {(row.display_address, row.nickname, row.initial_value) for row in records.values()}
+    assert {
+        ("SD13", "_Fixed_Scan_Time_Setup", "1"),
+        ("SD29", "_RTC_New_Year(4 digits)", "2024"),
+        ("SC2", "_1st_SCAN", "1"),
+    } <= by_address
+
+
+def test_a_system_slot_refuses_a_name_that_is_not_text(b):
+    with pytest.raises(TypeError, match="name must be a string"):
+        b.sd.slot(43, name=None)
 
 
 def test_a_comment_on_a_system_slot_is_kept(b):
@@ -142,7 +173,11 @@ def test_a_system_slot_accepts_its_own_click_name_and_changes_nothing(b):
         True,
     )
     assert not b.sd.slot(29).name_overridden
-    assert nickname_records(TagMap([], include_system=False), blocks=b) == {}
+    # The export writes a system point that holds a setting, with CLICK's own name.
+    records = nickname_records(TagMap([], include_system=False), blocks=b)
+    assert [(row.display_address, row.nickname, row.comment) for row in records.values()] == [
+        ("SD29", "_RTC_New_Year(4 digits)", "[public] Year to set")
+    ]
 
 
 @pytest.mark.parametrize("name", ["_1st_Scan", "_Always_ON", "First_Scan"])

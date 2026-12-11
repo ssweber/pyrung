@@ -569,6 +569,12 @@ class Block:
                 self._tag_cache[addr] = self._annotate_tag(cast(LiveTag, mapped), addr)
             else:
                 retentive, default = self._effective_slot_policy(addr)
+                # The runtime starts a system tag at its own value. So the tag keeps the
+                # type's zero, and a default on the slot is only the PLC's initial value
+                # for the address, which the nickname export writes.
+                system_point = addr in self._system_names
+                if system_point:
+                    default = self._type_default()
                 comment = self._effective_slot_comment(addr)
                 hints = self._effective_slot_hints(addr)
                 tag = self._new_tag_for_slot(
@@ -592,8 +598,10 @@ class Block:
                 # was actually configured.  Structure factories return None for
                 # an omitted field default and a value for an explicit one.
                 configured_default = self._slot_field(addr, "default", UNSET)
-                default_explicit = default is not None and (
-                    configured_default is not UNSET or self.default_factory is not None
+                default_explicit = (
+                    default is not None
+                    and not system_point
+                    and (configured_default is not UNSET or self.default_factory is not None)
                 )
                 object.__setattr__(tag, "_default_explicit", default_explicit)
                 # The block that made the tag; ``_pyrung_block`` moves to a bank
@@ -815,6 +823,8 @@ class Block:
             )
         setattr(entry, field_name, new_value)
         note_metadata_edit()
+        if field_name == "default" and self._is_system_point(addr):
+            return  # the tag keeps the type's zero, as _get_tag explains
         if addr in self._tag_cache:
             object.__setattr__(self._tag_cache[addr], field_name, held)
 
@@ -911,7 +921,8 @@ class Block:
             name: Custom tag name (single-slot only). A system point takes only the PLC's
                 own nickname for it, which changes nothing.
             retentive: Retentive policy override.
-            default: Default value override.
+            default: Default value override. At a system point it is only the PLC's
+                initial value for the address. The runtime still sets the system tag.
             comment: Comment override (empty string clears).
 
         Returns:
@@ -922,8 +933,8 @@ class Block:
 
         self._validate_address(addr)
         if (
-            name is not UNSET
-            and name == self._system_own_names.get(addr)
+            addr in self._system_own_names
+            and name == self._system_own_names[addr]
             and addr not in self._mapped_tags
         ):
             name = UNSET
@@ -949,7 +960,6 @@ class Block:
                 (addr,),
                 name=name,
                 retentive=UNSET if retentive is None else retentive,
-                default=default,
                 choices=choices,
                 readonly=readonly,
                 external=external,
@@ -1006,6 +1016,9 @@ class Block:
 
         return SlotView(self, addr)
 
+    def _is_system_point(self, addr: int) -> bool:
+        return addr in self._system_names and addr not in self._mapped_tags
+
     def _refuse_system_slot_settings(self, addresses: Iterable[int], **settings: object) -> None:
         """Raise if a setting is given for a system point.  The runtime would ignore it."""
         given = [field_name for field_name, value in settings.items() if value is not UNSET]
@@ -1039,9 +1052,7 @@ class Block:
         if has_config:
             addresses = self._window_addresses(start, end)
             self._refuse_system_slot_settings(
-                addresses,
-                retentive=UNSET if retentive is None else retentive,
-                default=default,
+                addresses, retentive=UNSET if retentive is None else retentive
             )
             for addr in addresses:
                 if retentive is not None:

@@ -32,6 +32,7 @@ from pyrung.click.codegen.models import (
     _RangeDecl,
     _SemanticRender,
     _StructureDecl,
+    _SystemSlotDecl,
     _TagDecl,
     _TagMetadata,
     _TimerCounterCloneDecl,
@@ -841,6 +842,22 @@ def _enrich_with_ownership(
         _, _tag_type, block_var, _index = parsed
         collection.unmapped_comments[(block_var, index)] = comment
         collection.used_blocks.add(block_var)
+
+    for (memory_type, index), settings in sorted(structured_map._source_system_rows.items()):
+        meta = settings.meta
+        collection.system_slots.append(
+            _SystemSlotDecl(
+                block_var=_MEM_TO_BLOCK[memory_type],
+                block_index=index,
+                comment=settings.comment,
+                metadata=_TagMetadata(
+                    final=meta.final, public=meta.public, uom=meta.uom
+                )
+                if meta is not None
+                else _TagMetadata(),
+                default=settings.default,
+            )
+        )
 
 
 def _build_partial_range_comment(

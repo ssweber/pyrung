@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from pyrung.core import Block, BlockRange, Tag
+
+if TYPE_CHECKING:
+    from ._parsers import TagMeta
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,19 @@ class StructuredImport:
     runtime: StructureRuntime
     count: int
     stride: int | None
+
+
+@dataclass(frozen=True)
+class SystemRowSettings:
+    """What a nickname CSV row sets at an SC or SD address that pyrung models.
+
+    These are the settings that a bank takes at a system point. *meta* holds only the
+    final, public and uom flags. *default* is None when the row holds the type's zero.
+    """
+
+    comment: str
+    meta: TagMeta | None
+    default: object
 
 
 class StructureRuntime(Protocol):

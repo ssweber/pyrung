@@ -25,7 +25,7 @@ from pyclickplc.blocks import parse_block_tag
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
 from pyrung.click.ladder.types import LadderExportError
-from pyrung.click.tag_map._parsers import parse_tag_meta
+from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -61,9 +61,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "sc_sd_dropped": Known(
-        "The rows of the SC and SD addresses that pyrung models as system tags are not"
-        " exported, with their comments and values (SC1 `_Always_ON`, SC7 `Heartbeat`,"
-        " SD13 = 1). Every other SC or SD row round-trips.",
+        "A row is not exported when its SC or SD address is a system tag and the row holds"
+        " only CLICK's own nickname, such as SC1 `_Always_ON` with no comment and value 0."
+        " Every other SC or SD row round-trips.",
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "retentive_initial": Known(
@@ -357,6 +357,12 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
         " the row. So the comparison checks that row against the input row, with its initial"
         " value in any form."
     ),
+    "system_comment_kept": (
+        "A row has CLICK's own SC or SD nickname and a flag that a bank refuses at a system"
+        " point, such as [readonly]. The generated code keeps the whole comment as text, so"
+        " the row comes back as the input held it. The tag map's own export moves the flags"
+        " to the front. So the comparison checks that row against the input row."
+    ),
     "marker_bg": (
         "The generated code drops the bg= colour of a block or structure marker, because no"
         " public argument sets it. How to declare it waits on a decision."
@@ -369,11 +375,18 @@ _MARKER_BG = re.compile(r'(<[^<>]*?)\s+bg="[^"]*"')
 
 @dataclass(frozen=True)
 class TagMapExport:
-    """The export of a tag map alone, and the rows whose settings the export leaves out."""
+    """The export of a tag map alone, and the input rows that the generated code keeps."""
 
     path: Path
-    #: The input rows that have no nickname and no block or structure field, by address.
-    unnamed: dict[str, dict[str, str]]
+    #: The input rows that the comparison reads in place of the tag map's rows, by address.
+    #: These are the rows of ``unnamed_row_kept`` and ``system_comment_kept``.
+    as_input: dict[str, dict[str, str]]
+
+
+def _refused_at_a_system_point(comment: str) -> bool:
+    """Return True if *comment* holds a flag other than final, public or uom."""
+    meta, _ = parse_tag_meta(comment)
+    return meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
 
 
 def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
@@ -390,7 +403,14 @@ def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
         | mapping._source_unmapped_defaults.keys()
     )
     source = read_rows(nicknames)
-    addresses = (format_address_display(bank, address) for bank, address in unnamed)
+    addresses = {format_address_display(bank, address) for bank, address in unnamed}
+    addresses |= {
+        address
+        for address, row in source.items()
+        if address[:2] in ("SC", "SD")
+        and row["Nickname"].startswith("_")
+        and _refused_at_a_system_point(row["Address Comment"])
+    }
     return TagMapExport(exported, {address: source[address] for address in addresses})
 
 
@@ -404,13 +424,13 @@ def codegen_differences(
     """
     expected, actual = read_rows(by_tag_map.path), read_rows(by_code)
     found: list[str] = []
-    for address in sorted(expected.keys() | actual.keys() | by_tag_map.unnamed.keys()):
+    for address in sorted(expected.keys() | actual.keys() | by_tag_map.as_input.keys()):
         want, got = expected.get(address), actual.get(address)
-        if address in by_tag_map.unnamed:
-            want = by_tag_map.unnamed[address]  # unnamed_row_kept
+        if address in by_tag_map.as_input:
+            want = by_tag_map.as_input[address]  # unnamed_row_kept, system_comment_kept
         if want is not None and got is not None:
             got = dict(got)
-            if address in by_tag_map.unnamed and _same_value(
+            if address in by_tag_map.as_input and _same_value(
                 got["Data Type"], want["Initial Value"], got["Initial Value"]
             ):
                 got["Initial Value"] = want["Initial Value"]  # value_form, from the input row

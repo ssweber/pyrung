@@ -158,6 +158,21 @@ class _TagDecl:
 
 
 @dataclass
+class _SystemSlotDecl:
+    """The settings of an SC or SD address that a system tag holds.
+
+    ``system_tags.py`` sets them with ``slot()``, so the export writes the address's row.
+    """
+
+    block_var: str  # "sc" or "sd"
+    block_index: int
+    comment: str
+    metadata: _TagMetadata
+    # None when the row holds the type's zero.
+    default: object = None
+
+
+@dataclass
 class _TimerCounterCloneDecl:
     """A Timer() / Counter() declaration for codegen."""
 
@@ -320,6 +335,7 @@ class _OperandCollection:
     # The metadata of the Done or Acc bit of a Timer or Counter. The generated code sets it
     # with `bank.slot()` after the tag map, like `mapped_slot_settings`.
     mapped_slot_metadata: dict[tuple[str, int], _TagMetadata] = field(default_factory=dict)
+    system_slots: list[_SystemSlotDecl] = field(default_factory=list)
     range_aliases: dict[str, str] = field(default_factory=dict)
     plain_blocks: list[_PlainBlockDecl] = field(default_factory=list)
     structures: list[_StructureDecl] = field(default_factory=list)

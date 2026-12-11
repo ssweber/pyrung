@@ -34,6 +34,7 @@ from ._types import (
     MappedSlot,
     OwnerInfo,
     StructuredImport,
+    SystemRowSettings,
     _BlockEntry,
     _TagEntry,
 )
@@ -148,6 +149,8 @@ class TagMap:
         self._source_unmapped_defaults: dict[tuple[str, int], object] = {}
         self._source_unmapped_retentive: dict[tuple[str, int], bool] = {}
         self._source_unmapped_comments: dict[tuple[str, int], str] = {}
+        # The settings of each row at an SC or SD address that a system tag holds.
+        self._source_system_rows: dict[tuple[str, int], SystemRowSettings] = {}
 
         used_hardware: dict[int, str] = {}
         used_hardware_logical: dict[int, str] = {}

@@ -450,12 +450,40 @@ def _has_flat_tags(collection: _OperandCollection, *, click_system: bool = True)
 
 
 def _emit_click_system_aliases(lines: list[str], collection: _OperandCollection) -> None:
-    """Emit ``sc.slot(n, name=...)`` and ``Name = sc[n]`` for each tag with CLICK's own name."""
+    """Emit the SC and SD slots in bank and address order.
+
+    A tag with CLICK's own name gets ``sc.slot(n, name=...)`` and ``Name = sc[n]``. An
+    address that a system tag holds gets ``sc.slot(n, ...)`` with its row's settings and no
+    name, because the rungs read it through ``system``.
+    """
+    entries: list[tuple[tuple[bool, int], list[str]]] = []
     for decl in _flat_tags(collection):
         if decl.has_click_system_name:
             kwargs = _slot_kwargs(decl, collection)
-            lines.append(f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})")
-            lines.append(f"{decl.var_name} = {decl.block_var}[{decl.block_index}]")
+            entries.append(
+                (
+                    (decl.block_var == "sd", decl.block_index),
+                    [
+                        f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})",
+                        f"{decl.var_name} = {decl.block_var}[{decl.block_index}]",
+                    ],
+                )
+            )
+    for slot in collection.system_slots:
+        kwargs = []
+        if slot.comment:
+            kwargs.append(f"comment={slot.comment!r}")
+        _append_metadata_kwargs(kwargs, slot.metadata, collection)
+        if slot.default is not None:
+            kwargs.append(f"default={_format_literal(slot.default)}")
+        entries.append(
+            (
+                (slot.block_var == "sd", slot.block_index),
+                [f"{slot.block_var}.slot({slot.block_index}, {', '.join(kwargs)})"],
+            )
+        )
+    for _, entry_lines in sorted(entries):
+        lines.extend(entry_lines)
 
 
 def _refused_by_a_system_slot(meta: _TagMetadata) -> bool:
@@ -474,6 +502,7 @@ def _refused_by_a_system_slot(meta: _TagMetadata) -> bool:
 def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
     """Return the keyword arguments of the ``slot()`` call that declares *decl*."""
     kwargs: list[str] = []
+    has_default = decl.default is not None and decl.default != _type_default_value(decl.tag_type)
     if decl.has_click_system_name:
         # Write only what a bank accepts at a system point, so that the call still runs
         # once pyrung models the address. The rest stays in the comment as written.
@@ -481,10 +510,12 @@ def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
         if _refused_by_a_system_slot(decl.metadata):
             if decl.row_comment:
                 kwargs.append(f"comment={decl.row_comment!r}")
-            return kwargs
-        if decl.address_comment:
-            kwargs.append(f"comment={decl.address_comment!r}")
-        _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        else:
+            if decl.address_comment:
+                kwargs.append(f"comment={decl.address_comment!r}")
+            _append_metadata_kwargs(kwargs, decl.metadata, collection)
+        if has_default:
+            kwargs.append(f"default={_format_literal(decl.default)}")
         return kwargs
     # The export writes the nickname of a tag named after its own address only when the
     # tag has metadata, so that the row reads back as a tag.
@@ -492,7 +523,7 @@ def _slot_kwargs(decl: _TagDecl, collection: _OperandCollection) -> list[str]:
         kwargs.append(f"name={decl.tag_name!r}")
     if decl.retentive is not None:
         kwargs.append(f"retentive={decl.retentive}")
-    if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
+    if has_default:
         kwargs.append(f"default={_format_literal(decl.default)}")
     if decl.address_comment:
         kwargs.append(f"comment={decl.address_comment!r}")

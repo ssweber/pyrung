@@ -602,13 +602,20 @@ def test_project_export_keeps_the_nicknames_and_marker_of_a_udt(
             assert row.nickname == nickname, row
 
 
-def test_project_puts_click_sc_and_sd_names_in_system_tags(tmp_path: Path) -> None:
+def test_project_keeps_the_sc_and_sd_rows_in_system_tags(tmp_path: Path) -> None:
     main, nicknames = _write(tmp_path, [], ("out(SC100)", "out(C500)"))
     nicknames.write_text(
         "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
-        'SC100,BIT,"_Port_2_Ready_Flag",0,No,"[public] check wiring"\n'
+        'SC1,BIT,"_Always_ON",0,No,""\n'
+        'SC2,BIT,"_1st_SCAN",0,No,"[public] first pass"\n'
+        'SC7,BIT,"_1sec_Clock",0,No,"Heartbeat"\n'
+        'SC100,BIT,"_Port_2_Ready_Flag",1,No,"[public] check wiring"\n'
         'SC101,BIT,"My_Flag",0,No,"mine"\n'
+        'SD13,INT,"_Fixed_Scan_Time_Setup",1,No,""\n'
+        'SD29,INT,"_RTC_New_Year(4 digits)",0,No,"year [readonly]"\n'
         'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly, public] bytes in"\n'
+        'SD41,INT,"_Port1_No_Comm_Time",7,No,"timeout"\n'
+        'SD42,INT,"_Port1_Rcv_Pkt_High_Cnt",0,No,"packets [readonly]"\n'
         'SD150,INT,"_RemotePLC_Connect_Cnt",0,No,""\n'
         'SD1000,INT,"My_Word",0,No,"[public] word"\n',
         encoding="utf-8",
@@ -616,14 +623,25 @@ def test_project_puts_click_sc_and_sd_names_in_system_tags(tmp_path: Path) -> No
     files = ladder_to_pyrung_project(main, nickname_csv=nicknames)
     tags, system_tags = files["src/plc/tags.py"], files["src/plc/system_tags.py"]
     assert (
-        "sc.slot(100, name='_Port_2_Ready_Flag', comment='check wiring', public=True)\n"
+        "sc.slot(100, name='_Port_2_Ready_Flag', comment='check wiring', public=True,"
+        " default=True)\n"
         "_Port_2_Ready_Flag = sc[100]\n"
     ) in system_tags
     # A bank refuses readonly= at a system point, so the flags stay in the comment.
     assert (
         "sd.slot(40, name='_Port1_Received_Data_Len', comment='[readonly, public] bytes in')"
     ) in system_tags
+    assert "sd.slot(42, name='_Port1_Rcv_Pkt_High_Cnt', comment='packets [readonly]')" in (
+        system_tags
+    )
+    assert "sd.slot(41, name='_Port1_No_Comm_Time', comment='timeout', default=7)" in system_tags
     assert "sd.slot(150, name='_RemotePLC_Connect_Cnt')\n" in system_tags
+    # An address that a system tag holds gets its row's settings and no name.
+    assert "sc.slot(2, comment='first pass', public=True)\n" in system_tags
+    assert "sc.slot(7, comment='Heartbeat')\n" in system_tags
+    assert "sd.slot(13, default=1)\n" in system_tags
+    assert "sd.slot(29, comment='year [readonly]')\n" in system_tags
+    assert "sc.slot(1," not in system_tags
     assert "_Port" not in tags and "_RemotePLC" not in tags
     assert "sc.slot(101, name='My_Flag', comment='mine')" in tags
     assert "from .system_tags import _Port_2_Ready_Flag" in files["src/plc/main.py"]
@@ -641,10 +659,20 @@ def test_project_puts_click_sc_and_sd_names_in_system_tags(tmp_path: Path) -> No
     assert namespace["_Port_2_Ready_Flag"].name == "_Port_2_Ready_Flag"
     _check_matches_tag_map(namespace, nicknames, tmp_path)
     exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
-    assert [(row.display_address, row.nickname, row.comment) for row in exported.values()] == [
-        ("SC100", "_Port_2_Ready_Flag", "[public] check wiring"),
-        ("SC101", "My_Flag", "mine"),
-        ("SD40", "_Port1_Received_Data_Len", "[readonly, public] bytes in"),
-        ("SD150", "_RemotePLC_Connect_Cnt", ""),
-        ("SD1000", "My_Word", "[public] word"),
+    # SC1 holds only CLICK's own name, so the export leaves it out.
+    assert [
+        (row.display_address, row.nickname, row.initial_value, row.comment)
+        for row in exported.values()
+    ] == [
+        ("SC2", "_1st_SCAN", "0", "[public] first pass"),
+        ("SC7", "_1sec_Clock", "0", "Heartbeat"),
+        ("SC100", "_Port_2_Ready_Flag", "1", "[public] check wiring"),
+        ("SC101", "My_Flag", "0", "mine"),
+        ("SD13", "_Fixed_Scan_Time_Setup", "1", ""),
+        ("SD29", "_RTC_New_Year(4 digits)", "0", "year [readonly]"),
+        ("SD40", "_Port1_Received_Data_Len", "0", "[readonly, public] bytes in"),
+        ("SD41", "_Port1_No_Comm_Time", "7", "timeout"),
+        ("SD42", "_Port1_Rcv_Pkt_High_Cnt", "0", "packets [readonly]"),
+        ("SD150", "_RemotePLC_Connect_Cnt", "0", ""),
+        ("SD1000", "My_Word", "0", "[public] word"),
     ]

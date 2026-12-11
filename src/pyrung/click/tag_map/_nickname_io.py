@@ -22,6 +22,7 @@ from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, MEMORY_TYPE_BASES
 from pyclickplc.blocks import compute_all_block_ranges, format_block_tag, parse_block_tag
 from pyclickplc.validation import validate_nickname
 
+from pyrung.click.system_mappings import SYSTEM_CLICK_NICKNAMES_BY_BANK
 from pyrung.core import Block, Counter, Physical, Tag, Timer
 from pyrung.core.tag import MappingEntry, _normalize_choices
 
@@ -40,7 +41,7 @@ from ._parsers import (
     _parse_structured_block_name,
     _tag_type_for_memory_type,
 )
-from ._types import StructuredImport, _BlockEntry, _BlockImportSpec
+from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
 
 if TYPE_CHECKING:
     from ._map import TagMap
@@ -56,7 +57,8 @@ _EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD"}
 
 #: Generated code names an SC or SD address with `sc.slot(n, name=...)` on the bank, not in
 #: the tag map.  The export writes such a slot only when it has a nickname, so a comment
-#: alone adds no row.  A bank refuses a nickname at a CLICK system point.
+#: alone adds no row.  A system point is the exception.  Its row always has CLICK's own
+#: nickname, so the export writes each system point that holds a setting.
 _NAMED_SLOT_BANKS = frozenset({"SC", "SD"})
 
 
@@ -168,6 +170,47 @@ def _row_comment(row: AddressRecord) -> tuple[str, TagMeta | None, str | None]:
         return _extract_address_comment(row.comment)
 
 
+def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
+    """Return what *row* sets at an address that pyrung models as a system tag, or None.
+
+    A bank takes only a comment, the final, public and uom flags and an initial value at
+    a system point. A row with any other flag or a block marker keeps its whole comment as
+    text, so the export writes the comment as the row held it.
+    """
+    comment, meta, _ = _row_comment(row)
+    if parse_block_tag(row.comment).name is not None or (
+        meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
+    ):
+        comment, meta = row.comment.strip(), None
+    default = None
+    if not row.is_default_initial_value:
+        default = _parse_default(row.initial_value, _tag_type_for_memory_type(row.memory_type))
+    if comment == "" and meta is None and default is None:
+        return None
+    return SystemRowSettings(comment, meta, default)
+
+
+def _system_row_record(
+    memory_type: str, address: int, *, comment: str, meta: TagMeta | None, default: object
+) -> AddressRecord:
+    """Return the row of an SC or SD address that pyrung models, with CLICK's own nickname.
+
+    CLICK decides the address's Retentive setting, so the row gets the bank's.
+    """
+    tag_type = _tag_type_for_memory_type(memory_type)
+    return AddressRecord(
+        memory_type=memory_type,
+        address=address,
+        nickname=SYSTEM_CLICK_NICKNAMES_BY_BANK[memory_type][address],
+        comment=_compose_address_comment(comment, tag_meta=meta),
+        initial_value=_format_default(
+            _parse_default("", tag_type) if default is None else default, tag_type
+        ),
+        retentive=DEFAULT_RETENTIVE[memory_type],
+        data_type=BANKS[memory_type].data_type,
+    )
+
+
 def _physical_from_meta_details(meta: TagMeta, *, name: str) -> Physical:
     return Physical.from_text(name, meta.physical_values(), system=meta.system)
 
@@ -251,6 +294,7 @@ def tag_map_from_nickname_file(
     unmapped_defaults: dict[tuple[str, int], object] = {}
     unmapped_retentive: dict[tuple[str, int], bool] = {}
     unmapped_comments: dict[tuple[str, int], str] = {}
+    system_rows: dict[tuple[str, int], SystemRowSettings] = {}
     seen_semantic_block_names: set[str] = set()
     udt_groups: dict[str, list[tuple[_BlockImportSpec, str]]] = defaultdict(list)
     physical_defs: dict[str, Physical] = {}
@@ -803,6 +847,9 @@ def tag_map_from_nickname_file(
         if idx in covered_rows:
             continue
         if get_addr_key(row.memory_type, row.address) in reserved_system_hardware_keys:
+            settings = _system_row_settings(row)
+            if settings is not None:
+                system_rows[(row.memory_type, row.address)] = settings
             continue
         if row.nickname == "":
             if not row.has_content:
@@ -859,6 +906,7 @@ def tag_map_from_nickname_file(
     mapping._source_unmapped_defaults = unmapped_defaults
     mapping._source_unmapped_retentive = unmapped_retentive
     mapping._source_unmapped_comments = unmapped_comments
+    mapping._source_system_rows = system_rows
     return mapping
 
 
@@ -1029,6 +1077,15 @@ def nickname_records(
                 data_type=BANKS[memory_type].data_type,
             )
 
+    for (memory_type, address), settings in self._source_system_rows.items():
+        records[get_addr_key(memory_type, address)] = _system_row_record(
+            memory_type,
+            address,
+            comment=settings.comment,
+            meta=settings.meta,
+            default=settings.default,
+        )
+
     # Bank-resident scalars carry identity on the public Click bank slots
     # (installed by generated ``bank.slot(...)`` config or ``map_to`` stamping)
     # and may have no TagMap entry — emit rows for configured slots not already
@@ -1058,7 +1115,8 @@ def nickname_records(
             if addr_key in records:
                 continue
             slot = bank.slot(address)
-            if named_only and not slot.name_overridden:
+            system_point = named_only and bank._is_system_point(address)
+            if named_only and not system_point and not slot.name_overridden:
                 continue
             tag_meta = _tag_meta_from_hints(
                 choices=slot.choices,
@@ -1073,6 +1131,11 @@ def nickname_records(
                 uom=slot.uom,
                 owner_name=slot.name,
             )
+            if system_point:
+                records[addr_key] = _system_row_record(
+                    bank.name, address, comment=slot.comment, meta=tag_meta, default=slot.default
+                )
+                continue
             records[addr_key] = AddressRecord(
                 memory_type=bank.name,
                 address=address,

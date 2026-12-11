@@ -628,11 +628,13 @@ def _generate_tags_file(collection: _OperandCollection) -> str:
 
 
 def _has_click_system_tags(collection: _OperandCollection) -> bool:
-    return any(decl.has_click_system_name for decl in _flat_tags(collection))
+    return bool(collection.system_slots) or any(
+        decl.has_click_system_name for decl in _flat_tags(collection)
+    )
 
 
 def _generate_system_tags_file(collection: _OperandCollection) -> str:
-    """Generate system_tags.py: each SC or SD address that has CLICK's own name.
+    """Generate system_tags.py: the SC and SD rows of the nickname CSV.
 
     Each slot() call writes only the settings that a bank accepts at an address that
     ``system`` holds, so the file still runs once pyrung models the address.
@@ -640,7 +642,8 @@ def _generate_system_tags_file(collection: _OperandCollection) -> str:
     lines: list[str] = [
         _GENERATED_HEADER,
         "",
-        "# Each SC or SD address that has CLICK's own name in the nickname CSV.",
+        "# The SC and SD rows of the nickname CSV, each with CLICK's own name for the address.",
+        "# A row whose address the rungs read through `system` sets only its settings here.",
         "from .tags import blocks",
         "",
         "sc, sd = blocks.sc, blocks.sd",
@@ -1029,7 +1032,7 @@ Read these files in order:
 1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
 2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
    `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`, if
-   present, declares the SC and SD addresses that CLICK names
+   present, holds the SC and SD rows of the nickname CSV
 3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
 4. `src/plc/subroutines/`: one file for each subroutine
 
