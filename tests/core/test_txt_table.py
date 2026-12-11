@@ -283,9 +283,7 @@ def test_a_nickname_file_writes_each_initial_value_as_the_readings_imported_it(
     assert cells == {byte: ROWS[byte]["cell"] for byte in takes}
 
 
-def _txt_initial_value_findings(
-    default: str, *, retentive: bool = False
-) -> tuple[Char, list[Any]]:
+def _txt_initial_value_findings(default: str, *, retentive: bool = False) -> tuple[Char, list[Any]]:
     tag = Char("Greeting", default=default, retentive=retentive)
     with Program() as logic:
         with rung(tag == "A"):
