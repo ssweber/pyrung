@@ -1,9 +1,9 @@
 """Click validation for nicknames CLICK cannot hold."""
 
+import pyclickplc
 import pytest
 from pyclickplc.validation import NICKNAME_MAX_LENGTH
 
-import pyclickplc
 from pyrung import Block, Bool, Field, Int, NamedArray, Program, TagType, copy, out, rung
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.click.ladder import LadderExportError, pyrung_to_ladder
