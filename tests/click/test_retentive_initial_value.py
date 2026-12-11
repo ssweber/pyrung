@@ -100,7 +100,9 @@ def test_the_tag_map_export_writes_the_stored_value(mapping: TagMap, tmp_path: P
     exported = tmp_path / "exported.csv"
     mapping.to_nickname_file(exported)
     rows = pyclickplc.read_csv(exported)
-    values = {address: rows[get_addr_key("DS", address)].initial_value for address in (1, 2, 10, 11)}
+    values = {
+        address: rows[get_addr_key("DS", address)].initial_value for address in (1, 2, 10, 11)
+    }
     assert values == {1: "7", 2: "5", 10: "4", 11: "9"}
 
 
