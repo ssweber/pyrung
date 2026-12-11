@@ -18,7 +18,8 @@
 - `sc.slot()` and `sd.slot()` at a system address now accept the address's own CLICK name, and CLICK's initial value with `default=`.
 - Tags, `slot()`, `Block`, `UDT` and `NamedArray` accept `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
 - `parse_tag_meta()` puts each flag that pyrung does not read in `TagMeta.unread`. `format_tag_meta()` writes those flags back in the same bracket group.
-- A project made by `ladder_to_pyrung_project()` now exports the nicknames CSV that you imported, with only your edits changed. With no edits, the export is the imported file row for row. The import saves the project's first export as `nicknames.pyrung.csv`, and `project_to_csv.py` passes it and `nicknames.csv` to the new `base_export=` and `base=` of `TagMap.to_nickname_file()`. To get this in a project made by 0.25.0, import the CLICK project again. See [Export a project that you imported](https://pyrung.com/pyrung/dialects/click/#export-a-project-that-you-imported).
+- The `project_to_csv.py` of a project made by `ladder_to_pyrung_project()` writes the imported `nicknames.csv` back with only your edits changed. To get this in a project made by 0.25.0, import the CLICK project again. See [Export a project that you imported](https://pyrung.com/pyrung/dialects/click/#export-a-project-that-you-imported).
+- `TagMap.to_nickname_file()` takes `base=` and `base_export=`. With them, it writes `base` back and changes only the cells that your code changed since `base_export`.
 
 ### Behaviour changes
 
@@ -37,6 +38,7 @@
 - A project made by `ladder_to_pyrung_project()` now exports the comments and flags (such as `[public]`) of its named addresses.
 - `TagMap.to_nickname_file()` now writes the SC and SD rows that `sc.slot()` and `sd.slot()` set (it dropped them). A slot with no name of yours gets CLICK's nickname for its address, if CLICK has one. The export also writes the comment, initial value and flags of an imported SC or SD row at an address that a `system` tag reads (it dropped them).
 - A project made by `ladder_to_pyrung_project()` now exports its SC and SD rows (it dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
+- The ladder export no longer refuses a name over 24 characters that pyrung made, such as `Pump10_Speed_Setpoint_rpm` for instance 10 of a `NamedArray`. The nickname CSV export leaves such a name out, and the import makes it again.
 - Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT, as a CLICK never loads its initial value.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 - Importing a nicknames CSV and exporting it again now keeps every part of each Address Comment (it dropped some). This covers another tool's markers such as `<Cmd.Params bg="Green">` and the `lock` flag. A project made by `ladder_to_pyrung_project()` also keeps the colour of each block marker.

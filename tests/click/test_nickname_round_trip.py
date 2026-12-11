@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import importlib
+import linecache
 import re
 import runpy
 import shutil
@@ -25,17 +26,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from pyclickplc.addresses import format_address_display, parse_address
 from pyclickplc.blocks import parse_block_tag
 from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
-import pyrung.click
-from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
+from pyrung.click import ClickBlocks, TagMap
+from pyrung.click.codegen import api as codegen_api
 from pyrung.click.codegen import ladder_to_pyrung_project
-from pyrung.click.ladder.types import LadderExportError
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
@@ -546,6 +545,39 @@ def test_a_yes_on_system_rows_keeps_the_value_and_writes_the_file_back(tmp_path:
     assert {a: first[a]["Initial Value"] for a in expected} == expected
     assert {first[a]["Retentive"] for a in expected} == {"No"}
     assert read_rows(run_export(workdir)) == read_rows(csv_dir / "nicknames.csv")
+
+
+def test_the_first_export_leaves_nothing_in_linecache(tmp_path: Path):
+    csv_dir, nicknames = INPUTS["shapes"]
+    before = set(linecache.cache)
+    ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames)
+    assert [name for name in linecache.cache if name not in before] == []
+
+
+@pytest.mark.parametrize("validate", [True, False])
+def test_code_that_raises_writes_no_first_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, validate: bool
+):
+    """With validation off, the import warns and still writes the code."""
+
+    def raises(files: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(codegen_api, "_export_of_project", raises)
+    csv_dir, nicknames = INPUTS["shapes"]
+    if validate:
+        with pytest.raises(RuntimeError, match="boom"):
+            ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames, output_dir=tmp_path)
+        assert not (tmp_path / "src").exists()
+        return
+    with pytest.warns(UserWarning, match=r"wrote no nicknames\.pyrung\.csv.*RuntimeError: boom"):
+        files = ladder_to_pyrung_project(
+            csv_dir, nickname_csv=nicknames, output_dir=tmp_path, validate=False
+        )
+    assert "nicknames.pyrung.csv" not in files
+    assert not (tmp_path / "nicknames.pyrung.csv").exists()
+    assert (tmp_path / "nicknames.csv").exists()
+    assert (tmp_path / "src" / "plc" / "main.py").exists()
 
 
 def test_an_import_without_a_nickname_file_saves_no_first_export(tmp_path: Path):

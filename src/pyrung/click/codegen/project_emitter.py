@@ -585,10 +585,11 @@ first_export = here / "nicknames.pyrung.csv"
 if imported.exists() and not first_export.exists():
     sys.exit(
         "Stopped: nicknames.pyrung.csv is missing. The export needs it to write "
-        "nicknames.csv back with only your edits changed. Without it, the rows and cells "
-        "that pyrung does not read would be lost.\\n"
+        "nicknames.csv back with only your edits changed. Without it, the export would "
+        "lose every part of nicknames.csv that pyrung does not read.\\n"
         "To fix this, import the CLICK project again. ladder_to_pyrung_project() writes "
-        "nicknames.pyrung.csv. It also writes src/plc/ again, so copy your edits first.\\n"
+        "nicknames.pyrung.csv. It also writes src/plc/ again, so save a copy of src/plc/ "
+        "first, and make your edits again after the import.\\n"
         "To export from your code alone, rename or delete nicknames.csv."
     )
 

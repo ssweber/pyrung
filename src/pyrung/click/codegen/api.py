@@ -5,6 +5,7 @@ import linecache
 import sys
 import tempfile
 import uuid
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -94,6 +95,9 @@ def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
             sys.path.remove(folder)
             for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
                 del sys.modules[name]
+            # The DSL reads the source of some calls, which puts each file in linecache.
+            for name in [n for n in linecache.cache if package in n]:
+                del linecache.cache[name]
 
 
 def _verify_codegen_identity(
@@ -401,7 +405,10 @@ def ladder_to_pyrung_project(
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
-            dropped contacts only warn.
+            dropped contacts only warn.  If the generated code raises when pyrung
+            runs it to write ``nicknames.pyrung.csv``, the error goes up when
+            *validate* is True.  When *False*, pyrung warns and writes the other
+            files.
         host_guides: File names of the guides that the tool building the
             project writes itself, such as ``["AGENTS.mytool.md",
             "README.mytool.md"]``.  Each name is a bare file name in
@@ -471,10 +478,26 @@ def ladder_to_pyrung_project(
             # project_to_csv.py compares the user's code with this export of the code as
             # generated, so that the export writes nicknames.csv back with only their edits.
             # Saving it now means that a later pyrung cannot change it.
-            first_export = _export_of_project(files)
-            if validate:
-                _verify_codegen_identity(nickname_records, first_export)
-            files[_FIRST_EXPORT_FILE] = pyclickplc.format_csv(first_export).replace("\r\n", "\n")
+            try:
+                first_export = _export_of_project(files)
+            except Exception as exc:
+                if validate:
+                    raise
+                # Without validation, the user still gets the code, to find the fault in it.
+                warnings.warn(
+                    f"pyrung wrote no {_FIRST_EXPORT_FILE}, because the generated code "
+                    f"raised {type(exc).__name__}: {exc}. This is a bug in pyrung. Please "
+                    "report it with your nickname CSV. Without that file, project_to_csv.py "
+                    "stops before it writes anything. To export from your code alone, "
+                    "rename or delete nicknames.csv.",
+                    stacklevel=2,
+                )
+            else:
+                if validate:
+                    _verify_codegen_identity(nickname_records, first_export)
+                files[_FIRST_EXPORT_FILE] = pyclickplc.format_csv(first_export).replace(
+                    "\r\n", "\n"
+                )
 
     if output_dir is not None:
         out_dir = Path(output_dir)

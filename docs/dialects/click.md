@@ -414,7 +414,7 @@ Export to CLICK nickname CSV for import into CLICK Programming Software:
 mapping.to_nickname_file("project.csv")
 ```
 
-Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it.
+Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. A name that pyrung makes is an exception. pyrung names an unnamed block slot after the block, such as `Alarms100`. It names each instance after the first in a `UDT` or `NamedArray` after the structure and the field, such as `Pump10_Speed`. The export leaves out such a name when it is too long, and the import makes it again.
 
 #### Export a project that you imported
 
@@ -441,9 +441,9 @@ The export compares your project with `base_export`. Each cell that your code di
 - A block slot that no tag names gets no nickname. An export without `base` names such a slot after the block, such as `Alarms3`.
 - If you name an unnamed slot with that same name, such as `Alarms3`, the export writes no nickname for it. Choose another name.
 
-Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. Without `base_export`, the export would lose every part of the file that pyrung does not read. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so copy your edits first. To export from your code alone, rename or delete `nicknames.csv`.
+Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. Without it, the export would lose every part of `nicknames.csv` that pyrung does not read. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so save a copy of `src/plc/` first, and make your edits again after the import. To export from your code alone, rename or delete `nicknames.csv`.
 
-If you write your own export, pass `base_export` only with the project that `ladder_to_pyrung_project()` generated from `base`. A file from another project makes every difference look like an edit. An export of `TagMap.from_nickname_file("nicknames.csv")` is not a valid `base_export` either. Its rows differ from the generated project's rows. For example, it writes the initial values of retentive rows, and the generated project writes 0.
+If you write your own export, `base_export` must be the `nicknames.pyrung.csv` of the project that `ladder_to_pyrung_project()` generated from `base`. A file from another project makes every difference look like an edit. An export of `TagMap.from_nickname_file("nicknames.csv")` is not a valid `base_export` either. Its rows differ from the generated project's rows. For example, it writes the initial values of retentive rows, and the generated project writes 0.
 
 ## Validation
 
