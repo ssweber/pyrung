@@ -485,6 +485,8 @@ def _emit_slot_aliases(
             kwargs.append(f"retentive={decl.retentive}")
         if decl.default is not None and decl.default != _type_default_value(decl.tag_type):
             kwargs.append(f"default={_format_literal(decl.default)}")
+        if decl.address_comment:
+            kwargs.append(f"comment={decl.address_comment!r}")
         _append_metadata_kwargs(kwargs, decl.metadata, collection)
         if kwargs:
             lines.append(f"{decl.block_var}.slot({decl.block_index}, {', '.join(kwargs)})")
@@ -1644,10 +1646,15 @@ def _emit_tag_map(lines: list[str], collection: _OperandCollection) -> None:
         lines.append("})")
 
     # Indexing the bank first makes slot() change the mapped tag itself.
-    for (block_var, index), settings in sorted(collection.mapped_slot_settings.items()):
-        kwargs = ", ".join(f"{key}={_format_literal(value)}" for key, value in settings.items())
+    keys = collection.mapped_slot_settings.keys() | collection.mapped_slot_metadata.keys()
+    for block_var, index in sorted(keys):
+        settings = collection.mapped_slot_settings.get((block_var, index), {})
+        kwargs = [f"{key}={_format_literal(value)}" for key, value in settings.items()]
+        metadata = collection.mapped_slot_metadata.get((block_var, index))
+        if metadata is not None:
+            _append_metadata_kwargs(kwargs, metadata, collection)
         lines.append(f"_ = {block_var}[{index}]  # so that slot() changes the mapped tag")
-        lines.append(f"{block_var}.slot({index}, {kwargs})")
+        lines.append(f"{block_var}.slot({index}, {', '.join(kwargs)})")
 
 
 def _emit_slot_overrides(lines: list[str], collection: _OperandCollection) -> None:

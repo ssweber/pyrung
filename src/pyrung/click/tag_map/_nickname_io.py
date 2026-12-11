@@ -50,9 +50,10 @@ if TYPE_CHECKING:
 #: counter banks adds them.
 _PLAIN_DATA_BANKS = frozenset({"X", "Y", "C", "DS", "DD", "DH", "DF", "TXT"})
 
-#: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT or CTD
-#: address that the tag map does not hold has its settings only on its bank.
-_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD"}
+#: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT, CTD, SC or
+#: SD address that the tag map does not hold has its settings only on its bank.  Code
+#: generated from a nickname CSV names an SC or SD address that way.
+_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD", "SC", "SD"}
 
 
 def _tag_meta_from_hints(

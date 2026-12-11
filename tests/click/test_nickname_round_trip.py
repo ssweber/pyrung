@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from pyclickplc.blocks import parse_block_tag
 
-from pyrung.click import TagMap, pyrung_to_ladder
+from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
 from pyrung.click.ladder.types import LadderExportError
 from pyrung.click.tag_map._parsers import parse_tag_meta
@@ -71,9 +71,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         "An initial value is written in another form. Hex 037F becomes 37F and float 0 becomes 0.0.",
         frozenset({"tumbler", "shapes"}),
     ),
-    "comment_text": Known(
-        "Free comment text on a row is dropped.",
-        frozenset({"tumbler", "shapes"}),
+    "comment_spaces": Known(
+        "A run of spaces in a comment's free text becomes one space.",
+        frozenset({"tumbler"}),
     ),
     "marker_dropped": Known(
         "A marker that pyrung does not know, and the bg= colour of a block marker, are dropped.",
@@ -83,10 +83,6 @@ KNOWN_LOSSES: dict[str, Known] = {
         "A block marker is written in another form. block(start=0) becomes block(0), and"
         " named_array becomes named_array(1,20).",
         frozenset({"tumbler", "shapes"}),
-    ),
-    "meta_dropped": Known(
-        "A row that had bracket metadata (flags, choices, min, max) exports with none.",
-        frozenset({"shapes"}),
     ),
     "meta_added": Known(
         "The export adds bracket metadata the import did not hold, such as [external] on an X row.",
@@ -274,6 +270,8 @@ def _comment_losses(before: str, after: str) -> set[str]:
     if text_before != text_after:
         if text_before and not text_after:
             found.add("comment_text")
+        elif " ".join(text_before.split()) == text_after:
+            found.add("comment_spaces")
         else:
             found.add("other:text_changed")
         differs = True
@@ -335,19 +333,101 @@ def losses_of(imported: Path, exported: Path) -> dict[str, list[str]]:
 
 
 # ---------------------------------------------------------------------------
+# What code generation loses
+# ---------------------------------------------------------------------------
+#
+# The generated project's export is compared with the export of the tag map alone. A row
+# that differs shows something the generated code dropped, whatever the tag map loses.
+
+#: Differences that the comparison leaves out, and why.
+CODEGEN_EXCLUSIONS: dict[str, str] = {
+    "retentive_initial": (
+        "The generated code gives a retentive address the zero of its type as its initial"
+        " value, on purpose. What it should write waits on a hardware answer: does a CLICK"
+        " load the initial value of a retentive address?"
+    ),
+    "unnamed_row_kept": (
+        "The export of the tag map alone leaves out a row that has no nickname. The generated"
+        " code sets that row on its bank, and its export writes the row. The tag map loses"
+        " the row, not the generated code."
+    ),
+    "marker_bg": (
+        "The generated code drops the bg= colour of a block or structure marker, because no"
+        " public argument sets it. How to declare it waits on a decision."
+        " test_generated_code_keeps_marker_colour tracks it."
+    ),
+}
+
+_MARKER_BG = re.compile(r'(<[^<>]*?)\s+bg="[^"]*"')
+
+
+def tag_map_export(nicknames: Path, workdir: Path) -> Path:
+    """Import *nicknames* into a tag map, export the tag map, and return the exported CSV.
+
+    The export gets fresh hardware blocks, as the generated ``tags.py`` passes its own.
+    """
+    exported = workdir / "tag_map_nicknames.csv"
+    TagMap.from_nickname_file(nicknames).to_nickname_file(exported, blocks=ClickBlocks())
+    return exported
+
+
+def codegen_differences(
+    imported: Path, by_tag_map: Path, by_code: Path, *, ignore_bg: bool = True
+) -> list[str]:
+    """Return each row where *by_code* differs from *by_tag_map*, with both rows.
+
+    ``CODEGEN_EXCLUSIONS`` names the differences left out. ``ignore_bg=False`` counts the
+    ``marker_bg`` difference.
+    """
+    source, expected, actual = read_rows(imported), read_rows(by_tag_map), read_rows(by_code)
+    found: list[str] = []
+    for address in sorted(expected.keys() | actual.keys()):
+        want, got = expected.get(address), actual.get(address)
+        if want is None and got is not None:
+            row_in = source.get(address)
+            if row_in is not None and row_in["Nickname"] == "":
+                continue  # unnamed_row_kept
+        if want is not None and got is not None:
+            got = dict(got)
+            if (
+                want["Retentive"] == got["Retentive"] == "Yes"
+                and got["Initial Value"] != want["Initial Value"]
+                and _same_value(
+                    got["Data Type"],
+                    "0" if got["Data Type"] != "TEXT" else "",
+                    got["Initial Value"],
+                )
+            ):
+                got["Initial Value"] = want["Initial Value"]  # retentive_initial
+            if ignore_bg and _MARKER_BG.sub(r"\1", want["Address Comment"]) == got[
+                "Address Comment"
+            ]:
+                got["Address Comment"] = want["Address Comment"]  # marker_bg
+        if want != got:
+            found.append(
+                f"{address}: tag map {list(want.values())[1:] if want else None}"
+                f" -> generated {list(got.values())[1:] if got else None}"
+            )
+    return found
+
+
+# ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
-def losses(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, list[str]]]:
-    """Run each input through the round trip once."""
-    result: dict[str, dict[str, list[str]]] = {}
-    for name, (csv_dir, nicknames) in INPUTS.items():
-        workdir = tmp_path_factory.mktemp(name)
-        exported = round_trip(csv_dir, nicknames, workdir)
-        result[name] = losses_of(nicknames, exported)
-    return result
+def exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Run each input through the round trip once and return the exported CSV."""
+    return {
+        name: round_trip(csv_dir, nicknames, tmp_path_factory.mktemp(name))
+        for name, (csv_dir, nicknames) in INPUTS.items()
+    }
+
+
+@pytest.fixture(scope="module")
+def losses(exports: dict[str, Path]) -> dict[str, dict[str, list[str]]]:
+    return {name: losses_of(INPUTS[name][1], exported) for name, exported in exports.items()}
 
 
 def _params() -> list:
@@ -377,6 +457,43 @@ def test_no_unnamed_loss(losses, name: str):
     """A row changes in a way that no category in KNOWN_LOSSES names."""
     other = {k: v for k, v in losses[name].items() if k not in KNOWN_LOSSES}
     assert not other, "\n".join(f"{k}:\n{_show(v)}" for k, v in other.items())
+
+
+@pytest.fixture(scope="module")
+def tag_map_exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    return {
+        name: tag_map_export(nicknames, tmp_path_factory.mktemp(f"{name}-tag-map"))
+        for name, (_csv_dir, nicknames) in INPUTS.items()
+    }
+
+
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, name: str):
+    """The generated project exports each row as the tag map alone exports it.
+
+    ``CODEGEN_EXCLUSIONS`` lists the differences that this test leaves out.
+    """
+    rows = codegen_differences(INPUTS[name][1], tag_map_exports[name], exports[name])
+    assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(
+            name,
+            marks=[pytest.mark.xfail(strict=True, reason=CODEGEN_EXCLUSIONS["marker_bg"])]
+            if name in ("tumbler", "shapes")
+            else [],
+        )
+        for name in INPUTS
+    ],
+)
+def test_generated_code_keeps_marker_colour(exports, tag_map_exports, name: str):
+    rows = codegen_differences(
+        INPUTS[name][1], tag_map_exports[name], exports[name], ignore_bg=False
+    )
+    assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
 
 
 def test_shapes_import_as_structures():
@@ -418,10 +535,11 @@ def test_known_losses_name_real_inputs():
         ('<Foo:block bg="Red">', "<Foo:block>", {"marker_dropped"}),
         ("<Foo:block>", "", {"marker_dropped"}),
         ("a b", "a  b", {"other:text_changed"}),
-        ("a  b", "a b", {"other:text_changed"}),
+        ("a  b", "a b", {"comment_spaces"}),
+        ("a b", "ab", {"other:text_changed"}),
         ("a b [public]", "a b  [public]", {"comment_layout"}),
         ("a  b [lock]", "a  b", {"lock_flag"}),
-        ("a  b [public, lock]", "a b [public]", {"lock_flag", "other:text_changed"}),
+        ("a  b [public, lock]", "a b [public]", {"lock_flag", "comment_spaces"}),
         ("[public, lock] a", "[public] a", {"lock_flag"}),
         ("[public, final]", "[final, public]", {"comment_layout"}),
         ("a <Foo:block>", "<Foo:block> a", {"comment_layout"}),

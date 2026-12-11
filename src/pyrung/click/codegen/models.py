@@ -138,6 +138,8 @@ class _TagDecl:
     block_index: int  # address index (e.g. 1 for X001)
     comment: str  # inline comment (e.g. "# X001" when using nicknames)
     metadata: _TagMetadata = field(default_factory=_TagMetadata)
+    # The comment of the address's nickname CSV row, without its metadata.
+    address_comment: str = ""
     default: object = None
     # The address's Retentive setting. None means that it is the default of the bank.
     retentive: bool | None = None
@@ -254,7 +256,7 @@ class _StructureDecl:
     # Per-slot default overrides (deviants only) — reconstructs values that the
     # field-level default / auto() sequence does not cover.
     field_slot_default: dict[tuple[str, int], object] = field(default_factory=dict)
-    # Comments of the rows that have no nickname.
+    # The comment of each slot that has one.
     field_slot_comment: dict[tuple[str, int], str] = field(default_factory=dict)
     field_hw: dict[str, _FieldHw] = field(default_factory=dict)  # per-field hw (for udt)
     always_number: bool = False
@@ -301,6 +303,8 @@ class _OperandCollection:
     # Settings that a one-instance structure or a timer cannot declare. The generated code
     # sets them through the bank, after the tag map.
     mapped_slot_settings: dict[tuple[str, int], dict[str, object]] = field(default_factory=dict)
+    # Metadata that a timer's Done or Acc carries. The generated code sets it the same way.
+    mapped_slot_metadata: dict[tuple[str, int], _TagMetadata] = field(default_factory=dict)
     range_aliases: dict[str, str] = field(default_factory=dict)
     plain_blocks: list[_PlainBlockDecl] = field(default_factory=list)
     structures: list[_StructureDecl] = field(default_factory=list)
