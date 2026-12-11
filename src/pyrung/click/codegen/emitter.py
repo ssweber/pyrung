@@ -479,7 +479,9 @@ def _emit_slot_aliases(
     for decl in sorted_tags:
         has_nickname = decl.var_name != decl.operand
         kwargs: list[str] = []
-        if has_nickname:
+        # The export writes the nickname of a tag named after its own address only when the
+        # tag has metadata, so that the row reads back as a tag.
+        if has_nickname or _has_metadata(decl.metadata):
             kwargs.append(f"name={decl.tag_name!r}")
         if decl.retentive is not None:
             kwargs.append(f"retentive={decl.retentive}")
@@ -676,10 +678,13 @@ def _emit_structure_slot_settings(lines: list[str], decl: _StructureDecl) -> Non
         decl.field_slot_retentive.keys()
         | decl.field_slot_default.keys()
         | decl.field_slot_comment.keys()
+        | decl.field_slot_name.keys()
     )
     for field_name, index in sorted(keys):
         key = (field_name, index)
         kwargs: list[str] = []
+        if key in decl.field_slot_name:
+            kwargs.append(f"name={decl.field_slot_name[key]!r}")
         if key in decl.field_slot_retentive:
             kwargs.append(f"retentive={decl.field_slot_retentive[key]}")
         if key in decl.field_slot_default:

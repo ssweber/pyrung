@@ -22,7 +22,7 @@ from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, MEMORY_TYPE_BASES
 from pyclickplc.blocks import compute_all_block_ranges, format_block_tag, parse_block_tag
 from pyclickplc.validation import validate_nickname
 
-from pyrung.core import Block, Physical, Tag
+from pyrung.core import Block, Counter, Physical, Tag, Timer
 from pyrung.core.tag import MappingEntry, _normalize_choices
 
 from ._errors import OldCommentFormError, SystemNicknameRepair, SystemNicknameRepairRequired
@@ -918,6 +918,18 @@ def nickname_records(
 
     for entry in self._tag_entries_tuple:
         memory_type, address = self._parse_hardware_tag(entry.hardware)
+        # A field of a one-instance udt maps as one tag. Its marker keeps it a udt on import.
+        # A Timer or Counter is a udt too, but its rows have no marker.
+        block_tag = ""
+        owner_name = entry.logical.name
+        provenance = self._structure_provenance(entry.logical)
+        if (
+            provenance is not None
+            and provenance[0] == "udt"
+            and not isinstance(provenance[2], (Timer, Counter))
+        ):
+            owner_name = f"{provenance[1]}.{entry.logical._pyrung_structure_field}"
+            block_tag = format_block_tag(f"{owner_name}:udt", "self-closing")
         tag_meta = _tag_meta_from_hints(
             choices=getattr(entry.logical, "choices", None),
             readonly=getattr(entry.logical, "readonly", False),
@@ -929,9 +941,9 @@ def nickname_records(
             min=getattr(entry.logical, "min", None),
             max=getattr(entry.logical, "max", None),
             uom=getattr(entry.logical, "uom", None),
-            owner_name=entry.logical.name,
+            owner_name=owner_name,
         )
-        comment = _compose_address_comment(entry.logical.comment, tag_meta=tag_meta)
+        comment = _compose_address_comment(entry.logical.comment, block_tag, tag_meta)
         # A tag named after its own address (``T101`` at T101) and carrying no
         # metadata gets no nickname.  Its comment, default and retentive flag still
         # round-trip as the row's.  A tag with metadata keeps its name, because a row

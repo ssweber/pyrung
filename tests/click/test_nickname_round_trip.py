@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from pyclickplc.addresses import format_address_display
 from pyclickplc.blocks import parse_block_tag
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
@@ -347,9 +348,10 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
         " load the initial value of a retentive address?"
     ),
     "unnamed_row_kept": (
-        "The export of the tag map alone leaves out a row that has no nickname. The generated"
-        " code sets that row on its bank, and its export writes the row. The tag map loses"
-        " the row, not the generated code."
+        "The tag map holds the settings of a row that has no nickname and no block or"
+        " structure field, such as a gap in a named array. Its own export leaves those"
+        " settings out. The generated code sets that row on its bank, and its export writes"
+        " the row. So the tag map loses the row, not the generated code."
     ),
     "marker_bg": (
         "The generated code drops the bg= colour of a block or structure marker, because no"
@@ -361,32 +363,47 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
 _MARKER_BG = re.compile(r'(<[^<>]*?)\s+bg="[^"]*"')
 
 
-def tag_map_export(nicknames: Path, workdir: Path) -> Path:
-    """Import *nicknames* into a tag map, export the tag map, and return the exported CSV.
+@dataclass(frozen=True)
+class TagMapExport:
+    """The export of a tag map alone, and the rows whose settings the export leaves out."""
+
+    path: Path
+    #: The addresses of the rows that have no nickname and no block or structure field.
+    unnamed: frozenset[str]
+
+
+def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
+    """Import *nicknames* into a tag map and export the tag map.
 
     The export gets fresh hardware blocks, as the generated ``tags.py`` passes its own.
     """
     exported = workdir / "tag_map_nicknames.csv"
-    TagMap.from_nickname_file(nicknames).to_nickname_file(exported, blocks=ClickBlocks())
-    return exported
+    mapping = TagMap.from_nickname_file(nicknames)
+    mapping.to_nickname_file(exported, blocks=ClickBlocks())
+    unnamed = (
+        mapping._source_unmapped_comments.keys()
+        | mapping._source_unmapped_retentive.keys()
+        | mapping._source_unmapped_defaults.keys()
+    )
+    return TagMapExport(
+        exported, frozenset(format_address_display(bank, address) for bank, address in unnamed)
+    )
 
 
 def codegen_differences(
-    imported: Path, by_tag_map: Path, by_code: Path, *, ignore_bg: bool = True
+    by_tag_map: TagMapExport, by_code: Path, *, ignore_bg: bool = True
 ) -> list[str]:
     """Return each row where *by_code* differs from *by_tag_map*, with both rows.
 
     ``CODEGEN_EXCLUSIONS`` names the differences left out. ``ignore_bg=False`` counts the
     ``marker_bg`` difference.
     """
-    source, expected, actual = read_rows(imported), read_rows(by_tag_map), read_rows(by_code)
+    expected, actual = read_rows(by_tag_map.path), read_rows(by_code)
     found: list[str] = []
     for address in sorted(expected.keys() | actual.keys()):
+        if address in by_tag_map.unnamed:
+            continue  # unnamed_row_kept
         want, got = expected.get(address), actual.get(address)
-        if want is None and got is not None:
-            row_in = source.get(address)
-            if row_in is not None and row_in["Nickname"] == "":
-                continue  # unnamed_row_kept
         if want is not None and got is not None:
             got = dict(got)
             if (
@@ -460,7 +477,7 @@ def test_no_unnamed_loss(losses, name: str):
 
 
 @pytest.fixture(scope="module")
-def tag_map_exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+def tag_map_exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, TagMapExport]:
     return {
         name: tag_map_export(nicknames, tmp_path_factory.mktemp(f"{name}-tag-map"))
         for name, (_csv_dir, nicknames) in INPUTS.items()
@@ -473,7 +490,7 @@ def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, n
 
     ``CODEGEN_EXCLUSIONS`` lists the differences that this test leaves out.
     """
-    rows = codegen_differences(INPUTS[name][1], tag_map_exports[name], exports[name])
+    rows = codegen_differences(tag_map_exports[name], exports[name])
     assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
 
 
@@ -490,9 +507,7 @@ def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, n
     ],
 )
 def test_generated_code_keeps_marker_colour(exports, tag_map_exports, name: str):
-    rows = codegen_differences(
-        INPUTS[name][1], tag_map_exports[name], exports[name], ignore_bg=False
-    )
+    rows = codegen_differences(tag_map_exports[name], exports[name], ignore_bg=False)
     assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
 
 

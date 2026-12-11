@@ -12,7 +12,7 @@ from typing import Any
 
 import pyclickplc
 import pytest
-from pyclickplc.addresses import AddressRecord, parse_address
+from pyclickplc.addresses import AddressRecord, get_addr_key, parse_address
 from pyclickplc.banks import DEFAULT_RETENTIVE
 from pyclickplc.blocks import parse_block_tag
 
@@ -21,6 +21,7 @@ from pyrung.click import CodegenIdentityError, TagMap, ladder_to_pyrung, ladder_
 from pyrung.click.codegen import api
 from pyrung.click.codegen.constants import _HEADER_WIDTH
 from tests.click.helpers import exec_with_source
+from tests.click.test_nickname_round_trip import codegen_differences, tag_map_export
 
 # Each bank's data type and an initial value that is not the type default.
 BANKS = {
@@ -506,3 +507,102 @@ def test_the_self_check_finds_a_lost_setting(
     with pytest.raises(CodegenIdentityError, match=message):
         ladder_to_pyrung(main, nickname_csv=nicknames)
     ladder_to_pyrung(main, nickname_csv=nicknames, validate=False)
+
+
+# The generated project must export what the tag map alone exports.
+
+
+def _check_matches_tag_map(namespace: dict[str, Any], nicknames: Path, tmp_path: Path) -> None:
+    """Compare the generated project's export with the export of the tag map alone, by row.
+
+    ``CODEGEN_EXCLUSIONS`` in ``test_nickname_round_trip`` names the differences left out.
+    """
+    by_code = tmp_path / "by_code.csv"
+    namespace["mapping"].to_nickname_file(by_code, blocks=namespace["blocks"])
+    by_tag_map = tag_map_export(nicknames, tmp_path)
+    assert pyclickplc.read_csv(by_tag_map.path)
+    rows = codegen_differences(by_tag_map, by_code, ignore_bg=False)
+    assert not rows, "\n".join(rows)
+
+
+def _with_named_comments(rows: list[Row]) -> list[Row]:
+    """Give each row that has a nickname a comment of its own, after any marker."""
+    return [
+        (address, nickname, retentive, f"{comment} about {nickname}".strip(), *initial)
+        if nickname
+        else (address, nickname, retentive, comment, *initial)
+        for address, nickname, retentive, comment, *initial in rows
+    ]
+
+
+@pytest.mark.parametrize("pair", [(False, True), (True, False)])
+@pytest.mark.parametrize("bank", BANKS)
+@pytest.mark.parametrize("group", GROUPS)
+def test_project_export_matches_the_tag_map_export(
+    tmp_path: Path, group: Group, bank: str, pair: tuple[bool, bool]
+) -> None:
+    rows = _with_named_comments(group(bank, _start(bank), *pair))
+    _, namespace, nicknames = _import(tmp_path, "project", rows)
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("done", "acc", "acc_meta", "rungs"),
+    [
+        ("T", "TD", "[min=0, max=900, uom=ms]", TIMER),
+        ("CT", "CTD", "[readonly, choices=Empty:0|Full:5]", COUNTER),
+    ],
+    ids=["timer", "counter"],
+)
+def test_project_export_keeps_the_metadata_of_a_timer_or_counter(
+    tmp_path: Path, done: str, acc: str, acc_meta: str, rungs: tuple[str, ...]
+) -> None:
+    rows = [
+        (f"{done}1", "Ti_Done", False, "[public] done"),
+        (f"{acc}1", "Ti_Acc", False, f"{acc_meta} acc"),
+    ]
+    code, namespace, nicknames = _import(tmp_path, "project", rows, rungs)
+    assert "Ti = " in code  # the rows are one Timer or Counter
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [("DS101", "Speed", False, "<M.v:udt /> about"), ("DS102", "M_w", True, "<M.w:udt />")],
+        [
+            ("DS101", "Left", False, "<M.v:udt> left one"),
+            ("DS102", "Right", True, "</M.v:udt>"),
+            ("C101", "M1_on", False, "<M.on:udt>"),
+            ("C102", "", True, "</M.on:udt> blank"),
+        ],
+    ],
+    ids=["one_instance", "two_instances"],
+)
+def test_project_export_keeps_the_nicknames_and_marker_of_a_udt(
+    tmp_path: Path, rows: list[Row]
+) -> None:
+    _, namespace, nicknames = _import(tmp_path, "project", rows)
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+    exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
+    for address, nickname, _retentive, comment in rows:
+        row = exported[get_addr_key(*parse_address(address))]
+        assert parse_block_tag(row.comment).name == parse_block_tag(comment).name, row
+        if nickname:
+            assert row.nickname == nickname, row
+
+
+def test_project_export_keeps_named_sc_and_sd_addresses(tmp_path: Path) -> None:
+    main, nicknames = _write(tmp_path, [], ("out(C500)",))
+    nicknames.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        'SC100,BIT,"_Port_2_Ready_Flag",0,No,"port two"\n'
+        'SD40,INT,"_Port1_Received_Data_Len",0,No,"[readonly] bytes in"\n',
+        encoding="utf-8",
+    )
+    code = ladder_to_pyrung_project(main, nickname_csv=nicknames)["src/plc/tags.py"]
+    namespace: dict[str, Any] = {}
+    exec_with_source(code, namespace)
+    _check_matches_tag_map(namespace, nicknames, tmp_path)
+    exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
+    assert [row.display_address for row in exported.values()] == ["SC100", "SD40"]

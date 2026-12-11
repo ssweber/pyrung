@@ -258,6 +258,8 @@ class _StructureDecl:
     field_slot_default: dict[tuple[str, int], object] = field(default_factory=dict)
     # The comment of each slot that has one.
     field_slot_comment: dict[tuple[str, int], str] = field(default_factory=dict)
+    # The nickname of each slot whose nickname is not the structure's own name for it.
+    field_slot_name: dict[tuple[str, int], str] = field(default_factory=dict)
     field_hw: dict[str, _FieldHw] = field(default_factory=dict)  # per-field hw (for udt)
     always_number: bool = False
 

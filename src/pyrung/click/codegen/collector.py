@@ -364,23 +364,24 @@ def _enrich_with_ownership(
                 hw = tag_entry.hardware
         return hw
 
-    def _keep_slot_comment(
+    def _keep_slot_setting(
         si: StructuredImport,
         field_name: str,
         index: int,
-        comment: str,
-        slot_comments: dict[tuple[str, int], str],
+        setting: str,
+        value: str,
+        slot_values: dict[tuple[str, int], str],
     ) -> None:
-        """Record the comment of one structure slot for the generated code."""
+        """Record the nickname or comment of one structure slot for the generated code."""
         hw = _resolve_hw_tag(cast(Any, si.runtime)._blocks[field_name]._tag_at(index))
-        if not comment or hw is None:
+        if hw is None:
             return
         memory_type, address = parse_address(_hw_address_name(hw))
         if si.count > 1:
-            slot_comments[(field_name, index)] = comment
+            slot_values[(field_name, index)] = value
         else:
             key = (_MEM_TO_BLOCK[memory_type], address)
-            collection.mapped_slot_settings.setdefault(key, {})["comment"] = comment
+            collection.mapped_slot_settings.setdefault(key, {})[setting] = value
 
     def _ensure_structure_decl(structure_name: str) -> _StructureDecl | None:
         existing = seen_structures.get(structure_name)
@@ -401,6 +402,7 @@ def _enrich_with_ownership(
         field_slot_default: dict[tuple[str, int], object] = {}
         field_slot_retentive: dict[tuple[str, int], bool] = {}
         field_slot_comment: dict[tuple[str, int], str] = {}
+        field_slot_name: dict[tuple[str, int], str] = {}
         for fn in field_names:
             block = runtime._blocks[fn]
             type_name = _TAG_TYPE_MAP.get(block.type.name, block.type.name)
@@ -409,7 +411,10 @@ def _enrich_with_ownership(
             for idx, slot in enumerate(slots, start=1):
                 if slot.retentive != field_retentive[fn]:
                     field_slot_retentive[(fn, idx)] = slot.retentive
-                _keep_slot_comment(si, fn, idx, slot.comment, field_slot_comment)
+                if slot.name_overridden:
+                    _keep_slot_setting(si, fn, idx, "name", slot.name, field_slot_name)
+                if slot.comment:
+                    _keep_slot_setting(si, fn, idx, "comment", slot.comment, field_slot_comment)
             # A retentive slot has the type default, whatever its initial value.
             blank = _type_default_value(type_name)
             slot_defaults = [
@@ -490,6 +495,7 @@ def _enrich_with_ownership(
             field_retentive=field_retentive,
             field_slot_retentive=field_slot_retentive,
             field_slot_comment=field_slot_comment,
+            field_slot_name=field_slot_name,
             field_metadata=field_metadata,
             field_slot_metadata=field_slot_metadata,
             field_slot_default=field_slot_default,
