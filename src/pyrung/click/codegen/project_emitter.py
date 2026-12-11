@@ -634,7 +634,7 @@ def _has_click_system_tags(collection: _OperandCollection) -> bool:
 
 
 def _generate_system_tags_file(collection: _OperandCollection) -> str:
-    """Generate system_tags.py: the SC and SD rows of the nickname CSV.
+    """Generate system_tags.py, which holds the SC and SD rows that have CLICK's own nickname.
 
     Each slot() call writes only the settings that a bank accepts at an address that
     ``system`` holds, so the file still runs once pyrung models the address.
@@ -642,7 +642,7 @@ def _generate_system_tags_file(collection: _OperandCollection) -> str:
     lines: list[str] = [
         _GENERATED_HEADER,
         "",
-        "# The SC and SD rows of the nickname CSV, each with CLICK's own name for the address.",
+        "# The SC and SD rows of the nickname CSV that have CLICK's own nickname.",
         "# A row whose address the rungs read through `system` sets only its settings here.",
         "from .tags import blocks",
         "",
