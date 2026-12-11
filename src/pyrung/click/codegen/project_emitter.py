@@ -484,6 +484,10 @@ program on your computer.
 
 The export reads your edits in `src/plc/`. It writes the ladder CSV files and
 `nicknames.csv` to `csv_output/`.
+
+If this folder holds the `nicknames.csv` that you imported, the export writes
+that file back with only your edits changed. It needs `nicknames.pyrung.csv`
+for that. pyrung wrote that file at the import, so keep it and don't edit it.
 {into_click}"""
 
 
@@ -555,10 +559,15 @@ def _generate_export_file() -> str:
     configured-but-unmapped slots (plain nicknames and annotations, the bulk of
     the address table) are written — not just the handful of addresses reachable
     through TagMap ``map_to`` entries.
+
+    If the project holds the imported ``nicknames.csv``, the script passes it and
+    ``nicknames.pyrung.csv`` as the export's base. Without ``nicknames.pyrung.csv`` the
+    script stops before it writes anything, because an export without it loses rows.
     """
     return '''\
 """Export this pyrung project back to Click ladder CSV files."""
 
+import sys
 from pathlib import Path
 
 from pyrung.click import pyrung_to_ladder
@@ -567,10 +576,31 @@ from plc.tags import mapping, blocks
 
 here = Path(__file__).parent
 output_dir = here / "csv_output"
+
+# nicknames.csv is the nicknames CSV that you imported. nicknames.pyrung.csv is the
+# export of this project as pyrung generated it. The export compares your code with
+# nicknames.pyrung.csv and writes nicknames.csv back with only your edits changed.
+imported = here / "nicknames.csv"
+first_export = here / "nicknames.pyrung.csv"
+if imported.exists() and not first_export.exists():
+    sys.exit(
+        "Stopped: nicknames.pyrung.csv is missing. The export needs it to write "
+        "nicknames.csv back with only your edits changed. Without it, the rows and cells "
+        "that pyrung does not read would be lost.\\n"
+        "To fix this, import the CLICK project again. ladder_to_pyrung_project() writes "
+        "nicknames.pyrung.csv. It also writes src/plc/ again, so copy your edits first.\\n"
+        "To export from your code alone, rename or delete nicknames.csv."
+    )
+
 bundle = pyrung_to_ladder(logic, mapping)
 bundle.write(output_dir)
 
-mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)
+if imported.exists():
+    mapping.to_nickname_file(
+        output_dir / "nicknames.csv", blocks=blocks, base=imported, base_export=first_export
+    )
+else:
+    mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)
 
 print(f"Wrote CSV to {output_dir}")
 '''
