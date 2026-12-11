@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from pyrung.click.tag_map import TagMap
 
 #: The project file that holds the generated project's own export, written at import.
-FIRST_EXPORT_FILE = "nicknames.pyrung.csv"
+_FIRST_EXPORT_FILE = "nicknames.pyrung.csv"
 
 
 class CodegenIdentityError(Exception):
@@ -45,7 +45,7 @@ class CodegenIdentityError(Exception):
 def _export_rows(mapping: TagMap, blocks: Iterable[Any]) -> dict[int, AddressRecord]:
     """Return the rows that ``mapping.to_nickname_file(path, blocks=blocks)`` writes."""
     with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / FIRST_EXPORT_FILE
+        path = Path(folder) / _FIRST_EXPORT_FILE
         mapping.to_nickname_file(path, blocks=blocks)
         return pyclickplc.read_csv(path)
 
@@ -467,7 +467,7 @@ def ladder_to_pyrung_project(
             first_export = _export_of_project(files)
             if validate:
                 _verify_codegen_identity(nickname_records, first_export)
-            files[FIRST_EXPORT_FILE] = pyclickplc.format_csv(first_export).replace("\r\n", "\n")
+            files[_FIRST_EXPORT_FILE] = pyclickplc.format_csv(first_export).replace("\r\n", "\n")
 
     if output_dir is not None:
         out_dir = Path(output_dir)
@@ -483,7 +483,7 @@ def ladder_to_pyrung_project(
             fpath.parent.mkdir(parents=True, exist_ok=True)
             if rel_path == "nicknames.csv" and nickname_records is not None:
                 pyclickplc.write_csv(fpath, nickname_records)
-            elif rel_path == FIRST_EXPORT_FILE and first_export is not None:
+            elif rel_path == _FIRST_EXPORT_FILE and first_export is not None:
                 pyclickplc.write_csv(fpath, first_export)
             else:
                 fpath.write_text(content, encoding="utf-8")

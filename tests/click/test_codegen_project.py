@@ -1713,6 +1713,11 @@ def test_nickname_csv_is_copied_into_the_project(tmp_path: Path, raw: bytes):
         assert rows[get_addr_key("DS", 2)].comment == "50°C here"
         assert rows[get_addr_key("X", 1)].comment == "Café, 50°C"
     assert TagMap.from_nickname_file(out_dir / "nicknames.csv").resolve("Temp50°C") == "DS2"
+    # The first export of the generated code has the same names, in the same encoding.
+    assert "\r" not in files["nicknames.pyrung.csv"]
+    first_export = pyclickplc.read_csv(out_dir / "nicknames.pyrung.csv")
+    assert first_export[get_addr_key("DS", 1)].nickname == "Café"
+    assert pyclickplc.format_csv(first_export).replace("\r\n", "\n") == files["nicknames.pyrung.csv"]
 
 
 def test_nickname_csv_written_by_pyrung_is_copied_into_the_project(tmp_path: Path):
