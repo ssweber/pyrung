@@ -998,8 +998,8 @@ def write_tag_map_to_nickname_file(
 
     Raises:
         ValueError: A TXT initial value is one that CLICK cannot take, such as a line
-            feed.  pyclickplc refuses to write it.  Or only one of *base* and
-            *base_export* is given.
+            feed.  pyclickplc refuses to write it.  Also raised if you pass only one of
+            *base* and *base_export*.
     """
     from pyrung.click.validation.initial_values import _refuse_txt_initial_values
 
@@ -1032,8 +1032,10 @@ def _records_and_restored(
     *,
     blocks: Iterable[Any] | None = None,
 ) -> tuple[dict[int, AddressRecord], set[int]]:
-    """Return the rows of ``nickname_records`` and the keys of the rows that hold an imported
-    retentive row's stored initial value."""
+    """Return the rows of ``nickname_records`` and the keys of the restored rows.
+
+    A restored row holds the stored initial value of an imported retentive row.
+    """
     records: dict[int, AddressRecord] = {}
 
     def block_tag_name_for_entry(entry: _BlockEntry) -> str | None:

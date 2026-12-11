@@ -664,7 +664,10 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
         {"C10": {"Address Comment": "Alarm bits <AlarmFlags:block>"}},
     ),
     "add-flag": (
-        ("x.slot(2, name='StopBtn', external=True)", "x.slot(2, name='StopBtn', external=True, public=True)"),
+        (
+            "x.slot(2, name='StopBtn', external=True)",
+            "x.slot(2, name='StopBtn', external=True, public=True)",
+        ),
         {"X002": {"Address Comment": "[external, public]"}},
     ),
     # A CLICK keeps a retentive value with the address, so the stored 2 stays on DS4.

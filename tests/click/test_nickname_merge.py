@@ -98,11 +98,19 @@ def test_a_new_tag_is_written():
         # The base has no group. The new one goes after the marker.
         ("<A:block>  note", "<A:block> note", "<A:block> [public] note", "<A:block> [public] note"),
         # A renamed block keeps the base's text around it.
-        ('note <A:block bg="Red">', '<A:block bg="Red"> note', '<B:block bg="Red"> note',
-         'note <B:block bg="Red">'),
+        (
+            'note <A:block bg="Red">',
+            '<A:block bg="Red"> note',
+            '<B:block bg="Red"> note',
+            'note <B:block bg="Red">',
+        ),
         # A foreign marker the program did not touch keeps its place.
-        ('<Cmd.Params bg="Green"> run  it', '<Cmd.Params bg="Green"> run it',
-         '<Cmd.Params bg="Green"> stop', '<Cmd.Params bg="Green"> stop'),
+        (
+            '<Cmd.Params bg="Green"> run  it',
+            '<Cmd.Params bg="Green"> run it',
+            '<Cmd.Params bg="Green"> stop',
+            '<Cmd.Params bg="Green"> stop',
+        ),
         # A bracket group that is the user's text stays text.
         ("see [note] here", "see [note] here", "see [note] there", "see [note] there"),
         # The program clears the comment.
