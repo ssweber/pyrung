@@ -68,9 +68,6 @@ class StructureRuntime(Protocol):
     @property
     def _blocks(self) -> dict[str, Block]: ...
 
-    @property
-    def _pyrung_click_bg_color(self) -> str | None: ...
-
 
 @dataclass(frozen=True)
 class _TagEntry:
@@ -95,4 +92,3 @@ class _BlockImportSpec:
     end_idx: int
     hardware_range: BlockRange
     hardware_addresses: tuple[int, ...]
-    bg_color: str | None = None

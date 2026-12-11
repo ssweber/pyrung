@@ -81,10 +81,6 @@ KNOWN_LOSSES: dict[str, Known] = {
         " ends are dropped.",
         frozenset({"tumbler"}),
     ),
-    "marker_dropped": Known(
-        "A marker that pyrung does not know, and the bg= colour of a block marker, are dropped.",
-        frozenset({"tumbler", "shapes"}),
-    ),
     "marker_form": Known(
         "A block marker is written in another form. block(start=0) becomes block(0), and"
         " named_array becomes named_array(1,20).",
@@ -95,13 +91,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler"}),
     ),
     "comment_layout": Known(
-        "A comment keeps its marker, metadata and text and writes them in another order. Flags"
-        " are sorted and text before a marker moves after it.",
+        "A comment keeps its marker, metadata and text and writes them in another order or"
+        " with a space between them. Flags are sorted and text before a marker moves after it.",
         frozenset({"tumbler", "shapes"}),
-    ),
-    "lock_flag": Known(
-        "The lock flag is dropped. Open question for Sam: keep it as text, or keep dropping it.",
-        frozenset({"conveyor", "shapes"}),
     ),
 }
 
@@ -211,10 +203,16 @@ def _marker_text(comment: str) -> str | None:
 
 
 def _free_text(rest: str) -> str:
-    """Return *rest* with its metadata groups cut out. Spacing inside the text stays."""
-    return _BRACKET_GROUP.sub(
-        lambda m: "" if parse_tag_meta(m.group())[0] is not None else m.group(), rest
-    ).strip()
+    """Return *rest* with its metadata cut out. Spacing inside the text stays.
+
+    A token of a metadata group that pyrung does not read stays, as the parser keeps it.
+    """
+
+    def text_of(match: re.Match[str]) -> str:
+        meta, text = parse_tag_meta(match.group())
+        return match.group() if meta is None else text
+
+    return _BRACKET_GROUP.sub(text_of, rest).strip()
 
 
 def _comment_losses(before: str, after: str) -> set[str]:
@@ -309,7 +307,9 @@ def row_losses(
 ) -> set[str]:
     """Name each way the exported row differs from the imported row, or return an empty set.
 
-    A name outside ``KNOWN_LOSSES`` starts with ``other:``.
+    A name that no category was ever made for starts with ``other:``. Some names, such
+    as ``lock_flag``, belong to categories that a fix removed. ``test_no_unnamed_loss``
+    fails on every name outside ``KNOWN_LOSSES``.
     """
     if before == after:
         return set()
@@ -384,14 +384,7 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
         " the row comes back as the input held it. The tag map's own export moves the flags"
         " to the front. So the comparison checks that row against the input row."
     ),
-    "marker_bg": (
-        "The generated code drops the bg= colour of a block or structure marker, because no"
-        " public argument sets it. How to declare it waits on a decision."
-        " test_generated_code_keeps_marker_colour tracks it."
-    ),
 }
-
-_MARKER_BG = re.compile(r'(<[^<>]*?)\s+bg="[^"]*"')
 
 
 @dataclass(frozen=True)
@@ -441,13 +434,10 @@ def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
     return TagMapExport(exported, as_input)
 
 
-def codegen_differences(
-    by_tag_map: TagMapExport, by_code: Path, *, ignore_bg: bool = True
-) -> list[str]:
+def codegen_differences(by_tag_map: TagMapExport, by_code: Path) -> list[str]:
     """Return each row where *by_code* differs from *by_tag_map*, with both rows.
 
-    ``CODEGEN_EXCLUSIONS`` names the differences left out. ``ignore_bg=False`` counts the
-    ``marker_bg`` difference.
+    ``CODEGEN_EXCLUSIONS`` names the differences left out.
     """
     expected, actual = read_rows(by_tag_map.path), read_rows(by_code)
     found: list[str] = []
@@ -471,11 +461,6 @@ def codegen_differences(
                 )
             ):
                 got["Initial Value"] = want["Initial Value"]  # retentive_initial
-            if (
-                ignore_bg
-                and _MARKER_BG.sub(r"\1", want["Address Comment"]) == got["Address Comment"]
-            ):
-                got["Address Comment"] = want["Address Comment"]  # marker_bg
         if want != got:
             found.append(
                 f"{address}: tag map {list(want.values())[1:] if want else None}"
@@ -550,23 +535,6 @@ def test_generated_code_keeps_what_the_tag_map_holds(exports, tag_map_exports, n
     assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            name,
-            marks=[pytest.mark.xfail(strict=True, reason=CODEGEN_EXCLUSIONS["marker_bg"])]
-            if name in ("tumbler", "shapes")
-            else [],
-        )
-        for name in INPUTS
-    ],
-)
-def test_generated_code_keeps_marker_colour(exports, tag_map_exports, name: str):
-    rows = codegen_differences(tag_map_exports[name], exports[name], ignore_bg=False)
-    assert not rows, f"{len(rows)} rows differ:\n{_show(rows)}"
-
-
 def test_shapes_import_as_structures():
     """The shapes input imports its named arrays and UDTs, so the test covers them."""
     _csv_dir, nicknames = INPUTS["shapes"]
@@ -612,6 +580,9 @@ def test_known_losses_name_real_inputs():
         ("a  b [lock]", "a  b", {"lock_flag"}),
         ("a  b [public, lock]", "a b [public]", {"lock_flag", "comment_spaces"}),
         ("[public, lock] a", "[public] a", {"lock_flag"}),
+        ("[public, lock] a", "[public] [lock] a", {"comment_layout"}),
+        ("[public, spare] a", "[public] a", {"other:text_changed"}),
+        ('<Cmd.Params bg="Green">', "", {"marker_dropped"}),
         ("[public, final]", "[final, public]", {"comment_layout"}),
         ("a <Foo:block>", "<Foo:block> a", {"comment_layout"}),
         ("[public]", "[public, external]", {"other:meta_changed"}),

@@ -41,6 +41,7 @@ from ._parsers import (
     _parse_default,
     _parse_structured_block_name,
     _tag_type_for_memory_type,
+    _without_pyrung_marker,
 )
 from ._types import StructuredImport, SystemRowSettings, _BlockEntry, _BlockImportSpec
 
@@ -161,7 +162,7 @@ def _naming(row: AddressRecord) -> Iterator[None]:
         raise ValueError(f"{prefix}{exc}") from exc
 
 
-def _row_comment(row: AddressRecord) -> tuple[str, TagMeta | None, str | None]:
+def _row_comment(row: AddressRecord) -> tuple[str, TagMeta | None]:
     with _naming(row):
         return _extract_address_comment(row.comment)
 
@@ -173,7 +174,7 @@ def _system_row_settings(row: AddressRecord) -> SystemRowSettings | None:
     a system point. A row with any other flag or a block marker keeps its whole comment as
     text, so the export writes the comment as the row held it.
     """
-    comment, meta, _ = _row_comment(row)
+    comment, meta = _row_comment(row)
     if parse_block_tag(row.comment).name is not None or (
         meta is not None and meta != TagMeta(final=meta.final, public=meta.public, uom=meta.uom)
     ):
@@ -296,7 +297,7 @@ def tag_map_from_nickname_file(
     physical_defs: dict[str, Physical] = {}
 
     for row in rows:
-        _, tag_meta, _ = _row_comment(row)
+        _, tag_meta = _row_comment(row)
         if tag_meta is None or tag_meta.physical is None:
             continue
         if not _tag_meta_has_physical_details(tag_meta):
@@ -398,7 +399,7 @@ def tag_map_from_nickname_file(
     def apply_row_settings(block: Block, addr: int, row: AddressRecord) -> None:
         """Copy *row*'s retentive setting, initial value, comment and metadata to one slot."""
         sv = block.slot(addr)
-        comment, tag_meta, _ = _row_comment(row)
+        comment, tag_meta = _row_comment(row)
         meta = tag_meta if tag_meta is not None else TagMeta()
         with _naming(row):
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
@@ -423,7 +424,6 @@ def tag_map_from_nickname_file(
                 block.slot(addr, **changed)
 
     def apply_block_rows(logical_block: Block, spec: _BlockImportSpec) -> None:
-        logical_block._pyrung_click_bg_color = spec.bg_color
         logical_addresses = tuple(
             logical_block.select(logical_block.start, logical_block.end).addresses
         )
@@ -719,7 +719,6 @@ def tag_map_from_nickname_file(
             )
             inferred_always_number = use_always_number and count == 1
             runtime = runtime_type(base_name, count=count, always_number=inferred_always_number)
-            runtime._pyrung_click_bg_color = spec.bg_color
             runtime_blocks = runtime._blocks
 
             for field, offset in ordered_fields_with_offsets:
@@ -853,7 +852,7 @@ def tag_map_from_nickname_file(
             key = (row.memory_type, row.address)
             comment = row.comment
             if idx in gap_rows:  # the block marker is not part of the comment
-                comment = parse_block_tag(comment).remaining_text.strip()
+                comment = _without_pyrung_marker(comment)
             if comment != "":
                 unmapped_comments[key] = comment
             if not row.is_default_retentive:
@@ -867,7 +866,7 @@ def tag_map_from_nickname_file(
 
         memory_type = row.memory_type
         logical_type = _tag_type_for_memory_type(memory_type)
-        comment, tag_meta, _ = _row_comment(row)
+        comment, tag_meta = _row_comment(row)
         with _naming(row):
             logical = Tag(
                 name=row.nickname,
@@ -1014,7 +1013,6 @@ def nickname_records(
         if not entry.hardware_addresses:
             continue
         block_tag_name = block_tag_name_for_entry(entry)
-        block_bg_color = getattr(entry.logical, "_pyrung_click_bg_color", None)
         provenance = self._structure_provenance(entry.logical)
         structure_owner_name: str | None = None
         if provenance is not None:
@@ -1034,13 +1032,9 @@ def nickname_records(
             block_tag = ""
             if block_tag_name is not None:
                 if block_len == 1:
-                    block_tag = format_block_tag(
-                        block_tag_name,
-                        "self-closing",
-                        bg_color=block_bg_color,
-                    )
+                    block_tag = format_block_tag(block_tag_name, "self-closing")
                 elif i == 0:
-                    block_tag = format_block_tag(block_tag_name, "open", bg_color=block_bg_color)
+                    block_tag = format_block_tag(block_tag_name, "open")
                 elif i == block_len - 1:
                     block_tag = format_block_tag(block_tag_name, "close")
 
@@ -1158,7 +1152,7 @@ def nickname_records(
                 data_type=BANKS[memory_type].data_type,
             )
             return
-        existing_comment, existing_meta, _ = _row_comment(existing)
+        existing_comment, existing_meta = _row_comment(existing)
         records[addr_key] = replace(
             existing,
             comment=_compose_address_comment(existing_comment, block_tag, existing_meta),
@@ -1178,23 +1172,16 @@ def nickname_records(
             if getattr(structure.runtime, "always_number", False) and structure.count == 1
             else ""
         )
-        bg_color = getattr(structure.runtime, "_pyrung_click_bg_color", None)
         block_name = (
             f"{structure.name}:named_array({structure.count},{stride}{always_number_suffix})"
         )
         if structure.count * stride == 1:
             write_boundary_comment(
-                memory_type,
-                start_address,
-                format_block_tag(block_name, "self-closing", bg_color=bg_color),
+                memory_type, start_address, format_block_tag(block_name, "self-closing")
             )
             continue
 
-        write_boundary_comment(
-            memory_type,
-            start_address,
-            format_block_tag(block_name, "open", bg_color=bg_color),
-        )
+        write_boundary_comment(memory_type, start_address, format_block_tag(block_name, "open"))
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
     return records

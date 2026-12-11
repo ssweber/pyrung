@@ -521,7 +521,7 @@ def _check_matches_tag_map(namespace: dict[str, Any], nicknames: Path, tmp_path:
     namespace["mapping"].to_nickname_file(by_code, blocks=namespace["blocks"])
     by_tag_map = tag_map_export(nicknames, tmp_path)
     assert pyclickplc.read_csv(by_tag_map.path)
-    rows = codegen_differences(by_tag_map, by_code, ignore_bg=False)
+    rows = codegen_differences(by_tag_map, by_code)
     assert not rows, "\n".join(rows)
 
 

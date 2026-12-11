@@ -101,7 +101,6 @@ class _StructRuntime:
     _structure_kind: Literal["udt", "named_array"]
     _field_specs: dict[str, _FieldSpec]
     _blocks: dict[str, Block]
-    _pyrung_click_bg_color: str | None
     def __init__(
         self,
         name: str,

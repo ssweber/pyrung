@@ -471,7 +471,6 @@ class Block:
     _pyrung_field_min: int | float | None = field(default=None, init=False, repr=False)
     _pyrung_field_max: int | float | None = field(default=None, init=False, repr=False)
     _pyrung_field_uom: str | None = field(default=None, init=False, repr=False)
-    _pyrung_click_bg_color: str | None = field(default=None, init=False, repr=False)
     # A Copy whose source pointer is past the end writes nothing (CLICK's DS, DH, DF
     # and TXT).  Otherwise the read is the type's zero.  The dialect's banks set this.
     _past_end_keeps: bool = field(default=False, init=False, repr=False, compare=False)

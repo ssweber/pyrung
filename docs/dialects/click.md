@@ -297,9 +297,19 @@ The comment field on CSV rows carries block and structure boundaries. Three mark
 | Closing | `</Alarms:block>` | End of a semantic plain block |
 | Self-closing | `<Config.timeout:udt />` | Single-row semantic marker |
 
-Bare tags such as `<Alarms>`, `</Alarms>`, `<Base.field>` and `<Base.field />` are grouping-only comments. They do not reconstruct pyrung semantics. They only group rows visually. Any inner nicknames import as ordinary standalone tags.
+Bare tags such as `<Alarms>`, `</Alarms>`, `<Base.field>` and `<Base.field />` are grouping-only comments. They do not reconstruct pyrung semantics. They only group rows visually. Any inner nicknames import as ordinary standalone tags, and each bare tag stays in its row's comment.
+
+No argument sets a marker's colour, so the colour is part of the first slot's comment:
+
+```python
+Alarms.slot(1, comment='bg="Red" Alarm flags')
+```
+
+The export writes it inside the marker, as `<Alarms:block bg="Red"> Alarm flags`. Importing that row puts the colour back at the start of the comment.
 
 Bracket metadata can appear alongside markers or ordinary comments. It preserves tag flags, choices, range bounds, units, and physical annotations through nickname CSV import/export. For int-backed boolean values in register memory, use the built-in shorthand `[choices=Bool]` instead of spelling out `[choices=False:0|True:1]`.
+
+A token that pyrung does not read stays in the comment. `[public, lock]` imports as a public tag with the comment `[lock]`, and the export writes `[public, lock]` again.
 
 **Plain blocks** use explicit `:block` markers: `<Alarms:block>` / `</Alarms:block>`. If the logical start differs from the inferred default, export/import uses `<Alarms:block(n)>` or `<Alarms:block(start=n)>`.
 

@@ -24,6 +24,8 @@
 - `TagMap.to_nickname_file()` now writes the SC and SD rows that `sc.slot()` and `sd.slot()` set (it dropped them). A slot with no name of yours gets CLICK's nickname for its address, if CLICK has one. The export also writes the comment, initial value and flags of an imported SC or SD row at an address that a `system` tag reads (it dropped them).
 - A project made by `ladder_to_pyrung_project()` now exports its SC and SD rows (it dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
+- A project made by `ladder_to_pyrung_project()` now exports each part of an Address Comment that pyrung has no argument for (it dropped them). That covers ClickNick's markers such as `<Cmd.Params bg="Green">`, the `lock` flag and the colour of pyrung's own markers, as in `<Alarms:block bg="Red">`. The generated `tags.py` writes these parts in `comment=`, and `TagMap.from_nickname_file()` puts them in the tag's comment.
+- An unknown token in a bracket group, such as `spare` in `[public, spare]`, now stays in the tag's comment (it raised `ValueError`).
 
 ## v0.25.0 (2026-12-10)
 
