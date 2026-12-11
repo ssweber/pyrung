@@ -21,7 +21,7 @@
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
 - A project made by `ladder_to_pyrung_project()` now exports the comments and flags (such as `[public]`) of its named addresses.
-- `TagMap.to_nickname_file()` now writes the SC and SD rows that `sc.slot()` and `sd.slot()` set (it dropped them). It also writes the comment, initial value and flags of an imported SC or SD row at an address that a `system` tag reads (it dropped them).
+- `TagMap.to_nickname_file()` now writes the SC and SD rows that `sc.slot()` and `sd.slot()` set (it dropped them). A slot with no name of yours gets CLICK's nickname for its address, if CLICK has one. It also writes the comment, initial value and flags of an imported SC or SD row at an address that a `system` tag reads (it dropped them).
 - A project made by `ladder_to_pyrung_project()` now exports its SC and SD rows (it dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 

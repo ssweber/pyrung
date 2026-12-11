@@ -687,23 +687,24 @@ def test_project_exports_an_sc_or_sd_row_that_has_a_setting_and_no_nickname(
     nicknames.write_text(
         "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
         'C500,BIT,"Lamp",0,No,""\n'
-        'SC150,BIT,"",0,No,"spare comment"\n'
+        'SC26,BIT,"",0,No,"check wiring"\n'
         'SD300,INT,"",7,No,""\n',
         encoding="utf-8",
     )
     tags = ladder_to_pyrung_project(main, nickname_csv=nicknames)["src/plc/tags.py"]
-    assert "sc.slot(150, comment='spare comment')\n" in tags
+    assert "sc.slot(26, comment='check wiring')\n" in tags
     assert "sd.slot(300, default=7)\n" in tags
 
     namespace: dict[str, Any] = {}
     exec_with_source(tags, namespace)
     _check_matches_tag_map(namespace, nicknames, tmp_path)
     exported = pyclickplc.read_csv(tmp_path / "by_code.csv")
+    # CLICK names SC26, so its row gets that nickname. The catalog has no name for SD300.
     assert [
         (row.display_address, row.nickname, row.initial_value, row.comment)
         for row in exported.values()
     ] == [
         ("C500", "Lamp", "0", ""),
-        ("SC150", "", "0", "spare comment"),
+        ("SC26", "_Watchdog Timer Error", "0", "check wiring"),
         ("SD300", "", "7", ""),
     ]

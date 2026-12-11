@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from pyclickplc.addresses import format_address_display, parse_address
 from pyclickplc.blocks import parse_block_tag
+from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
@@ -374,7 +375,8 @@ CODEGEN_EXCLUSIONS: dict[str, str] = {
         " structure field, such as a gap in a named array. Its own export leaves those"
         " settings out. The generated code sets that row on its bank, and its export writes"
         " the row. So the comparison checks that row against the input row, with its initial"
-        " value in any form."
+        " value in any form. At an SC or SD address that CLICK names, the export writes"
+        " CLICK's nickname from pyclickplc's catalog, so the comparison expects that nickname."
     ),
     "system_comment_kept": (
         "A row has CLICK's own SC or SD nickname and a flag that a bank refuses at a system"
@@ -430,7 +432,13 @@ def tag_map_export(nicknames: Path, workdir: Path) -> TagMapExport:
         and row["Nickname"].startswith("_")
         and _refused_at_a_system_point(row["Address Comment"])
     }
-    return TagMapExport(exported, {address: source[address] for address in addresses})
+    as_input = {address: source[address] for address in addresses}
+    for bank, address in unnamed:
+        guidance = AUTOMATIONDIRECT_SYSTEM_NICKNAMES.get((bank, address))
+        if guidance is not None:
+            display = format_address_display(bank, address)
+            as_input[display] = {**as_input[display], "Nickname": guidance.nickname}
+    return TagMapExport(exported, as_input)
 
 
 def codegen_differences(

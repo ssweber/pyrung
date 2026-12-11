@@ -2870,18 +2870,21 @@ def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_that_holds_a_setting()
     blocks = ClickBlocks()
     blocks.sc.slot(1, comment="always")
     blocks.sd.slot(29, comment="Year to set", default=2024)
-    blocks.sc.slot(101, comment="spare")
+    blocks.sc.slot(26, comment="check wiring")
+    blocks.sd.slot(150, comment="remote")
     blocks.sd.slot(300, default=7)
     records = nickname_records(TagMap([], include_system=False), blocks=blocks)
 
-    # SC1 and SD29 are system tags, so their rows have CLICK's own nickname.
+    # SC1 and SD29 are system tags. CLICK names SC26 too, so each of these rows gets
+    # CLICK's own nickname. pyclickplc's catalog has no name for SD150 or SD300.
     assert [
         (row.display_address, row.nickname, row.initial_value, row.comment)
         for row in records.values()
     ] == [
         ("SC1", "_Always_ON", "0", "always"),
-        ("SC101", "", "0", "spare"),
+        ("SC26", "_Watchdog Timer Error", "0", "check wiring"),
         ("SD29", "_RTC_New_Year(4 digits)", "2024", "Year to set"),
+        ("SD150", "", "0", "remote"),
         ("SD300", "", "7", ""),
     ]
 

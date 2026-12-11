@@ -20,6 +20,7 @@ from pyclickplc.addresses import (
 )
 from pyclickplc.banks import BANKS, DEFAULT_RETENTIVE, MEMORY_TYPE_BASES
 from pyclickplc.blocks import compute_all_block_ranges, format_block_tag, parse_block_tag
+from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 from pyclickplc.validation import validate_nickname
 
 from pyrung.click.system_mappings import SYSTEM_CLICK_NICKNAMES_BY_BANK
@@ -1128,10 +1129,15 @@ def nickname_records(
                     bank.name, address, comment=slot.comment, meta=tag_meta, default=slot.default
                 )
                 continue
+            nickname = slot.name if slot.name_overridden else ""
+            if nickname == "":
+                # CLICK names most SC and SD addresses, and its rows always carry that name.
+                guidance = AUTOMATIONDIRECT_SYSTEM_NICKNAMES.get((bank.name, address))
+                nickname = guidance.nickname if guidance is not None else ""
             records[addr_key] = AddressRecord(
                 memory_type=bank.name,
                 address=address,
-                nickname=slot.name if slot.name_overridden else "",
+                nickname=nickname,
                 comment=_compose_address_comment(slot.comment, tag_meta=tag_meta),
                 initial_value=_format_default(slot.default, bank.type),
                 retentive=slot.retentive,
