@@ -52,14 +52,9 @@ if TYPE_CHECKING:
 _PLAIN_DATA_BANKS = frozenset({"X", "Y", "C", "DS", "DD", "DH", "DF", "TXT"})
 
 #: Banks whose configured slots the nickname CSV export writes.  A T, TD, CT or CTD
-#: address that the tag map does not hold has its settings only on its bank.
-_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD"}
-
-#: Generated code names an SC or SD address with `sc.slot(n, name=...)` on the bank, not in
-#: the tag map.  The export writes such a slot only when it has a nickname, so a comment
-#: alone adds no row.  A system point is the exception.  Its row always has CLICK's own
-#: nickname, so the export writes each system point that holds a setting.
-_NAMED_SLOT_BANKS = frozenset({"SC", "SD"})
+#: address that the tag map does not hold has its settings only on its bank.  Generated
+#: code sets an SC or SD row with `sc.slot(n, ...)` on the bank, not in the tag map.
+_EXPORTED_BANKS = _PLAIN_DATA_BANKS | {"T", "TD", "CT", "CTD", "SC", "SD"}
 
 
 def _tag_meta_from_hints(
@@ -1103,8 +1098,7 @@ def nickname_records(
                 seen_block_ids.add(bid)
                 all_blocks.append(blk)
     for bank in all_blocks:
-        named_only = bank.name in _NAMED_SLOT_BANKS
-        if bank.name not in _EXPORTED_BANKS and not named_only:
+        if bank.name not in _EXPORTED_BANKS:
             continue
         config = BANKS[bank.name]
         valid_ranges = config.valid_ranges or ((config.min_addr, config.max_addr),)
@@ -1115,9 +1109,6 @@ def nickname_records(
             if addr_key in records:
                 continue
             slot = bank.slot(address)
-            system_point = named_only and bank._is_system_point(address)
-            if named_only and not system_point and not slot.name_overridden:
-                continue
             tag_meta = _tag_meta_from_hints(
                 choices=slot.choices,
                 readonly=slot.readonly,
@@ -1131,7 +1122,8 @@ def nickname_records(
                 uom=slot.uom,
                 owner_name=slot.name,
             )
-            if system_point:
+            # A system point's row always has CLICK's own nickname.
+            if bank._is_system_point(address):
                 records[addr_key] = _system_row_record(
                     bank.name, address, comment=slot.comment, meta=tag_meta, default=slot.default
                 )

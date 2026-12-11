@@ -19,12 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from pyclickplc.addresses import format_address_display
+from pyclickplc.addresses import format_address_display, parse_address
 from pyclickplc.blocks import parse_block_tag
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
 from pyrung.click.ladder.types import LadderExportError
+from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -61,9 +62,9 @@ KNOWN_LOSSES: dict[str, Known] = {
         frozenset({"tumbler", "shapes"}),
     ),
     "sc_sd_dropped": Known(
-        "A row is not exported when its SC or SD address is a system tag and the row holds"
-        " only CLICK's own nickname, such as SC1 `_Always_ON` with no comment and value 0."
-        " Every other SC or SD row round-trips.",
+        "The export leaves out a row at an SC or SD address that pyrung models as a system tag"
+        " when the row holds only CLICK's own nickname. Such a row has a nickname that starts"
+        " with `_`, no comment and the value 0, such as SC1 `_Always_ON`.",
         frozenset({"tumbler", "conveyor", "shapes"}),
     ),
     "retentive_initial": Known(
@@ -284,6 +285,24 @@ def _comment_losses(before: str, after: str) -> set[str]:
     return found
 
 
+#: The SC and SD addresses that pyrung models as system tags.
+_SYSTEM_ADDRESSES = frozenset(parse_address(slot.hardware.name) for slot in SYSTEM_CLICK_SLOTS)
+
+
+def _bare_system_row(address: str, row: dict[str, str]) -> bool:
+    """Return True if *row* is at a system tag's address and holds only CLICK's own nickname.
+
+    Such a row has a nickname that starts with ``_``, no comment, and the zero of its type.
+    """
+    value = row["Initial Value"]
+    return (
+        parse_address(address) in _SYSTEM_ADDRESSES
+        and row["Nickname"].startswith("_")
+        and row["Address Comment"] == ""
+        and (value == "" or _same_value(row["Data Type"], "0", value))
+    )
+
+
 def row_losses(
     address: str, before: dict[str, str] | None, after: dict[str, str] | None
 ) -> set[str]:
@@ -297,7 +316,7 @@ def row_losses(
     if before is None:
         return {"rows_added"}
     if after is None:
-        return {"sc_sd_dropped"} if bank in ("SC", "SD") else {f"other:dropped:{bank}"}
+        return {"sc_sd_dropped"} if _bare_system_row(address, before) else {f"other:dropped:{bank}"}
 
     found: set[str] = set()
     if before["Data Type"] != after["Data Type"]:
@@ -619,3 +638,29 @@ def test_initial_value_classifier(kind: str, before: str, after: str, expected: 
         "Address Comment": "",
     }
     assert row_losses("DS1", row, {**row, "Initial Value": after}) == expected
+
+
+@pytest.mark.parametrize(
+    ("address", "nickname", "value", "comment", "expected"),
+    [
+        ("SC1", "_Always_ON", "0", "", {"sc_sd_dropped"}),
+        ("SD13", "_Fixed_Scan_Time_Setup", "0", "", {"sc_sd_dropped"}),
+        ("SD13", "_Fixed_Scan_Time_Setup", "1", "", {"other:dropped:SD"}),
+        ("SC1", "_Always_ON", "0", "always", {"other:dropped:SC"}),
+        ("SC100", "_Port_2_Ready_Flag", "0", "", {"other:dropped:SC"}),
+        ("SC150", "", "0", "spare", {"other:dropped:SC"}),
+        ("SD300", "", "7", "", {"other:dropped:SD"}),
+    ],
+)
+def test_dropped_row_classifier(
+    address: str, nickname: str, value: str, comment: str, expected: set[str]
+):
+    row = {
+        "Address": address,
+        "Data Type": "BIT" if address.startswith("SC") else "INT",
+        "Nickname": nickname,
+        "Initial Value": value,
+        "Retentive": "No",
+        "Address Comment": comment,
+    }
+    assert row_losses(address, row, None) == expected

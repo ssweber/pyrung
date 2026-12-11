@@ -2866,11 +2866,12 @@ def test_to_nickname_file_writes_a_named_sc_or_sd_slot():
     ]
 
 
-def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_only_at_a_system_address():
+def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_that_holds_a_setting():
     blocks = ClickBlocks()
     blocks.sc.slot(1, comment="always")
     blocks.sd.slot(29, comment="Year to set", default=2024)
-    blocks.sc.slot(100, comment="port two")
+    blocks.sc.slot(101, comment="spare")
+    blocks.sd.slot(300, default=7)
     records = nickname_records(TagMap([], include_system=False), blocks=blocks)
 
     # SC1 and SD29 are system tags, so their rows have CLICK's own nickname.
@@ -2879,7 +2880,9 @@ def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_only_at_a_system_addre
         for row in records.values()
     ] == [
         ("SC1", "_Always_ON", "0", "always"),
+        ("SC101", "", "0", "spare"),
         ("SD29", "_RTC_New_Year(4 digits)", "2024", "Year to set"),
+        ("SD300", "", "7", ""),
     ]
 
 
