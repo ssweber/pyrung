@@ -20,10 +20,6 @@ from pyrung.click import (
 )
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._nickname_io import nickname_records
-from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.pilot.tide_tables import _read_table, _TableOperand
-from pyrung.core.analysis.prove.classify import _collect_structural_domains
-from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core import (
     PLC,
     Bool,
@@ -41,6 +37,10 @@ from pyrung.core import (
     search,
     system,
 )
+from pyrung.core.analysis.pdg import build_program_graph
+from pyrung.core.analysis.pilot.tide_tables import _read_table, _TableOperand
+from pyrung.core.analysis.prove.classify import _collect_structural_domains
+from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
@@ -158,9 +158,7 @@ def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_wr
     } <= by_address
 
 
-def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(
-    b, engine, monkeypatch
-):
+def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(b, engine, monkeypatch):
     """Read SD29 through a pointer after `sd.slot(29, default=2024)`.
 
     The runtime reads 0 there, so the value domains and PILOT's table reads must too.
