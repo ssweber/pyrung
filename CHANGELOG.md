@@ -21,7 +21,7 @@
 
 ### Behaviour changes
 
-- `TagMap.from_nickname_file()` and `parse_tag_meta()` now accept a flag that pyrung does not know, such as `readonyl`, and warn (0.25.0 raised `ValueError`). The export writes the flag back.
+- `TagMap.from_nickname_file()` and `parse_tag_meta()` now accept a flag that pyrung does not know, such as `readonyl` (0.25.0 raised `ValueError`). `TagMap.from_nickname_file()` warns about the flag, and the export writes it back.
   Check the spelling of each flag that the warning names.
 - `parse_tag_meta()` now puts each flag that pyrung does not read, such as `lock`, in `TagMeta.unread` (0.25.0 dropped `lock`). `[lock]` alone gives a `TagMeta` (0.25.0 gave None). Two `TagMeta` are equal only when their `unread` flags match.
   To compare only the flags that pyrung reads, compare `dataclasses.replace(meta, unread=())`.
@@ -33,10 +33,10 @@
 ### Fixes
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
-- Importing a nickname CSV and exporting it again now keeps every part of each Address Comment, such as another tool's `<Cmd.Params bg="Green">` marker, the `lock` flag and a block marker's colour (it dropped some). A project made by `ladder_to_pyrung_project()` now exports the comments and flags of its named addresses (it dropped them).
+- Importing a nickname CSV and exporting it again now keeps every part of each Address Comment, such as another tool's `<Cmd.Params bg="Green">` marker and the `lock` flag (it dropped some). A project made by `ladder_to_pyrung_project()` now exports the comments and flags of its named addresses and the colour of each block marker (it dropped them).
 - `TagMap.to_nickname_file()` and a project made by `ladder_to_pyrung_project()` now export SC and SD rows with their nicknames, comments, initial values and flags (they dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
 - The ladder export no longer refuses a name over 24 characters that pyrung made, such as `Pump10_Speed_Setpoint_rpm`. The nickname CSV export leaves such a name out, and the import makes it again.
-- Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT. A CLICK never loads its initial value.
+- Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 
 ## v0.25.0 (2026-12-10)

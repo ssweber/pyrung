@@ -230,7 +230,7 @@ src/plc/
 With `nickname_csv=`, the project also holds two nickname files beside `project_to_csv.py`:
 
 - `nicknames.csv` is a copy of the file that you imported.
-- `nicknames.pyrung.csv` is the generated code's export at the import.
+- `nicknames.pyrung.csv` is what the generated code exported when you imported the project.
 
 `project_to_csv.py` reads both files and writes `nicknames.csv` back with only your edits changed. Keep both files, and don't edit `nicknames.pyrung.csv`. See [Export a project that you imported](click.md#export-a-project-that-you-imported).
 
@@ -267,12 +267,12 @@ Each generated file imports only what it uses. A subroutine that touches `X001` 
 
 ```python
 # system_tags.py
+sc.slot(7, comment='Heartbeat')
 sc.slot(26, name='_Watchdog Timer Error', comment='check wiring', public=True)
 _Watchdog_Timer_Error = sc[26]
-sc.slot(7, comment='Heartbeat')
 ```
 
-`system_tags.py` holds the SC and SD rows that have CLICK's own nickname, which starts with `_`. An SC or SD row with a nickname of yours, or with no nickname, goes in `tags.py`. At an address that a `system` tag reads, such as SC7, the call sets only the row's settings, and the rungs read the address through `system`. See [Per-slot configuration](click.md#per-slot-configuration).
+`system_tags.py` holds two kinds of SC and SD row. A row with CLICK's own nickname, which starts with `_`, declares a tag such as `_Watchdog_Timer_Error`. A row at an address that a `system` tag reads, such as SC7, gets a `slot()` call with only the row's settings, and the rungs read that address through `system`. Every other SC or SD row goes in `tags.py`. See [Per-slot configuration](click.md#per-slot-configuration).
 
 ### Nickname and structure support
 

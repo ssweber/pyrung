@@ -107,8 +107,9 @@ def _parts(comment: str) -> _Parts:
 def _merge_comment(base: str, base_export: str, current: str) -> str:
     """Return the comment of *base* with each part that *current* changed from *base_export*.
 
-    The parts are the block markers, each metadata token and the free text. For a part that
-    the user did not change, the result holds the text that *base* wrote, spacing included.
+    The parts are the block markers as one group, each metadata token and the free text. For
+    a part that the user did not change, the result holds the text that *base* wrote, spacing
+    included.
     If ``parse_tag_meta`` refuses the merged comment, the function returns *current*.
     """
     if current == base_export:
@@ -263,9 +264,9 @@ def merge_nickname_records(
     same as *base_export*, and *current*'s text if it does not. An initial value means the
     same when it is the same number, so ``37F`` matches ``037F``. If *current* changes the
     Retentive cell, the result also takes its Initial Value. The Address Comment merges part
-    by part: each block marker, each bracket token and the free text. A row that one side
-    does not hold counts as a row with nothing set. The result leaves out a row with nothing
-    set, unless *base* holds that row as written.
+    by part: the block markers as one group, each bracket token and the free text. A row that
+    one side does not hold counts as a row with nothing set. The result leaves out a row with
+    nothing set, unless *base* holds that row as written.
 
     *made_up* holds the keys of the *current* rows whose nickname the export made from a
     block's name, because no tag names that slot. Such a name is never written. If

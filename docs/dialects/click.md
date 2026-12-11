@@ -421,7 +421,7 @@ Export to CLICK nickname CSV for import into CLICK Programming Software:
 mapping.to_nickname_file("project.csv")
 ```
 
-Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. A name that pyrung makes, such as `Alarms100` for an unnamed block slot or `Pump10_Speed` for a structure field, is an exception. The export leaves it out when it is too long, and the import makes it again.
+Mapped tags and blocks emit rows with canonical logical names, initial values, retentive flags, and preserved address comments. Unmapped tags are omitted. CLICK nicknames hold at most 24 characters. Validation reports a longer one as `CLK_NICKNAME_TOO_LONG`, and ladder export refuses it. pyrung makes a name for an unnamed block slot, such as `Alarms100`, and for each structure field from the second instance on, such as `Pump10_Speed`. The export leaves out such a name when it is too long, and the import makes it again.
 
 #### Export a project that you imported
 
@@ -429,7 +429,7 @@ Mapped tags and blocks emit rows with canonical logical names, initial values, r
 uv run python project_to_csv.py
 ```
 
-The `project_to_csv.py` that `ladder_to_pyrung_project(..., nickname_csv=...)` generates writes `nicknames.csv` back with only your edits changed. If you made no edits, it writes the same rows as the file that you imported. It passes two files from the project to the export:
+The `project_to_csv.py` that `ladder_to_pyrung_project(..., nickname_csv=...)` generates writes `nicknames.csv` back with only your edits changed. If you made no edits, it writes the same rows as the file that you imported. The script passes two files from the project to the export:
 
 ```python
 mapping.to_nickname_file(
@@ -440,13 +440,15 @@ mapping.to_nickname_file(
 )
 ```
 
-The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, each block marker, each flag and the text count as separate cells. If you change only the text, the markers and flags keep their spelling and place.
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, the export compares the block markers, each flag and the text separately. If you change only the text, the markers and flags keep their spelling and place.
+
+If you change a row's Retentive setting, the export also writes the initial value from your code. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
 
 A block slot that no tag names gets no nickname. An export without `base` names it after the block, such as `Alarms3`. If you give an unnamed slot that same name, the export writes no nickname for it. Choose another name.
 
 Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so save a copy of `src/plc/` first, and make your edits again after the import. To export from your code alone, rename or delete `nicknames.csv`.
 
-If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`.
+If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`, which writes the stored initial values of retentive rows where the generated project writes 0.
 
 ## Validation
 
