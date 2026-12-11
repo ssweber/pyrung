@@ -4682,7 +4682,7 @@ class TestStructuredCodegen:
             "pyrung.click.codegen.collector._summarize_field_defaults",
             lambda defaults, *, type_name, retentive: (defaults[0] if defaults else None, {}),
         )
-        with pytest.raises(CodegenIdentityError, match=r"Chan\.id\[2\]"):
+        with pytest.raises(CodegenIdentityError, match=r"DS103 \(Chan2_id\)"):
             self._codegen_named_array_ids(tmp_path, [1, 2, 3], validate=True)
         # validate=False bypasses the check (still collapses, but does not raise).
         code = self._codegen_named_array_ids(tmp_path, [1, 2, 3], validate=False)

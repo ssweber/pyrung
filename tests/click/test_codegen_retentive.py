@@ -463,26 +463,26 @@ def _clear_clone_retentive(collection: Any) -> None:
         (_flat("DS", 101, False, False), (), _clear_tag_retentive, "DS102"),
         (_flat("DS", 101, False, False), (), _clear("unmapped_retentive"), "DS101"),
         (_flat("C", 101, False, False), (), _clear("unmapped_defaults"), "C101"),
-        (_block("DS", 101, False, True), (), _clear_block_retentive, r"G\[1\]"),
-        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_retentive"), r"M\.v\[2\]"),
-        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_default"), r"M\.v\[2\]"),
+        (_block("DS", 101, False, True), (), _clear_block_retentive, r"DS101 \(G1\)"),
+        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_retentive"), r"DS102 \(Named\)"),
+        (_udt("DS", 101, False, True), (), _clear_structure("field_slot_default"), r"DS102 \(Named\)"),
         (
             _named_array("DS", 101, False, True),
             (),
             _clear_structure("field_slot_retentive"),
-            r"Ch\.v\[2\]",
+            r"DS102 \(Ch2_v\)",
         ),
         (
             [("T1", "", True, ""), ("TD1", "", True, "")],
             TIMER,
             _clear_clone_retentive,
-            "T1: T1",
+            "T1: the nickname CSV needs retentive=True",
         ),
         (
             [("T1", "", False, ""), ("TD1", "", False, "")],
             TIMER,
             _clear("mapped_slot_settings"),
-            "TD1: TD1",
+            "TD1: the nickname CSV needs retentive=False, initial value .42.",
         ),
     ],
 )
@@ -503,10 +503,16 @@ def test_the_self_check_finds_a_lost_setting(
 
     main, nicknames = _write(tmp_path, rows, rungs or ("out(C500)",))
     ladder_to_pyrung(main, nickname_csv=nicknames)
+    ladder_to_pyrung_project(main, nickname_csv=nicknames)
     monkeypatch.setattr(api, "_collect_operands", collect_and_lose)
     with pytest.raises(CodegenIdentityError, match=message):
         ladder_to_pyrung(main, nickname_csv=nicknames)
+    with pytest.raises(CodegenIdentityError, match=message):
+        ladder_to_pyrung_project(main, nickname_csv=nicknames)
     ladder_to_pyrung(main, nickname_csv=nicknames, validate=False)
+    # The project still saves the first export of the code that it generated.
+    files = ladder_to_pyrung_project(main, nickname_csv=nicknames, validate=False)
+    assert "nicknames.pyrung.csv" in files
 
 
 # The generated project must export what the tag map alone exports.

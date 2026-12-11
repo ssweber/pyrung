@@ -1,9 +1,10 @@
 """A nicknames CSV that goes through import and export comes back with the same rows.
 
-A user imports a CLICK project with ``ladder_to_pyrung_project``, then exports it with no
-edits. The export passes the imported file as ``base=`` and the program's first export as
-``base_export=``. The exported nicknames CSV must hold the rows that the imported one held.
-Nothing imported is lost and no row is added.
+A user imports a CLICK project with ``ladder_to_pyrung_project``, then runs the generated
+``project_to_csv.py`` with no edits. The import saves the project's first export as
+``nicknames.pyrung.csv``, and the script passes it and the imported file to the export. The
+exported nicknames CSV must hold the rows that the imported one held. Nothing imported is
+lost and no row is added.
 
 The test names each way a row changed, such as ``rows_added``. ``KNOWN_LOSSES`` lists the
 ways that are allowed today, with the reason, and it is empty. ``test_no_unnamed_loss``
@@ -16,6 +17,7 @@ from __future__ import annotations
 import csv
 import importlib
 import re
+import runpy
 import shutil
 import sys
 import types
@@ -23,12 +25,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pyclickplc.addresses import format_address_display, parse_address
 from pyclickplc.blocks import parse_block_tag
 from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
+import pyrung.click
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.codegen import ladder_to_pyrung_project
 from pyrung.click.ladder.types import LadderExportError
@@ -49,9 +53,6 @@ INPUTS: dict[str, tuple[Path, Path]] = {
         FIXTURES / "nick_roundtrip" / "shapes" / "csv" / "nicknames.csv",
     ),
 }
-
-#: The line of ``project_to_csv.py`` that writes the nicknames file.
-EXPORT_CALL = 'mapping.to_nickname_file(output_dir / "nicknames.csv", blocks=blocks)'
 
 
 @dataclass(frozen=True)
@@ -80,22 +81,47 @@ def read_rows(path: Path) -> dict[str, dict[str, str]]:
 
 @dataclass(frozen=True)
 class RoundTrip:
-    """The two exports of a generated project with no edits."""
+    """The exports of a generated project with no edits."""
 
-    #: The export of the program alone, which is also the base export of the merge.
+    #: The first export that the import saved, which is the base export of the merge.
     plain: Path
-    #: The export merged with the imported file. ``KNOWN_LOSSES`` reads this one.
+    #: The export of the program alone, made after the import.
+    plain_now: Path
+    #: The export of ``project_to_csv.py``. ``KNOWN_LOSSES`` reads this one.
     merged: Path
 
 
-def generate(csv_dir: Path, nicknames: Path, workdir: Path) -> None:
+def generate(csv_dir: Path, nicknames: Path | None, workdir: Path) -> None:
     """Import *csv_dir* and *nicknames* and write the generated project into *workdir*."""
-    files = ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames)
-    assert EXPORT_CALL in files["project_to_csv.py"], "the generated export no longer matches"
-    for relative, text in files.items():
-        target = workdir / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+    ladder_to_pyrung_project(csv_dir, nickname_csv=nicknames, output_dir=workdir)
+
+
+class _NoLadder:
+    """A ladder bundle that writes only the output folder."""
+
+    def write(self, output_dir: Path) -> None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+
+def run_export(workdir: Path, *, ladder_may_fail: bool = False) -> Path:
+    """Run the generated ``project_to_csv.py`` of *workdir* and return its nicknames CSV.
+
+    With *ladder_may_fail*, a ladder that the export refuses writes no ladder files. The
+    script still writes the nicknames CSV, which does not read the ladder.
+    """
+    real = pyrung_to_ladder
+
+    def to_ladder(*args: object, **kwargs: object) -> object:
+        try:
+            return real(*args, **kwargs)
+        except LadderExportError:
+            if not ladder_may_fail:
+                raise
+            return _NoLadder()
+
+    with project(workdir), patch.object(pyrung.click, "pyrung_to_ladder", to_ladder):
+        runpy.run_path(str(workdir / "project_to_csv.py"), run_name="__main__")
+    return workdir / "csv_output" / "nicknames.csv"
 
 
 @contextmanager
@@ -125,24 +151,13 @@ def project(workdir: Path) -> Iterator[types.ModuleType]:
 def round_trip(csv_dir: Path, nicknames: Path, workdir: Path) -> RoundTrip:
     """Import, write the project, run its export with no edits, and return the exported CSVs."""
     generate(csv_dir, nicknames, workdir)
+    # The tumbler fixture holds a 25-character nickname, and the ladder export refuses it.
+    # Any other input must export its ladder.
+    merged = run_export(workdir, ladder_may_fail=csv_dir == INPUTS["tumbler"][0])
+    plain_now = workdir / "plain_now.csv"
     with project(workdir) as tags:
-        # The same steps as project_to_csv.py.
-        main = importlib.import_module("plc.main")
-        output_dir = workdir / "csv_output"
-        try:
-            pyrung_to_ladder(main.logic, tags.mapping).write(output_dir)
-        except LadderExportError:
-            # The tumbler fixture holds a 25-character nickname, and the ladder export
-            # refuses it. The nicknames export does not read the ladder, so it still runs.
-            # Any other input must export its ladder.
-            if csv_dir != INPUTS["tumbler"][0]:
-                raise
-            output_dir.mkdir(exist_ok=True)
-        plain = output_dir / "nicknames.pyrung.csv"
-        tags.mapping.to_nickname_file(plain, blocks=tags.blocks)
-        merged = output_dir / "nicknames.csv"
-        tags.mapping.to_nickname_file(merged, blocks=tags.blocks, base=nicknames, base_export=plain)
-    return RoundTrip(plain, merged)
+        tags.mapping.to_nickname_file(plain_now, blocks=tags.blocks)
+    return RoundTrip(workdir / "nicknames.pyrung.csv", plain_now, merged)
 
 
 # ---------------------------------------------------------------------------
@@ -502,6 +517,46 @@ def test_round_trip_writes_the_imported_rows(exports: dict[str, RoundTrip], name
     assert read_rows(exports[name].merged) == read_rows(INPUTS[name][1])
 
 
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_the_saved_first_export_is_the_export_of_the_generated_code(
+    exports: dict[str, RoundTrip], name: str
+):
+    """The import saves what the generated project exports with no base, row for row."""
+    assert read_rows(exports[name].plain) == read_rows(exports[name].plain_now)
+
+
+def test_the_export_stops_without_the_first_export(shapes_base, tmp_path: Path):
+    """With the imported file but no first export, the script says so and writes nothing."""
+    base_dir, _base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    (workdir / "nicknames.pyrung.csv").unlink()
+    with pytest.raises(SystemExit) as stopped:
+        run_export(workdir)
+    message = str(stopped.value.code)
+    assert message.startswith("Stopped: nicknames.pyrung.csv is missing.")
+    assert "import the CLICK project again" in message
+    assert "rename or delete nicknames.csv" in message
+    assert message.isascii()
+    assert not (workdir / "csv_output").exists()
+
+
+def test_the_export_without_the_imported_file_writes_the_code_alone(shapes_base, tmp_path: Path):
+    """With neither file, the script exports what the code holds, as it advises."""
+    base_dir, base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    (workdir / "nicknames.csv").unlink()
+    (workdir / "nicknames.pyrung.csv").unlink()
+    assert read_rows(run_export(workdir)) == read_rows(base_export)
+
+
+def test_an_import_without_a_nickname_file_saves_no_first_export(tmp_path: Path):
+    files = ladder_to_pyrung_project(INPUTS["shapes"][0], output_dir=tmp_path)
+    assert "nicknames.pyrung.csv" not in files
+    assert not (tmp_path / "nicknames.pyrung.csv").exists()
+
+
 @pytest.fixture(scope="module")
 def tag_map_exports(tmp_path_factory: pytest.TempPathFactory) -> dict[str, TagMapExport]:
     return {
@@ -649,10 +704,7 @@ def shapes_base(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     csv_dir, nicknames = INPUTS["shapes"]
     workdir = tmp_path_factory.mktemp("shapes-base")
     generate(csv_dir, nicknames, workdir)
-    base_export = workdir / "nicknames.pyrung.csv"
-    with project(workdir) as tags:
-        tags.mapping.to_nickname_file(base_export, blocks=tags.blocks)
-    return workdir, base_export
+    return workdir, workdir / "nicknames.pyrung.csv"
 
 
 #: Each edit to the generated ``tags.py``, and the rows it changes. A row maps to the cells
@@ -756,7 +808,7 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
 
 @pytest.mark.parametrize("edit", list(EDITS))
 def test_an_edit_changes_only_its_cells(shapes_base, tmp_path: Path, edit: str):
-    base_dir, base_export = shapes_base
+    base_dir, _base_export = shapes_base
     (old, new), changed = EDITS[edit]
     workdir = tmp_path / "edited"
     shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
@@ -769,14 +821,9 @@ def test_an_edit_changes_only_its_cells(shapes_base, tmp_path: Path, edit: str):
             break
     else:
         raise AssertionError(f"no generated module holds {old!r}")
-    nicknames = INPUTS["shapes"][1]
-    exported = workdir / "nicknames.csv"
-    with project(workdir) as tags:
-        tags.mapping.to_nickname_file(
-            exported, blocks=tags.blocks, base=nicknames, base_export=base_export
-        )
+    exported = run_export(workdir)
 
-    expected = read_rows(nicknames)
+    expected = read_rows(INPUTS["shapes"][1])
     for address, cells in changed.items():
         if cells is None:
             del expected[address]
