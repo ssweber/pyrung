@@ -3531,6 +3531,70 @@ class TestNicknameMerge:
         namespace["mapping"].to_nickname_file(out_path)
         assert pyclickplc.read_csv(out_path) == pyclickplc.read_csv(nick_path)
 
+    def test_generated_code_keeps_the_comment_parts_pyrung_does_not_read(self, tmp_path: Path):
+        """Markers, their colours and unread flags go into comment_extra and come back out."""
+        import pyclickplc
+        from pyclickplc.addresses import AddressRecord, get_addr_key
+        from pyclickplc.banks import BANKS
+
+        logic, mapping = build_program(
+            """
+            with rung(X1):
+                on_delay(Tmr, preset=100, unit="Tms")
+            """
+        )
+        csv_dir = tmp_path / "csv"
+        pyrung_to_ladder(logic, mapping).write(csv_dir)
+        rows = {
+            ("T", 1): ("OvenTimer", '<Admin.Timers bg="Red"> Cure'),
+            ("TD", 1): ("", ""),
+            ("Y", 1): ("Lamp", "[public, lock] Run lamp"),
+            ("C", 1): ("Seq1", '<Seq:block bg="Blue"> First step'),
+            ("C", 2): ("Seq2", ""),
+            ("C", 3): ("Seq3", "</Seq:block>"),
+            ("DS", 1): ("Pump1_speed", '<Pump.speed:udt bg="Red">'),
+            ("DS", 2): ("Pump2_speed", "</Pump.speed:udt>"),
+            ("C", 11): ("Pump1_run", "<Pump.run:udt>"),
+            ("C", 12): ("Pump2_run", "</Pump.run:udt>"),
+            ("DS", 11): ("Zone1_temp", '<Zone:named_array(2,1) bg="Teal">'),
+            ("DS", 12): ("Zone2_temp", "</Zone:named_array(2,1)>"),
+            ("DS", 21): ("Spare", '<Cmd.Params bg="Green"> [readonly] Oven'),
+        }
+        nick_path = tmp_path / "nicknames.csv"
+        pyclickplc.write_csv(
+            nick_path,
+            {
+                get_addr_key(bank, index): AddressRecord(
+                    memory_type=bank,
+                    address=index,
+                    nickname=nickname,
+                    comment=comment,
+                    initial_value="0",
+                    retentive=False,
+                    data_type=BANKS[bank].data_type,
+                )
+                for (bank, index), (nickname, comment) in rows.items()
+            },
+        )
+
+        code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
+        assert "comment_extra='[lock]'" in code
+        assert "comment_extra='bg=\"Blue\"'" in code
+        assert "comment_extra={'speed': 'bg=\"Red\"'}" in code
+        assert "comment_extra='bg=\"Teal\"'" in code
+        assert "comment_extra='<Admin.Timers bg=\"Red\">'" in code
+        assert "comment_extra='<Cmd.Params bg=\"Green\">'" in code
+
+        namespace = exec_with_source(code)
+        out_path = tmp_path / "out.csv"
+        # A bank's slot() settings reach the export through blocks=.
+        banks = [value for value in namespace.values() if isinstance(value, Block)]
+        namespace["mapping"].to_nickname_file(out_path, blocks=banks)
+        exported = pyclickplc.read_csv(out_path)
+        for (bank, index), (_, comment) in rows.items():
+            row = exported.get(get_addr_key(bank, index))
+            assert (row.comment if row is not None else "") == comment, (bank, index)
+
     def test_named_counter(self):
         """Counter with nickname emits Counter() declaration."""
         _assert_codegen_full(
@@ -5405,10 +5469,12 @@ class TestStructuredCodegen:
 
         code = ladder_to_pyrung(csv_dir / "main.csv", nickname_csv=nick_path)
 
-        assert "ds.slot(301, name='Config1_timeout', retentive=False, default=100)" in code
+        assert (
+            "ds.slot(301, name='Config1_timeout', retentive=False, default=100, "
+            "comment_extra='<Config.timeout />')" in code
+        )
         assert "Config1_timeout = ds[301]" in code
         assert "(UDT):" not in code
-        assert "Config.timeout" not in code
         assert "copy(Config1_timeout, Config1_timeout)" in code
 
     def test_mixed_structured_and_flat(self, tmp_path: Path):

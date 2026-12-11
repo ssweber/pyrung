@@ -1146,3 +1146,30 @@ class TestEdgeCases:
 
         assert indirect1.block is indirect2.block
         assert indirect1.pointer is indirect2.pointer
+
+
+class TestCommentExtra:
+    def test_block_and_slot_keep_their_own_comment_extra(self):
+        DS = Block("DS", TagType.INT, 1, 10, comment_extra='bg="Red"')
+        DS.slot(2, comment="Speed", comment_extra="<Cmd.Params>")
+
+        assert DS.comment_extra == 'bg="Red"'
+        assert DS.slot(1).comment_extra == ""
+        assert DS.slot(1).comment_extra_overridden is False
+        assert DS.slot(2).comment_extra == "<Cmd.Params>"
+        assert DS.slot(2).comment_extra_overridden is True
+        assert DS[2].comment == "Speed"
+        assert DS[2].comment_extra == "<Cmd.Params>"
+
+    def test_tag_takes_comment_extra(self):
+        assert Int("Speed", comment_extra="[lock]").comment_extra == "[lock]"
+        assert Tag("Speed", TagType.INT, comment_extra="[lock]").comment_extra == "[lock]"
+        assert Int("Speed").comment_extra == ""
+
+    def test_comment_extra_must_be_a_string(self):
+        with pytest.raises(TypeError, match="comment_extra"):
+            Block("DS", TagType.INT, 1, 10, comment_extra=cast(Any, 3))
+        with pytest.raises(TypeError, match="comment_extra"):
+            Block("DS", TagType.INT, 1, 10).slot(1, comment_extra=cast(Any, 3))
+        with pytest.raises(TypeError, match="comment_extra"):
+            Int("Speed", comment_extra=cast(Any, 3))

@@ -16,6 +16,13 @@
 ### What's new
 
 - `sc.slot()` and `sd.slot()` at a system address now accept the address's own CLICK name, and CLICK's initial value with `default=`.
+- Tags, `slot()`, `Block`, `UDT` and `NamedArray` take `comment_extra=`, the parts of a CLICK Address Comment that pyrung does not read. The nickname CSV export writes them back.
+- `TagMeta.unread` holds the flags of a bracket group that pyrung does not read, and `format_tag_meta()` writes them back in the same group.
+
+### Behaviour changes
+
+- A flag that pyrung does not know, such as `readonyl` in `[public, readonyl]`, no longer stops `TagMap.from_nickname_file()` or `parse_tag_meta()`. The import warns, keeps the flag and writes it back.
+  Check the spelling of each flag that the warning names.
 
 ### Fixes
 
@@ -24,6 +31,7 @@
 - `TagMap.to_nickname_file()` now writes the SC and SD rows that `sc.slot()` and `sd.slot()` set (it dropped them). A slot with no name of yours gets CLICK's nickname for its address, if CLICK has one. The export also writes the comment, initial value and flags of an imported SC or SD row at an address that a `system` tag reads (it dropped them).
 - A project made by `ladder_to_pyrung_project()` now exports its SC and SD rows (it dropped them). The generated `system_tags.py` declares the rows that have CLICK's nicknames, such as `_Watchdog Timer Error`.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
+- Importing a nicknames CSV and exporting it again now keeps every part of each Address Comment (it dropped some). This covers another tool's markers such as `<Cmd.Params bg="Green">` and the `lock` flag. A project made by `ladder_to_pyrung_project()` also keeps the colour of each block marker.
 
 ## v0.25.0 (2026-12-10)
 

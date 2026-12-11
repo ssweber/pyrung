@@ -383,6 +383,29 @@ Nesting is not supported. A UDT field cannot itself be a named array (for exampl
 - Same name as both `:block` and `.attr:udt`
 - Duplicate `:named_array` or `:block` markers for the same name
 
+#### Comment parts that pyrung does not read
+
+```python
+Temp = Int("Temp", comment="Oven temp", readonly=True, comment_extra='<Cmd.Params bg="Green">')
+Lamp = Bool("Lamp", comment="Run lamp", public=True, comment_extra="[lock]")
+Alarms = Block("Alarms", TagType.BOOL, 1, 100, comment_extra='bg="Red"')
+```
+
+The export writes these rows:
+
+| Tag | Address Comment |
+|-----|-----------------|
+| `Temp` | `<Cmd.Params bg="Green"> [readonly] Oven temp` |
+| `Lamp` | `[public, lock] Run lamp` |
+| `Alarms[1]` | `<Alarms:block bg="Red">` |
+
+`comment_extra` holds the parts of an Address Comment that pyrung does not read. The import puts them there, and the export writes them back as they were. pyrung never reads the text.
+
+- On a tag or a `slot()`, it holds another tool's marker, such as `<Cmd.Params bg="Green">`. A flag that pyrung does not know, such as `lock`, comes after it in brackets. The export writes that flag into the same bracket group as the flags pyrung reads.
+- On a `Block`, it holds the attributes of the block's marker, such as `bg="Red"`. A `UDT` or `NamedArray` call takes it too. A `UDT` call also takes a mapping such as `{"Speed": 'bg="Red"'}`, because each field has its own marker.
+
+The import warns about each flag that pyrung does not know, except `lock`, so that you can check its spelling. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
+
 ### To nickname file
 
 Export to CLICK nickname CSV for import into CLICK Programming Software:

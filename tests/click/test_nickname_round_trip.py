@@ -203,16 +203,10 @@ def _marker_text(comment: str) -> str | None:
 
 
 def _free_text(rest: str) -> str:
-    """Return *rest* with its metadata cut out. Spacing inside the text stays.
-
-    A token of a metadata group that pyrung does not read stays, as the parser keeps it.
-    """
-
-    def text_of(match: re.Match[str]) -> str:
-        meta, text = parse_tag_meta(match.group())
-        return match.group() if meta is None else text
-
-    return _BRACKET_GROUP.sub(text_of, rest).strip()
+    """Return *rest* with its metadata groups cut out. Spacing inside the text stays."""
+    return _BRACKET_GROUP.sub(
+        lambda m: "" if parse_tag_meta(m.group())[0] is not None else m.group(), rest
+    ).strip()
 
 
 def _comment_losses(before: str, after: str) -> set[str]:
@@ -581,7 +575,7 @@ def test_known_losses_name_real_inputs():
         ("a  b [public, lock]", "a b [public]", {"lock_flag", "comment_spaces"}),
         ("[public, lock] a", "[public] a", {"lock_flag"}),
         ("[public, lock] a", "[public] [lock] a", {"comment_layout"}),
-        ("[public, spare] a", "[public] a", {"other:text_changed"}),
+        ("[public, spare] a", "[public] a", {"other:meta_changed"}),
         ('<Cmd.Params bg="Green">', "", {"marker_dropped"}),
         ("[public, final]", "[final, public]", {"comment_layout"}),
         ("a <Foo:block>", "<Foo:block> a", {"comment_layout"}),
