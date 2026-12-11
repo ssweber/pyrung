@@ -2866,14 +2866,47 @@ def test_to_nickname_file_writes_a_named_sc_or_sd_slot():
     ]
 
 
-def test_to_nickname_file_skips_an_sc_or_sd_slot_without_a_nickname():
+def test_to_nickname_file_writes_an_unnamed_sc_or_sd_slot_only_at_a_system_address():
     blocks = ClickBlocks()
     blocks.sc.slot(1, comment="always")
-    blocks.sd.slot(29, comment="Year to set")
+    blocks.sd.slot(29, comment="Year to set", default=2024)
     blocks.sc.slot(100, comment="port two")
     records = nickname_records(TagMap([], include_system=False), blocks=blocks)
 
-    assert not records
+    # SC1 and SD29 are system tags, so their rows have CLICK's own nickname.
+    assert [
+        (row.display_address, row.nickname, row.initial_value, row.comment)
+        for row in records.values()
+    ] == [
+        ("SC1", "_Always_ON", "0", "always"),
+        ("SD29", "_RTC_New_Year(4 digits)", "2024", "Year to set"),
+    ]
+
+
+def test_a_nickname_file_round_trips_the_settings_of_a_system_address(tmp_path):
+    source = tmp_path / "in.csv"
+    source.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        'SC1,BIT,"_Always_ON",0,No,""\n'
+        'SC2,BIT,"_1st_SCAN",0,No,"first [public]"\n'
+        'SC7,BIT,"_1sec_Clock",0,No,"Heartbeat"\n'
+        'SD13,INT,"_Fixed_Scan_Time_Setup",1,No,""\n'
+        'SD29,INT,"_RTC_New_Year(4 digits)",0,No,"year [readonly]"\n',
+        encoding="utf-8",
+    )
+    exported = tmp_path / "out.csv"
+    TagMap.from_nickname_file(source).to_nickname_file(exported, blocks=ClickBlocks())
+
+    # SC1 holds only CLICK's own name, so the export leaves it out.
+    assert [
+        (row.display_address, row.nickname, row.initial_value, row.comment)
+        for row in pyclickplc.read_csv(exported).values()
+    ] == [
+        ("SC2", "_1st_SCAN", "0", "[public] first"),
+        ("SC7", "_1sec_Clock", "0", "Heartbeat"),
+        ("SD13", "_Fixed_Scan_Time_Setup", "1", ""),
+        ("SD29", "_RTC_New_Year(4 digits)", "0", "year [readonly]"),
+    ]
 
 
 def test_load_snapshot_reports_a_malformed_row_as_a_snapshot_error(tmp_path, monkeypatch):

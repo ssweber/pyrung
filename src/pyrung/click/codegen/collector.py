@@ -845,9 +845,11 @@ def _enrich_with_ownership(
 
     for (memory_type, index), settings in sorted(structured_map._source_system_rows.items()):
         meta = settings.meta
+        block_var = _MEM_TO_BLOCK[memory_type]
+        collection.used_blocks.add(block_var)
         collection.system_slots.append(
             _SystemSlotDecl(
-                block_var=_MEM_TO_BLOCK[memory_type],
+                block_var=block_var,
                 block_index=index,
                 comment=settings.comment,
                 metadata=_TagMetadata(

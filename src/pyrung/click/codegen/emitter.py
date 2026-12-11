@@ -40,6 +40,7 @@ from pyrung.click.codegen.models import (
     _PlainBlockDecl,
     _StructureDecl,
     _SubroutineInfo,
+    _SystemSlotDecl,
     _TagDecl,
     _TagMetadata,
 )
@@ -241,9 +242,10 @@ def _generate_code(
         lines.append("")
 
     # Tag declarations (skip semantic-owned)
-    if _has_flat_tags(collection):
+    if _has_flat_tags(collection) or collection.system_slots:
         lines.append("# --- Tags ---")
         _emit_slot_aliases(lines, collection)
+        lines.extend(_system_slot_call(slot, collection) for slot in collection.system_slots)
         lines.append("")
 
     if collection.timer_counter_clones:
@@ -470,20 +472,22 @@ def _emit_click_system_aliases(lines: list[str], collection: _OperandCollection)
                 )
             )
     for slot in collection.system_slots:
-        kwargs = []
-        if slot.comment:
-            kwargs.append(f"comment={slot.comment!r}")
-        _append_metadata_kwargs(kwargs, slot.metadata, collection)
-        if slot.default is not None:
-            kwargs.append(f"default={_format_literal(slot.default)}")
         entries.append(
-            (
-                (slot.block_var == "sd", slot.block_index),
-                [f"{slot.block_var}.slot({slot.block_index}, {', '.join(kwargs)})"],
-            )
+            ((slot.block_var == "sd", slot.block_index), [_system_slot_call(slot, collection)])
         )
     for _, entry_lines in sorted(entries):
         lines.extend(entry_lines)
+
+
+def _system_slot_call(slot: _SystemSlotDecl, collection: _OperandCollection) -> str:
+    """Return the ``slot()`` call that sets a row's settings at an address ``system`` holds."""
+    kwargs: list[str] = []
+    if slot.comment:
+        kwargs.append(f"comment={slot.comment!r}")
+    _append_metadata_kwargs(kwargs, slot.metadata, collection)
+    if slot.default is not None:
+        kwargs.append(f"default={_format_literal(slot.default)}")
+    return f"{slot.block_var}.slot({slot.block_index}, {', '.join(kwargs)})"
 
 
 def _refused_by_a_system_slot(meta: _TagMetadata) -> bool:

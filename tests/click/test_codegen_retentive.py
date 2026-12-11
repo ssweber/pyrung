@@ -652,6 +652,8 @@ def test_project_keeps_the_sc_and_sd_rows_in_system_tags(tmp_path: Path) -> None
     assert "from . import system_tags  # noqa: F401" in unused["src/plc/main.py"]
     single = ladder_to_pyrung(main, nickname_csv=nicknames)
     assert "sc.slot(100, name='_Port_2_Ready_Flag'" in single
+    assert "sd.slot(13, default=1)\n" in single
+    exec_with_source(single, {})
 
     namespace: dict[str, Any] = {}
     exec_with_source(tags, namespace)

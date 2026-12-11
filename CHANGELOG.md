@@ -13,12 +13,15 @@
 
 ## Unreleased
 
+### What's new
+
+- `sc.slot()` and `sd.slot()` at a system address now accept the address's own CLICK name, and CLICK's initial value with `default=`.
+
 ### Fixes
 
 - The conveyor example and the tutorial now stop the belt when neither Auto nor Manual is on (the belt kept running).
 - A project made by `ladder_to_pyrung_project()` now exports the comments and flags (such as `[public]`) of its named addresses.
-- A project made by `ladder_to_pyrung_project()` now exports its SC and SD nicknames that are not CLICK system names.
-- A project made by `ladder_to_pyrung_project()` now declares the SC and SD addresses that CLICK names in `src/plc/system_tags.py`.
+- A project made by `ladder_to_pyrung_project()` now exports the initial values, comments and flags of its SC and SD rows, with CLICK's nicknames. An SC or SD address with no `system` tag gets CLICK's name, such as `_Watchdog Timer Error`.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 
 ## v0.25.0 (2026-12-10)

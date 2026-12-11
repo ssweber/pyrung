@@ -217,7 +217,7 @@ are the files that hold the program:
 ```
 src/plc/
   tags.py                  # slot aliases, structures, TagMap
-  system_tags.py           # the SC and SD addresses that CLICK names
+  system_tags.py           # the SC and SD rows of the nickname CSV
   main.py                  # Program context, main rungs, call() statements
   subroutines/
     __init__.py
@@ -256,16 +256,25 @@ The decorator keeps the CLICK subroutine name. The `_sub_` prefix stops the func
 
 Each generated file imports only what it uses. A subroutine that touches `X001` and `Y001` won't import `X002` or `DS1`. `tags.py` is the single source of truth for all tag declarations. Other files import from it.
 
-An SC or SD address whose nickname is CLICK's own goes in `system_tags.py`:
+The SC and SD rows of the nickname CSV go in `system_tags.py`. A row with CLICK's own nickname declares a tag:
 
 ```python
 sc.slot(26, name='_Watchdog Timer Error', comment='check wiring', public=True)
 _Watchdog_Timer_Error = sc[26]
 ```
 
-CLICK's names start with `_`, and CLICK refuses a nickname of yours that starts with `_`. Each `slot()` call writes only the settings that `sc` and `sd` accept at a system point. These are the name, `comment`, `public`, `final` and `uom`. A row with any other flag, such as `[readonly]`, keeps all its flags in `comment` as the CSV wrote them.
+CLICK's names start with `_`. CLICK refuses a nickname of yours that starts with `_`.
 
-Once pyrung models an address as a `system` tag, `slot(name=)` there accepts only CLICK's own name, and that name changes nothing.
+Each `slot()` call writes only the settings that `sc` and `sd` accept at a system point. These are the name, `default`, `comment`, `public`, `final` and `uom`. A row with any other flag, such as `[readonly]`, keeps all its flags in `comment` as the CSV wrote them. CLICK sets the Retentive column of an SC or SD address, so the call never writes `retentive=`.
+
+An address that pyrung models as a `system` tag gets only its row's settings, with no name. The rungs read it through `system`:
+
+```python
+sc.slot(7, comment='Heartbeat')
+sd.slot(13, default=1)
+```
+
+At such an address, `default=` is CLICK's initial value, and only the export reads it. The runtime still sets the system tag. `slot(name=)` there accepts only CLICK's own name, and that name changes nothing. A row that holds nothing but CLICK's own name gets no line, and the export leaves it out.
 
 ### Nickname and structure support
 
