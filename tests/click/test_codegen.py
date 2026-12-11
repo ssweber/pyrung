@@ -3591,9 +3591,9 @@ class TestNicknameMerge:
         banks = [value for value in namespace.values() if isinstance(value, Block)]
         namespace["mapping"].to_nickname_file(out_path, blocks=banks)
         exported = pyclickplc.read_csv(out_path)
-        for (bank, index), (_, comment) in rows.items():
+        for (bank, index), (_, want) in rows.items():
             row = exported.get(get_addr_key(bank, index))
-            assert (row.comment if row is not None else "") == comment, (bank, index)
+            assert (row.comment if row is not None else "") == want, (bank, index)
 
     def test_named_counter(self):
         """Counter with nickname emits Counter() declaration."""

@@ -1147,9 +1147,7 @@ class NamedArray(_StructClass, _NamedArrayRuntime, _base=True):
         name = _struct_name(cls, name, sys._getframe(1))
         _validate_count(count)
         if not isinstance(comment_extra, str):
-            raise TypeError(
-                f"comment_extra must be a string, got {type(comment_extra).__name__}."
-            )
+            raise TypeError(f"comment_extra must be a string, got {type(comment_extra).__name__}.")
         _NamedArrayRuntime.__init__(
             self,
             name=name,
