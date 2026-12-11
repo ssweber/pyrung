@@ -227,6 +227,13 @@ src/plc/
     _sub_alarm_handler.py
 ```
 
+With `nickname_csv=`, the project also holds two nickname files beside `project_to_csv.py`:
+
+- `nicknames.csv` is a copy of the file that you imported.
+- `nicknames.pyrung.csv` is the export of the generated code. pyrung runs the code once at the import and saves what it exports.
+
+`project_to_csv.py` reads both files, so its export writes `nicknames.csv` back with only your edits changed. Keep both files, and don't edit `nicknames.pyrung.csv`. See [Export a project that you imported](click.md#export-a-project-that-you-imported).
+
 ### How subroutines are represented
 
 Each subroutine file defines a decorated function that auto-registers with the Program when called:

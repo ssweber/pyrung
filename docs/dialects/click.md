@@ -418,20 +418,18 @@ Mapped tags and blocks emit rows with canonical logical names, initial values, r
 
 #### Export a project that you imported
 
-Right after `ladder_to_pyrung_project()` writes the project, and before you edit it, save the project's first export:
-
-```python
-mapping.to_nickname_file("nicknames.pyrung.csv", blocks=blocks)
+```
+uv run python project_to_csv.py
 ```
 
-Then pass that file and the imported file to every later export:
+`ladder_to_pyrung_project(..., nickname_csv=...)` puts two files in the project. `nicknames.csv` is a copy of the file that you imported. `nicknames.pyrung.csv` is the export of the generated code, which pyrung runs once at the import. The generated `project_to_csv.py` passes both files to every export:
 
 ```python
 mapping.to_nickname_file(
-    "out/nicknames.csv",
+    output_dir / "nicknames.csv",
     blocks=blocks,
-    base="nicknames.csv",                # the file that you imported
-    base_export="nicknames.pyrung.csv",  # the first export, before any edit
+    base=here / "nicknames.csv",                # the file that you imported
+    base_export=here / "nicknames.pyrung.csv",  # the export at the import
 )
 ```
 
@@ -443,9 +441,9 @@ The export compares your project with `base_export`. Each cell that your code di
 - A block slot that no tag names gets no nickname. An export without `base` names such a slot after the block, such as `Alarms3`.
 - If you name an unnamed slot with that same name, such as `Alarms3`, the export writes no nickname for it. Choose another name.
 
-If you edit the project before you save `base_export`, the export cannot see those edits. It writes `base`'s cells over them.
+Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. Without `base_export`, the export would lose every part of the file that pyrung does not read. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so copy your edits first. To export from your code alone, rename or delete `nicknames.csv`.
 
-Save `base_export` from the project that `ladder_to_pyrung_project()` generated from `base`. A file from another project makes every difference look like an edit. An export of `TagMap.from_nickname_file("nicknames.csv")` is not a valid `base_export` either. Its rows differ from the generated project's rows. For example, it writes the initial values of retentive rows, and the generated project writes 0.
+If you write your own export, pass `base_export` only with the project that `ladder_to_pyrung_project()` generated from `base`. A file from another project makes every difference look like an edit. An export of `TagMap.from_nickname_file("nicknames.csv")` is not a valid `base_export` either. Its rows differ from the generated project's rows. For example, it writes the initial values of retentive rows, and the generated project writes 0.
 
 ## Validation
 
