@@ -716,6 +716,29 @@ EDITS: dict[str, tuple[tuple[str, str], dict[str, dict[str, str] | None]]] = {
         ("name='CmdBits11'", "name='CmdReady'"),
         {"C1002": {"Nickname": "CmdReady"}},
     ),
+    # A structure's field names come from the structure, so renaming it renames them.
+    "rename-udt": (
+        ('MotorType("Motor",', 'MotorType("Mtr",'),
+        {
+            "C101": {"Nickname": "Mtr1_cmd", "Address Comment": "<Mtr.cmd:udt>"},
+            "C102": {"Nickname": "Mtr2_cmd", "Address Comment": "</Mtr.cmd:udt>"},
+            "DS301": {
+                "Nickname": "Mtr1_mode",
+                "Address Comment": "<Mtr.mode:udt> [choices=Off:0|On:1]",
+            },
+            "DS302": {"Nickname": "Mtr2_mode", "Address Comment": "</Mtr.mode:udt>"},
+        },
+    ),
+    "rename-named-array": (
+        ('PumpType("Pump",', 'PumpType("Pmp",'),
+        {
+            "DS201": {"Nickname": "Pmp1_speed", "Address Comment": "<Pmp:named_array(2,3)>"},
+            "DS202": {"Nickname": "Pmp1_current"},
+            "DS204": {"Nickname": "Pmp2_speed"},
+            "DS205": {"Nickname": "Pmp2_current"},
+            "DS206": {"Address Comment": "</Pmp:named_array(2,3)>"},
+        },
+    ),
     "system-comment": (
         ("sc.slot(7, comment='Heartbeat')", "sc.slot(7, comment='Pulse')"),
         {"SC7": {"Address Comment": "Pulse"}},

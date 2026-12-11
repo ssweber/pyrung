@@ -69,8 +69,8 @@ With `nickname_csv=` pointing to a CSV that has named-array markers:
 
 ```python
 class ChannelType(NamedArray, base_type=Int):
-    Id = 0
-    Val = 0
+    Id = Field()
+    Val = Field()
 Channel = ChannelType("Channel", count=2)
 
 # in the program:
@@ -96,7 +96,7 @@ For UDTs (fields spanning different memory banks), per-field `map_to` is emitted
 ```python
 class MotorType(UDT):
     Running: Bool = False
-    Speed: Int = 0
+    Speed: Int = Field()
 Motor = MotorType("Motor", count=2)
 
 mapping = TagMap([
@@ -104,6 +104,8 @@ mapping = TagMap([
     Motor.Speed.map_to(ds.select(1001, 1002)),
 ], include_system=False)
 ```
+
+The generated code writes a retentive field as `Field()`, such as `Speed`, which is on a DS address. It writes a field that is not retentive with its value, such as `Running: Bool = False`.
 
 Singleton structures (count=1) use dotted access without indexing, as `Config.Timeout` and not `Config[1].Timeout`. If the CSV uses numbered names for a singleton (for example, `Config1_Timeout`), the importer infers `always_number=True` and emits `Config = ConfigType("Config", always_number=True)`.
 

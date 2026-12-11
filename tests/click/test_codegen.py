@@ -4615,10 +4615,10 @@ class TestStructuredCodegen:
         return files["src/plc/tags.py"]
 
     def _reconstruct_ids(self, code, count):
-        """Exec generated code and return the reconstructed Chan.id per-slot defaults."""
+        """Exec generated code and return the default of each Chan.id tag."""
         ns = exec_with_source(code)
         chan = ns["Chan"]
-        return [chan._blocks["id"].slot(i).default for i in range(1, count + 1)]
+        return [chan._blocks["id"][i].default for i in range(1, count + 1)]
 
     def test_named_array_auto_default_sequence(self, tmp_path: Path):
         """Divergent 1..N id defaults compress to auto() and reconstruct exactly."""
@@ -4670,7 +4670,7 @@ class TestStructuredCodegen:
         # Divergent source initials on a retentive field — pyrung's model discards
         # them, so codegen emits no default and validate=True must not raise.
         code = self._codegen_named_array_ids(tmp_path, [1, 2, 3], id_retentive=True)
-        assert "id = 0" in code
+        assert "id = Field()" in code
         assert "auto(" not in code
         assert "Chan.id.slot(" not in code
         assert self._reconstruct_ids(code, 3) == [0, 0, 0]
@@ -5952,7 +5952,7 @@ class TestStructuredCodegen:
 
         # Retentive UDT field: initial_value=7 suppressed
         assert "default=7" not in code
-        assert "mode: Int = 0" in code
+        assert "mode: Int = Field()" in code
 
 
 class TestNop:

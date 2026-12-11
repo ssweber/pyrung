@@ -474,7 +474,9 @@ def tag_map_from_nickname_file(
             with _naming(row):
                 block.slot(addr, **changed)
 
-    def apply_block_rows(logical_block: Block, spec: _BlockImportSpec) -> None:
+    def apply_block_rows(
+        logical_block: Block, spec: _BlockImportSpec, *, plain: bool = False
+    ) -> None:
         logical_block.comment_extra = spec.marker_extra
         logical_addresses = tuple(
             logical_block.select(logical_block.start, logical_block.end).addresses
@@ -498,10 +500,11 @@ def tag_map_from_nickname_file(
                     address=row.address,
                     name=row.nickname,
                 )
-                # Name the slot even when the nickname is the name the block would make up,
-                # such as Pump1. Generated code then writes name=, and the export treats
-                # the name as the user's.
-                if not sv.name_overridden or row.nickname != sv.name:
+                # Name a plain block's slot even when the nickname is the name that the
+                # block would make up, such as Pump1. Generated code then writes name=, and
+                # the export treats the name as the user's. A structure's field names come
+                # from the structure, so renaming the structure must rename them.
+                if (plain and not sv.name_overridden) or row.nickname != sv.name:
                     logical_block.slot(logical_addr, name=row.nickname)
 
             apply_row_settings(logical_block, logical_addr, row, spec.name)
@@ -528,7 +531,7 @@ def tag_map_from_nickname_file(
             end=block_start + len(spec.hardware_addresses) - 1,
             retentive=DEFAULT_RETENTIVE[spec.memory_type],
         )
-        apply_block_rows(logical_block, spec)
+        apply_block_rows(logical_block, spec, plain=True)
         mappings.append(logical_block.map_to(spec.hardware_range))
 
     seen_base_names: dict[str, str] = {}  # base_name → kind label

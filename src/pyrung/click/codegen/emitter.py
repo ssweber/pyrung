@@ -181,12 +181,12 @@ def _type_default_value(type_name: str) -> object:
 
 def _structure_needs_field_import(collection: _OperandCollection) -> bool:
     for decl in collection.structures:
-        # A field needs the Field() wrapper whenever its retentive policy differs
-        # from its type default (e.g. a non-retentive Int, whose type default is
-        # retentive) — not only when it is explicitly retentive.
+        # A field needs the Field() wrapper when it is retentive, or when its retentive
+        # policy differs from its type default (e.g. a non-retentive Int).
         for field_name, type_name, _default in decl.fields:
             type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
-            if decl.field_retentive.get(field_name, False) != type_default_ret:
+            retentive = decl.field_retentive.get(field_name, False)
+            if retentive or retentive != type_default_ret:
                 return True
         if any(_has_metadata(meta) for meta in decl.field_metadata.values()):
             return True
@@ -725,7 +725,9 @@ def _emit_named_array_decl(
     for field_name, _type_name, default in decl.fields:
         retentive = decl.field_retentive.get(field_name, False)
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
-        if retentive != type_default_ret or _has_metadata(metadata):
+        # A retentive field is written as Field(), never as a plain value. A plain value
+        # reads as an initial value, and a CLICK never loads one at a retentive address.
+        if retentive or retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")
@@ -752,7 +754,9 @@ def _emit_udt_decl(
         retentive = decl.field_retentive.get(field_name, False)
         type_default_ret = _TYPE_NAME_DEFAULT_RETENTIVE.get(type_name, True)
         metadata = decl.field_metadata.get(field_name, _TagMetadata())
-        if retentive != type_default_ret or _has_metadata(metadata):
+        # A retentive field is written as Field(), never as a plain value. A plain value
+        # reads as an initial value, and a CLICK never loads one at a retentive address.
+        if retentive or retentive != type_default_ret or _has_metadata(metadata):
             kwargs: list[str] = []
             if retentive != type_default_ret:
                 kwargs.append(f"retentive={retentive}")

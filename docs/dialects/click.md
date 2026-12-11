@@ -435,7 +435,7 @@ mapping.to_nickname_file(
 )
 ```
 
-The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. If you made no edits, the export writes the same rows as `base`. That covers the rows that no tag names, the SC and SD rows, hex values such as `037F` and the spaces in comments.
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. If you made no edits, the export writes the same rows as `base`.
 
 - An Address Comment merges in parts. The parts are each block marker, each bracket token and the free text. If you change only the text, the markers and flags keep the file's spelling and place.
 - If you change a row's Retentive setting, the row also takes the initial value from your code.
@@ -446,8 +446,6 @@ The export compares your project with `base_export`. Each cell that your code di
 If you edit the project before you save `base_export`, the export cannot see those edits. It writes `base`'s cells over them.
 
 Save `base_export` from the project that `ladder_to_pyrung_project()` generated from `base`. A file from another project makes every difference look like an edit. An export of `TagMap.from_nickname_file("nicknames.csv")` is not a valid `base_export` either. Its rows differ from the generated project's rows. For example, it writes the initial values of retentive rows, and the generated project writes 0.
-
-`merge_nickname_records(base, base_export, current)` does the same merge on rows that you read with `pyclickplc.read_csv()`.
 
 ## Validation
 

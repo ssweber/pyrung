@@ -8,8 +8,8 @@ import pytest
 from pyclickplc.addresses import AddressRecord
 
 from pyrung import Bool, Char, Program, out, rung
-from pyrung.click import ClickBlocks, TagMap, merge_nickname_records
-from pyrung.click.tag_map._merge import _merge_comment
+from pyrung.click import ClickBlocks, TagMap
+from pyrung.click.tag_map._merge import _merge_comment, merge_nickname_records
 from pyrung.click.validation import CLK_TXT_INITIAL_REFUSED, CLK_TXT_INITIAL_VALUE
 
 
@@ -142,11 +142,14 @@ def _write(path: Path, *lines: str) -> Path:
     return path
 
 
+_NEVER_LOADS = "A CLICK never loads the initial value of a retentive address."
+
+
 def _file_advice(name: str, retentive: str = "No") -> str:
     """A copy on the first scan would overwrite a retentive value, so it gets no copy."""
     clear = f"Clear the Initial Value of TXT1 in {name}"
     if retentive == "Yes":
-        return f"{clear}."
+        return f"{clear}. {_NEVER_LOADS}"
     return f"{clear}, and copy '\\n' into TXT1 on the first scan."
 
 

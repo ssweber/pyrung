@@ -294,11 +294,14 @@ def _txt_initial_value_findings(default: str, *, retentive: bool = False) -> tup
     return tag, [f for f in found if f.code in codes]
 
 
+_NEVER_LOADS = "A CLICK never loads the initial value of a retentive address."
+
+
 def _refused_message(default: str, reason: str = _DROPS_ROW, *, retentive: bool = False) -> str:
     """A copy on the first scan would overwrite a retentive value, so it gets no copy."""
     has = f"TXT1 (Greeting) has the initial value {default!r} (U+{ord(default):04X}). {reason}"
     if retentive:
-        return f"{has} Leave the default blank."
+        return f"{has} Leave the default blank. {_NEVER_LOADS}"
     return f"{has} Leave the default blank, and copy {default!r} into TXT1 on the first scan."
 
 
@@ -349,7 +352,7 @@ def test_a_retentive_initial_value_gets_no_hint_but_a_refused_one_is_an_error() 
     findings = _txt_initial_value_findings("\n", retentive=True)[1]
     assert [f.code for f in findings] == [CLK_TXT_INITIAL_REFUSED]
     # A copy on the first scan would overwrite the retained value at every STOP -> RUN.
-    assert findings[0].message.endswith(" Leave the default blank.")
+    assert findings[0].message.endswith(f" Leave the default blank. {_NEVER_LOADS}")
 
 
 def test_an_imported_retentive_row_keeps_its_byte_and_gets_no_finding(tmp_path: Path) -> None:
@@ -556,6 +559,6 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
     # and a copy on the first scan would overwrite its value.
     assert (
         "TXT1 (Greeting) has the initial value '\\n' (U+000A). "
-        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv."
+        f"{_DROPS_ROW} Clear the Initial Value of TXT1 in nicknames.csv. {_NEVER_LOADS}"
     ) in str(refused.value)
     assert not out_dir.exists()

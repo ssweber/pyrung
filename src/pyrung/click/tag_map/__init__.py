@@ -9,7 +9,6 @@ from ._errors import (
     SystemNicknameRepairRequired,
 )
 from ._map import TagMap
-from ._merge import merge_nickname_records
 from ._migrations import (
     MIGRATIONS,
     CommentMigration,
@@ -33,7 +32,6 @@ __all__ = [
     "TagMeta",
     "parse_tag_meta",
     "format_tag_meta",
-    "merge_nickname_records",
     "MIGRATIONS",
     "CommentMigration",
     "comment_needs_upgrade",

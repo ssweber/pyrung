@@ -284,8 +284,7 @@ class TagMap:
         *base* is the path of the nickname file that you imported. *base_export* is the path
         of the file that this program wrote right after the import, before any edit. Pass
         both, and each cell of the export holds *base*'s text unless your code changed that
-        cell since then. So an export with no edits writes *base* back row for row.
-        ``merge_nickname_records`` gives the full rule.
+        cell since then. An export with no edits writes the same rows as *base*.
         """
         return write_tag_map_to_nickname_file(
             self, path, blocks=blocks, base=base, base_export=base_export
