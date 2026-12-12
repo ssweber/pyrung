@@ -411,7 +411,7 @@ The export writes these rows:
 - On a tag or a `slot()`, it holds another tool's marker, such as `<Cmd.Params bg="Green">`. A flag that pyrung does not know, such as `lock`, comes after it in brackets. The export writes that flag into the same bracket group as the flags pyrung reads.
 - On a `Block`, it holds the attributes of the block's marker, such as `bg="Red"`. A `UDT` or `NamedArray` call takes it too. A `UDT` call also takes a mapping such as `{"Speed": 'bg="Red"'}`, because each field has its own marker.
 
-The import warns about each flag that pyrung does not know, except `lock`, so that you can check its spelling. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
+The import warns about each flag that pyrung does not know, so that you can check its spelling. It does not warn about the flags in `pyrung.click.QUIET_FLAGS`, such as `lock`. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
 
 ### To nickname file
 
@@ -449,6 +449,18 @@ A block slot that no tag names gets no nickname. An export without `base` names 
 Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so save a copy of `src/plc/` first, and make your edits again after the import. To export from your code alone, rename or delete `nicknames.csv`.
 
 If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`, which writes the stored initial values of retentive rows where the generated project writes 0.
+
+#### Export the tags of a generated project
+
+```python
+from pyrung.click import export_project_nicknames
+
+export_project_nicknames("src/plc", "nicknames.now.csv")
+```
+
+`export_project_nicknames()` writes the nickname CSV of the package in `src/plc`, the folder that holds `tags.py`. If you have not changed the tags, the file is byte for byte the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` wrote. Compare the two to find the tags that you changed.
+
+The function runs only `tags.py` and `system_tags.py`. A project whose program does not build still exports. It raises `ValueError` if the folder holds no `tags.py`.
 
 ## Validation
 

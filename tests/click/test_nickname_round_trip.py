@@ -17,6 +17,8 @@ from __future__ import annotations
 import csv
 import importlib
 import linecache
+import os
+import py_compile
 import re
 import runpy
 import shutil
@@ -34,7 +36,11 @@ from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.click.codegen import api as codegen_api
-from pyrung.click.codegen import ladder_to_pyrung_project
+from pyrung.click.codegen import (
+    export_project_nicknames,
+    ladder_to_pyrung,
+    ladder_to_pyrung_project,
+)
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
@@ -584,6 +590,189 @@ def test_an_import_without_a_nickname_file_saves_no_first_export(tmp_path: Path)
     files = ladder_to_pyrung_project(INPUTS["shapes"][0], output_dir=tmp_path)
     assert "nicknames.pyrung.csv" not in files
     assert not (tmp_path / "nicknames.pyrung.csv").exists()
+
+
+_LADDER_HEADER = "marker," + ",".join(
+    [chr(code) for code in range(ord("A"), ord("Z") + 1)] + ["AA", "AB", "AC", "AD", "AE", "AF"]
+)
+
+
+def _ladder_row(marker: str, contact: str, instruction: str) -> str:
+    return ",".join([marker, contact, *["-"] * 31, instruction])
+
+
+def _ladder_file(path: Path, *rows: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([_LADDER_HEADER, *rows]) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("called", [True, False])
+def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool):
+    """The import writes the first export of a project whose program cannot be built.
+
+    A CLICK has no nested calls, so a real project never has this shape. It stands in for
+    any program that does not build, such as one with a rung that an edit broke.
+    """
+    csv_dir = tmp_path / "csv"
+    _ladder_file(
+        csv_dir / "main.csv",
+        _ladder_row("R1", "X001", "out(Y001)"),
+        _ladder_row("R2", "-", f'"call(""{"SubA" if called else "SubB"}"")"'),
+    )
+    _ladder_file(
+        csv_dir / "subroutines" / "SubA.csv",
+        _ladder_row("R1", "-", '"call(""Zqgone"")"'),
+        _ladder_row("R2", "-", "return()"),
+    )
+    _ladder_file(
+        csv_dir / "subroutines" / "SubB.csv",
+        _ladder_row("R1", "C1", "out(Y002)"),
+        _ladder_row("R2", "-", "return()"),
+    )
+    nicknames = csv_dir / "nicknames.csv"
+    nicknames.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        "X001,BIT,Start,0,No,Start button [lock]\n"
+        "Y001,BIT,Lamp,0,No,\n"
+        "SC202,BIT,,1,Yes,\n"
+        "DS1,INT,Speed,7,No,\n"
+        "DS2,INT,Count,5,Yes,\n"
+    )
+    workdir = tmp_path / "project"
+
+    generate(csv_dir, nicknames, workdir)
+
+    sub_a = (workdir / "src" / "plc" / "subroutines" / "_sub_sub_a.py").read_text()
+    assert 'call("Zqgone")' in sub_a
+    assert "zqgone import" not in sub_a
+    first = read_rows(workdir / "nicknames.pyrung.csv")
+    assert first["X001"]["Nickname"] == "Start"
+    assert first["X001"]["Address Comment"] == "[external, lock] Start button"
+    assert first["Y001"]["Nickname"] == "Lamp"
+    assert (first["DS1"]["Nickname"], first["DS1"]["Initial Value"]) == ("Speed", "7")
+    assert first["DS1"]["Retentive"] == "No"
+    # CLICK never loads the initial value of a retentive address, so the code starts it at 0.
+    assert (first["DS2"]["Nickname"], first["DS2"]["Retentive"]) == ("Count", "Yes")
+    assert first["DS2"]["Initial Value"] in {"", "0"}
+    assert first["SC202"]["Initial Value"] == "1"
+    # project_to_csv.py cannot import main.py here, so run its nickname export by hand. With
+    # the base, it writes the imported file back.
+    with project(workdir) as tags:
+        tags.mapping.to_nickname_file(
+            workdir / "merged.csv",
+            blocks=tags.blocks,
+            base=workdir / "nicknames.csv",
+            base_export=workdir / "nicknames.pyrung.csv",
+        )
+    assert read_rows(workdir / "merged.csv") == read_rows(nicknames)
+    # The single-file form runs the same check on its tags.
+    assert 'call("Zqgone")' in ladder_to_pyrung(csv_dir, nickname_csv=nicknames)
+    # A program that does not build still exports, and the file matches the saved one.
+    export_project_nicknames(workdir / "src" / "plc", tmp_path / "again.csv")
+    assert (tmp_path / "again.csv").read_bytes() == (workdir / "nicknames.pyrung.csv").read_bytes()
+
+
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_export_project_nicknames_writes_the_saved_first_export(
+    exports: dict[str, RoundTrip], tmp_path: Path, name: str
+):
+    """The function writes ``nicknames.pyrung.csv`` byte for byte, line endings included."""
+    saved = exports[name].plain
+    written = tmp_path / "nicknames.csv"
+    count = export_project_nicknames(str(saved.parent / "src" / "plc"), str(written))
+    assert written.read_bytes() == saved.read_bytes()
+    assert count == len(read_rows(saved))
+
+
+def test_export_project_nicknames_runs_only_the_tags(shapes_base, tmp_path: Path):
+    """The export runs neither ``__init__.py`` nor ``main.py``, and leaves the process as it was.
+
+    A ``plc`` package that the process has imported stays imported.
+    """
+    base_dir, base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    package_dir = workdir / "src" / "plc"
+    for name in ("__init__.py", "main.py"):
+        (package_dir / name).write_text("raise RuntimeError('ran')\n", encoding="utf-8")
+    plc = types.ModuleType("plc")
+    path, modules, cache = list(sys.path), set(sys.modules), set(linecache.cache)
+    sys.modules["plc"] = plc
+    try:
+        export_project_nicknames(package_dir, tmp_path / "out.csv")
+        assert sys.modules["plc"] is plc
+    finally:
+        del sys.modules["plc"]
+    assert (tmp_path / "out.csv").read_bytes() == base_export.read_bytes()
+    assert sys.path == path
+    assert [name for name in set(sys.modules) - modules if "generated" in name] == []
+    assert set(linecache.cache) - cache == set()
+    assert not (package_dir / "__pycache__").exists()
+
+
+def test_export_project_nicknames_reads_tags_py_as_it_is_now(shapes_base, tmp_path: Path):
+    """An edit that keeps the size and the modification time of ``tags.py`` still exports."""
+    base_dir, _base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    tags_py = workdir / "src" / "plc" / "tags.py"
+    # A plain import would load this .pyc, because the edit keeps the size and the time.
+    py_compile.compile(
+        str(tags_py), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP
+    )
+    stat = tags_py.stat()
+    text = tags_py.read_text(encoding="utf-8")
+    assert "name='StartBtn'" in text
+    tags_py.write_text(text.replace("name='StartBtn'", "name='StartBtx'"), encoding="utf-8")
+    os.utime(tags_py, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert tags_py.stat().st_size == stat.st_size
+
+    export_project_nicknames(tags_py.parent, tmp_path / "out.csv")
+
+    assert read_rows(tmp_path / "out.csv")["X001"]["Nickname"] == "StartBtx"
+
+
+def test_a_second_import_replaces_system_tags_py(tmp_path: Path):
+    """An import without SC or SD rows still writes ``system_tags.py``, over an older one."""
+    csv_dir, nicknames = INPUTS["shapes"]
+    without_rows = tmp_path / "without_rows.csv"
+    lines = nicknames.read_bytes().splitlines(keepends=True)
+    without_rows.write_bytes(b"".join(line for line in lines if not line.startswith(b"S")))
+    workdir = tmp_path / "project"
+    system_tags = workdir / "src" / "plc" / "system_tags.py"
+    generate(csv_dir, nicknames, workdir)
+    assert "sd.slot(13, default=1)" in system_tags.read_text(encoding="utf-8")
+
+    generate(csv_dir, without_rows, workdir)
+
+    assert (
+        system_tags.read_text(encoding="utf-8") == "# Generated by pyrung from Click ladder CSV\n"
+    )
+    export_project_nicknames(workdir / "src" / "plc", tmp_path / "out.csv")
+    saved = workdir / "nicknames.pyrung.csv"
+    assert (tmp_path / "out.csv").read_bytes() == saved.read_bytes()
+    assert not [address for address in read_rows(saved) if address.startswith("S")]
+    # main.py does not import the empty file, and the program still builds.
+    assert "system_tags" not in (workdir / "src" / "plc" / "main.py").read_text(encoding="utf-8")
+    with project(workdir):
+        importlib.import_module("plc.main")
+
+
+@pytest.mark.parametrize("name", ["mapping", "blocks"])
+def test_export_project_nicknames_names_what_tags_py_lacks(tmp_path: Path, name: str):
+    (tmp_path / "tags.py").write_text(f"{name} = None\n", encoding="utf-8")
+    missing = "blocks" if name == "mapping" else "mapping"
+    with pytest.raises(ValueError, match=rf"tags\.py defines no {missing}\.") as refused:
+        export_project_nicknames(tmp_path, tmp_path / "out.csv")
+    assert "_pyrung_generated" not in str(refused.value)
+    assert not (tmp_path / "out.csv").exists()
+
+
+def test_export_project_nicknames_rejects_a_folder_without_tags_py(tmp_path: Path):
+    with pytest.raises(ValueError, match=r"holds no tags\.py") as refused:
+        export_project_nicknames(tmp_path, tmp_path / "out.csv")
+    assert str(refused.value).isascii()
+    assert not (tmp_path / "out.csv").exists()
 
 
 @pytest.fixture(scope="module")

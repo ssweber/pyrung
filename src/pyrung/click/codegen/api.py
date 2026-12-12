@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import ast
 import importlib
+import importlib.machinery
+import importlib.util
 import linecache
+import os
 import sys
 import tempfile
+import types
 import uuid
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
@@ -51,53 +56,152 @@ def _export_rows(mapping: TagMap, blocks: Iterable[Any]) -> dict[int, AddressRec
         return pyclickplc.read_csv(path)
 
 
+def _is_program_block(statement: ast.stmt) -> bool:
+    """Return True for a ``with Program(...)`` statement."""
+    return isinstance(statement, ast.With) and any(
+        isinstance(item.context_expr, ast.Call)
+        and isinstance(item.context_expr.func, ast.Name)
+        and item.context_expr.func.id == "Program"
+        for item in statement.items
+    )
+
+
 def _export_of_code(code: str) -> dict[int, AddressRecord]:
-    """Run the code that ``ladder_to_pyrung`` generated and return the rows of its export."""
+    """Run the generated code up to its ``with Program`` block and return the rows of its export.
+
+    The rows depend only on the tags and the tag map. A program that does not build still
+    exports its rows, such as one with a rung that an edit broke.
+    """
     from pyrung.click import ClickBlockSet
 
+    module = ast.parse(code)
+    end = next(
+        (i for i, statement in enumerate(module.body) if _is_program_block(statement)),
+        len(module.body),
+    )
+    module.body = module.body[:end]
     # The DSL reads the source of some calls, so linecache must hold the code.
     filename = f"<pyrung generated code {uuid.uuid4().hex}>"
     linecache.cache[filename] = (len(code), None, code.splitlines(keepends=True), filename)
     namespace: dict[str, Any] = {"__name__": "_pyrung_generated"}
     try:
-        exec(compile(code, filename, "exec"), namespace)  # noqa: S102
+        exec(compile(module, filename, "exec"), namespace)  # noqa: S102
     finally:
         linecache.cache.pop(filename, None)
     blocks = ClickBlockSet(*(namespace[name] for name in ClickBlockSet._fields))
     return _export_rows(namespace["mapping"], blocks)
 
 
-def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
-    """Import the project that ``ladder_to_pyrung_project`` generated and return its export.
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Compile a module from its source file every time, and write no bytecode.
 
-    The rows are those that the generated ``project_to_csv.py`` writes with no base. The
-    package gets a name of its own, so a ``plc`` package that the process has imported
-    stays as it is.
+    A ``.pyc`` checks only the source's size and its modification time in whole seconds.
+    An edit to ``tags.py`` that keeps its size within that second would export the old tags.
+    """
+
+    def get_code(self, fullname: str) -> Any:
+        path = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(path), path)
+
+
+def _load_package_module(package: str, package_dir: Path, name: str) -> Any:
+    """Run ``<package_dir>/<name>.py`` as the module ``<package>.<name>`` and return it."""
+    fullname = f"{package}.{name}"
+    path = str(package_dir / f"{name}.py")
+    loader = _SourceOnlyLoader(fullname, path)
+    spec = importlib.util.spec_from_file_location(fullname, path, loader=loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[fullname] = module
+    loader.exec_module(module)
+    return module
+
+
+def _export_of_package(package_dir: Path) -> dict[int, AddressRecord]:
+    """Import the tags of a generated package and return the rows of its export.
+
+    Return the rows that the generated ``project_to_csv.py`` writes with no base. The rows
+    come from ``tags.py`` and ``system_tags.py`` alone, so the logic files are not imported.
+    The rows depend only on the tags and the tag map. A program that does not build still
+    exports its rows, such as one with a rung that an edit broke.
+
+    The package gets a name of its own, so a ``plc`` package that the process has imported
+    stays as it is. Its ``__init__.py`` does not run, because a user may import ``main.py``
+    there. ``sys.path`` stays as it is.
+    """
+    if not (package_dir / "tags.py").is_file():
+        raise ValueError(
+            f"{package_dir} holds no tags.py. Pass the folder of the generated package "
+            "that holds tags.py, such as src/plc."
+        )
+    package_dir = package_dir.resolve()
+    package = f"_pyrung_generated_{uuid.uuid4().hex}"
+    parent = types.ModuleType(package)
+    parent.__path__ = [str(package_dir)]
+    parent.__package__ = package
+    cached = set(linecache.cache)
+    sys.modules[package] = parent
+    try:
+        tags = _load_package_module(package, package_dir, "tags")
+        # main.py imports system_tags.py, which sets the SC and SD rows.
+        if (package_dir / "system_tags.py").is_file():
+            _load_package_module(package, package_dir, "system_tags")
+        missing = [name for name in ("mapping", "blocks") if not hasattr(tags, name)]
+        if missing:
+            raise ValueError(
+                f"{package_dir / 'tags.py'} defines no {' or '.join(missing)}. "
+                "The export reads both from tags.py."
+            )
+        return _export_rows(tags.mapping, tags.blocks)
+    finally:
+        for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
+            del sys.modules[name]
+        # The DSL reads the source of some calls, which puts each file in linecache.
+        folder = f"{package_dir}{os.sep}"
+        for name in [n for n in linecache.cache if n not in cached and n.startswith(folder)]:
+            del linecache.cache[name]
+
+
+def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
+    """Write the generated package to a temporary folder and return the rows of its export.
+
+    *files* is what ``ladder_to_pyrung_project`` returns.
     """
     from pyrung.click.codegen.project_emitter import _PLC_PACKAGE_DIR
 
-    package = f"_pyrung_generated_{uuid.uuid4().hex}"
     prefix = f"{_PLC_PACKAGE_DIR}/"
     with tempfile.TemporaryDirectory() as folder:
+        package_dir = Path(folder, "plc")
         for rel_path, content in files.items():
             if rel_path.startswith(prefix):
-                target = Path(folder, package, rel_path.removeprefix(prefix))
+                target = package_dir / rel_path.removeprefix(prefix)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
-        sys.path.insert(0, folder)
-        importlib.invalidate_caches()
-        try:
-            # project_to_csv.py imports main first, and main imports the other modules.
-            importlib.import_module(f"{package}.main")
-            tags = sys.modules[f"{package}.tags"]
-            return _export_rows(tags.mapping, tags.blocks)
-        finally:
-            sys.path.remove(folder)
-            for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
-                del sys.modules[name]
-            # The DSL reads the source of some calls, which puts each file in linecache.
-            for name in [n for n in linecache.cache if package in n]:
-                del linecache.cache[name]
+        return _export_of_package(package_dir)
+
+
+def export_project_nicknames(package_dir: str | Path, path: str | Path) -> int:
+    """Write the nickname CSV of a generated package to *path* and return its row count.
+
+    *package_dir* is the folder that holds ``tags.py``, such as ``src/plc``.
+    ``ladder_to_pyrung_project()`` writes ``nicknames.pyrung.csv`` with the same code, so the
+    two files match byte for byte when the tags have not changed. The function runs
+    ``tags.py`` and ``system_tags.py`` only. A package whose program does not build still
+    exports.
+
+    Only ``tags.py`` and ``system_tags.py`` are compiled from source on each call, so an
+    edit to them always shows. A module that ``tags.py`` imports loads the usual way.
+
+    Raises:
+        ValueError: If *package_dir* holds no ``tags.py``, or ``tags.py`` defines no
+            ``mapping`` or no ``blocks``.
+    """
+    return _write_export(path, _export_of_package(Path(package_dir)))
+
+
+def _write_export(path: str | Path, rows: Mapping[int, AddressRecord]) -> int:
+    """Write *rows* as a CLICK nickname CSV and return the row count."""
+    return pyclickplc.write_csv(path, rows)
 
 
 def _verify_codegen_identity(
@@ -119,29 +223,36 @@ def _verify_codegen_identity(
     for key in sorted(imported.keys() | exported.keys()):
         blank = _blank_row(imported.get(key) or exported[key])
         want, got = imported.get(key, blank), exported.get(key, blank)
-        if not want.can_edit_retentive:
-            # The import ignores this Retentive cell and keeps the value, so the code must too.
-            value = want.initial_value
-            if _same_value(want.memory_type, value, got.initial_value):
-                continue
-        else:
-            value = "" if want.retentive else want.initial_value
-            if want.retentive == got.retentive and _same_value(
-                want.memory_type, value, got.initial_value
-            ):
-                continue
         name = want.nickname or got.nickname
-        mismatches.append(
-            f"{want.display_address}{f' ({name})' if name else ''}: the nickname CSV needs "
-            f"retentive={want.retentive}, initial value {value!r}, but the generated code "
-            f"exports retentive={got.retentive}, initial value {got.initial_value!r}"
-        )
+        row = f"{want.display_address}{f' ({name})' if name else ''}"
+        # CLICK fixes the Retentive setting of some addresses, and the import ignores that
+        # cell. For those rows only the initial value counts.
+        if want.can_edit_retentive and want.retentive != got.retentive:
+            mismatches.append(
+                f"{row} Retentive: the nickname CSV needs {_yes_no(want.retentive)}, "
+                f"but the generated code exports {_yes_no(got.retentive)}."
+            )
+        value = "" if want.can_edit_retentive and want.retentive else want.initial_value
+        if not _same_value(want.memory_type, value, got.initial_value):
+            mismatches.append(
+                f"{row} Initial Value: the nickname CSV needs {_cell(value)}, "
+                f"but the generated code exports {_cell(got.initial_value)}."
+            )
 
     if mismatches:
         raise CodegenIdentityError(
-            "The generated code would not rebuild these settings. This is a bug in pyrung. "
-            "Please report it with your nickname CSV.\n  " + "\n  ".join(mismatches)
+            "The generated code would not rebuild these settings of the nickname CSV. This is "
+            "a bug in pyrung. Please report it with your nickname CSV.\n  "
+            + "\n  ".join(mismatches)
         )
+
+
+def _yes_no(flag: bool) -> str:
+    return "Yes" if flag else "No"
+
+
+def _cell(value: str) -> str:
+    return repr(value) if value else "no value"
 
 
 def _verify_emitted_logic(
@@ -286,7 +397,7 @@ def ladder_to_pyrung(
         output_path: Optional path to write the generated Python file.
             If ``None``, the code is returned as a string only.
         validate: When *True* (default), run three codegen self-checks.  A settings
-            check runs the generated code and exports its nickname rows.  It confirms
+            check runs the tag part of the generated code and exports its nickname rows.  It confirms
             that each address has the Retentive setting and initial value of its row
             in the nickname CSV (it raises :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
             source contact is silently dropped for lack of wiring into an output.  A
@@ -384,8 +495,8 @@ def ladder_to_pyrung_project(
             :class:`LadderBundle` for in-memory round-trip without disk I/O.
         nickname_csv: Optional path to a Click nickname CSV file (Address.csv).
             The project gets a copy of it as ``nicknames.csv``.  pyrung also runs
-            the generated code once and saves its export as
-            ``nicknames.pyrung.csv``.  The generated ``project_to_csv.py`` reads
+            the generated ``tags.py`` and ``system_tags.py`` once and saves their
+            export as ``nicknames.pyrung.csv``.  The generated ``project_to_csv.py`` reads
             both files, so its export writes ``nicknames.csv`` back with only
             your edits changed.
         nicknames: Optional pre-parsed ``{operand: nickname}`` dict.
@@ -408,8 +519,8 @@ def ladder_to_pyrung_project(
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
-            dropped contacts only warn.  If the generated code raises when pyrung
-            runs it to write ``nicknames.pyrung.csv``, the error goes up when
+            dropped contacts only warn.  If ``tags.py`` or ``system_tags.py`` raises
+            when pyrung runs it to write ``nicknames.pyrung.csv``, the error goes up when
             *validate* is True.  When *False*, pyrung warns and writes the other
             files.
         host_guides: File names of the guides that the tool building the
@@ -517,7 +628,7 @@ def ladder_to_pyrung_project(
             if rel_path == "nicknames.csv" and nickname_records is not None:
                 pyclickplc.write_csv(fpath, nickname_records)
             elif rel_path == _FIRST_EXPORT_FILE and first_export is not None:
-                pyclickplc.write_csv(fpath, first_export)
+                _write_export(fpath, first_export)
             else:
                 fpath.write_text(content, encoding="utf-8")
 

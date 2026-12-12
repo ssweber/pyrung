@@ -500,9 +500,9 @@ def _parse_tag_meta_choices(raw: str) -> ChoiceMap:
 
 
 _BOOL_FLAG_TOKENS = frozenset({"readonly", "external", "final", "public"})
-#: Flags that an older pyrung or ClickNick wrote. pyrung does not read them, but a group that
-#: starts with one is metadata, and the reader does not warn about them.
-_OLD_FLAG_TOKENS = frozenset({"lock"})
+#: Flags that pyrung does not read. The import keeps them without a warning, and a bracket
+#: group that starts with one holds flags.
+QUIET_FLAGS: frozenset[str] = frozenset({"lock"})
 _PHYSICAL_FLAG_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if key.is_flag)
 _PHYSICAL_VALUE_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if not key.is_flag)
 _VALUE_TOKENS = frozenset(
@@ -531,7 +531,7 @@ def _is_tag_meta(tokens: list[str]) -> bool:
         return False
     return (
         first in _BOOL_FLAG_TOKENS
-        or first in _OLD_FLAG_TOKENS
+        or first in QUIET_FLAGS
         or first.startswith("choices=")
         or any(first.startswith(f"{name}=") for name in _VALUE_TOKENS)
         or first.startswith(_OLD_FORM_TOKENS)

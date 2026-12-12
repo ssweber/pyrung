@@ -486,13 +486,14 @@ def _clear_clone_retentive(collection: Any) -> None:
             [("T1", "", True, ""), ("TD1", "", True, "")],
             TIMER,
             _clear_clone_retentive,
-            "T1: the nickname CSV needs retentive=True",
+            r"\n  T1 Retentive: the nickname CSV needs Yes, but the generated code exports No\.\n",
         ),
         (
             [("T1", "", False, ""), ("TD1", "", False, "")],
             TIMER,
             _clear("mapped_slot_settings"),
-            "TD1: the nickname CSV needs retentive=False, initial value .42.",
+            r"\n  TD1 Initial Value: the nickname CSV needs .42., "
+            r"but the generated code exports no value\.$",
         ),
     ],
 )
@@ -523,6 +524,47 @@ def test_the_self_check_finds_a_lost_setting(
     # The project still saves the first export of the code that it generated.
     files = ladder_to_pyrung_project(main, nickname_csv=nicknames, validate=False)
     assert "nicknames.pyrung.csv" in files
+
+
+def test_the_self_check_names_each_address_and_setting_that_differs() -> None:
+    """The error lists one line per differing setting, so a user can report the rows."""
+
+    def record(address: str, **settings: Any) -> tuple[int, AddressRecord]:
+        memory_type, index = parse_address(address)
+        data_type = pyclickplc.banks.BANKS[memory_type].data_type
+        row = AddressRecord(memory_type, index, data_type=data_type, **settings)
+        return get_addr_key(memory_type, index), row
+
+    imported = dict(
+        [
+            record("DS1", nickname="Speed", initial_value="7", retentive=True),
+            record("C2", initial_value="1"),
+            record("SD21", nickname="Nick21", initial_value="5", retentive=True),
+        ]
+    )
+    exported = dict(
+        [
+            record("DS1", nickname="Speed", initial_value="3"),
+            record("SD21", nickname="Nick21", initial_value="6"),
+        ]
+    )
+
+    with pytest.raises(CodegenIdentityError) as raised:
+        api._verify_codegen_identity(imported, exported)
+
+    assert str(raised.value) == (
+        "The generated code would not rebuild these settings of the nickname CSV. This is a "
+        "bug in pyrung. Please report it with your nickname CSV.\n"
+        "  C2 Initial Value: the nickname CSV needs '1', but the generated code exports no "
+        "value.\n"
+        "  DS1 (Speed) Retentive: the nickname CSV needs Yes, but the generated code exports "
+        "No.\n"
+        "  DS1 (Speed) Initial Value: the nickname CSV needs no value, but the generated code "
+        "exports '3'.\n"
+        "  SD21 (Nick21) Initial Value: the nickname CSV needs '5', but the generated code "
+        "exports '6'."
+    )
+    assert str(raised.value).isascii()
 
 
 # The generated project must export what the tag map alone exports.
