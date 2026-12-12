@@ -64,6 +64,7 @@ CLICK_HELPER_SYMBOLS: tuple[str, ...] = (
     "pyrung.click.WordOrder",
     "pyrung.click.ladder_to_pyrung",
     "pyrung.click.ladder_to_pyrung_project",
+    "pyrung.click.export_project_nicknames",
     "pyrung.click.parse_click_formula",
     "pyrung.click.Formula",
     "pyrung.click.pyrung_to_ladder",

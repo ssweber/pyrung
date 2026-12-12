@@ -17,6 +17,8 @@ from __future__ import annotations
 import csv
 import importlib
 import linecache
+import os
+import py_compile
 import re
 import runpy
 import shutil
@@ -34,7 +36,11 @@ from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.click.codegen import api as codegen_api
-from pyrung.click.codegen import ladder_to_pyrung, ladder_to_pyrung_project
+from pyrung.click.codegen import (
+    export_project_nicknames,
+    ladder_to_pyrung,
+    ladder_to_pyrung_project,
+)
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
@@ -661,6 +667,76 @@ def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool
     assert read_rows(workdir / "merged.csv") == read_rows(nicknames)
     # The single-file form runs the same check on its tags.
     assert 'call("Zqgone")' in ladder_to_pyrung(csv_dir, nickname_csv=nicknames)
+    # A program that does not build still exports, and the file matches the saved one.
+    export_project_nicknames(workdir / "src" / "plc", tmp_path / "again.csv")
+    assert (tmp_path / "again.csv").read_bytes() == (workdir / "nicknames.pyrung.csv").read_bytes()
+
+
+@pytest.mark.parametrize("name", list(INPUTS))
+def test_export_project_nicknames_writes_the_saved_first_export(
+    exports: dict[str, RoundTrip], tmp_path: Path, name: str
+):
+    """The function writes ``nicknames.pyrung.csv`` byte for byte, line endings included."""
+    saved = exports[name].plain
+    written = tmp_path / "nicknames.csv"
+    count = export_project_nicknames(str(saved.parent / "src" / "plc"), str(written))
+    assert written.read_bytes() == saved.read_bytes()
+    assert count == len(read_rows(saved))
+
+
+def test_export_project_nicknames_runs_only_the_tags(shapes_base, tmp_path: Path):
+    """The export runs neither ``__init__.py`` nor ``main.py``, and leaves the process as it was.
+
+    A ``plc`` package that the process has imported stays imported.
+    """
+    base_dir, base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    package_dir = workdir / "src" / "plc"
+    for name in ("__init__.py", "main.py"):
+        (package_dir / name).write_text("raise RuntimeError('ran')\n", encoding="utf-8")
+    plc = types.ModuleType("plc")
+    path, modules, cache = list(sys.path), set(sys.modules), set(linecache.cache)
+    sys.modules["plc"] = plc
+    try:
+        export_project_nicknames(package_dir, tmp_path / "out.csv")
+        assert sys.modules["plc"] is plc
+    finally:
+        del sys.modules["plc"]
+    assert (tmp_path / "out.csv").read_bytes() == base_export.read_bytes()
+    assert sys.path == path
+    assert [name for name in set(sys.modules) - modules if "generated" in name] == []
+    assert set(linecache.cache) - cache == set()
+    assert not (package_dir / "__pycache__").exists()
+
+
+def test_export_project_nicknames_reads_tags_py_as_it_is_now(shapes_base, tmp_path: Path):
+    """An edit that keeps the size and the modification time of ``tags.py`` still exports."""
+    base_dir, _base_export = shapes_base
+    workdir = tmp_path / "project"
+    shutil.copytree(base_dir, workdir, ignore=shutil.ignore_patterns("__pycache__"))
+    tags_py = workdir / "src" / "plc" / "tags.py"
+    # A plain import would load this .pyc, because the edit keeps the size and the time.
+    py_compile.compile(
+        str(tags_py), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP
+    )
+    stat = tags_py.stat()
+    text = tags_py.read_text(encoding="utf-8")
+    assert "name='StartBtn'" in text
+    tags_py.write_text(text.replace("name='StartBtn'", "name='StartBtx'"), encoding="utf-8")
+    os.utime(tags_py, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert tags_py.stat().st_size == stat.st_size
+
+    export_project_nicknames(tags_py.parent, tmp_path / "out.csv")
+
+    assert read_rows(tmp_path / "out.csv")["X001"]["Nickname"] == "StartBtx"
+
+
+def test_export_project_nicknames_rejects_a_folder_without_tags_py(tmp_path: Path):
+    with pytest.raises(ValueError, match=r"holds no tags\.py") as refused:
+        export_project_nicknames(tmp_path, tmp_path / "out.csv")
+    assert str(refused.value).isascii()
+    assert not (tmp_path / "out.csv").exists()
 
 
 @pytest.fixture(scope="module")

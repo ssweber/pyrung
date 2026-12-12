@@ -450,6 +450,18 @@ Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the pro
 
 If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`, which writes the stored initial values of retentive rows where the generated project writes 0.
 
+#### Export the tags of a generated project
+
+```python
+from pyrung.click import export_project_nicknames
+
+export_project_nicknames("src/plc", "nicknames.now.csv")
+```
+
+`export_project_nicknames()` writes the nickname CSV of the package in `src/plc`, the folder that holds `tags.py`. It writes the file the same way that `ladder_to_pyrung_project()` writes `nicknames.pyrung.csv`. If you have not changed the tags, the two files are the same, byte for byte. Compare them to find the tags that you changed.
+
+The function runs only `tags.py` and `system_tags.py`. A project whose program does not build still exports. It raises `ValueError` if the folder holds no `tags.py`.
+
 ## Validation
 
 After mapping, validate your program against CLICK hardware restrictions:

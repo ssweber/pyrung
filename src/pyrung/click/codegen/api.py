@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.machinery
+import importlib.util
 import linecache
+import os
 import sys
 import tempfile
+import types
 import uuid
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
@@ -89,42 +93,107 @@ def _export_of_code(code: str) -> dict[int, AddressRecord]:
     return _export_rows(namespace["mapping"], blocks)
 
 
-def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
-    """Import the tags of the project that ``ladder_to_pyrung_project`` generated.
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Compile a module from its source file every time, and write no bytecode.
+
+    A ``.pyc`` checks only the source's size and its modification time in whole seconds.
+    An edit to ``tags.py`` that keeps its size within that second would export the old tags.
+    """
+
+    def get_code(self, fullname: str) -> Any:
+        path = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(path), path)
+
+
+def _load_package_module(package: str, package_dir: Path, name: str) -> Any:
+    """Run ``<package_dir>/<name>.py`` as the module ``<package>.<name>`` and return it."""
+    fullname = f"{package}.{name}"
+    path = str(package_dir / f"{name}.py")
+    loader = _SourceOnlyLoader(fullname, path)
+    spec = importlib.util.spec_from_file_location(fullname, path, loader=loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[fullname] = module
+    loader.exec_module(module)
+    return module
+
+
+def _export_of_package(package_dir: Path) -> dict[int, AddressRecord]:
+    """Import the tags of a generated package and return the rows of its export.
 
     Return the rows that the generated ``project_to_csv.py`` writes with no base. The rows
     come from ``tags.py`` and ``system_tags.py`` alone, so the logic files are not imported.
     The rows depend only on the tags and the tag map. A program that does not build still
     exports its rows. One example is a subroutine that calls a subroutine missing from the
-    project. The package gets a name of its own, so a
-    ``plc`` package that the process has imported stays as it is.
+    project.
+
+    The package gets a name of its own, so a ``plc`` package that the process has imported
+    stays as it is. Its ``__init__.py`` does not run, because a user may import ``main.py``
+    there. ``sys.path`` stays as it is.
+    """
+    if not (package_dir / "tags.py").is_file():
+        raise ValueError(
+            f"{package_dir} holds no tags.py. Pass the folder of the generated package "
+            "that holds tags.py, such as src/plc."
+        )
+    package_dir = package_dir.resolve()
+    package = f"_pyrung_generated_{uuid.uuid4().hex}"
+    parent = types.ModuleType(package)
+    parent.__path__ = [str(package_dir)]
+    parent.__package__ = package
+    cached = set(linecache.cache)
+    sys.modules[package] = parent
+    try:
+        tags = _load_package_module(package, package_dir, "tags")
+        # main.py imports system_tags.py, which sets the SC and SD rows.
+        if (package_dir / "system_tags.py").is_file():
+            _load_package_module(package, package_dir, "system_tags")
+        return _export_rows(tags.mapping, tags.blocks)
+    finally:
+        for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
+            del sys.modules[name]
+        # The DSL reads the source of some calls, which puts each file in linecache.
+        folder = f"{package_dir}{os.sep}"
+        for name in [n for n in linecache.cache if n not in cached and n.startswith(folder)]:
+            del linecache.cache[name]
+
+
+def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
+    """Write the generated package to a temporary folder and return the rows of its export.
+
+    *files* is what ``ladder_to_pyrung_project`` returns.
     """
     from pyrung.click.codegen.project_emitter import _PLC_PACKAGE_DIR
 
-    package = f"_pyrung_generated_{uuid.uuid4().hex}"
     prefix = f"{_PLC_PACKAGE_DIR}/"
-    has_system_tags = f"{prefix}system_tags.py" in files
     with tempfile.TemporaryDirectory() as folder:
+        package_dir = Path(folder, "plc")
         for rel_path, content in files.items():
             if rel_path.startswith(prefix):
-                target = Path(folder, package, rel_path.removeprefix(prefix))
+                target = package_dir / rel_path.removeprefix(prefix)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
-        sys.path.insert(0, folder)
-        importlib.invalidate_caches()
-        try:
-            tags = importlib.import_module(f"{package}.tags")
-            # main.py imports system_tags.py, which sets the SC and SD rows.
-            if has_system_tags:
-                importlib.import_module(f"{package}.system_tags")
-            return _export_rows(tags.mapping, tags.blocks)
-        finally:
-            sys.path.remove(folder)
-            for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
-                del sys.modules[name]
-            # The DSL reads the source of some calls, which puts each file in linecache.
-            for name in [n for n in linecache.cache if package in n]:
-                del linecache.cache[name]
+        return _export_of_package(package_dir)
+
+
+def export_project_nicknames(package_dir: str | Path, path: str | Path) -> int:
+    """Write the nickname CSV of a generated package to *path* and return its row count.
+
+    *package_dir* is the folder that holds ``tags.py``, such as ``src/plc``.
+    ``ladder_to_pyrung_project()`` writes ``nicknames.pyrung.csv`` with the same code, so the
+    two files match byte for byte when the tags have not changed. The function runs
+    ``tags.py`` and ``system_tags.py`` only. A package whose program does not build still
+    exports.
+
+    Raises:
+        ValueError: If *package_dir* holds no ``tags.py``.
+    """
+    return _write_export(path, _export_of_package(Path(package_dir)))
+
+
+def _write_export(path: str | Path, rows: Mapping[int, AddressRecord]) -> int:
+    """Write *rows* as a CLICK nickname CSV and return the row count."""
+    return pyclickplc.write_csv(path, rows)
 
 
 def _verify_codegen_identity(
@@ -551,7 +620,7 @@ def ladder_to_pyrung_project(
             if rel_path == "nicknames.csv" and nickname_records is not None:
                 pyclickplc.write_csv(fpath, nickname_records)
             elif rel_path == _FIRST_EXPORT_FILE and first_export is not None:
-                pyclickplc.write_csv(fpath, first_export)
+                _write_export(fpath, first_export)
             else:
                 fpath.write_text(content, encoding="utf-8")
 
