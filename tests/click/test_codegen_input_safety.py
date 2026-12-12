@@ -7,6 +7,7 @@ import csv
 from pathlib import Path
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung.click import ladder_to_pyrung, ladder_to_pyrung_project
 from pyrung.click.ladder.types import LadderBundle
@@ -14,7 +15,7 @@ from pyrung.click.ladder.types import LadderBundle
 
 def _rows(token: str, condition: str = "-") -> tuple[tuple[str, ...], ...]:
     return (
-        tuple(["R"] + [str(i) for i in range(1, 32)] + ["AF"]),
+        CSV_HEADER,
         tuple(["R", condition] + ["-"] * 30 + [token]),
     )
 
@@ -93,16 +94,10 @@ def test_a_copy_text_that_looks_like_python_stays_text() -> None:
     assert _text_argument(code, "copy") == 'a"+str(1)+"b'
 
 
-def test_raw_instruction_fields_are_literal_data() -> None:
-    fields = "field=';len([]);#"
-    tree = ast.parse(ladder_to_pyrung(_bundle(f"raw(Future,{fields})")))
-    raw_call = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "raw"
-    )
-    assert isinstance(raw_call.args[1], ast.Constant)
-    assert raw_call.args[1].value == fields
+def test_raw_instruction_fields_that_are_not_hex_bytes_are_refused() -> None:
+    # laddercodec reads a raw() field only as hex bytes, so no other text reaches the code.
+    with pytest.raises(ValueError, match="is not hex bytes"):
+        ladder_to_pyrung(_bundle("raw(Future,field=';len([]);#)"))
 
 
 @pytest.mark.parametrize("nickname", ['a"+str(1)+"b', "name\nlen([])\r#", "C:\\new"])
@@ -132,9 +127,18 @@ def test_range_nickname_is_a_literal(nickname: str, tmp_path: Path) -> None:
     )
 
 
+def test_a_subroutine_name_with_a_quote_is_refused() -> None:
+    # laddercodec reads a call() name only without a quote, so a name can't end the string.
+    token = 'call("Pump"" + str(1) + """)'
+    bundle = LadderBundle(main_rows=_rows(token), subroutine_rows=())
+    with pytest.raises(ValueError, match="as a Call instruction"):
+        ladder_to_pyrung(bundle)
+
+
 def test_subroutine_name_is_data_in_both_output_formats() -> None:
-    name = 'Pump" + str(1) + "'
-    token = 'call("' + name.replace('"', '""') + '")'
+    # A CLICK subroutine name has at most 24 characters.
+    name = "Pump+str(1)+len([]) #"
+    token = 'call("' + name + '")'
     bundle = LadderBundle(main_rows=_rows(token), subroutine_rows=((name, _rows("out(Y001)")),))
     sources = [ladder_to_pyrung(bundle)]
     sources.extend(

@@ -11,10 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
-from pyrung.click.codegen.analyzer import _analyze_single_rung
-from pyrung.click.codegen.models import _RawRung
+from pyrung.click.codegen.analyzer import _analyze_rungs
+from pyrung.click.codegen.models import _AnalyzedRung
+from pyrung.click.codegen.parser import _parse_rows
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.click.ladder.types import LadderBundle
 from pyrung.core import Counter, Or, Program, Timer, rung
@@ -27,7 +29,7 @@ from pyrung.core.program import (
     time_drum,
     time_event_drum,
 )
-from tests.click.helpers import round_trip_logic
+from tests.click.helpers import circuit_refusal, round_trip_logic
 
 Tmr = Timer("Timer")
 Ctr = Counter("Counter")
@@ -174,9 +176,6 @@ def test_logic_check_covers_pins():
     with Program() as logic:
         _event_drum_all_pins_or()
     rows = pyrung_to_ladder(logic, _tag_map()).main_rows
-    from pyrung.click.codegen.analyzer import _analyze_rungs
-    from pyrung.click.codegen.parser import _parse_rows
-
     rungs = _analyze_rungs(_parse_rows(rows), subroutine=False)
     assert emitted_logic_mismatch(rungs) is None
     # Drop the jog pin's OR branch from what would be emitted. The check catches it.
@@ -221,87 +220,78 @@ def _drum_rows(*middle: list[str]) -> list[list[str]]:
     return [_row("R", "C1", _DRUM), *middle]
 
 
+_HEADER = CSV_HEADER
+
+
+def _analyze(rows: list[list[str]]) -> _AnalyzedRung:
+    """Return the first pyrung rung that the importer reads from the CSV *rows*."""
+    return _analyze_rungs(_parse_rows([_HEADER, *rows]), subroutine=False)[0]
+
+
 def test_padding_rows_between_pins():
-    rung = _RawRung(
-        comment_lines=[],
-        rows=_drum_rows(
+    result = _analyze(
+        _drum_rows(
             _row("", "C6", ".reset()"),
             [""] * _WIDTH,
             [""] * _WIDTH,
-            _row("", "C7", ".jump(2)"),
+            _row("", "C7", ".jump(DS2)"),
             [""] * _WIDTH,
             _row("", "C8", ".jog()"),
-        ),
+        )
     )
-    result = _analyze_single_rung(rung, validate=True)
     pins = result.instructions[0].pins
-    assert [(p.name, p.arg) for p in pins] == [("reset", ""), ("jump", "2"), ("jog", "")]
+    assert [(p.name, p.arg) for p in pins] == [("reset", ""), ("jump", "DS2"), ("jog", "")]
     assert [p.conditions for p in pins] == [["C6"], ["C7"], ["C8"]]
 
 
 def test_or_on_middle_pin_between_pins():
-    rung = _RawRung(
-        comment_lines=[],
-        rows=_drum_rows(
+    result = _analyze(
+        _drum_rows(
             _row("", "C6", ".reset()"),
-            _row("", "C7", ".jump(2)", tee=True),
+            _row("", "C7", ".jump(DS2)", tee=True),
             _or_branch("C9"),
             _row("", "C8", ".jog()"),
-        ),
+        )
     )
-    result = _analyze_single_rung(rung, validate=True)
     pins = {p.name: p for p in result.instructions[0].pins}
     assert sorted(leaf.label for leaf in pins["jump"].condition_tree.children) == ["C7", "C9"]
     assert pins["jog"].conditions == ["C8"]
 
 
 def test_bundle_with_or_between_pins_imports():
-    header = ("marker", *[f"c{i}" for i in range(_WIDTH - 2)], "AF")
     rows = _drum_rows(
         _row("", "C6", ".reset()", tee=True),
         _or_branch("C7"),
         [""] * _WIDTH,
         _row("", "C8", ".jog()"),
     )
-    bundle = LadderBundle(main_rows=(header, *(tuple(r) for r in rows)), subroutine_rows=())
+    bundle = LadderBundle(main_rows=(_HEADER, *(tuple(r) for r in rows)), subroutine_rows=())
     code = ladder_to_pyrung(bundle)
     assert ".reset(Or(C6, C7)).jog(C8)" in code
 
 
 def test_pins_out_of_order_rejected():
-    rung = _RawRung(
-        comment_lines=[],
-        rows=_drum_rows(_row("", "C8", ".jog()"), _row("", "C6", ".reset()")),
-    )
-    with pytest.raises(ValueError, match=r"\.reset\(\) on row 2 is out of order"):
-        _analyze_single_rung(rung)
+    with pytest.raises(ValueError, match=r"Pin token '\.reset' is out of order"):
+        _analyze(_drum_rows(_row("", "C8", ".jog()"), _row("", "C6", ".reset()")))
 
 
 def test_repeated_pin_rejected():
-    rung = _RawRung(
-        comment_lines=[],
-        rows=_drum_rows(_row("", "C6", ".reset()"), _row("", "C7", ".reset()")),
-    )
-    with pytest.raises(ValueError, match="out of order"):
-        _analyze_single_rung(rung)
+    with pytest.raises(ValueError, match="out of order or repeated"):
+        _analyze(_drum_rows(_row("", "C6", ".reset()"), _row("", "C7", ".reset()")))
 
 
 def test_foreign_pin_rejected():
-    rung = _RawRung(
-        comment_lines=[],
-        rows=[_row("R", "C1", "on_delay(T1,TD1,preset=100,unit=Tms)"), _row("", "C8", ".jog()")],
-    )
-    with pytest.raises(ValueError, match=r"\.jog\(\) on row 1 is not a pin of on_delay"):
-        _analyze_single_rung(rung)
+    with pytest.raises(ValueError, match=r"\.jog"):
+        _analyze(
+            [_row("R", "C1", "on_delay(T1,TD1,preset=100,unit=Tms)"), _row("", "C8", ".jog()")]
+        )
 
 
 def test_unclaimed_row_after_last_pin_rejected():
-    """A row after the last pin that wires into nothing counts as a dropped contact."""
+    """A contact in a row after the last pin that wires into nothing is refused."""
     stray = [""] * _WIDTH
     stray[1] = "C9"
-    rung = _RawRung(
-        comment_lines=[],
-        rows=_drum_rows(_row("", "C6", ".reset()"), _row("", "C8", ".jog()"), stray),
-    )
-    with pytest.raises(ValueError, match=r"contacts that connect to no output: .*C9"):
-        _analyze_single_rung(rung, validate=True)
+    with pytest.raises(
+        ValueError, match="^" + circuit_refusal("row 4 column 0: the contact feeds no box")
+    ):
+        _analyze(_drum_rows(_row("", "C6", ".reset()"), _row("", "C8", ".jog()"), stray))

@@ -12,7 +12,7 @@ from pyrung.click._topology import Leaf, Parallel, Series, SPNode, make_compound
 from pyrung.click.codegen.analyzer import _analyze_rungs
 from pyrung.click.codegen.constants import _PIN_RE
 from pyrung.click.codegen.models import _AnalyzedRung, _PinInfo
-from pyrung.click.codegen.parser import _parse_rows
+from pyrung.click.codegen.parser import _raw_rungs, _read_rows
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.click.validation.findings import (
     _NEVER_EXPORTED,
@@ -223,18 +223,23 @@ class _RoundTripValidationMixin:
         in_subroutine = subroutine_name is not None
         source_name = f'Subroutine "{subroutine_name}"' if in_subroutine else "Main program"
         # The export checks its own rows, so a raw() there is no news to the author.
+        read = _read_rows(rows, program=source_name)
+        written = _raw_rungs(read, typed_quotes=False)
         actual_rungs = _analyze_rungs(
-            _parse_rows(rows, typed_quotes=False),
+            written,
             source_name=source_name,
             subroutine=in_subroutine,
             warn_raw=False,
         )
         # The importer rewrites a text that holds a quote before it analyzes the rows, so
         # the check analyzes the rewritten rows.
-        imported = _parse_rows(rows)
+        imported = _raw_rungs(read)
         imported_rungs = (
             actual_rungs
-            if imported == _parse_rows(rows, typed_quotes=False)
+            if all(
+                (a.afs, list(a.contacts.values())) == (b.afs, list(b.contacts.values()))
+                for a, b in zip(imported, written, strict=True)
+            )
             else _analyze_rungs(
                 imported, source_name=source_name, subroutine=in_subroutine, warn_raw=False
             )
@@ -521,7 +526,7 @@ class _RoundTripValidationMixin:
                 for index, child in enumerate(condition.conditions)
             ]
             return make_compound(children, Parallel)
-        from pyrung.click.codegen.parser import _immediate_wrapper
+        from pyrung.click.codegen._syntax import _immediate_wrapper
 
         # The importer reads X001.immediate as immediate(X001), so the check compares that form.
         return Leaf(_immediate_wrapper(self._condition_leaf_token(condition, path=path)))

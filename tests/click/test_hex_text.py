@@ -11,7 +11,7 @@ import re
 import warnings
 
 import pytest
-from laddercodec import Code, Copy
+from laddercodec import CSV_HEADER, Code, Copy
 
 from pyrung import PLC, Block, Bool, Int, Program, TagType, copy, rung
 from pyrung.click import (
@@ -30,7 +30,7 @@ from pyrung.core import CompiledPLC, out, system, to_ascii, to_text
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
-from tests.click.test_codegen import _GRID_WIDTH, _contact_row
+from tests.click.test_codegen import _contact_row
 
 _blocks = ClickBlocks()
 x, ds, dh, df, txt = _blocks.x, _blocks.ds, _blocks.dh, _blocks.df, _blocks.txt
@@ -61,7 +61,7 @@ def _findings(program: Program) -> list[str]:
 
 
 def _import(token: str) -> str:
-    header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
+    header = CSV_HEADER
     rows = (header, tuple(_contact_row("R", "X001", token)))
     return ladder_to_pyrung(LadderBundle(main_rows=rows, subroutine_rows=()))
 
@@ -195,7 +195,8 @@ def test_the_export_round_trips(value, options, token):
             "copy(000Fh,TXT1,convert=to_text(suppress_zero=0,termination_code=none))",
             "to_text(suppress_zero=False, hex=4)",
         ),
-        ("copy(Fh,TXT1,convert=to_text())", "to_text(hex=True)"),
+        # A CLICK reads a bare to_text() as zeros not suppressed, and so does laddercodec.
+        ("copy(Fh,TXT1,convert=to_text())", "to_text(suppress_zero=False, hex=True)"),
         (
             "copy(fh,TXT1,convert=to_text(suppress_zero=1,termination_code=$0D))",
             'to_text(suppress_zero=True, termination_code="$0D", hex=True)',
@@ -260,7 +261,7 @@ def test_the_import_of_a_bare_copy_runs():
 
 
 def test_a_project_import_of_a_bare_copy_imports_to_text(tmp_path):
-    header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
+    header = CSV_HEADER
     rows = (header, tuple(_contact_row("R", "X001", "copy(Fh,TXT1)")))
     bundle = LadderBundle(main_rows=rows, subroutine_rows=())
     ladder_to_pyrung_project(bundle, output_dir=tmp_path)
@@ -290,7 +291,7 @@ def test_a_finding_shows_the_constant_in_hex():
         ("copy(10000h,TXT1,convert=to_text(suppress_zero=1))", r"0h\.\.FFFFh"),
         ("copy(10000h,TXT1)", r"0h\.\.FFFFh"),
         ("copy(10000h,TXT[DS1])", r"0h\.\.FFFFh"),
-        ("copy(Fh,TXT1,convert=to_text(exponential=1))", "needs a Real source"),
+        ("copy(Fh,TXT1,convert=to_text(exponential=1))", "needs a DF source or a real constant"),
     ],
 )
 def test_the_import_refuses_a_hex_copy_that_it_cannot_read(token, message):

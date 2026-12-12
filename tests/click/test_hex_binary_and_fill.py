@@ -10,6 +10,7 @@ import re
 import warnings
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung import PLC, Block, Bool, Int, Program, TagType, copy, fill, rung
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
@@ -19,7 +20,7 @@ from pyrung.click.validation import validate_click_program
 from pyrung.core import CompiledPLC, out, system, to_ascii, to_binary
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
-from tests.click.test_codegen import _GRID_WIDTH, _contact_row
+from tests.click.test_codegen import _contact_row
 
 _blocks = ClickBlocks()
 x, ds, txt = _blocks.x, _blocks.ds, _blocks.txt
@@ -45,7 +46,7 @@ def _findings(program: Program) -> list[str]:
 
 
 def _import(token: str) -> str:
-    header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
+    header = CSV_HEADER
     rows = (header, tuple(_contact_row("R", "X001", token)))
     return ladder_to_pyrung(LadderBundle(main_rows=rows, subroutine_rows=()))
 

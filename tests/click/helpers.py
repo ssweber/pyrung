@@ -706,7 +706,7 @@ def load_fixtures(directory: Path | str) -> list[Fixture]:
         raw_rungs = _parse_csv(csv_path)
         if not raw_rungs:
             continue
-        comment_text = "\n".join(raw_rungs[0].comment_lines)
+        comment_text = raw_rungs[0].rung.comment or ""
         if not comment_text.strip():
             continue
         fixtures.append(
@@ -718,3 +718,8 @@ def load_fixtures(directory: Path | str) -> list[Fixture]:
         )
 
     return fixtures
+
+
+def circuit_refusal(text: str) -> str:
+    """Return a regex for the import's refusal that quotes laddercodec's *text* as it is."""
+    return rf'laddercodec refuses the rung\'s circuit: "{re.escape(text)}"\.'

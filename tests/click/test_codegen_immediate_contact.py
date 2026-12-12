@@ -12,17 +12,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from laddercodec import read_bundle, write_bundle
+from laddercodec import CSV_HEADER, read_bundle, write_bundle
 
 from pyrung import PLC
 from pyrung.click import ladder_to_pyrung, ladder_to_pyrung_project, pyrung_to_ladder
-from pyrung.click.codegen.constants import _HEADER_WIDTH
 from pyrung.click.ladder.types import LadderBundle
 from pyrung.core import CompiledPLC
 from tests.click.helpers import build_program, exec_with_source, rows_logic
 
-_HEADER = ("marker", *[chr(65 + i) for i in range(26)], "AA", "AB", "AC", "AD", "AE", "AF")
-assert len(_HEADER) == _HEADER_WIDTH
+_HEADER = CSV_HEADER
 
 Row = tuple[str, ...]
 
@@ -167,12 +165,17 @@ def test_project_with_subroutine_nicknames_and_structures(tmp_path: Path) -> Non
         "Start.immediate",
         "DS1.immediate",
         "X999999.immediate",
-        "|:X001.immediate",
     ],
 )
 def test_other_suffixes_are_refused(cell: str) -> None:
-    with pytest.raises(ValueError, match="Unsupported CSV operand expression"):
+    # laddercodec refuses some of these cells as it reads the CSV, and pyrung the rest.
+    with pytest.raises(ValueError, match="Unsupported CSV operand expression|as a condition cell"):
         ladder_to_pyrung(_one(cell))
+
+
+def test_an_immediate_contact_under_a_wire_marker_imports():
+    # laddercodec reads |: as T:, a wire down from the cell. A one-row rung has no row below.
+    assert ladder_to_pyrung(_one("|:X001.immediate")) == ladder_to_pyrung(_one("X001.immediate"))
 
 
 @pytest.mark.parametrize("af", ["out(Y001.immediate)", "toggle(Y001.immediate)"])

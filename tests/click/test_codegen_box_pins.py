@@ -21,6 +21,7 @@ import random
 from collections.abc import Callable
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
 from pyrung.core import PLC, Counter, Or, Program, Timer, rung
@@ -463,7 +464,7 @@ def test_import_gives_each_wire_of_a_box_rung_a_rung_of_its_own():
     When the wires share their first contact, the first wire comes back as a rung, and each
     other wire comes back as a continued() rung.
     """
-    header = ("marker", *[f"col{i}" for i in range(31)], "AF")
+    header = CSV_HEADER
 
     def row(marker: str, *cells: str, af: str) -> tuple[str, ...]:
         filled = list(cells) + ["-"] * (31 - len(cells))

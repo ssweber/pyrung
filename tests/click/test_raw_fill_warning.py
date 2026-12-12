@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import warnings
 
+from laddercodec import CSV_HEADER
 from laddercodec.instructions.raw import RawInstruction
 
 from pyrung import PLC
 from pyrung.click import TagMap, ladder_to_pyrung, pyrung_to_ladder
 from pyrung.click.ladder.types import LadderBundle
-from tests.click.test_codegen import _GRID_WIDTH, _contact_row
+from tests.click.test_codegen import _contact_row
 
-_HEADER = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
+_HEADER = CSV_HEADER
 
 # The token that laddercodec 0.7.1 writes for fill("A",TXT1..TXT5) with code $0D.
 _RAW_FILL = (
@@ -82,9 +83,11 @@ def test_a_raw_fill_with_no_termination_code_warns_without_the_code():
         ]
 
 
-def test_a_raw_copy_in_hex_form_warns_with_its_class():
+def test_a_raw_fill_in_hex_form_warns_as_a_fill():
+    # laddercodec writes the hex form back with its fields, so the import names the Fill.
     assert _warnings_for(_RAW_FILL_HEX) == [
-        "pyrung cannot run the Copy in main, rung 1. The simulation skips it."
+        "pyrung cannot run the Fill into TXT1 with a termination code in main, rung 1. "
+        "The simulation skips it."
     ]
 
 

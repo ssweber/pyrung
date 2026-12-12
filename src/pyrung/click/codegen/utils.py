@@ -261,30 +261,6 @@ def _render_to_binary(args_str: str | None, *, hex_text: str | None = None) -> s
     return f"to_binary({', '.join(rendered)})" if rendered else "to_binary"
 
 
-def _check_to_text_source(source: str, convert: str) -> None:
-    """Refuse ``to_text(exponential=1)`` from an integer source, as export does.
-
-    CLICK offers Exponential Numbering only for a Real source.  A DF pointer and a Real
-    constant count as a Real source.
-    """
-    to_text = _TO_TEXT_RE.fullmatch(convert)
-    if to_text is None or dict(_parse_af_args(to_text.group(1))[1]).get("exponential") != "1":
-        return
-    if source.startswith("DF"):
-        return
-    try:
-        float(source)
-    except ValueError:
-        pass
-    else:
-        if not source.lstrip("+-").isdigit():
-            return
-    raise ValueError(
-        "to_text(exponential=True) needs a Real source, such as a DF or a Real constant. "
-        f"The source here is {source}. Remove exponential=True, or use suppress_zero for an integer source."
-    )
-
-
 def _with_hex_text_convert(func_name: str, args_str: str) -> str:
     """Return *args_str* with ``convert=to_text()`` added to a bare Copy of a hex constant to TXT.
 
