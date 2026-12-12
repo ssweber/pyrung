@@ -610,8 +610,8 @@ def _ladder_file(path: Path, *rows: str) -> None:
 def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool):
     """The import writes the first export of a project whose program cannot be built.
 
-    A CLICK project may hold a subroutine that calls a subroutine missing from it. 0.25.0
-    built such a project, so the import with a nickname CSV must build it too.
+    A CLICK has no nested calls, so a real project never has this shape. It stands in for
+    any program that does not build, such as one with a rung that an edit broke.
     """
     csv_dir = tmp_path / "csv"
     _ladder_file(
