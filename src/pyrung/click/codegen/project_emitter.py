@@ -117,8 +117,13 @@ def _generate_project(
 
     # tags.py
     files[f"{_PLC_PACKAGE_DIR}/tags.py"] = _generate_tags_file(collection)
-    if _has_click_system_tags(collection):
-        files[f"{_PLC_PACKAGE_DIR}/system_tags.py"] = _generate_system_tags_file(collection)
+    # Written even with no rows, so that a second import into the same folder replaces the
+    # rows of the first. export_project_nicknames() runs any system_tags.py it finds.
+    files[f"{_PLC_PACKAGE_DIR}/system_tags.py"] = (
+        _generate_system_tags_file(collection)
+        if _has_click_system_tags(collection)
+        else f"{_GENERATED_HEADER}\n"
+    )
 
     # subroutines/
     if subroutines:
@@ -1062,8 +1067,8 @@ Read these files in order:
 
 1. `click-cheatsheet.md`: pyrung syntax and CLICK terms
 2. `src/plc/tags.py`: the tags, their types and settings, and `mapping`, the
-   `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`, if
-   present, holds the SC and SD rows of the nickname CSV
+   `TagMap` that ties each tag to a CLICK address. `src/plc/system_tags.py`
+   holds the SC and SD rows of the nickname CSV
 3. `src/plc/main.py`: the main program in scan order, with its subroutine calls
 4. `src/plc/subroutines/`: one file for each subroutine
 

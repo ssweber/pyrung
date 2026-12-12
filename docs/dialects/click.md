@@ -458,7 +458,7 @@ from pyrung.click import export_project_nicknames
 export_project_nicknames("src/plc", "nicknames.now.csv")
 ```
 
-`export_project_nicknames()` writes the nickname CSV of the package in `src/plc`, the folder that holds `tags.py`. It writes the file the same way that `ladder_to_pyrung_project()` writes `nicknames.pyrung.csv`. If you have not changed the tags, the two files are the same, byte for byte. Compare them to find the tags that you changed.
+`export_project_nicknames()` writes the nickname CSV of the package in `src/plc`, the folder that holds `tags.py`. If you have not changed the tags, the file is byte for byte the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` wrote. Compare the two to find the tags that you changed.
 
 The function runs only `tags.py` and `system_tags.py`. A project whose program does not build still exports. It raises `ValueError` if the folder holds no `tags.py`.
 

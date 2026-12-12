@@ -148,6 +148,12 @@ def _export_of_package(package_dir: Path) -> dict[int, AddressRecord]:
         # main.py imports system_tags.py, which sets the SC and SD rows.
         if (package_dir / "system_tags.py").is_file():
             _load_package_module(package, package_dir, "system_tags")
+        missing = [name for name in ("mapping", "blocks") if not hasattr(tags, name)]
+        if missing:
+            raise ValueError(
+                f"{package_dir / 'tags.py'} defines no {' or '.join(missing)}. "
+                "The export reads both from tags.py."
+            )
         return _export_rows(tags.mapping, tags.blocks)
     finally:
         for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
@@ -185,8 +191,12 @@ def export_project_nicknames(package_dir: str | Path, path: str | Path) -> int:
     ``tags.py`` and ``system_tags.py`` only. A package whose program does not build still
     exports.
 
+    Only ``tags.py`` and ``system_tags.py`` are compiled from source on each call, so an
+    edit to them always shows. A module that ``tags.py`` imports loads the usual way.
+
     Raises:
-        ValueError: If *package_dir* holds no ``tags.py``.
+        ValueError: If *package_dir* holds no ``tags.py``, or ``tags.py`` defines no
+            ``mapping`` or no ``blocks``.
     """
     return _write_export(path, _export_of_package(Path(package_dir)))
 
