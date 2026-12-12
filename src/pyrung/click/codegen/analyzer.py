@@ -438,6 +438,15 @@ def _grid_to_graph(
             if right_port[base + c] != _NO_PORT:
                 last_c = c
                 break
+        # A CLICK draws the wire up to every output. The import refuses a row that stops
+        # short of the last column, because wiring its last cell to the output would add a
+        # wire that the CLICK did not draw.
+        if 0 <= last_c < ncols - 1:
+            raise ValueError(
+                f"Row {r + 1} has blank cells before its output {af}. No wire reaches the "
+                "output. A CLICK never runs such a rung. Draw the wire in CLICK, or delete "
+                "the rung."
+            )
         if last_c >= 0:
             sink_node = uf_find(right_port[base + last_c])
         elif source is not None:

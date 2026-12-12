@@ -19,7 +19,7 @@ from pyrung.click.validation import validate_click_program
 from pyrung.core import CompiledPLC, out, system, to_ascii, to_binary
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
-from tests.click.test_codegen import _GRID_WIDTH, _make_row
+from tests.click.test_codegen import _GRID_WIDTH, _contact_row
 
 _blocks = ClickBlocks()
 x, ds, txt = _blocks.x, _blocks.ds, _blocks.txt
@@ -46,7 +46,7 @@ def _findings(program: Program) -> list[str]:
 
 def _import(token: str) -> str:
     header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
-    rows = (header, tuple(_make_row("R", {0: "X001"}, token)))
+    rows = (header, tuple(_contact_row("R", "X001", token)))
     return ladder_to_pyrung(LadderBundle(main_rows=rows, subroutine_rows=()))
 
 

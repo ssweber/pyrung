@@ -455,6 +455,11 @@ def _fill_dashes(cells: dict[int, str], start: int, end: int) -> dict[int, str]:
     return cells
 
 
+def _contact_row(marker: str, contact: str, af: str) -> list[str]:
+    """Build a row with *contact* in column A and wires from it to the output *af*."""
+    return _make_row(marker, _fill_dashes({0: contact}, 1, 31), af)
+
+
 def _find_parallel(node):
     """Return the first ``Parallel`` node found in the tree, or ``None``."""
     from pyrung.click._topology import Parallel, Series
@@ -755,6 +760,43 @@ class TestDroppedContactValidation:
             warnings.simplefilter("ignore")
             with pytest.raises(ValueError, match=match):
                 ladder_to_pyrung(source)
+
+
+class TestGapBeforeOutput:
+    """A CLICK draws the wire up to every output, so the import adds no wire of its own."""
+
+    _HEADER = tuple(["marker", *[f"col_{i}" for i in range(31)], "AF"])
+
+    def _import(self, row: list[str], **kwargs) -> str:
+        from pyrung.click.ladder.types import LadderBundle
+
+        bundle = LadderBundle(main_rows=(self._HEADER, tuple(row)), subroutine_rows=())
+        return ladder_to_pyrung(bundle, **kwargs)
+
+    @pytest.mark.parametrize("validate", [True, False])
+    def test_blank_cells_before_the_output_are_refused(self, validate: bool):
+        row = _make_row("R", {0: "X001"}, af="out(Y001)")
+        match = (
+            r"^Main program, rung 1: Row 1 has blank cells before its output out\(Y001\)\. "
+            r"No wire reaches the output\."
+        )
+        with pytest.raises(ValueError, match=match):
+            self._import(row, validate=validate)
+
+    def test_wires_up_to_the_output_are_accepted(self):
+        code = self._import(_contact_row("R", "X001", "out(Y001)"))
+        assert "with rung(X001):\n        out(Y001)" in code
+
+    def test_a_gap_between_two_contacts_is_refused(self):
+        row = _make_row("R", _fill_dashes({0: "X001", 2: "X002"}, 3, 31), af="out(Y001)")
+        match = (
+            r"^Main program, rung 1: The rung has contacts that connect to no output: "
+            r"X001 \(row 1\), X002 \(row 1\)\."
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with pytest.raises(ValueError, match=match):
+                self._import(row)
 
 
 class TestGraphWalkEdgeCases:
@@ -2616,7 +2658,7 @@ class TestRoundTrip:
             "exception_response=DS2)"
         )
         bundle = LadderBundle(
-            main_rows=(header, tuple(_make_row("R", {0: "X001"}, af))),
+            main_rows=(header, tuple(_contact_row("R", "X001", af))),
             subroutine_rows=(),
         )
 
@@ -2662,7 +2704,7 @@ class TestRoundTrip:
             "exception_response=DS2)"
         )
         bundle = LadderBundle(
-            main_rows=(header, tuple(_make_row("R", {0: "X001"}, af))),
+            main_rows=(header, tuple(_contact_row("R", "X001", af))),
             subroutine_rows=(),
         )
 
@@ -2796,7 +2838,7 @@ class TestRoundTrip:
         )
         af = f"copy({source},TXT1,convert=to_text(exponential=1,termination_code=none))"
         bundle = LadderBundle(
-            main_rows=(header, tuple(_make_row("R", {0: "X001"}, af))),
+            main_rows=(header, tuple(_contact_row("R", "X001", af))),
             subroutine_rows=(),
         )
         if refused:
@@ -6024,7 +6066,7 @@ class TestNop:
             main_rows=(
                 header,
                 tuple(_make_row("R", {})),
-                tuple(_make_row("R", {0: "X001"}, "out(Y001)")),
+                tuple(_contact_row("R", "X001", "out(Y001)")),
             ),
             subroutine_rows=(),
         )
@@ -6097,8 +6139,8 @@ class TestIndexedMarkerImport:
 
         rows = [
             list(self._make_header()),
-            list(_make_row("R1", {0: "X001"}, "out(Y001)")),
-            list(_make_row("R2", {0: "X002"}, "out(Y002)")),
+            list(_contact_row("R1", "X001", "out(Y001)")),
+            list(_contact_row("R2", "X002", "out(Y002)")),
         ]
         parsed = _parse_rows(rows)
         assert len(parsed) == 2
@@ -6108,8 +6150,8 @@ class TestIndexedMarkerImport:
 
         rows = [
             list(self._make_header()),
-            list(_make_row("R", {0: "X001"}, "out(Y001)")),
-            list(_make_row("R5", {0: "X002"}, "out(Y002)")),
+            list(_contact_row("R", "X001", "out(Y001)")),
+            list(_contact_row("R5", "X002", "out(Y002)")),
         ]
         parsed = _parse_rows(rows)
         assert len(parsed) == 2
@@ -6120,8 +6162,8 @@ class TestIndexedMarkerImport:
         bundle = LadderBundle(
             main_rows=(
                 self._make_header(),
-                tuple(_make_row("R1", {0: "X001"}, "out(Y001)")),
-                tuple(_make_row("R2", {0: "X002"}, "out(Y002)")),
+                tuple(_contact_row("R1", "X001", "out(Y001)")),
+                tuple(_contact_row("R2", "X002", "out(Y002)")),
             ),
             subroutine_rows=(),
         )
@@ -6150,8 +6192,8 @@ class TestIndexedMarkerImport:
         bundle = LadderBundle(
             main_rows=(
                 self._make_header(),
-                tuple(_make_row("R", {0: "X001"}, "out(Y001)")),
-                tuple(_make_row("R", {0: "X002"}, "out(Y002)")),
+                tuple(_contact_row("R", "X001", "out(Y001)")),
+                tuple(_contact_row("R", "X002", "out(Y002)")),
                 tuple(_make_row("R", {}, "out(Y003)")),
             ),
             subroutine_rows=(),
@@ -6168,7 +6210,7 @@ class TestIndexedMarkerImport:
         bundle = LadderBundle(
             main_rows=(
                 self._make_header(),
-                tuple(_make_row("R", {0: "X001"}, "out(Y001)")),
+                tuple(_contact_row("R", "X001", "out(Y001)")),
             ),
             subroutine_rows=(),
         )

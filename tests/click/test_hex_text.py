@@ -30,7 +30,7 @@ from pyrung.core import CompiledPLC, out, system, to_ascii, to_text
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
-from tests.click.test_codegen import _GRID_WIDTH, _make_row
+from tests.click.test_codegen import _GRID_WIDTH, _contact_row
 
 _blocks = ClickBlocks()
 x, ds, dh, df, txt = _blocks.x, _blocks.ds, _blocks.dh, _blocks.df, _blocks.txt
@@ -62,7 +62,7 @@ def _findings(program: Program) -> list[str]:
 
 def _import(token: str) -> str:
     header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
-    rows = (header, tuple(_make_row("R", {0: "X001"}, token)))
+    rows = (header, tuple(_contact_row("R", "X001", token)))
     return ladder_to_pyrung(LadderBundle(main_rows=rows, subroutine_rows=()))
 
 
@@ -261,7 +261,7 @@ def test_the_import_of_a_bare_copy_runs():
 
 def test_a_project_import_of_a_bare_copy_imports_to_text(tmp_path):
     header = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
-    rows = (header, tuple(_make_row("R", {0: "X001"}, "copy(Fh,TXT1)")))
+    rows = (header, tuple(_contact_row("R", "X001", "copy(Fh,TXT1)")))
     bundle = LadderBundle(main_rows=rows, subroutine_rows=())
     ladder_to_pyrung_project(bundle, output_dir=tmp_path)
     main = next(p for p in tmp_path.rglob("*.py") if "hex=True" in p.read_text("utf-8"))
