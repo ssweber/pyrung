@@ -18,6 +18,7 @@
 - The `project_to_csv.py` of a project made by `ladder_to_pyrung_project()` writes the imported `nicknames.csv` back with only your edits changed. `TagMap.to_nickname_file()` does the same in your own script with `base=` and `base_export=`. To get this in a project made by 0.25.0, import the CLICK project again. See [Export a project that you imported](https://pyrung.com/pyrung/dialects/click/#export-a-project-that-you-imported).
 - Tags, `slot()`, `Block`, `UDT` and `NamedArray` accept `comment_extra=`. It holds the parts of a CLICK Address Comment that pyrung does not read, and the nickname CSV export writes them back.
 - `sc.slot()` and `sd.slot()` at an address that a `system` tag reads now accept CLICK's own nickname for the address, and CLICK's initial value as `default=`.
+- `pyrung.click.QUIET_FLAGS` names the flags that the import keeps without a warning, such as `lock`.
 
 ### Behaviour changes
 

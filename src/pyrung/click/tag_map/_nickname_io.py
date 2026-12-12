@@ -32,7 +32,7 @@ from ._errors import OldCommentFormError, SystemNicknameRepair, SystemNicknameRe
 from ._merge import merge_nickname_records
 from ._parsers import (
     _HARDWARE_BLOCK_CACHE,
-    _OLD_FLAG_TOKENS,
+    QUIET_FLAGS,
     TagMeta,
     _build_block_spec,
     _CommentParts,
@@ -339,7 +339,7 @@ def tag_map_from_nickname_file(
         unknown_flags.extend(
             f"{token!r} ({_row_label(row)})"
             for token in row_parts.unread
-            if token not in _OLD_FLAG_TOKENS
+            if token not in QUIET_FLAGS
         )
         tag_meta = row_parts.meta
         if tag_meta is None or tag_meta.physical is None:

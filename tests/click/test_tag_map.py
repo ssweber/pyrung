@@ -10,7 +10,7 @@ import pytest
 from pyclickplc.addresses import AddressRecord, get_addr_key
 from pyclickplc.banks import DataType
 
-from pyrung.click import ClickBlocks, SystemNicknameRepairRequired, TagMap
+from pyrung.click import QUIET_FLAGS, ClickBlocks, SystemNicknameRepairRequired, TagMap
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 from pyrung.click.tag_map._nickname_io import nickname_records
@@ -2850,6 +2850,7 @@ def test_unknown_flag_warns_at_import(tmp_path, recwarn):
     assert "the flag 'readonyl'" in messages[0]
     assert "C1" in messages[0]
     assert "lock" not in messages[0]
+    assert "lock" in QUIET_FLAGS
     pump = mapping.tags()[0].logical
     assert pump.readonly is False
     assert pump.public is True

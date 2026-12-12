@@ -47,6 +47,7 @@ CLICK_HELPER_SYMBOLS: tuple[str, ...] = (
     "pyrung.click.OldCommentFormError",
     "pyrung.click.SkippedAddressesWarning",
     "pyrung.click.MIGRATIONS",
+    "pyrung.click.QUIET_FLAGS",
     "pyrung.click.comment_needs_upgrade",
     "pyrung.click.old_form_tokens",
     "pyrung.click.upgrade_comment",

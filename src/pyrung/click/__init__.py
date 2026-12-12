@@ -248,6 +248,7 @@ from pyrung.click.nop import NopInstruction, nop
 from pyrung.click.raw import RawInstruction, raw
 from pyrung.click.tag_map import (
     MIGRATIONS,
+    QUIET_FLAGS,
     OldCommentFormError,
     SkippedAddressesWarning,
     SystemNicknameRepair,
@@ -294,6 +295,7 @@ __all__ = [
     "TagMap",
     "SystemNicknameRepair",
     "SystemNicknameRepairRequired",
+    "QUIET_FLAGS",
     "TagMeta",
     "format_tag_meta",
     "parse_tag_meta",

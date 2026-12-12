@@ -17,7 +17,7 @@ from ._migrations import (
     pending_migrations,
     upgrade_comment,
 )
-from ._parsers import TagMeta, format_tag_meta, parse_tag_meta
+from ._parsers import QUIET_FLAGS, TagMeta, format_tag_meta, parse_tag_meta
 from ._types import MappedSlot, OwnerInfo, StructuredImport
 
 __all__ = [
@@ -29,6 +29,7 @@ __all__ = [
     "MappedSlot",
     "OwnerInfo",
     "StructuredImport",
+    "QUIET_FLAGS",
     "TagMeta",
     "parse_tag_meta",
     "format_tag_meta",

@@ -411,7 +411,7 @@ The export writes these rows:
 - On a tag or a `slot()`, it holds another tool's marker, such as `<Cmd.Params bg="Green">`. A flag that pyrung does not know, such as `lock`, comes after it in brackets. The export writes that flag into the same bracket group as the flags pyrung reads.
 - On a `Block`, it holds the attributes of the block's marker, such as `bg="Red"`. A `UDT` or `NamedArray` call takes it too. A `UDT` call also takes a mapping such as `{"Speed": 'bg="Red"'}`, because each field has its own marker.
 
-The import warns about each flag that pyrung does not know, except `lock`, so that you can check its spelling. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
+The import warns about each flag that pyrung does not know, so that you can check its spelling. It does not warn about the flags in `pyrung.click.QUIET_FLAGS`, such as `lock`. The export writes the markers first, then the bracket group, then the text. A comment in that order comes back the same.
 
 ### To nickname file
 
