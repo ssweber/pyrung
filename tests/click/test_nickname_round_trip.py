@@ -607,11 +607,12 @@ def _ladder_file(path: Path, *rows: str) -> None:
 
 
 @pytest.mark.parametrize("called", [True, False])
-def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool):
+def test_import_exports_a_program_that_does_not_build(tmp_path: Path, called: bool):
     """The import writes the first export of a project whose program cannot be built.
 
     A CLICK has no nested calls, so a real project never has this shape. It stands in for
-    any program that does not build, such as one with a rung that an edit broke.
+    any program that does not build, such as one where a user edited a rung in a logic
+    file and it no longer builds.
     """
     csv_dir = tmp_path / "csv"
     _ladder_file(
