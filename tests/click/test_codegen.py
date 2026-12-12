@@ -793,6 +793,17 @@ _UNWIRED_RUNGS = {
         [_contact_row("R", "X001", "out(Y001)"), _make_row("", {}, af="out(Y002)")],
         r"Row 2 has no wire to out\(Y002\)\.",
     ),
+    "a pin row with no cells": (
+        [
+            _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
+            _make_row("", {}, af=".reset()"),
+        ],
+        r"Row 2 has no wire to \.reset\(\)\.",
+    ),
+    "two rows with no cells": (
+        [_make_row("R", {}, af="out(Y001)"), _make_row("", {}, af="out(Y002)")],
+        r"Row 1 has no wire to out\(Y001\)\.",
+    ),
 }
 
 
