@@ -879,7 +879,7 @@ def _emit_logic_imports(
         parts.append("Program")
     parts.append("rung")
 
-    if has_calls or refs.subroutine_func_names:
+    if has_calls or "call" in refs.used_instructions:
         parts.append("call")
     if is_subroutine:
         parts.append("subroutine")

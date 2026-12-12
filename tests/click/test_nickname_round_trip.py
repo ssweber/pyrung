@@ -34,7 +34,7 @@ from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.click.codegen import api as codegen_api
-from pyrung.click.codegen import ladder_to_pyrung_project
+from pyrung.click.codegen import ladder_to_pyrung, ladder_to_pyrung_project
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.click.tag_map._parsers import TagMeta, parse_tag_meta
 
@@ -584,6 +584,70 @@ def test_an_import_without_a_nickname_file_saves_no_first_export(tmp_path: Path)
     files = ladder_to_pyrung_project(INPUTS["shapes"][0], output_dir=tmp_path)
     assert "nicknames.pyrung.csv" not in files
     assert not (tmp_path / "nicknames.pyrung.csv").exists()
+
+
+_LADDER_HEADER = "marker," + ",".join(
+    [chr(code) for code in range(ord("A"), ord("Z") + 1)] + ["AA", "AB", "AC", "AD", "AE", "AF"]
+)
+
+
+def _ladder_row(marker: str, contact: str, instruction: str) -> str:
+    return ",".join([marker, contact, *["-"] * 31, instruction])
+
+
+def _ladder_file(path: Path, *rows: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([_LADDER_HEADER, *rows]) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("called", [True, False])
+def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool):
+    """The import writes the first export of a project whose program cannot be built.
+
+    A CLICK project may hold a subroutine that calls a subroutine missing from it. 0.25.0
+    built such a project, so the import with a nickname CSV must build it too.
+    """
+    csv_dir = tmp_path / "csv"
+    _ladder_file(
+        csv_dir / "main.csv",
+        _ladder_row("R1", "X001", "out(Y001)"),
+        _ladder_row("R2", "-", f'"call(""{"SubA" if called else "SubB"}"")"'),
+    )
+    _ladder_file(
+        csv_dir / "subroutines" / "SubA.csv",
+        _ladder_row("R1", "-", '"call(""Zqgone"")"'),
+        _ladder_row("R2", "-", "return()"),
+    )
+    _ladder_file(
+        csv_dir / "subroutines" / "SubB.csv",
+        _ladder_row("R1", "C1", "out(Y002)"),
+        _ladder_row("R2", "-", "return()"),
+    )
+    nicknames = csv_dir / "nicknames.csv"
+    nicknames.write_text(
+        "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n"
+        "X001,BIT,Start,0,No,Start button [lock]\n"
+        "Y001,BIT,Lamp,0,No,\n"
+        "SC202,BIT,,1,Yes,\n"
+        "DS1,INT,Speed,7,No,\n"
+        "DS2,INT,Count,5,Yes,\n"
+    )
+    workdir = tmp_path / "project"
+
+    generate(csv_dir, nicknames, workdir)
+
+    sub_a = (workdir / "src" / "plc" / "subroutines" / "_sub_sub_a.py").read_text()
+    assert 'call("Zqgone")' in sub_a
+    assert "zqgone import" not in sub_a
+    with project(workdir) as tags:
+        tags.mapping.to_nickname_file(workdir / "tags_now.csv", blocks=tags.blocks)
+    assert read_rows(workdir / "nicknames.pyrung.csv") == read_rows(workdir / "tags_now.csv")
+    first = read_rows(workdir / "nicknames.pyrung.csv")
+    assert first["X001"]["Nickname"] == "Start"
+    assert first["DS1"]["Initial Value"] == "7"
+    assert first["SC202"]["Initial Value"] == "1"
+    # The single-file form runs the same check on its tags.
+    assert 'call("Zqgone")' in ladder_to_pyrung(csv_dir, nickname_csv=nicknames)
 
 
 @pytest.fixture(scope="module")

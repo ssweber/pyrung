@@ -1403,8 +1403,11 @@ def _ref_af_token(
         # Extract subroutine name for cross-file import tracking
         sub_name = _csv_string_value(args_str.strip())
         if sub_name:
-            if call_func_map and sub_name in call_func_map:
-                refs.subroutine_func_names.add(call_func_map[sub_name])
+            if call_func_map is not None:
+                # A call to a subroutine that the project lacks stays call("name"), as the
+                # emitter writes it, so it needs no import.
+                if sub_name in call_func_map:
+                    refs.subroutine_func_names.add(call_func_map[sub_name])
             else:
                 from pyrung.click.codegen.utils import _slugify as slugify
 
