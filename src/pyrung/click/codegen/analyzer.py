@@ -216,7 +216,8 @@ def _grid_to_graph(
 
     Returns ``(source_node, sinks, edges, pin_sinks)`` where sinks is a list
     of ``(node_id, af_token, af_row)`` tuples and pin_sinks maps pin row
-    index to its rightmost sink node.
+    index to its sink node. Raises ``ValueError`` when a wire that a CLICK draws is
+    missing from the rows.
     """
     # Local aliases for hot methods — avoids per-call attribute lookup in
     # CPython's LOAD_ATTR; local vars use the cheaper LOAD_FAST opcode.
@@ -398,76 +399,58 @@ def _grid_to_graph(
                 _warn_bypassed_contact(label)
 
     # 5. Identify source and sinks
-    #    Source = left power rail node; sinks = rightmost port on each AF row.
+    #    Source = left power rail node; sinks = the last column's port on each AF and pin
+    #    row. A CLICK draws every wire from the left rail to each output and pin. The
+    #    import refuses a rung that lacks one, because filling it in would add a wire that
+    #    the CLICK did not draw.
+    occupied_rows = [
+        r for r in range(n_rows) if any(left_port[r * ncols + c] != _NO_PORT for c in range(ncols))
+    ]
     source: int | None = None
     if rail_port is not None:
         source = uf_find(rail_port)
-    else:
-        for r in range(n_rows):
-            if r in pin_row_set:
-                continue
-            base = r * ncols
-            for c in range(ncols):
-                if left_port[base + c] != _NO_PORT:
-                    source = uf_find(left_port[base + c])
-                    break
-            if source is not None:
-                break
+    elif occupied_rows:
+        raise _unwired_rung(f"Row {occupied_rows[0] + 1} has no wire from the left rail.")
+    elif any(rows[r][-1] and r not in pin_row_set for r in range(n_rows)):
+        # A rung of one row with no condition cells is unconditional.
+        source = uf_make()
 
-    # AF-only rows (no condition cells) are unconditional: they sink
-    # directly to the source/rail node.
+    reached = _reachable(source, edges) if source is not None else set()
     sinks: list[tuple[int, str, int]] = []
-    if source is None:
-        for r in range(n_rows):
-            if r in pin_row_set:
-                continue
-            af = rows[r][-1]
-            if af and not af.startswith("."):
-                source = uf_make()
-                break
-
-    for r in range(n_rows):
-        if r in pin_row_set:
-            continue
-        af = rows[r][-1]
-        if not af or af.startswith("."):
-            continue
-        base = r * ncols
-        last_c = -1
-        for c in range(ncols - 1, -1, -1):
-            if right_port[base + c] != _NO_PORT:
-                last_c = c
-                break
-        # A CLICK draws the wire up to every output. The import refuses a row that stops
-        # short of the last column, because wiring its last cell to the output would add a
-        # wire that the CLICK did not draw.
-        if 0 <= last_c < ncols - 1:
-            raise ValueError(
-                f"Row {r + 1} has blank cells before its output {af}. No wire reaches the "
-                "output. A CLICK never runs such a rung. Draw the wire in CLICK, or delete "
-                "the rung."
-            )
-        if last_c >= 0:
-            sink_node = uf_find(right_port[base + last_c])
-        elif source is not None:
-            sink_node = source
-        else:
-            continue
-        sinks.append((sink_node, af, r))
-
-    # 6. Pin sinks — rightmost occupied right_port per pin row.
     pin_sinks: dict[int, int] = {}
-    for r in pin_row_set:
+    for r in range(n_rows):
+        af = rows[r][-1]
+        if not af or (af.startswith(".") and r not in pin_row_set):
+            continue
         base = r * ncols
         last_c = -1
         for c in range(ncols - 1, -1, -1):
             if right_port[base + c] != _NO_PORT:
                 last_c = c
                 break
-        if last_c >= 0:
-            pin_sinks[r] = uf_find(right_port[base + last_c])
+        if last_c < 0:
+            if n_rows > 1 or source is None:
+                raise _unwired_rung(f"Row {r + 1} has no wire to {af}.")
+            sinks.append((source, af, r))
+            continue
+        if last_c < ncols - 1:
+            raise _unwired_rung(f"Row {r + 1} has blank cells before {af}.")
+        sink_node = uf_find(right_port[base + last_c])
+        if source is None or (sink_node != source and sink_node not in reached):
+            raise _unwired_rung(f"No wire joins the left rail to {af} on row {r + 1}.")
+        if r in pin_row_set:
+            pin_sinks[r] = sink_node
+        else:
+            sinks.append((sink_node, af, r))
 
     return source, sinks, edges, pin_sinks
+
+
+def _unwired_rung(problem: str) -> ValueError:
+    """Return the error for a rung that lacks a wire that a CLICK draws."""
+    return ValueError(
+        f"{problem} A CLICK never runs such a rung. Draw the wire in CLICK, or delete the rung."
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -611,8 +611,9 @@ def test_import_exports_a_program_that_does_not_build(tmp_path: Path, called: bo
     """The import writes the first export of a project whose program cannot be built.
 
     A CLICK has no nested calls, so a real project never has this shape. It stands in for
-    any program that does not build, such as one where a user edited a rung in a logic
-    file and it no longer builds.
+    any program that does not build. A program that does not build still exports its
+    rows. For example, a user may edit a rung in a logic file so that the program no
+    longer builds.
     """
     csv_dir = tmp_path / "csv"
     _ladder_file(

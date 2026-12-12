@@ -762,41 +762,81 @@ class TestDroppedContactValidation:
                 ladder_to_pyrung(source)
 
 
-class TestGapBeforeOutput:
-    """A CLICK draws the wire up to every output, so the import adds no wire of its own."""
+_UNWIRED_RUNGS = {
+    "blank cells before an output": (
+        [_make_row("R", {0: "X001"}, af="out(Y001)")],
+        r"Row 1 has blank cells before out\(Y001\)\.",
+    ),
+    "a gap between two contacts": (
+        [_make_row("R", _fill_dashes({0: "X001", 2: "X002"}, 3, 31), af="out(Y001)")],
+        r"No wire joins the left rail to out\(Y001\) on row 1\.",
+    ),
+    "a second row that starts past column A": (
+        [
+            _contact_row("R", "X001", "out(Y001)"),
+            _make_row("", _fill_dashes({2: "X002"}, 3, 31), af="out(Y002)"),
+        ],
+        r"No wire joins the left rail to out\(Y002\) on row 2\.",
+    ),
+    "blank cells before a pin": (
+        [
+            _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
+            _make_row("", {0: "X002"}, af=".reset()"),
+        ],
+        r"Row 2 has blank cells before \.reset\(\)\.",
+    ),
+    "no cell in column A": (
+        [_make_row("R", _fill_dashes({1: "X001"}, 2, 31), af="out(Y001)")],
+        r"Row 1 has no wire from the left rail\.",
+    ),
+    "an output row with no cells under another row": (
+        [_contact_row("R", "X001", "out(Y001)"), _make_row("", {}, af="out(Y002)")],
+        r"Row 2 has no wire to out\(Y002\)\.",
+    ),
+}
+
+
+class TestMissingWire:
+    """A CLICK draws every wire from the left rail to each output and pin.
+
+    The import refuses a rung that lacks one of those wires, because filling it in would
+    add a wire that the CLICK did not draw. It refuses the rung whatever ``validate`` is.
+    """
 
     _HEADER = tuple(["marker", *[f"col_{i}" for i in range(31)], "AF"])
 
-    def _import(self, row: list[str], **kwargs) -> str:
+    def _bundle(self, rows: list[list[str]]):
         from pyrung.click.ladder.types import LadderBundle
 
-        bundle = LadderBundle(main_rows=(self._HEADER, tuple(row)), subroutine_rows=())
-        return ladder_to_pyrung(bundle, **kwargs)
+        return LadderBundle(
+            main_rows=(self._HEADER, *(tuple(row) for row in rows)), subroutine_rows=()
+        )
 
     @pytest.mark.parametrize("validate", [True, False])
-    def test_blank_cells_before_the_output_are_refused(self, validate: bool):
-        row = _make_row("R", {0: "X001"}, af="out(Y001)")
+    @pytest.mark.parametrize("case", list(_UNWIRED_RUNGS))
+    def test_a_missing_wire_is_refused(self, case: str, validate: bool):
+        rows, problem = _UNWIRED_RUNGS[case]
         match = (
-            r"^Main program, rung 1: Row 1 has blank cells before its output out\(Y001\)\. "
-            r"No wire reaches the output\."
-        )
-        with pytest.raises(ValueError, match=match):
-            self._import(row, validate=validate)
-
-    def test_wires_up_to_the_output_are_accepted(self):
-        code = self._import(_contact_row("R", "X001", "out(Y001)"))
-        assert "with rung(X001):\n        out(Y001)" in code
-
-    def test_a_gap_between_two_contacts_is_refused(self):
-        row = _make_row("R", _fill_dashes({0: "X001", 2: "X002"}, 3, 31), af="out(Y001)")
-        match = (
-            r"^Main program, rung 1: The rung has contacts that connect to no output: "
-            r"X001 \(row 1\), X002 \(row 1\)\."
+            rf"^Main program, rung 1: {problem} A CLICK never runs such a rung\. "
+            r"Draw the wire in CLICK, or delete the rung\.$"
         )
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+            warnings.simplefilter("error")
             with pytest.raises(ValueError, match=match):
-                self._import(row)
+                ladder_to_pyrung(self._bundle(rows), validate=validate)
+
+    def test_the_project_import_refuses_a_missing_wire(self):
+        rows, problem = _UNWIRED_RUNGS["blank cells before an output"]
+        with pytest.raises(ValueError, match=rf"^Main program, rung 1: {problem}"):
+            ladder_to_pyrung_project(self._bundle(rows))
+
+    def test_wires_up_to_the_output_are_accepted(self):
+        code = ladder_to_pyrung(self._bundle([_contact_row("R", "X001", "out(Y001)")]))
+        assert "with rung(X001):\n        out(Y001)" in code
+
+    def test_a_rung_of_one_row_with_no_cells_is_unconditional(self):
+        code = ladder_to_pyrung(self._bundle([_make_row("R", {}, af="out(Y001)")]))
+        assert "with rung():\n        out(Y001)" in code
 
 
 class TestGraphWalkEdgeCases:
@@ -938,22 +978,6 @@ class TestGraphWalkEdgeCases:
         assert result.condition_tree is None
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
-    def test_af_only_rows_share_an_implicit_source(self):
-        """AF-only rows stay on the graph path and preserve all outputs."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
-        rows = [
-            _make_row("R", {}, af="out(Y001)"),
-            _make_row("", {}, af="out(Y002)"),
-        ]
-        rung = _RawRung(comment_lines=[], rows=rows)
-
-        result = _analyze_single_rung(rung)
-        assert result.condition_tree is None
-        assert [instr.af_token for instr in result.instructions] == ["out(Y001)", "out(Y002)"]
-        assert all(instr.branch_tree is None for instr in result.instructions)
-
     def test_or_with_three_trailing_and(self):
         """OR alternatives followed by multiple shared trailing AND conditions.
 
@@ -1030,23 +1054,6 @@ class TestGraphWalkEdgeCases:
 
         with pytest.raises(ValueError, match="no instruction row above it"):
             _analyze_single_rung(rung)
-
-    def test_noncanonical_left_edge_not_col0(self):
-        """Non-canonical grid: first content starts at column 1, not column 0.
-
-        Row 0: R |   | X001 | - ... | out(Y001)
-
-        Fallback root finding should locate X001 at col 1.
-        """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
-        row = _make_row("R", _fill_dashes({1: "X001"}, 2, 31), af="out(Y001)")
-        rung = _RawRung(comment_lines=[], rows=[row])
-
-        result = _analyze_single_rung(rung)
-        assert _leaf_labels(result.condition_tree) == ["X001"]
-        assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
     def test_adjacency_table_content_default(self):
         """Content tokens (contacts, comparisons) default to left/right exits.
@@ -1144,36 +1151,6 @@ class TestGraphWalkEdgeCases:
         }
         par = _find_parallel(result.condition_tree)
         assert par is not None
-
-    def test_crazy_mid_grid_vertical_or_stack(self):
-        """Mid-grid vertical stack yields unconditional and OR-branch outputs."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
-        rows = [
-            _make_row("R", {}),
-            _make_row("", _fill_dashes({}, 0, 31), af="out(Y001)"),
-            _make_row("", {}),
-            _make_row("", {2: "T", 3: "X010", 4: "T"}),
-            _make_row("", {4: "|"}),
-            _make_row("", _fill_dashes({4: "T:X001"}, 5, 31), af="out(Y002)"),
-            _make_row("", _fill_dashes({4: "T:X002"}, 5, 31), af="out(Y002)"),
-            _make_row("", _fill_dashes({4: "X003", 5: "X004"}, 6, 31), af="out(Y002)"),
-        ]
-        rung = _RawRung(comment_lines=[], rows=rows)
-        # This degenerate grid leaves its mid-grid contacts wired to no output,
-        # so they are dropped and every output becomes unconditional. The drops
-        # are the documented outcome, so assert the warning rather than ignore it.
-        with pytest.warns(UserWarning, match="connects to no output"):
-            result = _analyze_single_rung(rung)
-
-        assert result.condition_tree is None
-        assert [instruction.af_token for instruction in result.instructions] == [
-            "out(Y001)",
-            "out(Y002)",
-            "out(Y002)",
-            "out(Y002)",
-        ]
 
     def test_bridge_reduction_is_stable_across_edge_order(self):
         """Bridge-topology fallback should choose the same expansion edge each time."""
