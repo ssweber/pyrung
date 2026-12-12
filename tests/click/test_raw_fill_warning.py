@@ -14,7 +14,7 @@ from laddercodec.instructions.raw import RawInstruction
 from pyrung import PLC
 from pyrung.click import TagMap, ladder_to_pyrung, pyrung_to_ladder
 from pyrung.click.ladder.types import LadderBundle
-from tests.click.test_codegen import _GRID_WIDTH, _make_row
+from tests.click.test_codegen import _GRID_WIDTH, _contact_row
 
 _HEADER = ("marker", *(f"c{i}" for i in range(_GRID_WIDTH - 2)), "AF")
 
@@ -34,7 +34,7 @@ _RAW_COPY = "raw(Copy,0x2711,1,6066=Y001,3218=8193,0000=)"
 
 
 def _main(*tokens: str) -> tuple[tuple[str, ...], ...]:
-    return (_HEADER, *(tuple(_make_row("R", {0: "X001"}, token)) for token in tokens))
+    return (_HEADER, *(tuple(_contact_row("R", "X001", token)) for token in tokens))
 
 
 def _import(bundle: LadderBundle) -> tuple[str, list[str]]:
@@ -67,7 +67,7 @@ def test_a_fill_with_a_termination_code_warns_with_its_rung():
 
 def test_a_fill_in_a_subroutine_names_the_subroutine():
     main = _main('call("Worker")')
-    sub = (_HEADER, tuple(_make_row("R", {0: "X001"}, _RAW_FILL)))
+    sub = (_HEADER, tuple(_contact_row("R", "X001", _RAW_FILL)))
     _code, found = _import(LadderBundle(main_rows=main, subroutine_rows=(("Worker", sub),)))
     assert found == [
         'pyrung cannot run the Fill into TXT1 with a termination code in subroutine "Worker", '

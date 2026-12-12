@@ -70,7 +70,7 @@ def _export_of_code(code: str) -> dict[int, AddressRecord]:
     """Run the generated code up to its ``with Program`` block and return the rows of its export.
 
     The rows depend only on the tags and the tag map. A program that does not build still
-    exports its rows, such as one with a rung that an edit broke.
+    exports its rows, because the code stops before ``with Program``.
     """
     from pyrung.click import ClickBlockSet
 
@@ -123,7 +123,8 @@ def _export_of_package(package_dir: Path) -> dict[int, AddressRecord]:
     Return the rows that the generated ``project_to_csv.py`` writes with no base. The rows
     come from ``tags.py`` and ``system_tags.py`` alone, so the logic files are not imported.
     The rows depend only on the tags and the tag map. A program that does not build still
-    exports its rows, such as one with a rung that an edit broke.
+    exports its rows. For example, a user may edit a rung in a logic file so that the
+    program no longer builds.
 
     The package gets a name of its own, so a ``plc`` package that the process has imported
     stays as it is. Its ``__init__.py`` does not run, because a user may import ``main.py``

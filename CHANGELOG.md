@@ -31,6 +31,8 @@
   If a test needs the old start value, `patch()` it in at the start, or untick Retentive on the row in CLICK.
 - `ladder_to_pyrung_project()` now writes a retentive named-array or UDT field as `Field()` (it wrote `= 0`). Validation reports such a field when a comparison or a timer preset reads it and no rung writes it.
   Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
+- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now refuse a rung with a missing wire (they filled the wire in). One row's wire stops before its output or pin, or no wire joins an output to the left rail. A CLICK never runs such a rung.
+  Draw the wire in CLICK, or delete the rung.
 
 ### Fixes
 
