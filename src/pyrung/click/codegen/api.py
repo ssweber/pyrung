@@ -63,11 +63,11 @@ def _is_program_block(statement: ast.stmt) -> bool:
 
 
 def _export_of_code(code: str) -> dict[int, AddressRecord]:
-    """Run the tags of the code that ``ladder_to_pyrung`` generated and return its export.
+    """Run the generated code up to its ``with Program`` block and return the rows of its export.
 
-    The rows come from the tags and the tag map alone, so this function runs the code only up
-    to the ``with Program`` block. A program that cannot be built still gets its rows, such as one
-    with a subroutine that calls a subroutine missing from the project.
+    The rows depend only on the tags and the tag map. A program that does not build still
+    exports its rows. One example is a subroutine that calls a subroutine missing from the
+    project.
     """
     from pyrung.click import ClickBlockSet
 
@@ -94,8 +94,9 @@ def _export_of_project(files: Mapping[str, str]) -> dict[int, AddressRecord]:
 
     Return the rows that the generated ``project_to_csv.py`` writes with no base. The rows
     come from ``tags.py`` and ``system_tags.py`` alone, so the logic files are not imported.
-    A program that cannot be built still gets its rows, such as one with a subroutine that
-    calls a subroutine missing from the project. The package gets a name of its own, so a
+    The rows depend only on the tags and the tag map. A program that does not build still
+    exports its rows. One example is a subroutine that calls a subroutine missing from the
+    project. The package gets a name of its own, so a
     ``plc`` package that the process has imported stays as it is.
     """
     from pyrung.click.codegen.project_emitter import _PLC_PACKAGE_DIR
@@ -147,7 +148,8 @@ def _verify_codegen_identity(
         want, got = imported.get(key, blank), exported.get(key, blank)
         name = want.nickname or got.nickname
         row = f"{want.display_address}{f' ({name})' if name else ''}"
-        # The import ignores the Retentive cell where CLICK sets it, so only the value counts.
+        # CLICK fixes the Retentive setting of some addresses, and the import ignores that
+        # cell. For those rows only the initial value counts.
         if want.can_edit_retentive and want.retentive != got.retentive:
             mismatches.append(
                 f"{row} Retentive: the nickname CSV needs {_yes_no(want.retentive)}, "
@@ -318,7 +320,7 @@ def ladder_to_pyrung(
         output_path: Optional path to write the generated Python file.
             If ``None``, the code is returned as a string only.
         validate: When *True* (default), run three codegen self-checks.  A settings
-            check runs the tags of the generated code and exports its nickname rows.  It confirms
+            check runs the tag part of the generated code and exports its nickname rows.  It confirms
             that each address has the Retentive setting and initial value of its row
             in the nickname CSV (it raises :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
             source contact is silently dropped for lack of wiring into an output.  A
@@ -440,8 +442,8 @@ def ladder_to_pyrung_project(
             :func:`ladder_to_pyrung`): a check of each address's settings
             (raises :class:`CodegenIdentityError`), a dropped-contact check and
             a generated-logic check (both raise ``ValueError``).  When *False*,
-            dropped contacts only warn.  If the generated tags raise when pyrung
-            runs them to write ``nicknames.pyrung.csv``, the error goes up when
+            dropped contacts only warn.  If ``tags.py`` or ``system_tags.py`` raises
+            when pyrung runs it to write ``nicknames.pyrung.csv``, the error goes up when
             *validate* is True.  When *False*, pyrung warns and writes the other
             files.
         host_guides: File names of the guides that the tool building the

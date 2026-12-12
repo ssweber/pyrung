@@ -500,7 +500,8 @@ def _parse_tag_meta_choices(raw: str) -> ChoiceMap:
 
 
 _BOOL_FLAG_TOKENS = frozenset({"readonly", "external", "final", "public"})
-#: Flags that the import keeps without a warning, although pyrung does not read them.
+#: Flags that pyrung does not read. The import keeps them without a warning, and a bracket
+#: group that starts with one holds flags.
 QUIET_FLAGS: frozenset[str] = frozenset({"lock"})
 _PHYSICAL_FLAG_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if key.is_flag)
 _PHYSICAL_VALUE_TOKENS = frozenset(name for name, key in PHYSICAL_KEYS.items() if not key.is_flag)

@@ -639,13 +639,26 @@ def test_a_subroutine_may_call_a_missing_subroutine(tmp_path: Path, called: bool
     sub_a = (workdir / "src" / "plc" / "subroutines" / "_sub_sub_a.py").read_text()
     assert 'call("Zqgone")' in sub_a
     assert "zqgone import" not in sub_a
-    with project(workdir) as tags:
-        tags.mapping.to_nickname_file(workdir / "tags_now.csv", blocks=tags.blocks)
-    assert read_rows(workdir / "nicknames.pyrung.csv") == read_rows(workdir / "tags_now.csv")
     first = read_rows(workdir / "nicknames.pyrung.csv")
     assert first["X001"]["Nickname"] == "Start"
-    assert first["DS1"]["Initial Value"] == "7"
+    assert first["X001"]["Address Comment"] == "[external, lock] Start button"
+    assert first["Y001"]["Nickname"] == "Lamp"
+    assert (first["DS1"]["Nickname"], first["DS1"]["Initial Value"]) == ("Speed", "7")
+    assert first["DS1"]["Retentive"] == "No"
+    # CLICK never loads the initial value of a retentive address, so the code starts it at 0.
+    assert (first["DS2"]["Nickname"], first["DS2"]["Retentive"]) == ("Count", "Yes")
+    assert first["DS2"]["Initial Value"] in {"", "0"}
     assert first["SC202"]["Initial Value"] == "1"
+    # project_to_csv.py cannot import main.py here, so run its nickname export by hand. With
+    # the base, it writes the imported file back.
+    with project(workdir) as tags:
+        tags.mapping.to_nickname_file(
+            workdir / "merged.csv",
+            blocks=tags.blocks,
+            base=workdir / "nicknames.csv",
+            base_export=workdir / "nicknames.pyrung.csv",
+        )
+    assert read_rows(workdir / "merged.csv") == read_rows(nicknames)
     # The single-file form runs the same check on its tags.
     assert 'call("Zqgone")' in ladder_to_pyrung(csv_dir, nickname_csv=nicknames)
 
