@@ -170,18 +170,6 @@ def test_the_import_writes_a_coil_above_a_box_on_its_input_wire_as_its_rows() ->
     _load(code)
 
 
-def test_the_import_refuses_a_refused_rung_inside_a_for_loop() -> None:
-    main = (CSV_HEADER, _contact("X001", "for(3)"), *_UNWIRED_ROWS, _contact("-", "next()"))
-    bundle = LadderBundle(main_rows=main, subroutine_rows=())
-    expected = (
-        f"Main program, rung 2: CLICK refuses this rung: {_NO_BOX}. pyrung keeps such a "
-        "rung as as_drawn() only outside a For loop. In CLICK, draw the missing wire. Then "
-        "read the program again."
-    )
-    with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
-        ladder_to_pyrung(bundle)
-
-
 # ---- The scan --------------------------------------------------------------------------------
 
 _ALL_ON = {f"X00{n}": True for n in range(1, 7)}

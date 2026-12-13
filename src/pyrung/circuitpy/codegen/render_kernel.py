@@ -30,7 +30,7 @@ from pyrung.circuitpy.codegen._util import (
 )
 from pyrung.circuitpy.codegen.compile import compile_rungs
 from pyrung.circuitpy.codegen.context import CodegenContext, describe_static_range
-from pyrung.core.instruction import EndInstruction, ForLoopInstruction
+from pyrung.core.instruction import ForLoopInstruction, ReturnInstruction
 from pyrung.core.kernel import BlockSpec, CompiledKernel, ForIterationsBeyondCap
 from pyrung.core.memory_block import Block, BlockRange
 from pyrung.core.program import Program
@@ -387,9 +387,10 @@ def _compile_main_body(
 ) -> list[str]:
     """Return the step's lines for the main rungs.
 
-    An ``end_early()`` compiles to a ``return``.  A ``return`` in the step would skip the
-    lines that write the tags back.  So when the rungs hold an ``end_early()``, they go in
-    a function of their own, added to *function_lines*, and the step calls it.
+    An ``end_early()`` compiles to a ``return``, and so do the ``undecoded()`` and
+    ``as_drawn()`` markers.  A ``return`` in the step would skip the lines that write the
+    tags back.  So when the rungs hold one, they go in a function of their own, added to
+    *function_lines*, and the step calls it.
     """
     if not _rungs_end_early(rungs):
         return _compile_rung_body(ctx, rungs, "_kernel_step")
@@ -401,9 +402,12 @@ def _compile_main_body(
 
 
 def _rungs_end_early(items: Any) -> bool:
-    """Return True if an ``end_early()`` sits in *items*, in a branch or in a loop body."""
+    """Return True if a return sits in *items*, in a branch or in a loop body.
+
+    In main, the return is an ``end_early()`` or a marker.
+    """
     for item in items:
-        if isinstance(item, EndInstruction):
+        if isinstance(item, ReturnInstruction):
             return True
         if isinstance(item, Rung) and _rungs_end_early(item._execution_items):
             return True

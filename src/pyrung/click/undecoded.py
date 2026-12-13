@@ -15,9 +15,10 @@ laddercodec puts a marker rung in place of a rung that it cannot decode or write
         )
 
 The marker stops its scope each time the scan reaches it. In the main program the scan
-ends there (``stop="end"``), and a subroutine returns there (``stop="return"``). The program
-leaves out the rungs that follow the marker in the same scope, because they never run.
-CLICK cannot take the marker, so the export to CLICK and the CircuitPython code refuse it.
+ends there (``stop="end"``), and a subroutine returns there (``stop="return"``). Outside a
+For loop, the program leaves out the rungs that follow the marker in the same scope,
+because they never run. CLICK cannot take the marker, so the export to CLICK and the
+CircuitPython code refuse it.
 """
 
 from __future__ import annotations
@@ -28,25 +29,62 @@ from typing import TYPE_CHECKING, Any
 from laddercodec import Undecoded, UndecodedStop
 
 from pyrung.core._source import _capture_source
-from pyrung.core.instruction import Instruction
+from pyrung.core.instruction import ForLoopInstruction, ReturnInstruction
 from pyrung.core.program.context import Program, _require_rung_context
-from pyrung.core.program.context import _state as _building_state
 from pyrung.core.validation._common import rung_label
 
 if TYPE_CHECKING:
-    from pyrung.core.context import ScanContext
+    from pyrung.core.program.context import RungContext
     from pyrung.core.rung import Rung
 
 
-class UndecodedInstruction(Instruction):
+def marker_rung_alone(ctx: RungContext) -> bool:
+    """Return True if *ctx* is a ``rung()`` that is empty and has no conditions of its own.
+
+    A ``rung()`` context has ``_loop``, which is None outside a For loop. The context of a
+    ``branch()`` or of a ``forloop()`` capture has none. A rung in a For loop holds the
+    loop rung's conditions first, so only the conditions after them count.
+    """
+    logic = ctx._rung
+    return (
+        hasattr(ctx, "_loop")
+        and not logic._use_prior_snapshot
+        and not logic._conditions[logic._branch_condition_start :]
+        and not logic._instructions
+        and not logic._branches
+    )
+
+
+def scope_stop_effect(stop: str, *, in_loop: bool) -> str:
+    """Return what a marker with *stop* does to the scan, in one or two sentences.
+
+    *in_loop* is True for a marker in a For loop.
+    """
+    if not in_loop:
+        if stop == "end":
+            return "Each scan ends at this rung, so no rung after it in main runs."
+        return "The subroutine returns at this rung, so no rung after it runs."
+    if stop == "end":
+        return (
+            "A scan ends at this rung when its For loop reaches it. The loop stops, and no "
+            "rung after it in main runs on that scan."
+        )
+    return (
+        "The subroutine returns at this rung when its For loop reaches it. The loop stops, "
+        "and no rung after it runs on that call."
+    )
+
+
+class UndecodedInstruction(ReturnInstruction):
     """A marker that stops its scope, in place of a rung that laddercodec could not decode.
 
     ``marker`` is laddercodec's :class:`~laddercodec.Undecoded`. It says where decoding failed
     and why. ``lone_next`` lists the rung numbers, counted from 0, of the ``next()`` rungs after
     the marker that have no ``for()`` above them. ``to_the_end`` is True when laddercodec
-    stopped reading at that rung, so the marker stands for it and every rung after it. The
-    marker writes nothing. It is the last
-    rung of its scope, so a no-op ``execute`` is enough to stop the scope.
+    stopped reading at that rung, so the marker stands for it and every rung after it.
+    ``in_loop`` is True for a marker in a For loop. The marker writes nothing. It leaves
+    its scope as ``end_early()`` and ``return_early()`` do, so a marker in a For loop also
+    stops the loop and the rungs after it.
     """
 
     INERT_WHEN_DISABLED = True
@@ -54,14 +92,29 @@ class UndecodedInstruction(Instruction):
     _reads = ()
     _writes = ()
     _conditions = ()
-    _structural_fields = ("error", "rung", "row", "column", "stop", "lone_next", "to_the_end")
+    _structural_fields = (
+        "error",
+        "rung",
+        "row",
+        "column",
+        "stop",
+        "lone_next",
+        "to_the_end",
+        "in_loop",
+    )
 
     def __init__(
-        self, marker: Undecoded, lone_next: Sequence[int] = (), to_the_end: bool = False
+        self,
+        marker: Undecoded,
+        lone_next: Sequence[int] = (),
+        to_the_end: bool = False,
+        *,
+        in_loop: bool = False,
     ) -> None:
         self.marker = marker
         self.lone_next = tuple(lone_next)
         self.to_the_end = to_the_end
+        self.in_loop = in_loop
 
     @property
     def error(self) -> str:
@@ -87,9 +140,6 @@ class UndecodedInstruction(Instruction):
     def stop(self) -> UndecodedStop:
         """``"end"`` in the main program, ``"return"`` in a subroutine."""
         return self.marker.stop
-
-    def execute(self, ctx: ScanContext, enabled: bool) -> None:
-        """Do nothing. No rung follows the marker in its scope."""
 
     def is_terminal(self) -> bool:
         """The marker must be the only instruction in its rung."""
@@ -140,10 +190,8 @@ class UndecodedInstruction(Instruction):
         return text
 
     def effect(self) -> str:
-        """Return what the marker does to the scan, as a sentence."""
-        if self.stop == "end":
-            return "Each scan ends at this rung, so no rung after it in main runs."
-        return "The subroutine returns at this rung, so no rung after it runs."
+        """Return what the marker does to the scan, in one or two sentences."""
+        return scope_stop_effect(self.stop, in_loop=self.in_loop)
 
 
 #: What to do about a marker. CLICK cannot take one, because it has no binary form.
@@ -170,9 +218,11 @@ def undecoded(
     it, and the notice names those rungs. Pass ``to_the_end=True`` when laddercodec stopped
     reading at that rung, so the marker stands for it and every rung after it.
 
-    The call must be the only thing in a rung with no conditions, outside a forloop. The
-    rungs after it in the same scope are left out of the program, because no scan reaches
-    them.
+    The call must be the only thing in a rung with no conditions of its own. The rung may
+    sit in a For loop. When a scan reaches the marker, the main program ends the scan there
+    and a subroutine returns. No later rung or iteration of the loop runs. Outside a For
+    loop, the rungs after the marker in the same scope are left out of the program, because
+    no scan reaches them.
 
     Raises:
         ValueError: If laddercodec refuses a field, such as a blank *error*, or if
@@ -186,20 +236,10 @@ def undecoded(
     if program is None:
         raise RuntimeError("undecoded() must be used inside a Program.")
     logic = ctx._rung
-    # A rung() context sets _loop, to None outside a forloop. The context of a branch()
-    # or a forloop() capture has no _loop at all.
-    alone = (
-        getattr(ctx, "_loop", True) is None
-        and not _building_state._building.forloops
-        and not logic._use_prior_snapshot
-        and not logic._conditions
-        and not logic._instructions
-        and not logic._branches
-    )
-    if not alone:
+    if not marker_rung_alone(ctx):
         raise RuntimeError(
-            "undecoded() must be the only thing in a rung with no conditions, outside a "
-            "forloop. Write it as: with rung(): undecoded(...)"
+            "undecoded() must be the only thing in a rung with no conditions. "
+            "Write it as: with rung(): undecoded(...)"
         )
     marker = Undecoded(error, rung, row, column, stop)
     expected = "end" if program._current_subroutine is None else "return"
@@ -217,7 +257,7 @@ def undecoded(
     if not isinstance(to_the_end, bool):
         raise ValueError(f"undecoded() needs to_the_end as True or False. It got {to_the_end!r}.")
     source_file, source_line = _capture_source(depth=2)
-    instruction = UndecodedInstruction(marker, numbers, to_the_end)
+    instruction = UndecodedInstruction(marker, numbers, to_the_end, in_loop=ctx._loop is not None)
     instruction.source_file, instruction.source_line = source_file, source_line
     logic.add_instruction(instruction)
 
@@ -235,18 +275,38 @@ def _rung_numbers(value: Any) -> tuple[int, ...] | None:
     return None
 
 
-def undecoded_rungs(program: Program) -> Iterator[tuple[str | None, int, UndecodedInstruction]]:
-    """Yield ``(subroutine, rung_index, marker)`` for each marker in *program*.
+def scope_markers(program: Program) -> Iterator[tuple[str | None, int, Any]]:
+    """Yield ``(subroutine, rung_index, marker)`` for each marker in *program*, in order.
 
-    *subroutine* is None for the main program. *rung_index* counts from 0.
+    A marker is an ``undecoded()`` or an ``as_drawn()``. Main comes first, then each
+    subroutine by name. *subroutine* is None for the main program. *rung_index* counts from
+    0. A marker in a For loop comes with the index of the rung that holds the loop.
     """
+
+    def markers(instructions: Sequence[Any]) -> Iterator[Any]:
+        for instruction in instructions:
+            if isinstance(instruction, ForLoopInstruction):
+                yield from markers(instruction.instructions)
+            elif instruction.ENDS_SCOPE:
+                yield instruction
+
     scopes: list[tuple[str | None, list[Rung]]] = [(None, program.rungs)]
     scopes.extend((name, program.subroutines[name]) for name in sorted(program.subroutines))
     for subroutine, rungs in scopes:
         for index, rung in enumerate(rungs):
-            for instruction in rung._instructions:
-                if isinstance(instruction, UndecodedInstruction):
-                    yield subroutine, index, instruction
+            for marker in markers(rung._instructions):
+                yield subroutine, index, marker
+
+
+def undecoded_rungs(program: Program) -> Iterator[tuple[str | None, int, UndecodedInstruction]]:
+    """Yield ``(subroutine, rung_index, marker)`` for each ``undecoded()`` in *program*.
+
+    *subroutine* is None for the main program. *rung_index* counts from 0. A marker in a
+    For loop comes with the index of the rung that holds the loop.
+    """
+    for subroutine, index, marker in scope_markers(program):
+        if isinstance(marker, UndecodedInstruction):
+            yield subroutine, index, marker
 
 
 def undecoded_notice(program: Program) -> str:
@@ -255,14 +315,7 @@ def undecoded_notice(program: Program) -> str:
     The markers are ``undecoded()`` and ``as_drawn()``. Each line names the rung, says why
     the marker is there and says what it does to the scan.
     """
-    from pyrung.click.as_drawn import as_drawn_rungs
-
-    scopes = [None, *sorted(program.subroutines)]
-    markers = sorted(
-        [*undecoded_rungs(program), *as_drawn_rungs(program)],
-        key=lambda found: (scopes.index(found[0]), found[1]),
-    )
     return "\n".join(
         f"{marker.reason(rung_label(subroutine, index))} {marker.effect()}"
-        for subroutine, index, marker in markers
+        for subroutine, index, marker in scope_markers(program)
     )

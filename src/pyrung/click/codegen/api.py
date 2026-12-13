@@ -413,10 +413,9 @@ def ladder_to_pyrung(
     Raises:
         ValueError: If both ``nickname_csv`` and ``nicknames`` are provided,
             if required subroutine CSV files are missing, if laddercodec can't read
-            the CSV, if a rung inside a For loop fails CLICK's Syntax Check, or if
+            the CSV, if a For or Next rung fails CLICK's Syntax Check, or if
             ``validate`` is *True* and the generated code would change a rung's logic.
-            A rung outside a For loop that fails the Syntax Check imports as
-            ``as_drawn()``.
+            Any other rung that fails the Syntax Check imports as ``as_drawn()``.
         TypeError: If ``source`` is not a supported type.
         CodegenIdentityError: If ``validate`` is *True* and the generated code would
             not give an address the settings of its nickname CSV row.

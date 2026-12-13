@@ -135,16 +135,6 @@ def test_the_project_import_runs_a_marker_in_a_subroutine_file(tmp_path: Path) -
     assert len(logic.rungs) == 2 and len(logic.subroutines["Sub"]) == 2
 
 
-def test_the_import_refuses_a_marker_inside_a_for_loop(tmp_path: Path) -> None:
-    rungs = _rungs(tmp_path, [("X001", "for(3)"), ("-", "next()")])
-    source = tmp_path / "loop"
-    source.mkdir()
-    marker = marker_rung(Undecoded(_MAIN_ERROR, 1, 0, 31, "end"))
-    write_csv(source / "main.csv", [rungs[0], marker, rungs[1]])
-    with pytest.raises(ValueError, match="cannot run its undecoded marker inside a For loop"):
-        ladder_to_pyrung(source)
-
-
 def _write_main(tmp_path: Path, rungs: list[Any]) -> Path:
     source = tmp_path / "ladder"
     source.mkdir()
@@ -318,14 +308,6 @@ def test_undecoded_rejects_a_lone_next_that_is_not_rung_numbers(bad) -> None:
         with Program(strict=False):
             with rung():
                 undecoded(_MAIN_ERROR, rung=0, stop="end", lone_next=bad)
-
-
-def test_the_import_refuses_a_marker_that_replaced_the_next(tmp_path: Path) -> None:
-    rungs = _rungs(tmp_path, [("X001", "for(3)"), ("X002", "out(Y002)")])
-    marker = marker_rung(Undecoded(_MAIN_ERROR, 2, 0, 31, "end"))
-    source = _write_main(tmp_path, [rungs[0], rungs[1], marker])
-    with pytest.raises(ValueError, match="cannot run its undecoded marker inside a For loop"):
-        ladder_to_pyrung(source)
 
 
 def test_the_import_refuses_a_next_with_no_for(tmp_path: Path) -> None:

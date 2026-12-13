@@ -82,12 +82,13 @@ def _as_drawn_rung(raw: _RawRung, refusal: Refusal, *, role: RungRole, stop: str
     """Return the rung that keeps *raw*, which CLICK's Syntax Check refuses, as ``as_drawn()``.
 
     A CLICK saves such a rung and refuses only the write to the PLC, so the import keeps
-    it as drawn. The marker stops the scan, so it can't sit inside a For loop.
+    it as drawn. The rung may sit in a For loop. A For or Next rung can't be a
+    marker, because the loop needs both.
     """
-    if role is not RungRole.NORMAL:
+    if role not in (RungRole.NORMAL, RungRole.FORLOOP_BODY):
         raise ValueError(
-            f"CLICK refuses this rung: {refusal.text}. pyrung keeps such a rung as "
-            f"as_drawn() only outside a For loop. {refusal.advice} Then read the program again."
+            f"CLICK refuses this rung: {refusal.text}. pyrung cannot keep a For or Next "
+            f"rung as as_drawn(). {refusal.advice} Then read the program again."
         )
     token = as_drawn_token(rung_rows(raw.rung), stop)
     return _AnalyzedRung(
@@ -293,6 +294,18 @@ def _analyze_rungs(
     first_marker: int | None = None
     marker_at = 0
     lone_nexts: list[int] = []
+    # The first marker inside a For loop, as a raw rung index. That marker may have held a
+    # for() or a next(), and then pyrung would nest the rungs after it at the wrong depth.
+    loop_marker: int | None = None
+
+    def refuse_loop_marker(marker: int, why: str) -> ValueError:
+        """Return the error for the marker at raw rung *marker*, whose loop does not pair up."""
+        return ValueError(
+            f"{where(marker)}laddercodec could not decode this rung inside a For loop, "
+            f"and the rung may have held a for() or a next(). {why} So pyrung cannot tell "
+            "which rungs the loop holds. Rewrite the rung in CLICK, then read the program "
+            "again."
+        )
 
     # A warning names the scope as "main" or as 'subroutine "name"'.
     if not subroutine:
@@ -349,6 +362,37 @@ def _analyze_rungs(
         ):
             raw_rungs = raw_rungs[:-1]
 
+    def note_marker(rung_index: int, token: str) -> None:
+        """Check the stop of the undecoded marker in *token*, and keep it if it is the first."""
+        nonlocal first_marker, marker_at
+        # Two markers can stand for a for() and its next(). The rungs between them would then
+        # nest one level off, and no count of for() and next() rungs would show it.
+        if loop_marker is not None:
+            raise refuse_loop_marker(
+                loop_marker,
+                f"CLICK rung {rung_index + 1} is another rung that laddercodec could not decode.",
+            )
+        if first_marker is None:
+            first_marker = rung_index
+            marker_at = len(analyzed)
+        # laddercodec's decode() always makes stop=end, so a subroutine's CSV can hold
+        # a marker that pyrung's undecoded() would refuse in a subroutine.
+        stop = _undecoded_stop(token)
+        if subroutine and stop not in (None, "return"):
+            raise ValueError(
+                f"{where(rung_index)}the undecoded marker says stop={stop}, and a subroutine "
+                'can only return. Make the marker with stop="return", then read the '
+                'program again. decode_program() and write_csv(..., stop="return") do this. '
+                "write_csv() keeps the stop of a marker that it is given."
+            )
+        if not subroutine and stop not in (None, "end"):
+            raise ValueError(
+                f"{where(rung_index)}the undecoded marker says stop={stop}, and the main "
+                'program can only end. Make the marker with stop="end", then read the '
+                "program again. decode_program() and write_csv() do this. "
+                "write_csv() keeps the stop of a marker that it is given."
+            )
+
     # First pass: detect for/next grouping
     i = 0
     while i < len(raw_rungs):
@@ -373,26 +417,36 @@ def _analyze_rungs(
                 if body_af.startswith("for("):
                     analyzed.append(analyze_one(i, role=RungRole.FORLOOP_START))
                     depth += 1
-                elif body_af.startswith("undecoded("):
-                    # Inside a loop the marker stops its scope only on a scan that runs the
-                    # loop. pyrung runs a marker only where every scan reaches it.
-                    raise ValueError(
-                        f"{where(i)}laddercodec could not decode this rung, and pyrung cannot "
-                        "run its undecoded marker inside a For loop. Rewrite the rung in "
-                        "CLICK, then read the program again."
-                    )
                 else:
+                    if body_af.startswith("undecoded("):
+                        note_marker(i, body_af)
+                        if loop_marker is None:
+                            loop_marker = i
                     analyzed.append(analyze_one(i, role=RungRole.FORLOOP_BODY))
                 i += 1
+            # A marker with to_the_end stands for the rest of the file, so the next() is among
+            # the rungs that laddercodec did not read.
+            if (
+                depth
+                and loop_marker is not None
+                and not (loop_marker == len(raw_rungs) - 1 and _undecoded_to_the_end(raw_rungs[-1]))
+            ):
+                raise refuse_loop_marker(
+                    loop_marker, "The rungs end inside a For loop that has no next()."
+                )
         elif af0 == "next()":
+            if loop_marker is not None:
+                raise refuse_loop_marker(
+                    loop_marker, f"CLICK rung {i + 1} is a next() with no for() above it."
+                )
             if first_marker is None:
                 raise ValueError(
                     f"{where(i)}this next() has no for() above it. Either the program has no "
                     "for() rung, or laddercodec could not read the rung that held it. Add the "
                     "for() rung in CLICK, or remove the next(), then read the program again."
                 )
-            # The marker may have replaced the for(). Program leaves out every rung after the
-            # marker, so a placeholder that builds is enough.
+            # A marker outside a loop may have replaced the for(). Program leaves out every
+            # rung after that marker, so a NOP that builds is enough for the next().
             lone_nexts.append(i)
             comment = (
                 f"CLICK rung {i + 1} is a next() with no for() above it. Remove this empty rung "
@@ -411,26 +465,7 @@ def _analyze_rungs(
             i += 1
         else:
             if af0.startswith("undecoded("):
-                if first_marker is None:
-                    first_marker = i
-                    marker_at = len(analyzed)
-                # laddercodec's decode() always makes stop=end, so a subroutine's CSV can hold
-                # a marker that pyrung's undecoded() would refuse in a subroutine.
-                stop = _undecoded_stop(af0)
-                if subroutine and stop not in (None, "return"):
-                    raise ValueError(
-                        f"{where(i)}the undecoded marker says stop={stop}, and a subroutine "
-                        'can only return. Make the marker with stop="return", then read the '
-                        'program again. decode_program() and write_csv(..., stop="return") do this. '
-                        "write_csv() keeps the stop of a marker that it is given."
-                    )
-                if not subroutine and stop not in (None, "end"):
-                    raise ValueError(
-                        f"{where(i)}the undecoded marker says stop={stop}, and the main "
-                        'program can only end. Make the marker with stop="end", then read the '
-                        "program again. decode_program() and write_csv() do this. "
-                        "write_csv() keeps the stop of a marker that it is given."
-                    )
+                note_marker(i, af0)
             analyzed.extend(analyze_all(i))
             i += 1
 
@@ -451,6 +486,15 @@ def _analyze_rungs(
                 for out in marker_rung.source_outputs
             )
     return analyzed
+
+
+def _undecoded_to_the_end(raw: _RawRung) -> bool:
+    """Return True if *raw* is an undecoded marker with ``to_the_end``."""
+    token = raw.afs[0] if raw.afs else ""
+    if not token.startswith("undecoded("):
+        return False
+    _, kwargs = _parse_af_args(token[len("undecoded(") : -1])
+    return dict(kwargs).get("to_the_end") not in (None, "0")
 
 
 def _undecoded_stop(token: str) -> str | None:
