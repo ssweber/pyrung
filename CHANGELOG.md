@@ -16,6 +16,7 @@
 ### What's new
 
 - `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
+- `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
 
 ## v0.26.0 (2026-12-13)
 

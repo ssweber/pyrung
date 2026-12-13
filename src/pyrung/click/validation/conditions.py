@@ -44,7 +44,7 @@ from pyrung.core.condition import (
 from pyrung.core.instruction import ForLoopInstruction
 from pyrung.core.tag import ImmediateRef
 from pyrung.core.validation.render import Call, operand_name, render_condition
-from pyrung.core.validation.walker import ProgramLocation
+from pyrung.core.validation.walker import ProgramLocation, body_row_paths
 
 if TYPE_CHECKING:
     from pyrung.core.program import Program
@@ -301,10 +301,12 @@ def condition_sites(program: Program, exporter: Any) -> ConditionSites:
         for body_rung in instruction.body_rungs:
             number = body_counts.get(site, 0)
             body_counts[site] = number + 1
-            local = body_rung._conditions[body_rung._branch_condition_start :]
-            paths = [(c, f"body_rung[{number}].condition[{i}]") for i, c in enumerate(local)]
-            for leaf, path, line in _series(paths, "with rung(", "):"):
-                add(leaf, replace(base, arg_path=path), line)
+            verb = "rung"
+            for row_path, local in body_row_paths(body_rung, f"body_rung[{number}]"):
+                paths = [(c, f"{row_path}.condition[{i}]") for i, c in enumerate(local)]
+                for leaf, path, line in _series(paths, f"with {verb}(", "):"):
+                    add(leaf, replace(base, arg_path=path), line)
+                verb = "branch"
         instructions(instruction.instructions, base, index, site)
 
     def condition_path(item: Rung, index: int) -> str:

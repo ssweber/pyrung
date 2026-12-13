@@ -16,7 +16,7 @@ from pyrung.core import Block, Int, Program, TagType, rung
 from pyrung.core.program import blockcopy, copy
 
 _blocks = ClickBlocks()
-ds, dd = _blocks.ds, _blocks.dd
+ds, dd, c = _blocks.ds, _blocks.dd, _blocks.c
 
 
 def _found(prog, mapping, mode="warn"):
@@ -201,6 +201,24 @@ def test_a_pointer_read_in_a_rung_condition_warns():
         "DD[Ptr] at main.rung[1].condition can reach DD1500. DD ends at DD1000. "
         "pyrung reads 0 there."
     )
+
+
+def test_a_pointer_read_in_a_for_body_branch_names_the_branch():
+    from pyrung.core import Bool, forloop
+    from pyrung.core.program import branch
+
+    ptr = Int("Ptr", choices={1: "v1", 1500: "v1500"})
+    out = Int("Out")
+    gate = Bool("Gate")
+    with Program(strict=False) as prog:
+        with rung():
+            with forloop(2):
+                with rung(gate):
+                    with branch(dd[ptr] > 0):
+                        copy(1, out)
+    mapping = TagMap({ptr: ds[1], out: ds[2], gate: c[1]}, include_system=False)
+    (finding,) = _found(prog, mapping)
+    assert "at main.rung[1].body_rung[0].branch[0].condition can reach" in finding.message
 
 
 def test_a_for_loop_index_with_a_constant_count_is_bounded_by_the_count():

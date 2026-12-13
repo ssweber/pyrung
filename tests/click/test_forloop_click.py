@@ -116,6 +116,112 @@ def test_imported_program_exports_the_same_rows():
     assert normalize_csv(again.main_rows) == normalize_csv(bundle.main_rows)
 
 
+# Body rungs with branches: two coils on branches, a NOP leg beside a coil, a nested
+# branch, and a branch in a body rung of a nested loop.
+_BRANCHED = """
+with rung(X001):
+    with forloop(3):
+        with rung(X002):
+            with branch(X003):
+                out(Y001)
+            with branch(X004, X005):
+                out(Y002)
+        with rung(C1):
+            out(Y003)
+            with branch(C2):
+                nop()
+        with rung(C3):
+            out(Y004)
+            with branch(C4):
+                copy(1, DS1)
+                with branch(C5):
+                    out(Y005)
+        with rung(C6):
+            with forloop(2):
+                with rung(C7):
+                    out(Y006)
+                    with branch(C8):
+                        out(Y007)
+"""
+
+
+@pytest.mark.filterwarnings(r"ignore:\[CLK_NOP_NO_COIL\]")
+def test_body_rung_branches_export_as_click_draws_them():
+    logic, mapping = build_program(_BRANCHED)
+    rows = normalize_csv(pyrung_to_ladder(logic, mapping).main_rows)
+    assert [(row[0], row[1:4], row[-1]) for row in rows] == [
+        ("R", ("X001", "-", "-"), "for(3)"),
+        ("R", ("X002", "T:X003", "-"), "out(Y001)"),
+        ("", ("", "X004", "X005"), "out(Y002)"),
+        ("R", ("C1", "T", "-"), "out(Y003)"),
+        ("", ("", "C2", "-"), "NOP"),
+        ("R", ("C3", "T", "-"), "out(Y004)"),
+        ("", ("", "C4", "T"), "copy(1,DS1)"),
+        ("", ("", "", "C5"), "out(Y005)"),
+        ("R", ("C6", "-", "-"), "for(2)"),
+        ("R", ("C7", "T", "-"), "out(Y006)"),
+        ("", ("", "C8", "-"), "out(Y007)"),
+        ("R", ("-", "-", "-"), "next()"),
+        ("R", ("-", "-", "-"), "next()"),
+    ]
+
+
+@pytest.mark.filterwarnings(r"ignore:\[CLK_NOP_NO_COIL\]")
+def test_body_rung_branches_import_as_branches_and_export_the_same_rows():
+    logic, mapping = build_program(_BRANCHED)
+    bundle = pyrung_to_ladder(logic, mapping)
+    code = ladder_to_pyrung(bundle)
+    assert strip_pyrung_boilerplate(code) == normalize_pyrung(textwrap.dedent(_BRANCHED))
+    namespace: dict[str, object] = {}
+    exec(code, namespace)  # noqa: S102
+    again = pyrung_to_ladder(namespace["logic"], mapping)
+    assert normalize_csv(again.main_rows) == normalize_csv(bundle.main_rows)
+
+
+def test_a_rung_of_two_wires_in_a_loop_imports_as_branches():
+    # pyrung has no .continued() in a For loop, so each wire becomes a branch of one
+    # body rung.  The export draws each branch as a body rung of its own, as it draws a
+    # .continued() rung outside a loop.
+    from laddercodec import CSV_HEADER
+
+    from pyrung.click.ladder.types import LadderBundle
+
+    def wire(marker: str, contacts: list[str], af: str) -> tuple[str, ...]:
+        cells = [*contacts, *["-"] * (31 - len(contacts))]
+        return (marker, *cells, af)
+
+    rows = (
+        CSV_HEADER,
+        wire("R", ["X001"], "for(3)"),
+        wire("R", ["X004", "C2"], "out(Y004)"),
+        wire("", ["X005"], "copy(1,DS1)"),
+        wire("R", ["-"], "next()"),
+    )
+    code = ladder_to_pyrung(LadderBundle(main_rows=rows, subroutine_rows=()))
+    assert strip_pyrung_boilerplate(code) == normalize_pyrung(
+        textwrap.dedent(
+            """
+            with rung(X001):
+                with forloop(3):
+                    with rung():
+                        with branch(X004, C2):
+                            out(Y004)
+                        with branch(X005):
+                            copy(1, DS1)
+            """
+        )
+    )
+    namespace: dict[str, object] = {}
+    exec(code, namespace)  # noqa: S102
+    again = normalize_csv(pyrung_to_ladder(namespace["logic"], namespace["mapping"]).main_rows)
+    assert [(row[0], row[1:3], row[-1]) for row in again] == [
+        ("R", ("X001", "-"), "for(3)"),
+        ("R", ("X004", "C2"), "out(Y004)"),
+        ("R", ("X005", "-"), "copy(1,DS1)"),
+        ("R", ("-", "-"), "next()"),
+    ]
+
+
 def test_summary_renames_loop_exits_and_counts_nested_next():
     logic, mapping = build_program(_SOURCE)
     summary = pyrung_to_ladder(logic, mapping).export_summary

@@ -15,7 +15,7 @@ from pyrung.core.expression import Expression
 from pyrung.core.instruction.advanced import SearchInstruction
 from pyrung.core.instruction.base import Instruction
 from pyrung.core.instruction.coils import OutInstruction
-from pyrung.core.instruction.control import CallInstruction, ForLoopInstruction
+from pyrung.core.instruction.control import CallInstruction, ForLoopInstruction, iter_body_rows
 from pyrung.core.instruction.operands import RangeArg, TagArg, operand_object
 from pyrung.core.memory_block import (
     UNSET,
@@ -1387,9 +1387,10 @@ def _extract_rung_node(
         if isinstance(instr, ForLoopInstruction):
             # Body-rung contacts gate their writes and, through break/continue,
             # every later body instruction.  The node has one guard, so they
-            # all join it (over-approximate, the safe direction).
-            for body_rung in instr.body_rungs:
-                condition_reads.update(_rung_condition_reads(body_rung, tag_refs, local_only=True))
+            # all join it (over-approximate, the safe direction).  So do the
+            # contacts of the branches in a body rung.
+            for row in iter_body_rows(instr):
+                condition_reads.update(_rung_condition_reads(row, tag_refs, local_only=True))
             # A count read from a tag gates the whole body too: one that
             # resolves to 0 runs no iteration.
             condition_reads.update(_extract_tag_names(instr.count, tag_refs))
@@ -1587,19 +1588,23 @@ def _build_access_sequence(
         if isinstance(item, ForLoopInstruction):
             for child in item.body:
                 if isinstance(child, RungClass):
-                    # A body rung reads its contacts when it runs, in body order.
-                    local_reads = _rung_condition_reads(child, tag_refs, local_only=True)
-                    if local_reads:
-                        events.append(
-                            _AccessEvent(node_index=node_index, condition_reads=local_reads)
-                        )
-                    for body_instr in child._instructions:
-                        walk_instruction(body_instr, node_index)
+                    walk_body_row(child, node_index)
                 else:
                     walk_instruction(child, node_index)
 
         if isinstance(item, CallInstruction):
             inline_subroutine(item.subroutine_name)
+
+    def walk_body_row(row: Rung, node_index: int) -> None:
+        # A body rung, or a branch in one, reads its contacts when the solve reaches it.
+        local_reads = _rung_condition_reads(row, tag_refs, local_only=True)
+        if local_reads:
+            events.append(_AccessEvent(node_index=node_index, condition_reads=local_reads))
+        for body_item in row._execution_items:
+            if isinstance(body_item, RungClass):
+                walk_body_row(body_item, node_index)
+            else:
+                walk_instruction(body_item, node_index)
 
     def walk_execution(rung: Rung) -> None:
         node_index = node_index_by_rung[id(rung)]

@@ -215,8 +215,10 @@ def test_forloop_literal_count_outside_signed_32_bit_raises(count):
         forloop(count)
 
 
-def test_branch_inside_forloop_is_rejected():
-    with pytest.raises(RuntimeError, match="branch\\(\\) is not permitted inside forloop\\(\\)"):
+def test_branch_outside_a_body_rung_is_rejected():
+    with pytest.raises(
+        RuntimeError, match=r"branch\(\) inside forloop\(\) must sit in a body rung"
+    ):
         with Program(strict=False):
             with rung():
                 with forloop(2):

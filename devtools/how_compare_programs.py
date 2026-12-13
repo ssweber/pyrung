@@ -28,7 +28,8 @@ Groups (this is the brief for the tool, written after two branches regressed how
     rescue     programs that reach only through the last resort today; a fix to the pilot
                shows as the same answer with no last_resort on the row
     forloop    a For calling a subroutine over Int and Dint counts (declared 0..5, choices, a
-               body-rung contact the body writes), and a producer in a subroutine the For calls
+               body-rung contact the body writes), a producer in a subroutine the For calls,
+               and a counter on a branch of a body rung
     system     a copy of a system tag that the runtime writes (the scan counter, an RTC field),
                compared with a value that the runtime gives it; a clock set before the first
                scan and after one scan; a held timer beside a copy of the RTC hour
@@ -77,6 +78,7 @@ from pyrung import (  # noqa: E402
     Program,
     TagType,
     Timer,
+    branch,
     call,
     copy,
     count_up,
@@ -1713,6 +1715,23 @@ _add(
     "forloop/producer in a sub under int 1..5",
     _forloop_producer_envelope(lambda: Int("Dc", external=True, min=1, max=5, default=1)),
 )
+
+
+@case("forloop/counter on a body branch how(Done)", "forloop")
+def _forloop_body_branch_counter():
+    # The counter counts on the loop rung, the body rung and the branch together.  A body
+    # branch could not be built before the For body allowed branch().
+    enable, gate = Bool("Enable", external=True), Bool("Gate", external=True)
+    sel, rst = Bool("Sel", external=True), Bool("Rst", external=True)
+    ctr = Counter("BranchCtr")
+    with Program(strict=False) as prog:
+        with rung(enable):
+            with forloop(3):
+                with rung(gate):
+                    with branch(sel):
+                        count_up(ctr, 30).reset(rst)
+    plc = PLC(prog, dt=0.01)
+    return dict(plc=plc, targets=(ctr.Done,), goal=_tag_goal(ctr.Done))
 
 
 # --------------------------------------------------------------------------- system

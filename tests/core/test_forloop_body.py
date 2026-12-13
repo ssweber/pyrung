@@ -326,13 +326,12 @@ def test_rung_and_branch_placement_inside_loops():
                         with rung(Enable):
                             pass
 
-    with pytest.raises(RuntimeError, match="not permitted inside forloop"):
+    with pytest.raises(RuntimeError, match="must sit in a body rung"):
         with Program(strict=False):
             with rung():
                 with forloop(2):
-                    with rung(Enable):
-                        with branch(Enable):
-                            pass
+                    with branch(Enable):
+                        pass
 
     with pytest.raises(RuntimeError, match="continued"):
         with Program(strict=False):

@@ -17,7 +17,7 @@ from pyrung.core.analysis.causal._rung_writes import (
     ScanRungWriteProjection,
     StaticRungAddress,
 )
-from pyrung.core.analysis.pilot.effects import occurrence_snapshot
+from pyrung.core.analysis.pilot.effects import _body_rung_run, occurrence_snapshot
 from pyrung.core.analysis.pilot.guard_evaluation import (
     _evaluate_enabling_path_complement,
     _evaluate_run_guard_complement,
@@ -442,6 +442,10 @@ def _static_run_address(
     run: RungRun,
 ) -> StaticRungAddress | None:
     """Detach the static branch path of one exact dynamic run."""
+    run_or_none = _body_rung_run(projection, run)
+    if run_or_none is None:
+        return None
+    run = run_or_none
 
     def find_branch(root: Any, selected: Any, path: tuple[int, ...] = ()) -> tuple[int, ...] | None:
         if root is selected:

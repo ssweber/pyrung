@@ -444,7 +444,13 @@ class _RowBuilder:
         from pyrung.core.rung import Rung as RungLogic
 
         for item in body_rung._execution_items:
-            if isinstance(item, RungLogic):  # a branch: not allowed in a For body
+            if isinstance(item, RungLogic):
+                # A branch reads its own contacts after the instructions above it ran.
+                local = item._conditions[item._branch_condition_start :]
+                sequence.rows.append(
+                    _Placed(self.condition_reads(local), _BRANCH, item, location, body=number)
+                )
+                self._walk_body_rung(item, location, number, sequence, loops)
                 continue
             sequence.rows.append(self._instr_row(item, body_rung, location, number))
             self._note_loop(item, location, loops)

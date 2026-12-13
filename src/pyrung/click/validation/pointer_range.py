@@ -17,7 +17,7 @@ from pyrung.core.instruction.control import (
 )
 from pyrung.core.instruction.operands import ConstArg
 from pyrung.core.memory_block import IndirectBlockRange, IndirectRef
-from pyrung.core.validation.walker import ProgramLocation, _instruction_fields
+from pyrung.core.validation.walker import ProgramLocation, _instruction_fields, body_row_paths
 
 from .findings import CLK_PTR_PAST_BANK, ClickFinding, ValidationMode
 from .resolve import _format_location, _instruction_location, _ResolutionCache
@@ -208,23 +208,35 @@ def _evaluate_condition_pointer_past_bank(
     """CLK_PTR_PAST_BANK for a pointer read in a rung's contact conditions."""
     findings: list[ClickFinding] = []
 
-    def walk(rung: Any, scope: Any, subroutine: str | None, index: int, path: tuple[int, ...]):
+    def check(
+        conditions: Any,
+        scope: Any,
+        subroutine: str | None,
+        index: int,
+        path: tuple[int, ...],
+        arg_path: str,
+    ) -> None:
         seen: set[int] = set()
-        for cond in rung._conditions:
+        for cond in conditions:
             for ref in _scan(cond)[1]:
                 if id(ref) in seen:
                     continue
                 seen.add(id(ref))
                 where = _format_location(
-                    ProgramLocation(scope, subroutine, index, path, None, None, "condition")
+                    ProgramLocation(scope, subroutine, index, path, None, None, arg_path)
                 )
                 finding = _check_use(ref, False, False, where, tag_map, bounds, mode, resolver)
                 if finding is not None:
                     findings.append(finding)
+
+    def walk(rung: Any, scope: Any, subroutine: str | None, index: int, path: tuple[int, ...]):
+        check(rung._conditions, scope, subroutine, index, path, "condition")
         for branch_index, branch in enumerate(rung._branches):
             walk(branch, scope, subroutine, index, (*path, branch_index))
-        for body_rung in iter_loop_body_rungs(rung._instructions):
-            walk(body_rung, scope, subroutine, index, path)
+        # A body rung and its branches are named as the validation walker names them.
+        for number, body_rung in enumerate(iter_loop_body_rungs(rung._instructions)):
+            for row_path, local in body_row_paths(body_rung, f"body_rung[{number}]"):
+                check(local, scope, subroutine, index, path, f"{row_path}.condition")
 
     for rung_index, rung in enumerate(program.rungs):
         walk(rung, "main", None, rung_index, ())

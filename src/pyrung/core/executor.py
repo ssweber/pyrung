@@ -36,8 +36,9 @@ if TYPE_CHECKING:
 
 
 ExecutionMode = Literal["natural", "forced_on", "forced_off"]
-# ``loop_body`` is a ``with rung(...)`` inside a forloop body.  It runs once per
-# iteration, with a fresh condition view each time and local contacts only.
+# ``loop_body`` is a ``with rung(...)`` inside a forloop body, or a branch inside one.
+# It runs once per iteration, with a fresh condition view each time and local contacts
+# only.
 ExecutionKind = Literal["rung", "branch", "subroutine", "synthetic", "loop_body"]
 
 
@@ -1457,6 +1458,7 @@ def _execute_rung(
             depth=depth,
             subroutine_name=subroutine_name,
             call_stack=call_stack,
+            branch_kind="loop_body" if kind == "loop_body" else "branch",
         )
     finally:
         observer.end_rung(
@@ -1483,7 +1485,10 @@ def _execute_rung_body(
     depth: int,
     subroutine_name: str | None,
     call_stack: tuple[str, ...],
+    branch_kind: ExecutionKind = "branch",
 ) -> None:
+    # A branch of a forloop body rung runs as a ``loop_body`` row.  Causal and pilot then
+    # give it the address of the rung that holds the loop, as they do its body rung.
     for item_kind, item in rung._execution_plan:
         if item_kind == _EXECUTOR_BRANCH:
             _execute_rung(
@@ -1493,7 +1498,7 @@ def _execute_rung_body(
                 item,  # ty: ignore[invalid-argument-type]
                 mode=mode,
                 observer=observer,
-                kind="branch",
+                kind=branch_kind,
                 depth=depth + 1,
                 parent_enabled=enabled,
                 subroutine_name=subroutine_name,

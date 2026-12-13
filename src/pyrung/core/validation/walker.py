@@ -53,7 +53,7 @@ from pyrung.core.memory_block import (
 from pyrung.core.tag import ImmediateRef, Tag
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
@@ -356,6 +356,18 @@ def _condition_children(cond: Condition) -> list[tuple[str, Any]]:
     return children
 
 
+def body_row_paths(body_rung: Rung, prefix: str) -> Iterator[tuple[str, list[Condition]]]:
+    """Yield the path and own contacts of a For body rung and of each branch inside it.
+
+    The body rung's path is *prefix*.  A branch adds ``.branch[N]`` to the path of the row
+    that it hangs from.  The validation walker and CLICK validation name a body contact by
+    these paths, so both must build them here.
+    """
+    yield prefix, body_rung._conditions[body_rung._branch_condition_start :]
+    for index, branch in enumerate(body_rung._branches):
+        yield from body_row_paths(branch, f"{prefix}.branch[{index}]")
+
+
 # ---------------------------------------------------------------------------
 # Operand walk
 # ---------------------------------------------------------------------------
@@ -371,16 +383,18 @@ def walk_rung_operands(
 
     The compiled kernel takes its tags from this walk.  It covers rung conditions, each
     instruction's declared fields (an instruction that declares none gives its public
-    attributes), branches, an instruction's nested ``instructions`` and a for-loop's
-    body rung conditions.  An operand is a ``Tag``, a pointer (``IndirectRef``,
-    ``IndirectExprRef``), or a range (``BlockRange``, ``IndirectBlockRange``).  The walk
-    visits a pointer's or an indirect range's own operands after it, and leaves a static
-    range to *visit*.  A Math's ``source_expression`` is no declared field.  What it
-    names runs only where something else runs it.
+    attributes), branches, an instruction's nested ``instructions`` and the conditions of
+    a for-loop's body rungs and their branches.  An operand is a ``Tag``, a pointer
+    (``IndirectRef``, ``IndirectExprRef``), or a range (``BlockRange``,
+    ``IndirectBlockRange``).  The walk visits a pointer's or an indirect range's own
+    operands after it, and leaves a static range to *visit*.  A Math's
+    ``source_expression`` is no declared field.  What it names runs only where something
+    else runs it.
 
     *on_instruction*, when given, is called on each instruction the walk enters, a
     branch's and a nested one included, before its operands.
     """
+    from pyrung.core.instruction.control import ForLoopInstruction, iter_body_rows
     from pyrung.core.rung import Rung as LogicRung
 
     seen_values: set[int] = set()
@@ -422,11 +436,12 @@ def walk_rung_operands(
         if isinstance(child_instructions, list):
             for child in child_instructions:
                 walk_instruction(child)
-        # forloop body rungs: their contacts live on the rung, not on any
-        # instruction in the flat ``instructions`` view.
-        for body_rung in getattr(instr, "body_rungs", ()):
-            for cond in body_rung._conditions:
-                walk_value(cond)
+        # The contacts of forloop body rungs and their branches live on the rows,
+        # not on any instruction in the flat ``instructions`` view.
+        if isinstance(instr, ForLoopInstruction):
+            for row in iter_body_rows(instr):
+                for cond in row._conditions:
+                    walk_value(cond)
 
     def walk_value(value: Any) -> None:
         value = operand_object(value)
@@ -631,18 +646,18 @@ class _Walker:
             for body_rung in instr.body_rungs:
                 body_idx = self._body_rung_counts.get(site, 0)
                 self._body_rung_counts[site] = body_idx + 1
-                local = body_rung._conditions[body_rung._branch_condition_start :]
-                for cond_idx, cond in enumerate(local):
-                    self._walk_value(
-                        cond,
-                        scope,
-                        subroutine,
-                        rung_index,
-                        branch_path,
-                        None,
-                        None,
-                        f"body_rung[{body_idx}].condition[{cond_idx}]",
-                    )
+                for path, local in body_row_paths(body_rung, f"body_rung[{body_idx}]"):
+                    for cond_idx, cond in enumerate(local):
+                        self._walk_value(
+                            cond,
+                            scope,
+                            subroutine,
+                            rung_index,
+                            branch_path,
+                            None,
+                            None,
+                            f"{path}.condition[{cond_idx}]",
+                        )
             for child_instr in instr.instructions:
                 self._walk_instruction(
                     child_instr,
