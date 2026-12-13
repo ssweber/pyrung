@@ -43,6 +43,7 @@ _DRUM_CONDITIONS = ("auto_condition", "reset_condition", "jump_condition", "jog_
 
 # The fields of each instruction class that hold something other than an operand.
 STRUCTURAL: dict[str, tuple[str, ...]] = {
+    "AsDrawnInstruction": (),
     "BlockCopyInstruction": (),
     "BreakInstruction": (),
     # math() keeps the formula that calc_form() rewrites for its mode.  The parse result is
