@@ -182,6 +182,20 @@ def test_a_compare_in_a_loop_body_prints_the_body_rung():
     assert finding.location == "main.rung[1].body_rung[0].condition[0]"
 
 
+def test_a_compare_on_a_loop_body_branch_prints_the_branch():
+    def body():
+        with rung(x[1]):
+            with forloop(2):
+                with rung(x[2]):
+                    out(y[2])
+                    with branch(ds[1] >= dh[1]):
+                        out(y[1])
+
+    (finding,) = _findings(body)
+    assert _marked(finding) == ("with branch(DS1 >= DH1):", "DS1 >= DH1")
+    assert finding.location == "main.rung[1].body_rung[0].branch[0].condition[0]"
+
+
 # --- What CLICK accepts and refuses -----------------------------------------------------
 
 

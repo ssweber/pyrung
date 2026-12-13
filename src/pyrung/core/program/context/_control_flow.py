@@ -20,6 +20,7 @@ from . import _state
 from ._program import Program, _validate_subroutine_name
 from ._rung import Rung, _set_scope_end_line
 from ._state import (
+    _current_forloop_body,
     _current_rung,
     _new_capture_context,
     _pop_rung_context,
@@ -370,8 +371,12 @@ class Branch:
         self._source_line = source_line
 
     def __enter__(self) -> Branch:
-        if _state._building.forloops:
-            raise RuntimeError("branch() is not permitted inside forloop()")
+        if _current_forloop_body() is not None:
+            # The loop body is a run of rungs, so a branch needs a body rung to hang from.
+            raise RuntimeError(
+                "branch() inside forloop() must sit in a body rung. Write it as "
+                "with forloop(...): with rung(...): with branch(...): ..."
+            )
 
         # Get parent rung context
         self._parent_ctx = _current_rung()

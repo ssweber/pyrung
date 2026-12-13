@@ -106,6 +106,7 @@ from pyrung.core.instruction.control import (
     FunctionCallInstruction,
     ReturnInstruction,
     for_count_mask,
+    iter_body_rows,
 )
 from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
 from pyrung.core.instruction.data_transfer import (
@@ -472,8 +473,8 @@ def _collect_edge_tags(program: Program) -> frozenset[str]:
                     if isinstance(item, Condition):
                         walk_condition(item)
         if isinstance(instr, ForLoopInstruction):
-            for body_rung in instr.body_rungs:
-                for cond in body_rung._conditions:
+            for row in iter_body_rows(instr):
+                for cond in row._conditions:
                     walk_condition(cond)
             for child in instr.instructions:
                 walk_instruction(child)

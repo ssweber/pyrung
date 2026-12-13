@@ -479,7 +479,6 @@ class _Binder:
         Keys never renumber.
         """
         from pyrung.core.instruction.control import ForLoopInstruction
-        from pyrung.core.rung import Rung as RungLogic
 
         def _walk_instructions(
             instructions: Sequence[Instruction],
@@ -501,14 +500,10 @@ class _Binder:
                 own = (*contacts, *body_contacts.get(id(instr), ()))
                 self._record_instruction(instr, key, scope, row, own)
                 if isinstance(instr, ForLoopInstruction):
-                    local: dict[int, tuple[str, ...]] = {}
-                    for item in instr.body:
-                        if isinstance(item, RungLogic):
-                            item_contacts = _contacts_text(
-                                item._conditions[item._branch_condition_start :]
-                            )
-                            for body_instr in item._instructions:
-                                local[id(body_instr)] = item_contacts
+                    local = {
+                        id(body_instr): _contacts_text(contacts)
+                        for body_instr, contacts in instr.iter_body()
+                    }
                     _walk_instructions(instr.instructions, row, own, local)
 
         def _walk_rung(rung: Rung, row: int, contacts: tuple[str, ...]) -> None:

@@ -328,11 +328,27 @@ def _writer_address(pdg: ProgramGraph, node_index: int) -> StaticRungAddress:
     return (node.subroutine, node.rung_index, node.branch_path)
 
 
+def _body_rung_run(projection: ScanRungWriteProjection, run: RungRun) -> RungRun | None:
+    """Return the run of the forloop body rung that a body branch's *run* hangs from.
+
+    Any other run is returned as it is.  A body branch is no node of the program graph,
+    so it takes the address of its body rung.  Return None if a parent is missing.
+    """
+    current: RungRun | None = run
+    while current is not None and current.kind == "loop_body" and not current.rung._in_loop_body:
+        current = projection.parent_run(current)
+    return current
+
+
 def _run_static_address(
     projection: ScanRungWriteProjection,
     run: RungRun,
 ) -> StaticRungAddress | None:
     """Resolve one dynamic run to its immutable user/synthetic branch."""
+    run_or_none = _body_rung_run(projection, run)
+    if run_or_none is None:
+        return None
+    run = run_or_none
 
     def find_branch(root: Any, selected: Any, path: tuple[int, ...] = ()) -> tuple[int, ...] | None:
         if root is selected:

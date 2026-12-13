@@ -343,13 +343,7 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         self.body: tuple[Instruction | Rung, ...] = tuple(
             body if body is not None else (instructions or ())
         )
-        flat: list[Instruction] = []
-        for item in self.body:
-            if isinstance(item, Instruction):
-                flat.append(item)
-            else:
-                flat.extend(item._instructions)
-        self.instructions = flat
+        self.instructions = [instruction for instruction, _local in self.iter_body()]
 
     def iterations(self, ctx: ScanContext) -> int:
         """Return how many times the body runs this scan, reading the count now.
@@ -378,17 +372,17 @@ class ForLoopInstruction(OneShotMixin, Instruction):
     def iter_body(self) -> Iterator[tuple[Instruction, tuple[Condition, ...]]]:
         """Yield each direct body instruction, in ``instructions`` order.
 
-        Each instruction comes with the local contacts of the body rung it sits in.  A
-        bare item has none.  A walker that threads rung conditions down to instructions
-        appends these contacts to the loop rung's own.
+        Each instruction comes with the contacts between the loop rung and it: those of
+        its body rung, then those of each branch it sits in.  A bare item has none.  A
+        walker that threads rung conditions down to instructions appends these contacts
+        to the loop rung's own.  The instructions of a body rung's branches follow in
+        solve order.
         """
         for item in self.body:
             if isinstance(item, Instruction):
                 yield item, ()
             else:
-                local = tuple(item._conditions[item._branch_condition_start :])
-                for instruction in item._instructions:
-                    yield instruction, local
+                yield from _iter_rung_tree(item, item._branch_condition_start)
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         if not enabled:
@@ -431,6 +425,38 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         """Re-arm the For's own one-shot when the rung is false.  The children keep theirs."""
         if self._oneshot:
             ctx.set_memory(self.memory_key("_oneshot"), False)
+
+
+def _iter_rung_tree(rung: Rung, start: int) -> Iterator[tuple[Instruction, tuple[Condition, ...]]]:
+    """Yield the instructions of *rung* and its branches in solve order.
+
+    Each comes with its row's contacts from index *start* on.  A branch's contacts
+    begin with its parent's, so a slice from the body rung's start holds the body
+    rung's contacts and those of every branch down to the instruction.
+    """
+    local = tuple(rung._conditions[start:])
+    for item in rung._execution_items:
+        if isinstance(item, Instruction):
+            yield item, local
+        else:
+            yield from _iter_rung_tree(item, start)
+
+
+def iter_body_rows(loop: ForLoopInstruction) -> Iterator[Rung]:
+    """Yield each body rung of *loop* and every branch inside it, in solve order.
+
+    The rows of a nested loop are not included.  Each row's own contacts are
+    ``row._conditions[row._branch_condition_start:]``.
+    """
+
+    def rows(rung: Rung) -> Iterator[Rung]:
+        yield rung
+        for item in rung._execution_items:
+            if not isinstance(item, Instruction):
+                yield from rows(item)
+
+    for body_rung in loop.body_rungs:
+        yield from rows(body_rung)
 
 
 def iter_loop_body_rungs(instructions: Any) -> Iterator[Rung]:

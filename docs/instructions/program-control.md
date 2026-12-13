@@ -148,8 +148,8 @@ count nor reset. Its one-shots do not re-arm (only the For's own
 `oneshot=True` does). To turn a body coil off when the loop stops, `reset()` it
 from a rung of its own.
 
-You cannot use `branch()` inside a loop. A body rung cannot hold another
-`with rung()`.
+A body rung can hold `branch()`, but not another `with rung()`. Put
+`break_loop()` and `continue_loop()` on the body rung itself, not in a branch.
 
 ### Nested loops
 

@@ -37,6 +37,7 @@ from pyrung.core.memory_block import BlockRange, RangeComparison
 from pyrung.core.tag import ImmediateRef, Tag, TagType
 
 from .context import Program, SubroutineFunc, _require_rung_context, _validate_subroutine_name
+from .context._state import _building, _current_forloop_body
 
 if TYPE_CHECKING:
     from pyrung.core.memory_block import IndirectExprRef, IndirectRef
@@ -587,6 +588,13 @@ def end_early() -> None:
 def _loop_exit_context(func_name: str) -> tuple[Any, str | None, int | None]:
     ctx, source_file, source_line = _capture_instruction_context(func_name, source_depth=4)
     if getattr(ctx, "_loop", None) is None:
+        if _building.forloops and _current_forloop_body() is None:
+            # No CLICK reading shows what Break or Continue does on a branch, so pyrung
+            # refuses them.
+            raise RuntimeError(
+                f"{func_name}() cannot sit in a branch(). Put it on the body rung itself, "
+                f"as in: with forloop(...): with rung(...): {func_name}()"
+            )
         raise RuntimeError(
             f"{func_name}() works only inside a forloop. Put it in a Rung with a contact in "
             f"the loop body, as in: with forloop(...): with rung(...): {func_name}()"
