@@ -354,7 +354,7 @@ classifiers = [
     "Private :: Do Not Upload",
 ]
 dependencies = [
-    "pyrung>=0.25.0",
+    "pyrung>=0.26.0",
 ]
 
 [dependency-groups]

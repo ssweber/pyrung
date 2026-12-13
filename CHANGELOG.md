@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.26.0 (2026-12-13)
+
+This release brings pyrung closer to a CLICK. A tag from a retentive row of a nickname CSV now starts at zero, as it does on a CLICK. The scan now stops at a rung that CLICK's Syntax Check refuses. A nickname CSV that you import and export again keeps every part of each row, and only your edits change. Upgrade if you import CLICK projects or edit nickname CSVs. The import refuses more than 0.25.0 did, so read Behaviour changes first.
 
 ### What's new
 
@@ -31,20 +33,20 @@
   If a test needs the old start value, `patch()` it in at the start, or untick Retentive on the row in CLICK.
 - `ladder_to_pyrung_project()` now writes a retentive named-array or UDT field as `Field()` (it wrote `= 0`). Validation reports such a field when a comparison or a timer preset reads it and no rung writes it.
   Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
-- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now import a rung that CLICK's Syntax Check refuses as `as_drawn()` with the rung's CSV rows (0.25.0 rewrote most such rungs as logic that runs). The scan stops at that rung, and the rungs after it in its main program or subroutine never run. The export to CLICK writes the rows back unchanged. See [A rung that CLICK's Syntax Check refuses](https://pyrung.com/pyrung/dialects/click-codegen/#a-rung-that-clicks-syntax-check-refuses).
+- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now import a rung that CLICK's Syntax Check refuses as `as_drawn()` with the rung's CSV rows (0.25.0 refused some such rungs and built the rest as logic that runs, often not the logic that the rung draws, with a warning only for a bridge and a contact with a wire around it). The scan stops at that rung, and the rungs after it in its main program or subroutine never run. The export to CLICK writes the rows back unchanged. See [A rung that CLICK's Syntax Check refuses](https://pyrung.com/pyrung/dialects/click-codegen/#a-rung-that-clicks-syntax-check-refuses).
   Redraw the rung in CLICK until its Syntax Check passes, then import the project again.
-- The import now refuses a rung inside a For loop when the rung fails CLICK's Syntax Check (0.25.0 imported most such rungs).
-  Redraw the rung in CLICK until its Syntax Check passes, then import the project.
-- The import now reads only a CSV with laddercodec's header and 33 cells in every row (it also read another header and shorter rows). It refuses any other CSV with laddercodec's message.
-  Write the CSV again with laddercodec or `pyrung_to_ladder()`.
-- The import now refuses each cell that laddercodec refuses (it read them). Examples are `on_delay(T1)` with no accumulator, `.jump(2)`, and a keyword that the instruction doesn't take, such as `count=` on a `send()`.
-  Write the cell as CLICK exports it, such as `on_delay(T1,TD1,preset=250,unit=Tms)` or `.jump(DS2)`.
-- The import now refuses a cell with one keyword twice (it kept the second of two values), and an argument on a pin row such as `.reset(1)` (it passed the argument to the pin).
-  Keep one of the two keywords, and remove the argument.
-- The import now refuses an option that CLICK doesn't offer, such as `oneshot=1` on a `latch()`, a `.reset()` row under an `off_delay()`, or `presets=` on an `event_drum()` (it read them).
-  Remove the option or the row.
-- The import now refuses a subroutine name that a CLICK refuses, such as a name over 24 characters (it read the name).
-  Rename the subroutine to a name that CLICK accepts.
+- The import now refuses each of these (0.25.0 read them):
+  - a CSV without laddercodec's header, or with a row of fewer than 33 cells
+  - a cell that laddercodec refuses, such as `on_delay(T1)` with no accumulator or `.jump(2)`
+  - a keyword that the instruction doesn't take, such as `count=` on a `send()`
+  - a keyword given twice (0.25.0 kept the second value)
+  - an argument on a pin row, such as `.reset(1)`
+  - an option that CLICK doesn't offer, such as `oneshot=1` on a `latch()`, a `.reset()` row under an `off_delay()`, or `presets=` on an `event_drum()`
+  - a subroutine name that CLICK refuses, such as a name over 24 characters
+
+  Fix the cell or the name in CLICK and export the CSV again, or write the CSV again with `pyrung_to_ladder()`. A CSV that you write yourself must match what CLICK exports, such as `on_delay(T1,TD1,preset=250,unit=Tms)` or `.jump(DS2)`.
+- The import now refuses a rung inside a For loop when the rung fails CLICK's Syntax Check (0.25.0 imported some of them).
+  Redraw the rung in CLICK until its Syntax Check passes, then import the project again.
 
 ### Fixes
 
