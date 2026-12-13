@@ -13,7 +13,7 @@
 
 ## v0.26.0 (2026-12-13)
 
-Upgrade if you import CLICK projects, edit nickname CSVs, or use retentive tags from a nickname CSV. A nickname CSV exported again now keeps every part of each row. The import refuses more cells than 0.25.0, and a rung that CLICK's Syntax Check refuses now stops the scan. Read Behaviour changes first.
+This release brings pyrung closer to a CLICK. A tag from a retentive row of a nickname CSV now starts at zero, as it does on a CLICK. The scan now stops at a rung that CLICK's Syntax Check refuses. A nickname CSV that you import and export again keeps every part of each row, and only your edits change. Upgrade if you import CLICK projects or edit nickname CSVs. The import refuses more than 0.25.0 did, so read Behaviour changes first.
 
 ### What's new
 
