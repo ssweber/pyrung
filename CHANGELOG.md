@@ -13,7 +13,7 @@
 
 ## v0.26.0 (2026-12-13)
 
-Upgrade if you import CLICK projects or edit nickname CSVs. The import now reads each rung as laddercodec does, and a nickname CSV exported again keeps every part of each row. Read Behaviour changes first. The import refuses more cells than 0.25.0, and a rung that CLICK's Syntax Check refuses now stops the scan.
+Upgrade if you import CLICK projects, edit nickname CSVs, or use retentive tags from a nickname CSV. A nickname CSV exported again now keeps every part of each row. The import refuses more cells than 0.25.0, and a rung that CLICK's Syntax Check refuses now stops the scan. Read Behaviour changes first.
 
 ### What's new
 
@@ -33,9 +33,9 @@ Upgrade if you import CLICK projects or edit nickname CSVs. The import now reads
   If a test needs the old start value, `patch()` it in at the start, or untick Retentive on the row in CLICK.
 - `ladder_to_pyrung_project()` now writes a retentive named-array or UDT field as `Field()` (it wrote `= 0`). Validation reports such a field when a comparison or a timer preset reads it and no rung writes it.
   Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
-- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now import a rung that CLICK's Syntax Check refuses as `as_drawn()` with the rung's CSV rows (0.25.0 built most such rungs as logic that runs, often logic other than what the rung draws, and warned only for a bridge and a contact with a wire around it). The scan stops at that rung, and the rungs after it in its main program or subroutine never run. The export to CLICK writes the rows back unchanged. See [A rung that CLICK's Syntax Check refuses](https://pyrung.com/pyrung/dialects/click-codegen/#a-rung-that-clicks-syntax-check-refuses).
+- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now import a rung that CLICK's Syntax Check refuses as `as_drawn()` with the rung's CSV rows (0.25.0 refused some such rungs and built the rest as logic that runs, often not the logic that the rung draws, with a warning only for a bridge and a contact with a wire around it). The scan stops at that rung, and the rungs after it in its main program or subroutine never run. The export to CLICK writes the rows back unchanged. See [A rung that CLICK's Syntax Check refuses](https://pyrung.com/pyrung/dialects/click-codegen/#a-rung-that-clicks-syntax-check-refuses).
   Redraw the rung in CLICK until its Syntax Check passes, then import the project again.
-- The import now refuses a rung inside a For loop when the rung fails CLICK's Syntax Check (0.25.0 imported most such rungs).
+- The import now refuses a rung inside a For loop when the rung fails CLICK's Syntax Check (0.25.0 imported some of them).
   Redraw the rung in CLICK until its Syntax Check passes, then import the project.
 - The import now reads only a CSV with laddercodec's header and 33 cells in every row (it also read another header and shorter rows). It refuses any other CSV with laddercodec's message.
   Write the CSV again with laddercodec or `pyrung_to_ladder()`.
