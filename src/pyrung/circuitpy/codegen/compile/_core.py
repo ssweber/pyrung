@@ -446,7 +446,12 @@ def _compile_instruction(
         return _compile_enabled_function_call_instruction(instr, enabled_expr, ctx, indent)
     if isinstance(instr, CallInstruction):
         return _compile_call_instruction(instr, enabled_expr, ctx, indent)
-    if isinstance(instr, ReturnInstruction):
+    marker = isinstance(instr, UndecodedInstruction | AsDrawnInstruction)
+    if marker and ctx.kernel_runtime and not ctx.proof_metadata:
+        # pyrung runs an undecoded() or an as_drawn() as a return. The return leaves a
+        # For loop too. A code.py and the static facts' kernel refuse them below.
+        return _compile_return_instruction(enabled_expr, indent)
+    if isinstance(instr, ReturnInstruction) and not marker:
         return _compile_return_instruction(enabled_expr, indent)
     if isinstance(instr, BreakInstruction):
         return _compile_loop_exit_instruction("break", enabled_expr, indent)
@@ -459,16 +464,12 @@ def _compile_instruction(
     if isinstance(instr, ModbusReceiveInstruction):
         return _compile_modbus_receive_instruction(instr, enabled_expr, ctx, indent)
     if (
-        isinstance(
-            instr, NopInstruction | RawInstruction | UndecodedInstruction | AsDrawnInstruction
-        )
+        isinstance(instr, NopInstruction | RawInstruction)
         and ctx.kernel_runtime
         and not ctx.proof_metadata
     ):
-        # pyrung runs all four as no-ops, so the runner's kernel skips them. An
-        # undecoded() or an as_drawn() is the last rung of its scope, so skipping it stops
-        # the scope too.
-        # A code.py and the static facts' kernel still refuse them.
+        # pyrung runs both as no-ops, so the runner's kernel skips them. A code.py and the
+        # static facts' kernel still refuse them.
         return []
 
     loc = _source_location(instr)

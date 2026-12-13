@@ -162,9 +162,17 @@ When laddercodec stops reading partway through a file, one marker stands for tha
 
 The scan stops at `undecoded()`. In the main program the scan ends there (`stop="end"`). In a subroutine the subroutine returns there (`stop="return"`). The debugger console names each marker and why it is there. `mapping.validate(logic)` reports each marker as `undecoded-rung`.
 
-pyrung leaves out the rungs after `undecoded()`. A breakpoint on one of them does not bind.
+A marker can sit between a For and its Next. The scan stops there in the same way. The rest of the loop does not run.
 
-The export to CLICK and the CircuitPython code refuse `undecoded()`. Write the rung's logic in its place, or remove the rung. Codegen refuses a marker inside a For loop. If a `next()` has no `for()` above it but comes after a marker, codegen writes an empty rung in its place, because the marker may have replaced the `for()`. The debugger console and the `undecoded-rung` finding name that `next()`.
+The marker may have held a `for()` or a `next()`. So codegen refuses a marker inside a For loop in these cases:
+
+- A `next()` after it has no `for()`.
+- The file ends inside a loop, and the marker does not stand for the rest of the file.
+- Another marker follows it in the same file.
+
+Outside a For loop, pyrung leaves out the rungs after `undecoded()`. A breakpoint on one of them does not bind.
+
+The export to CLICK and the CircuitPython code refuse `undecoded()`. Write the rung's logic in its place, or remove the rung. If a `next()` has no `for()` above it but comes after a marker, codegen writes an empty rung in its place, because the marker may have replaced the `for()`. The debugger console and the `undecoded-rung` finding name that `next()`.
 
 ### A rung that CLICK's Syntax Check refuses
 
@@ -186,9 +194,9 @@ The comment gives laddercodec's reason. It names CLICK's error, such as C0001, w
 
 Each row starts with the CSV's first column, which holds R on the rung's first row. Codegen leaves out the blank cells at the end of a row. The rung's own comment comes first, as `#` rows.
 
-The scan stops at `as_drawn()`, as it does at `undecoded()`. In the main program the scan ends there (`stop="end"`). In a subroutine the subroutine returns there (`stop="return"`). The rungs after it in the same main program or subroutine never run. The debugger console names each `as_drawn()` and why CLICK refuses it. `mapping.validate(logic)` reports each one as a `CLK_AS_DRAWN` warning, with the change to make in CLICK.
+The scan stops at `as_drawn()`, as it does at `undecoded()`. In the main program the scan ends there (`stop="end"`). In a subroutine the subroutine returns there (`stop="return"`). Outside a For loop, the rungs after it in the same main program or subroutine never run. Between a For and its Next, `as_drawn()` also stops the rest of the loop. The debugger console names each `as_drawn()` and why CLICK refuses it. `mapping.validate(logic)` reports each one as a `CLK_AS_DRAWN` warning, with the change to make in CLICK.
 
-The export to CLICK writes the rows back as they are, followed by the rungs after them. The CircuitPython code refuses `as_drawn()`. Codegen refuses a rung inside a For loop that fails CLICK's Syntax Check. Redraw that rung in CLICK before you import the project.
+The export to CLICK writes the rows back as they are, followed by the rungs after them. The CircuitPython code refuses `as_drawn()`. Codegen refuses a For or Next rung that fails CLICK's Syntax Check. Redraw that rung in CLICK before you import the project.
 
 To fix the rung, redraw it in CLICK until its Syntax Check passes, then import the project again. `as_drawn()` raises `ValueError` for rows that CLICK's Syntax Check accepts, because pyrung can run that rung.
 

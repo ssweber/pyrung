@@ -37,16 +37,13 @@ from laddercodec import (
     read_csv,
 )
 
+from pyrung.click.undecoded import marker_rung_alone, scope_markers, scope_stop_effect
 from pyrung.core._source import _capture_source
-from pyrung.core.instruction import Instruction
+from pyrung.core.instruction import ReturnInstruction
 from pyrung.core.program.context import Program, _require_rung_context
-from pyrung.core.program.context import _state as _building_state
 
 if TYPE_CHECKING:
     from laddercodec import Rung as LcRung
-
-    from pyrung.core.context import ScanContext
-    from pyrung.core.rung import Rung
 
 AsDrawnStop = Literal["end", "return"]
 
@@ -269,13 +266,14 @@ def _read_rung(rows: tuple[tuple[str, ...], ...]) -> LcRung:
     return rungs[0]
 
 
-class AsDrawnInstruction(Instruction):
+class AsDrawnInstruction(ReturnInstruction):
     """A marker that stops its scope, in place of a rung that CLICK's Syntax Check refuses.
 
     ``rows`` holds the rung's CSV rows as laddercodec writes them, each data row with all
     33 cells. ``stop`` is ``"end"`` in the main program and ``"return"`` in a subroutine.
-    The marker writes nothing. It is the last rung of its scope, so a no-op ``execute`` is
-    enough to stop the scope.
+    ``in_loop`` is True for a marker in a For loop. The marker writes nothing. It
+    leaves its scope as ``end_early()`` and ``return_early()`` do, so a marker in a For
+    loop also stops the loop and the rungs after it.
     """
 
     INERT_WHEN_DISABLED = True
@@ -283,11 +281,14 @@ class AsDrawnInstruction(Instruction):
     _reads = ()
     _writes = ()
     _conditions = ()
-    _structural_fields = ("rows", "stop")
+    _structural_fields = ("rows", "stop", "in_loop")
 
-    def __init__(self, rows: tuple[tuple[str, ...], ...], stop: AsDrawnStop) -> None:
+    def __init__(
+        self, rows: tuple[tuple[str, ...], ...], stop: AsDrawnStop, *, in_loop: bool = False
+    ) -> None:
         self.rows = rows
         self.stop: AsDrawnStop = stop
+        self.in_loop = in_loop
         self.click_rung = _read_rung(rows)
         found = read_circuits(self.click_rung)
         if not isinstance(found, Refusal):
@@ -302,9 +303,6 @@ class AsDrawnInstruction(Instruction):
         """The text that stands for this marker in the export's check (``as_drawn_token``)."""
         return as_drawn_token(self.rows, self.stop)
 
-    def execute(self, ctx: ScanContext, enabled: bool) -> None:
-        """Do nothing. No rung follows the marker in its scope."""
-
     def is_terminal(self) -> bool:
         """The marker must be the only instruction in its rung."""
         return True
@@ -318,10 +316,8 @@ class AsDrawnInstruction(Instruction):
         return f"CLICK's Syntax Check refuses the rung{where}: {self.refusal.text}."
 
     def effect(self) -> str:
-        """Return what the marker does to the scan, as a sentence."""
-        if self.stop == "end":
-            return "Each scan ends at this rung, so no rung after it in main runs."
-        return "The subroutine returns at this rung, so no rung after it runs."
+        """Return what the marker does to the scan, in one or two sentences."""
+        return scope_stop_effect(self.stop, in_loop=self.in_loop)
 
 
 #: What to do about a marker, after the advice of its refusal.
@@ -339,9 +335,11 @@ def as_drawn(rows: str, *, stop: AsDrawnStop) -> None:
     out the blank cells at its end. Pass ``stop="end"`` in the main program and
     ``stop="return"`` in a subroutine.
 
-    The call must be the only thing in a rung with no conditions, outside a For loop. The
-    rungs after it in the same scope never run. The export to CLICK writes the rows as
-    they are, comment rows included, and leaves out the rung's ``comment()``.
+    The call must be the only thing in a rung with no conditions of its own. The rung may
+    sit in a For loop. When a scan reaches the marker, the main program ends the scan there
+    and a subroutine returns. No later rung or iteration of the loop runs.
+    The export to CLICK writes the rows as they are, comment rows included, and leaves out
+    the rung's ``comment()``.
 
     Raises:
         ValueError: If laddercodec cannot read *rows* as one rung, or if CLICK's Syntax
@@ -355,20 +353,10 @@ def as_drawn(rows: str, *, stop: AsDrawnStop) -> None:
     if program is None:
         raise RuntimeError("as_drawn() must be used inside a Program.")
     logic = ctx._rung
-    # A rung() context sets _loop, to None outside a For loop. The context of a branch()
-    # or a forloop() capture has no _loop at all.
-    alone = (
-        getattr(ctx, "_loop", True) is None
-        and not _building_state._building.forloops
-        and not logic._use_prior_snapshot
-        and not logic._conditions
-        and not logic._instructions
-        and not logic._branches
-    )
-    if not alone:
+    if not marker_rung_alone(ctx):
         raise RuntimeError(
-            "as_drawn() must be the only thing in a rung with no conditions, outside a "
-            'For loop. Write it as: with rung(): as_drawn("""...""", stop="end")'
+            "as_drawn() must be the only thing in a rung with no conditions. "
+            'Write it as: with rung(): as_drawn("""...""", stop="end")'
         )
     expected = "end" if program._current_subroutine is None else "return"
     if stop != expected:
@@ -379,7 +367,7 @@ def as_drawn(rows: str, *, stop: AsDrawnStop) -> None:
     if not isinstance(rows, str):
         raise ValueError(f"as_drawn() needs its rows as one string. It got {rows!r}.")
     source_file, source_line = _capture_source(depth=2)
-    instruction = AsDrawnInstruction(_parse_rows(rows), stop)
+    instruction = AsDrawnInstruction(_parse_rows(rows), stop, in_loop=ctx._loop is not None)
     instruction.source_file, instruction.source_line = source_file, source_line
     logic.add_instruction(instruction)
 
@@ -387,12 +375,9 @@ def as_drawn(rows: str, *, stop: AsDrawnStop) -> None:
 def as_drawn_rungs(program: Program) -> Iterator[tuple[str | None, int, AsDrawnInstruction]]:
     """Yield ``(subroutine, rung_index, marker)`` for each as_drawn marker in *program*.
 
-    *subroutine* is None for the main program. *rung_index* counts from 0.
+    *subroutine* is None for the main program. *rung_index* counts from 0. A marker in a
+    For loop comes with the index of the rung that holds the loop.
     """
-    scopes: list[tuple[str | None, list[Rung]]] = [(None, program.rungs)]
-    scopes.extend((name, program.subroutines[name]) for name in sorted(program.subroutines))
-    for subroutine, rungs in scopes:
-        for index, rung in enumerate(rungs):
-            for instruction in rung._instructions:
-                if isinstance(instruction, AsDrawnInstruction):
-                    yield subroutine, index, instruction
+    for subroutine, index, marker in scope_markers(program):
+        if isinstance(marker, AsDrawnInstruction):
+            yield subroutine, index, marker

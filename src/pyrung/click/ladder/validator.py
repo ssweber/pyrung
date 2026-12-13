@@ -177,13 +177,24 @@ class _ValidationMixin:
 
 
 def _rung_comments(rung: Rung) -> list[str | None]:
-    """Return a rung's comment, then its forloop body rungs' (nested loops included)."""
-    comments: list[str | None] = [rung.comment]
+    """Return a rung's comment, then its forloop body rungs' (nested loops included).
+
+    The comment of an ``as_drawn()`` rung says why CLICK refuses it. The export writes the
+    comment rows of ``as_drawn()`` in its place, and the AF check compares those rows. So
+    such a rung gives None.
+    """
+
+    def comment(item: Rung) -> str | None:
+        if any(isinstance(i, AsDrawnInstruction) for i in item._instructions):
+            return None
+        return item.comment
+
+    comments: list[str | None] = [comment(rung)]
 
     def _loop(loop: ForLoopInstruction) -> None:
         for item in loop.body:
             if isinstance(item, Rung):
-                comments.append(item.comment)
+                comments.append(comment(item))
                 for instruction in item._instructions:
                     if isinstance(instruction, ForLoopInstruction):
                         _loop(instruction)
@@ -262,14 +273,8 @@ class _RoundTripValidationMixin:
                 ),
                 source=source_rungs[0] if source_rungs else None,
             )
-        # The comment of an as_drawn() rung says why CLICK refuses it. The export writes the
-        # comment rows of as_drawn() in its place, and the AF check compares those rows.
         expected_comments = [
-            comment
-            for rung in source_rungs
-            if not any(isinstance(i, AsDrawnInstruction) for i in rung._instructions)
-            for comment in _rung_comments(rung)
-            if comment
+            comment for rung in source_rungs for comment in _rung_comments(rung) if comment
         ]
         actual_comments = [
             rung.comment

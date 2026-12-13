@@ -742,7 +742,12 @@ def _evaluate_forloop_structure(program: Any, mode: ValidationMode) -> list[Clic
                                 suggestion="Drop oneshot= from the inner loop.",
                             )
                         )
-                exits = [i for i in _flat_loop(loop) if isinstance(i, ReturnInstruction)]
+                # A marker is a ReturnInstruction too, but it has a finding of its own.
+                exits = [
+                    i
+                    for i in _flat_loop(loop)
+                    if isinstance(i, ReturnInstruction) and not i.ENDS_SCOPE
+                ]
                 if any(isinstance(instr, EndInstruction) for instr in exits):
                     findings.append(
                         ClickFinding(
