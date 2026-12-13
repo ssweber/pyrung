@@ -67,6 +67,9 @@ class Program:
         # The scopes that a rung has ended (``Instruction.ENDS_SCOPE``): None for main, or a
         # subroutine's name.
         self._ended_scopes: set[str | None] = set()
+        # The rungs that follow such a rung, by scope. No scan or analysis reads them. The
+        # CLICK export writes them after an as_drawn() rung, because CLICK holds them.
+        self._unreached_rungs: dict[str | None, list[RungLogic]] = {}
 
     def __enter__(self) -> Program:
         if self._strict:
@@ -137,10 +140,11 @@ class Program:
         """Add a rung to the program or current subroutine.
 
         If an earlier rung of the same scope ends that scope (``Instruction.ENDS_SCOPE``),
-        the rung is left out, because no scan reaches it.
+        the rung is left out, because no scan reaches it. ``_unreached_rungs`` keeps it.
         """
         scope = self._current_subroutine
         if scope in self._ended_scopes:
+            self._unreached_rungs.setdefault(scope, []).append(rung)
             return
         target = (
             self.subroutines[self._current_subroutine]
@@ -168,6 +172,7 @@ class Program:
         self._current_subroutine = name
         self.subroutines[name] = []
         self._ended_scopes.discard(name)
+        self._unreached_rungs.pop(name, None)
         self._invalidate_graph_cache()
 
     def _end_subroutine(self) -> None:
