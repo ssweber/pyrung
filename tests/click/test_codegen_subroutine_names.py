@@ -92,9 +92,7 @@ def test_a_name_of_24_characters_is_read() -> None:
     "rows",
     [
         pytest.param(_rows("on_delay(T1)"), id="a cell that laddercodec refuses"),
-        pytest.param(
-            (CSV_HEADER, tuple(["R", "X001"] + [""] * 30 + ["out(Y001)"])), id="a missing wire"
-        ),
+        pytest.param(_rows("next()"), id="a next() with no for()"),
     ],
 )
 def test_errors_of_the_read_and_of_the_analysis_name_the_same_subroutine(

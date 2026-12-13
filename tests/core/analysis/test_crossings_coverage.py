@@ -28,6 +28,7 @@ import pytest
 
 import pyrung
 from pyrung import Char, Int
+from pyrung.click.as_drawn import AsDrawnInstruction
 from pyrung.click.nop import NopInstruction
 from pyrung.click.raw import RawInstruction
 from pyrung.click.undecoded import UndecodedInstruction
@@ -133,6 +134,7 @@ EXEMPT = frozenset(
         NopInstruction,
         RawInstruction,
         UndecodedInstruction,
+        AsDrawnInstruction,
     }
 )
 

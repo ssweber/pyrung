@@ -47,12 +47,13 @@ from pyrung.core.program import (
     reset,
 )
 from tests.click.helpers import (
+    as_drawn_comments,
     build_program,
-    circuit_refusal,
     exec_with_source,
     join_continued,
     normalize_pyrung,
     pyrung_import_names,
+    refused,
     strip_pyrung_boilerplate,
 )
 
@@ -546,9 +547,11 @@ class TestDroppedContactValidation:
 
     A second contact stacked in condition column 0 on a continuation row can
     resemble an OR branch while lacking the required tee/down wiring. Its right
-    side then dangles. laddercodec's ``circuits()`` refuses the rung, and so does the
-    import, whatever ``validate`` is.
+    side then dangles. CLICK's Syntax Check refuses the rung, so the import keeps it as
+    ``as_drawn()``, whatever ``validate`` is.
     """
+
+    _REASON = "row 2, column A in CLICK's numbering: the contact's output reaches no box (C0202)"
 
     @staticmethod
     def _dropped_or_rows():
@@ -558,33 +561,26 @@ class TestDroppedContactValidation:
         return [row0, row1]
 
     @pytest.mark.parametrize("validate", [False, True])
-    def test_dropped_contact_is_refused(self, validate: bool):
+    def test_dropped_contact_imports_as_drawn(self, validate: bool):
         from pyrung.click.ladder.types import LadderBundle
 
         rows = (tuple(_GRID_HEADER), *(tuple(row) for row in self._dropped_or_rows()))
         bundle = LadderBundle(main_rows=rows, subroutine_rows=())
-        # The error reports the contact, so no warning comes before it.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            with pytest.raises(
-                ValueError,
-                match="^Main program, rung 1: "
-                + circuit_refusal("row 1 column 0: the contact feeds no box"),
-            ):
-                ladder_to_pyrung(bundle, validate=validate)
+            assert as_drawn_comments(bundle, validate=validate) == [refused(self._REASON)]
 
     @pytest.mark.parametrize("subroutine", [False, True])
-    def test_dropped_contact_error_names_program_and_rung(self, subroutine: bool):
+    def test_dropped_contact_stops_its_scope(self, subroutine: bool):
         from pyrung.click.codegen.parser import _parse_rows
 
         source_name = 'Subroutine "Worker"' if subroutine else "Main program"
         first = _make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="out(Y001)")
         rows = [_GRID_HEADER, first, *self._dropped_or_rows()]
-        with pytest.raises(ValueError) as caught:
-            _analyze_rungs(_parse_rows(rows), subroutine=subroutine, source_name=source_name)
-        message = str(caught.value)
-        assert message.startswith(f"{source_name}, rung 2: laddercodec refuses the rung's circuit")
-        assert message.isascii()
+        analyzed = _analyze_rungs(_parse_rows(rows), subroutine=subroutine, source_name=source_name)
+        stop = "return" if subroutine else "end"
+        assert analyzed[1].comment == refused(self._REASON)
+        assert [i.af_token.split(",")[0] for i in analyzed[1].instructions] == [f"as_drawn({stop}"]
 
     def test_wired_or_is_not_flagged(self):
         """A correctly tee-wired OR keeps both contacts and never warns/raises."""
@@ -628,10 +624,10 @@ class TestDroppedContactValidation:
         ]
 
     @pytest.mark.parametrize("source_kind", ["bundle", "directory"])
-    def test_subroutine_error_identifies_subroutine_and_one_indexed_rung(
+    def test_a_dropped_contact_in_a_subroutine_returns_there(
         self, tmp_path: Path, source_kind: str
     ):
-        """Public imports locate a malformed rung in either supported source form."""
+        """Both source forms keep a refused rung of a subroutine as as_drawn(stop="return")."""
         from pyrung.click.ladder.types import LadderBundle
 
         header = CSV_HEADER
@@ -672,63 +668,68 @@ class TestDroppedContactValidation:
         else:
             source = bundle
 
-        # The file is worker.csv and main calls "Worker". Errors name the file's subroutine,
-        # and the file itself when the user gave one.
-        file = r" \(worker\.csv\)" if source_kind == "directory" else ""
-        match = f'^Subroutine "worker"{file}, rung 2: ' + circuit_refusal(
-            "row 1 column 0: the contact feeds no box"
-        )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with pytest.raises(ValueError, match=match):
-                ladder_to_pyrung(source)
+            code = ladder_to_pyrung(source)
+            assert as_drawn_comments(source) == [refused(self._REASON)]
+        assert 'stop="return")' in code and 'stop="end")' not in code
 
+
+def _in_click(row: int, column: str, problem: str) -> str:
+    """Return the reason of laddercodec's check() for a cell, which counts from row 1."""
+    return f"row {row}, column {column} in CLICK's numbering: {problem} (C0202)"
+
+
+_NO_BOX = "the contact's output reaches no box"
+_NO_LINE = "the contact's input has no line connection"
+# check() has no CLICK error for this shape. The import takes C0202 from circuits().
+_NO_RAIL = "column AF: no rail or contact reaches the box (C0202)"
 
 _UNWIRED_RUNGS = {
     "blank cells before an output": (
         [_make_row("R", {0: "X001"}, af="out(Y001)")],
-        circuit_refusal("row 0: the box input reaches no rail"),
+        _in_click(1, "A", _NO_BOX),
     ),
     "a gap between two contacts": (
         [_make_row("R", _fill_dashes({0: "X001", 2: "X002"}, 3, 31), af="out(Y001)")],
-        circuit_refusal("row 0 column 2: the contact's input reaches no rail"),
+        _in_click(1, "A", _NO_BOX),
     ),
     "a second row that starts past column A": (
         [
             _contact_row("R", "X001", "out(Y001)"),
             _make_row("", _fill_dashes({2: "X002"}, 3, 31), af="out(Y002)"),
         ],
-        circuit_refusal("row 1 column 2: the contact's input reaches no rail"),
+        _in_click(2, "C", _NO_LINE),
     ),
     "blank cells before a pin": (
         [
             _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
             _make_row("", {0: "X002"}, af=".reset()"),
         ],
-        circuit_refusal("row 2 column 0: the contact feeds no box"),
+        _in_click(3, "A", _NO_BOX),
     ),
     "no cell in column A": (
         [_make_row("R", _fill_dashes({1: "X001"}, 2, 31), af="out(Y001)")],
-        circuit_refusal("row 0 column 1: the contact's input reaches no rail"),
+        _in_click(1, "B", _NO_LINE),
     ),
     "an output row with no cells under another row": (
         [_contact_row("R", "X001", "out(Y001)"), _make_row("", {}, af="out(Y002)")],
-        circuit_refusal("row 1: the box input reaches no rail"),
+        f"row 2, {_NO_RAIL}",
     ),
     "a pin row with no cells": (
         [
             _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
             _make_row("", {}, af=".reset()"),
         ],
-        r"No wire joins the left rail to \.reset\(\) of count_up\(CT1,CTD1,preset=1\)\.",
+        _in_click(3, "AF", "the pin's input has no line connection"),
     ),
     "one row with no cells": (
         [_make_row("R", {}, af="out(Y001)")],
-        circuit_refusal("row 0: the box input reaches no rail"),
+        f"row 1, {_NO_RAIL}",
     ),
     "two rows with no cells": (
         [_make_row("R", {}, af="out(Y001)"), _make_row("", {}, af="out(Y002)")],
-        circuit_refusal("row 0: the box input reaches no rail"),
+        f"row 1, {_NO_RAIL}",
     ),
 }
 
@@ -736,8 +737,9 @@ _UNWIRED_RUNGS = {
 class TestMissingWire:
     """A CLICK draws every wire from the left rail to each output and pin.
 
-    The import refuses a rung that lacks one of those wires, because filling it in would
-    add a wire that the CLICK did not draw. It refuses the rung whatever ``validate`` is.
+    CLICK's Syntax Check refuses a rung that lacks one of those wires. The import keeps the
+    rung as ``as_drawn()`` whatever ``validate`` is. Filling the wire in would add a wire
+    that the CLICK did not draw.
     """
 
     _HEADER = CSV_HEADER
@@ -751,21 +753,17 @@ class TestMissingWire:
 
     @pytest.mark.parametrize("validate", [True, False])
     @pytest.mark.parametrize("case", list(_UNWIRED_RUNGS))
-    def test_a_missing_wire_is_refused(self, case: str, validate: bool):
+    def test_a_missing_wire_imports_as_drawn(self, case: str, validate: bool):
         rows, problem = _UNWIRED_RUNGS[case]
-        match = (
-            rf"^Main program, rung 1: {problem} A CLICK never runs such a rung\. "
-            r"Draw the wire in CLICK, or delete the rung\.$"
-        )
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            with pytest.raises(ValueError, match=match):
-                ladder_to_pyrung(self._bundle(rows), validate=validate)
+            assert as_drawn_comments(self._bundle(rows), validate=validate) == [refused(problem)]
 
-    def test_the_project_import_refuses_a_missing_wire(self):
-        rows, problem = _UNWIRED_RUNGS["blank cells before an output"]
-        with pytest.raises(ValueError, match=rf"^Main program, rung 1: {problem}"):
-            ladder_to_pyrung_project(self._bundle(rows))
+    def test_the_project_import_keeps_a_missing_wire_as_drawn(self):
+        rows, _problem = _UNWIRED_RUNGS["blank cells before an output"]
+        main = ladder_to_pyrung_project(self._bundle(rows))["src/plc/main.py"]
+        assert "from pyrung.click import as_drawn" in main
+        assert 'as_drawn("""\n        R,X001,,' in main
 
     def test_wires_up_to_the_output_are_accepted(self):
         code = ladder_to_pyrung(self._bundle([_contact_row("R", "X001", "out(Y001)")]))
@@ -964,8 +962,8 @@ class TestGraphWalkEdgeCases:
         assert _leaf_labels(result.condition_tree) == ["X001", "DS1==5"]
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
-    def test_refuses_a_contact_that_a_wire_runs_around(self):
-        """A CLICK's Syntax Check refuses such a contact (C0002), so the import does too."""
+    def test_keeps_a_contact_that_a_wire_runs_around_as_drawn(self):
+        """A CLICK's Syntax Check refuses such a contact (C0002)."""
         rows = [
             _make_row(
                 "R",
@@ -979,18 +977,12 @@ class TestGraphWalkEdgeCases:
             _make_row("", _fill_dashes({2: "T:~C1262"}, 3, 31), af="latch(C1615)"),
             _make_row("", _fill_dashes({2: "~C1264"}, 3, 31), af="latch(C1616)"),
         ]
-        with pytest.raises(
-            ValueError,
-            match="^"
-            + circuit_refusal(
-                "row 1, column C: a wire joins the two sides of the contact, so a circuit "
-                "can't hold it"
-            )
-            + r" .* \(C0002\)\.",
-        ):
-            _analyze_grid(rows)
+        [analyzed] = _analyze_grid(rows)
+        assert analyzed.comment == refused(
+            "row 1, column C: a wire joins the contact's two sides (C0002)"
+        )
 
-    def test_t_fork_down_through_a_contact_to_another_rail_path_is_refused(self):
+    def test_t_fork_down_through_a_contact_to_another_rail_path_is_kept_as_drawn(self):
         """X003 joins the node after X001 to the node after X002, which makes a bridge.
 
         Y001 and Y002 close the bridge through the right rail, so a CLICK's Syntax Check
@@ -1001,10 +993,8 @@ class TestGraphWalkEdgeCases:
             _make_row("", {1: "X003", 2: "|"}),
             _make_row("", _fill_dashes({0: "X002"}, 1, 31), af="out(Y002)"),
         ]
-        with pytest.raises(
-            ValueError, match="^" + circuit_refusal("the rung's circuit is not series-parallel")
-        ):
-            _analyze_grid(rows)
+        [analyzed] = _analyze_grid(rows)
+        assert analyzed.comment == refused("the circuit is not series-parallel (C0001)")
 
     def test_or_with_all_offs_t_prefix_rows_above_output(self):
         """T:-prefixed stacked OR rows above output row remain reachable."""
@@ -1029,34 +1019,23 @@ class TestGraphWalkEdgeCases:
         assert par is not None
 
 
-class TestBridgeRefusal:
-    """A CLICK's Syntax Check refuses a bridge (C0001), so the import refuses it too."""
+class TestBridge:
+    """A CLICK's Syntax Check refuses a bridge (C0001), so the import keeps it as drawn."""
 
-    _MESSAGE = (
-        "^Main program, rung 1: "
-        + circuit_refusal("the rung's circuit is not series-parallel")
-        + r" A CLICK's Syntax Check refuses a rung that is not series-parallel, such as a "
-        r"bridge \(C0001\)\. Redraw the rung in CLICK as contacts in series and in parallel\.$"
-    )
+    _COMMENT = refused("the circuit is not series-parallel (C0001)")
 
-    def test_the_wheatstone_fixture_is_refused(self):
-        # A file that the user gives is named after the program.
-        message = self._MESSAGE.replace(
-            "^Main program, ", r"^Main program \(wheatstone_bridge\.csv\), ", 1
-        )
-        with pytest.raises(ValueError, match=message):
-            ladder_to_pyrung(_WHEATSTONE_FIXTURE)
+    def test_the_wheatstone_fixture_imports_as_drawn(self):
+        assert as_drawn_comments(_WHEATSTONE_FIXTURE) == [self._COMMENT]
 
     @pytest.mark.parametrize("offset", [0, 13, 27])
-    def test_a_shifted_bridge_is_refused(self, offset: int):
+    def test_a_shifted_bridge_imports_as_drawn(self, offset: int):
         from pyrung.click.ladder.types import LadderBundle
 
         rows = _make_wheatstone_rows(_WHEATSTONE_CONTACTS, offset=offset)
         bundle = LadderBundle(
             main_rows=(tuple(_GRID_HEADER), *(tuple(row) for row in rows)), subroutine_rows=()
         )
-        with pytest.raises(ValueError, match=self._MESSAGE):
-            ladder_to_pyrung(bundle)
+        assert as_drawn_comments(bundle) == [self._COMMENT]
 
 
 # ---------------------------------------------------------------------------
@@ -2782,10 +2761,10 @@ class TestRoundTrip:
     @pytest.mark.parametrize(
         "box", ["count_up(CT1,CTD1,preset=5)", "on_delay(T1,TD1,preset=100,unit=Tms)"]
     )
-    def test_import_refuses_a_pin_row_that_is_only_a_wire(self, box):
-        """laddercodec refuses a pin input with no contact of its own.
+    def test_import_keeps_a_pin_row_that_is_only_a_wire_as_drawn(self, box):
+        """CLICK refuses a pin input with no contact of its own.
 
-        It names no CLICK error for these boxes, so the message names none either.
+        laddercodec names no CLICK error for these boxes, so the comment names none either.
         """
         from pyrung.click.ladder.types import LadderBundle
 
@@ -2797,15 +2776,10 @@ class TestRoundTrip:
             ),
             subroutine_rows=(),
         )
-        with pytest.raises(
-            ValueError,
-            match=(
-                r"^Main program, rung 1: laddercodec refuses the rung's circuit: \".*\.reset\(\) "
-                r"input with no contact.*\"\. Put a contact on the pin's row in CLICK, or "
-                r"delete the row\.$"
-            ),
-        ):
-            ladder_to_pyrung(bundle)
+        row = 3 if box.startswith("count_up") else 2
+        assert as_drawn_comments(bundle) == [
+            refused(f"row {row}, column AF: the pin has no contact of its own")
+        ]
 
     def test_send_block_range(self):
         """Send with BlockRange source round-trips through DS1..DS3."""
@@ -6041,8 +6015,8 @@ class TestNop:
             )
         )
 
-    def test_partial_rung_without_output_fails_loudly(self):
-        """A rung with conditions but no completed output object should be rejected."""
+    def test_a_rung_without_an_output_imports_as_drawn(self):
+        """CLICK's Syntax Check refuses a rung with contacts and no output (C0202)."""
         from pyrung.click.ladder.types import LadderBundle
 
         header = (
@@ -6060,10 +6034,7 @@ class TestNop:
             subroutine_rows=(),
         )
 
-        with pytest.raises(
-            ValueError, match=circuit_refusal("row 0 column 0: the contact feeds no box")
-        ):
-            ladder_to_pyrung(bundle)
+        assert as_drawn_comments(bundle) == [refused(_in_click(1, "A", _NO_BOX))]
 
     def test_render_pin_rejects_lossy_flat_conditions(self):
         """Pins must not truncate multi-token conditions down to the first token."""

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from laddercodec import CSV_HEADER, Next
 
 from pyrung.click._topology import Leaf, Parallel, Series, SPNode, make_compound, trees_equal
+from pyrung.click.as_drawn import AsDrawnInstruction
 from pyrung.click.codegen.analyzer import _analyze_rungs
 from pyrung.click.codegen.constants import _PIN_RE
 from pyrung.click.codegen.models import _AnalyzedRung, _PinInfo
@@ -16,6 +17,7 @@ from pyrung.click.codegen.parser import _raw_rungs, _read_rows
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.click.validation.findings import (
     _NEVER_EXPORTED,
+    CLK_AS_DRAWN,
     CLK_FILL_REAL_PAST_RANGE,
     CLK_NESTED_CALL,
     CLK_NOP_NO_COIL,
@@ -77,7 +79,9 @@ class _ValidationMixin:
         # - A TXT initial value that a CLICK loads as a different character.  The nickname
         #   file keeps the character that the program shows.
         # - A Fill of a real into TXTs, which a CLICK accepts and writes past its range.
+        # - An as_drawn() rung, which CLICK saved although its Syntax Check refuses it.
         warn_only = (
+            CLK_AS_DRAWN,
             CLK_FILL_REAL_PAST_RANGE,
             CLK_STEP_LIMIT,
             CLK_TEXT_PAST_BANK,
@@ -258,10 +262,21 @@ class _RoundTripValidationMixin:
                 ),
                 source=source_rungs[0] if source_rungs else None,
             )
+        # The comment of an as_drawn() rung says why CLICK refuses it. The export writes the
+        # comment rows of as_drawn() in its place, and the AF check compares those rows.
         expected_comments = [
-            comment for rung in source_rungs for comment in _rung_comments(rung) if comment
+            comment
+            for rung in source_rungs
+            if not any(isinstance(i, AsDrawnInstruction) for i in rung._instructions)
+            for comment in _rung_comments(rung)
+            if comment
         ]
-        actual_comments = [rung.comment for rung in actual_rungs if rung.comment is not None]
+        actual_comments = [
+            rung.comment
+            for rung in actual_rungs
+            if rung.comment is not None
+            and not any(i.af_token.startswith("as_drawn(") for i in rung.instructions)
+        ]
 
         if actual_comments != expected_comments:
             self._raise_issue(
@@ -327,6 +342,9 @@ class _RoundTripValidationMixin:
         return outputs
 
     def _expected_outputs_for_rung(self, rung: Rung, *, path: str) -> list[_ScopeOutput]:
+        for instruction in rung._instructions:
+            if isinstance(instruction, AsDrawnInstruction):
+                return [_ScopeOutput(af_token=instruction.token, condition_tree=None, pins=())]
         if any(
             type(instruction).__name__ == "ForLoopInstruction" for instruction in rung._instructions
         ):

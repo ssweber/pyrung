@@ -720,6 +720,22 @@ def load_fixtures(directory: Path | str) -> list[Fixture]:
     return fixtures
 
 
-def circuit_refusal(text: str) -> str:
-    """Return a regex for the import's refusal that quotes laddercodec's *text* as it is."""
-    return rf'laddercodec refuses the rung\'s circuit: "{re.escape(text)}"\.'
+def refused(text: str) -> str:
+    """Return the comment that the import puts on an as_drawn() rung, for laddercodec's *text*."""
+    return f"CLICK refuses this rung: {text}. Redraw it in CLICK."
+
+
+def as_drawn_comments(source: Any, **kwargs: Any) -> list[str]:
+    """Import *source*, run its code and return the comment of each as_drawn() rung.
+
+    The comments come in the order of ``as_drawn_rungs()``, main first.
+    """
+    from pyrung.click import ladder_to_pyrung
+    from pyrung.click.as_drawn import as_drawn_rungs
+
+    code = ladder_to_pyrung(source, **kwargs)
+    namespace: dict[str, Any] = {}
+    exec(compile(code, "<generated>", "exec"), namespace)
+    logic = namespace["logic"]
+    scopes = {None: logic.rungs, **logic.subroutines}
+    return [scopes[scope][index].comment for scope, index, _ in as_drawn_rungs(logic)]

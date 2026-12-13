@@ -157,6 +157,7 @@ _INSTRUCTION_NAMES = {
     "next",
     "raw",
     "undecoded",
+    "as_drawn",
     "send",
     "receive",
 }

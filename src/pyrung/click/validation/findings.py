@@ -65,6 +65,8 @@ CLK_TXT_INITIAL_VALUE = "CLK_TXT_INITIAL_VALUE"
 # CLICK cannot take this TXT initial value, and pyclickplc refuses to write it, so the
 # ladder export refuses it even when allowed.
 CLK_TXT_INITIAL_REFUSED = "CLK_TXT_INITIAL_REFUSED"
+# A rung that CLICK's Syntax Check refuses, kept as as_drawn(). CLICK saves such a rung.
+CLK_AS_DRAWN = "CLK_AS_DRAWN"
 __all__ += [
     "CLK_PTR_CONTEXT_ONLY_COPY",
     "CLK_PTR_POINTER_MUST_BE_DS",
@@ -102,6 +104,7 @@ __all__ += [
     "CLK_NOP_NO_COIL",
     "CLK_TXT_INITIAL_VALUE",
     "CLK_TXT_INITIAL_REFUSED",
+    "CLK_AS_DRAWN",
 ]
 
 # Codes that several families raise.
@@ -184,8 +187,9 @@ class ClickValidationReport:
 
 # The export writes a program with one of these findings, so warn mode reports each one
 # as a warning. CLICK keeps a NOP that no coil shares, and its Syntax Check warns about it.
+# CLICK saves an as_drawn() rung, and its Syntax Check refuses it.
 # A missing hardware profile only skips the bank checks.
-_WARNINGS = frozenset({CLK_PROFILE_UNAVAILABLE, CLK_NOP_NO_COIL})
+_WARNINGS = frozenset({CLK_PROFILE_UNAVAILABLE, CLK_NOP_NO_COIL, CLK_AS_DRAWN})
 
 
 # The codes of findings that the CLICK export refuses in every form, whatever allow= holds.

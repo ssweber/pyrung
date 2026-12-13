@@ -18,6 +18,7 @@ from pyrung.click._topology import (
     factor_outputs,
     make_compound,
 )
+from pyrung.click.as_drawn import WIRING_CODES, AsDrawnInstruction
 from pyrung.click.validation.findings import (
     CLK_FORLOOP_INNER_ONESHOT,
     CLK_FORLOOP_NESTING_DEPTH,
@@ -175,12 +176,13 @@ class _LadderExporter(
             pending = self._run_precheck(allow) if validate else []
 
             # Main scope always ends with an explicit end() rung.
+            main_rungs = self._scope_rungs(None)
             rendered_main_rows, main_sources = self._render_scope(
-                self._program.rungs, scope="main", subroutine_name=None
+                main_rungs, scope="main", subroutine_name=None
             )
             if validate:
                 self._validate_scope_roundtrip(
-                    source_rungs=self._program.rungs,
+                    source_rungs=main_rungs,
                     rendered_rows=rendered_main_rows,
                     scope="main",
                     subroutine_name=None,
@@ -196,14 +198,15 @@ class _LadderExporter(
             subroutine_rows: list[tuple[str, tuple[tuple[str, ...], ...]]] = []
             subroutine_sources: list[tuple[str, tuple[LadderRungSource, ...]]] = []
             for subroutine_name in sorted(self._program.subroutines):
+                sub_rungs = self._scope_rungs(subroutine_name)
                 rendered_sub_rows, sources = self._render_scope(
-                    self._program.subroutines[subroutine_name],
+                    sub_rungs,
                     scope="subroutine",
                     subroutine_name=subroutine_name,
                 )
                 if validate:
                     self._validate_scope_roundtrip(
-                        source_rungs=self._program.subroutines[subroutine_name],
+                        source_rungs=sub_rungs,
                         rendered_rows=rendered_sub_rows,
                         scope="subroutine",
                         subroutine_name=subroutine_name,
@@ -239,6 +242,20 @@ class _LadderExporter(
         except _RenderError as exc:
             raise LadderExportError([exc.issue]) from None
 
+    def _scope_rungs(self, subroutine_name: str | None) -> list[Rung]:
+        """Return the rungs that the export writes for a subroutine, or for main when None.
+
+        No scan reaches the rungs after an ``as_drawn()`` rung, and the program keeps them
+        apart from its other rungs. The CLICK project still holds them. The export writes
+        them after the marker.
+        """
+        program = self._program
+        rungs = program.rungs if subroutine_name is None else program.subroutines[subroutine_name]
+        unreached = program._unreached_rungs.get(subroutine_name, [])
+        if unreached and any(isinstance(i, AsDrawnInstruction) for i in rungs[-1]._instructions):
+            return [*rungs, *unreached]
+        return rungs
+
     def _take_lc_rungs(self) -> list[tuple[LcRung, str, Any]]:
         """Return the CLICK rungs drawn since the last call, and start a new list."""
         rungs, self._lc_rungs = self._lc_rungs, []
@@ -273,11 +290,13 @@ class _LadderExporter(
         """Refuse the export for each finding of laddercodec's ``check()`` not in *allow*.
 
         ``check()`` reads the whole program. It finds a comment that CLICK can't store and a
-        For loop that CLICK refuses, among others. Two findings are left out, because
+        For loop that CLICK refuses, among others. Three findings are left out, because
         validation warns about each and the export still writes:
 
         - a contact that feeds only a NOP (CLK_NOP_NO_COIL), which CLICK keeps;
-        - a project over CLICK's step limit (CLK_STEP_LIMIT), which can be split into parts.
+        - a project over CLICK's step limit (CLK_STEP_LIMIT), which can be split into parts;
+        - a wiring finding on the rung of an ``as_drawn()`` (CLK_AS_DRAWN), which CLICK
+          saves.
         """
         allowed = {str(code) for code in allow}
         allowed.update(str(lc) for code in allow for lc in _CHECK_CODES.get(code, ()))
@@ -294,6 +313,11 @@ class _LadderExporter(
             drawn = programs[place][1]
             if finding.rung < len(drawn):
                 _rung, path, source = drawn[finding.rung]
+                if isinstance(source, AsDrawnInstruction) and finding.code in WIRING_CODES:
+                    # CLICK saves a rung whose wiring fails its Syntax Check, and validation
+                    # warns about it. Any other finding, such as a comment too long, still
+                    # stops the export.
+                    continue
             else:
                 _rung, path, source = drawn[-1]
             self._raise_issue(path=path, message=_finding_message(finding), source=source)
@@ -564,6 +588,10 @@ class _LadderExporter(
             self._pending_comment = None
 
     def _render_rung_rows(self, rung: Rung, *, path: str) -> list[tuple[str, ...]]:
+        for instruction in rung._instructions:
+            if isinstance(instruction, AsDrawnInstruction):
+                return self._render_as_drawn(instruction, path=f"{path}.instruction[0]")
+
         if not rung._instructions and not rung._branches:
             # Empty rung (comment-only or bare pass) → emit NOP in AF column.
             return self._render_network(
@@ -590,6 +618,20 @@ class _LadderExporter(
             )
 
         return self._render_rung_items(rung, path=path)
+
+    def _render_as_drawn(
+        self, instruction: AsDrawnInstruction, *, path: str
+    ) -> list[tuple[str, ...]]:
+        """Return the rows of *instruction* as CLICK saved them, comment rows included.
+
+        The rung's ``comment()`` says why CLICK refuses the rung, so it is not written.
+        """
+        self._pending_comment = None
+        self._lc_rungs.append((instruction.click_rung, path, instruction))
+        return [
+            (self._next_marker(), *row[1:]) if row[0].startswith("R") else row
+            for row in instruction.rows
+        ]
 
     def _ensure_subroutine_return_tail(
         self,

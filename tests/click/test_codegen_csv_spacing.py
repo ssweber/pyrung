@@ -16,7 +16,7 @@ from laddercodec import CSV_HEADER
 
 from pyrung.click import ladder_to_pyrung
 from pyrung.click.ladder.types import LadderBundle
-from tests.click.helpers import circuit_refusal
+from tests.click.helpers import as_drawn_comments, refused
 
 _WIDTH = 31
 
@@ -103,11 +103,14 @@ def test_a_contact_with_spaces_keeps_no_wire_down(tmp_path: Path) -> None:
         _row("R", ["X001", "X002", " X003 ", "T", *["-"] * 27], "out(Y001)"),
         _row("", ["", "", "X004"]),
     ]
-    match = r"^Main program \(ladder\.csv\), rung 1: " + circuit_refusal(
-        "row 1 column 2: the contact's input reaches no rail"
-    )
-    with pytest.raises(ValueError, match=match):
-        _import(tmp_path, rows)
+    # The spaces don't make " X003 " a tee, so X004 has no wire to the rung.
+    _import(tmp_path, rows)
+    assert as_drawn_comments(tmp_path / "ladder.csv") == [
+        refused(
+            "row 2, column C in CLICK's numbering: the contact's input has no line connection "
+            "(C0202)"
+        )
+    ]
 
 
 def test_a_short_row_is_refused_with_the_file_name(tmp_path: Path) -> None:
