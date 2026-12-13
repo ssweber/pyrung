@@ -598,7 +598,7 @@ _LADDER_HEADER = "marker," + ",".join(
 
 
 def _ladder_row(marker: str, contact: str, instruction: str) -> str:
-    return ",".join([marker, contact, *["-"] * 31, instruction])
+    return ",".join([marker, contact, *["-"] * 30, instruction])
 
 
 def _ladder_file(path: Path, *rows: str) -> None:

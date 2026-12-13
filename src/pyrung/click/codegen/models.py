@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from laddercodec import Rung
 
 # ---------------------------------------------------------------------------
 # Phase 1: Parse CSV → Raw Rungs
@@ -10,10 +16,20 @@ from enum import Enum, auto
 
 @dataclass
 class _RawRung:
-    """One rung from the CSV: optional comment lines + data rows."""
+    """One rung of a ladder CSV, as ``read_csv(..., as_written=True)`` reads it.
 
-    comment_lines: list[str]
-    rows: list[list[str]]  # each row is 33 cells: [marker, A..AE, AF]
+    The text of each contact and instruction is laddercodec's ``to_csv()``, in the spelling
+    that the importer reads.
+    """
+
+    rung: Rung
+    # The text of each row's instruction, or laddercodec's string for a row with none.
+    afs: list[str]
+    # The text, row and column in the rung of each contact, by the id() of its contact
+    # object. Two cells with one text stay two contacts.
+    contacts: dict[int, tuple[str, int, int]]
+    # Whether each quote inside a text is written twice (see _syntax._typed_text_cell).
+    typed_quotes: bool = True
 
 
 @dataclass
@@ -85,6 +101,23 @@ class _AnalyzedRung:
     # The source wiring of each output of the raw CSV rung that this rung starts.  It is None
     # on pieces split off a raw rung, which share the first piece's entry.
     source_outputs: tuple[_SourceOutput, ...] | None = None
+    # The program and the CSV rung, such as "Main program, rung 3", that an error names.
+    source: str | None = None
+
+
+@contextmanager
+def _rung_errors(rung: _AnalyzedRung) -> Iterator[None]:
+    """Put the program and the CSV rung of *rung* before a ``ValueError`` raised inside.
+
+    Rendering raises errors at many places that know only a cell, so the prefix is added
+    once, here.
+    """
+    try:
+        yield
+    except ValueError as exc:
+        if rung.source is None or str(exc).startswith(f"{rung.source}:"):
+            raise
+        raise ValueError(f"{rung.source}: {exc}") from None
 
 
 # ---------------------------------------------------------------------------

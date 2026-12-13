@@ -118,6 +118,38 @@ def _text_holds_the_rest(call: str, args: str, last: int) -> bool:
     return {"result", "found"} <= keys
 
 
+# A whole immediate contact cell, such as X001.immediate, ~X001.immediate or T:X001.immediate.
+# Every bit bank matches, because an export writes C1.immediate when the caller allows
+# immediate-contact-not-x.
+_IMMEDIATE_SUFFIX = re.compile(r"((?:T:)?~?)((?:X|Y|C|T|CT|SC)\d{1,4})\.immediate")
+
+
+def _immediate_wrapper(cell: str) -> str:
+    """Return *cell* with ``X001.immediate`` written as ``immediate(X001)``.
+
+    laddercodec reads both spellings and writes ``X001.immediate``. The rest of the importer
+    reads only ``immediate(X001)``.
+    """
+    match = _IMMEDIATE_SUFFIX.fullmatch(cell)
+    if match is None:
+        return cell
+    return f"{match.group(1)}immediate({match.group(2)})"
+
+
+def _cell_text(text: str, *, contact: bool, typed_quotes: bool = True) -> str:
+    """Return the *text* of a contact or an AF cell as the importer reads it.
+
+    The importer reads a few cells in its own spelling, which :func:`_immediate_wrapper`,
+    :func:`_txt_send_pair` and :func:`_typed_text_cell` write.
+    """
+    if contact:
+        text = _immediate_wrapper(text)
+    text = _txt_send_pair(text)
+    if typed_quotes:
+        text = _typed_text_cell(text)
+    return text
+
+
 _ONE_TXT_SEND = re.compile(
     r"(send\(.*remote_start=ModbusAddress\(.*?[,(]\s*source=\s*TXT)(\d*[13579])(\s*[,)])"
 )

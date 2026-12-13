@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung import LiteralExpr
 from pyrung.click import ladder_to_pyrung, pyrung_to_ladder
@@ -1121,7 +1122,7 @@ def test_click_formula_parse_keeps_a_decimal_plus_sign_before_a_function() -> No
 # The importer
 # ---------------------------------------------------------------------------
 
-_HEADER = tuple(["R"] + [str(i) for i in range(1, 32)] + ["AF"])
+_HEADER = CSV_HEADER
 
 
 def _rung(token: str) -> tuple[str, ...]:
@@ -1183,7 +1184,8 @@ def test_imported_formula_names_a_minus_sign_before_a_plus_sign() -> None:
         ("math(DS1 * - ( DS2 + 1 ),DS3)", "math(DS1 * -(DS2 + 1), DS3)"),
         ("math(DS1 - ( DS2 - DS3 ),DS4)", "math(DS1 - (DS2 - DS3), DS4)"),
         ("math(DH1 + 255,DH2,mode=hex)", "math(DH1 + 0x255, DH2)"),
-        ("math(DH001 AND 00FFh,DH002,mode=hex)", "math(DH001 & 0x00FF, DH002)"),
+        # laddercodec writes the token as math(DH1 AND FFh,DH2,mode=hex).
+        ("math(DH001 AND 00FFh,DH002,mode=hex)", "math(DH1 & 0xFF, DH2)"),
         # Python would compute -7 % 3 as 2 when it loads the file. CLICK gives -1.
         ("math(-7 MOD 3,DF1)", "math(LiteralExpr(-7) % 3, DF1)"),
         ("math(5 / 0 + DS1,DF1)", "math(LiteralExpr(5) / 0 + DS1, DF1)"),

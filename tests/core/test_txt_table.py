@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from laddercodec import CSV_HEADER
 from pyclickplc.modbus import plc_to_modbus
 from pyclickplc.server import MemoryDataProvider, _answer, _ClickDeviceContext
 
@@ -545,7 +546,7 @@ def test_an_import_refuses_a_nickname_file_with_a_line_break(tmp_path: Path, out
     )
     bundle = LadderBundle(
         main_rows=(
-            ("marker", *[f"c{i}" for i in range(31)], "AF"),
+            CSV_HEADER,
             ("R", 'TXT1=="A"', *["-"] * 30, "out(Y001)"),
         ),
         subroutine_rows=(),

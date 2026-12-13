@@ -256,8 +256,12 @@ def _row(marker: str, cells: list[str], af: str) -> tuple[str, ...]:
     return (marker, *cells, *["-"] * (31 - len(cells)), af)
 
 
-def test_importer_reads_a_wire_split_in_column_b_as_one_rung_in_order():
-    """An earlier export, or a program saved before a syntax check, can hold this drawing."""
+def test_importer_reads_a_wire_split_in_column_b_as_continued_rungs_in_order():
+    """An earlier export, or a program saved before a syntax check, can hold this drawing.
+
+    The outputs share no contact, so CLICK's Syntax Check splits the rung into one rung per
+    output, and the import does the same.
+    """
     rows = (
         pyrung_to_ladder(_multi(), _tag_map()).main_rows[0],
         _row("R", ["-", "T"], "out(C1)"),
@@ -267,7 +271,11 @@ def test_importer_reads_a_wire_split_in_column_b_as_one_rung_in_order():
     )
     bundle = dataclasses.replace(pyrung_to_ladder(_multi(), _tag_map()), main_rows=rows)
     code = strip_pyrung_boilerplate(ladder_to_pyrung(bundle))
-    assert code == "with rung():\n    out(C1)\n    out(C2)\n    out(C3)", code
+    assert code == (
+        "with rung():\n    out(C1)\n"
+        "with rung().continued():\n    out(C2)\n"
+        "with rung().continued():\n    out(C3)"
+    ), code
 
 
 def test_guard_refuses_a_vertical_token_in_column_a():

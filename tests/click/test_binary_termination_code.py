@@ -179,7 +179,6 @@ def test_a_register_source_round_trips():
 @pytest.mark.parametrize(
     "token",
     [
-        "copy(DS1,TXT1,convert=to_binary(termination_code=none))",
         "copy(DS1,TXT1,convert=to_binary(suppress_zero=1))",
         "copy(DS1,TXT1,convert=to_binary(termination_code=13))",
     ],
@@ -187,6 +186,12 @@ def test_a_register_source_round_trips():
 def test_import_refuses_other_options(token):
     with pytest.raises(ValueError, match="to_binary"):
         _import(token)
+
+
+def test_import_reads_termination_code_none_as_no_code():
+    # laddercodec reads termination_code=none as no code and writes the cell as to_binary.
+    token = "copy(DS1,TXT1,convert=to_binary(termination_code=none))"
+    assert _import(token) == _import("copy(DS1,TXT1,convert=to_binary)")
 
 
 @pytest.mark.parametrize("code", ["$0D", "\r", 13], ids=["dollar", "char", "int"])

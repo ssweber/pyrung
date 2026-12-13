@@ -38,6 +38,7 @@ from pyrung.click.codegen.models import (
     _PhysicalSpec,
     _PinInfo,
     _PlainBlockDecl,
+    _rung_errors,
     _StructureDecl,
     _SubroutineInfo,
     _SystemSlotDecl,
@@ -51,7 +52,6 @@ from pyrung.click.codegen.utils import (
     _CLICK_HEX_RE,
     _CLICK_PI_RE,
     _EXPR_FUNC_IMPORT_NAMES,
-    _check_to_text_source,
     _hex_digit_fill,
     _hex_text_copy,
     _parse_af_args,
@@ -969,23 +969,22 @@ def _emit_forloop(
     pad = "    " * indent
     for_rung = rungs[start_idx]
 
-    # Build the rung conditions
-    conditions_str = _build_conditions_str(for_rung, collection, nicknames, structured_map)
+    with _rung_errors(for_rung):
+        # Build the rung conditions
+        conditions_str = _build_conditions_str(for_rung, collection, nicknames, structured_map)
 
-    # Parse for() token to get count and kwargs
-    af = for_rung.instructions[0].af_token if for_rung.instructions else ""
-    match = _FUNC_RE.match(af)
-    if match:
-        args_str = match.group(3) or ""
-        args, kwargs = _parse_af_args(args_str)
-        count_arg = _sub_operand(args[0], collection, nicknames, structured_map) if args else "1"
+        # Parse for() token to get count and kwargs
+        af = for_rung.instructions[0].af_token if for_rung.instructions else ""
+        match = _FUNC_RE.match(af)
         kw_parts = []
-        for k, v in kwargs:
-            rendered_v = _sub_operand_kwarg(k, v, collection, nicknames, structured_map)
-            kw_parts.append(f"{k}={rendered_v}")
-    else:
         count_arg = "1"
-        kw_parts = []
+        if match:
+            args, kwargs = _parse_af_args(match.group(3) or "")
+            if args:
+                count_arg = _sub_operand(args[0], collection, nicknames, structured_map)
+            for k, v in kwargs:
+                rendered_v = _sub_operand_kwarg(k, v, collection, nicknames, structured_map)
+                kw_parts.append(f"{k}={rendered_v}")
 
     # Emit the rung with the forloop.  A bare nested loop has no rung of its own, so
     # the caller passes one indent less and this skips the header.
@@ -1025,9 +1024,16 @@ def _emit_forloop(
             and body_items
             and not any(isinstance(item, _BranchBlock) for item in body_items)
         ):
-            _emit_blocks(
-                lines, body_items, collection, nicknames, indent + 2, structured_map, call_func_map
-            )
+            with _rung_errors(body_rung):
+                _emit_blocks(
+                    lines,
+                    body_items,
+                    collection,
+                    nicknames,
+                    indent + 2,
+                    structured_map,
+                    call_func_map,
+                )
         else:
             _emit_rung(
                 lines,
@@ -1075,6 +1081,22 @@ def _emit_rung(
     rung_number: int | None = None,
 ) -> None:
     """Emit a single rung from the blocks :func:`rung_blocks` shapes it into."""
+    with _rung_errors(rung):
+        _emit_rung_body(
+            lines, rung, collection, nicknames, indent, structured_map, call_func_map, rung_number
+        )
+
+
+def _emit_rung_body(
+    lines: list[str],
+    rung: _AnalyzedRung,
+    collection: _OperandCollection,
+    nicknames: dict[str, str] | None,
+    indent: int,
+    structured_map: TagMap | None,
+    call_func_map: dict[str, str] | None,
+    rung_number: int | None,
+) -> None:
     pad = "    " * indent
     condition, items = rung_blocks(rung)
     conditions_str = _render_condition_tree(condition, collection, nicknames, structured_map)
@@ -1558,11 +1580,6 @@ def _render_af_token(
         return f"{py_func}()"
 
     args, kwargs = _parse_af_args(_with_hex_text_convert(func_name, args_str))
-
-    if func_name in {"copy", "blockcopy"} and args:
-        for key, value in kwargs:
-            if key == "convert":
-                _check_to_text_source(args[0], value)
 
     hex_text = (
         _hex_text_copy(args[0], args[1], dict(kwargs).get("convert"))

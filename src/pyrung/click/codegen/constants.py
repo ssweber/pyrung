@@ -11,10 +11,6 @@ from collections.abc import Callable, Iterator
 
 # Order matters: longer prefixes first so CTD matches before CT, etc.
 
-_CONDITION_COLS = 31
-
-_HEADER_WIDTH = 33  # marker + 31 condition cols + AF
-
 _OPERAND_PREFIXES: list[tuple[str, str, str]] = [
     ("CTD", "Dint", "ctd"),
     ("CT", "Bool", "ct"),
@@ -170,18 +166,6 @@ _OUT_VARIANT_TIMER_INSTRUCTIONS = {"debounce", "flasher", "timed"}
 
 # Copy converter functions
 _COPY_CONVERTERS = {"to_value", "to_ascii", "to_text", "to_binary"}
-
-# Cell connectivity table — single source of truth for "what connects to what".
-# Content tokens (contacts, comparisons, out() calls) default to ("left", "right").
-# Adding a new read-only cell type is a one-line addition here.
-
-_ADJACENCY: dict[str, tuple[str, ...]] = {
-    "-": ("left", "right"),
-    # Click's "|" column accepts power from the left into the vertical bus,
-    # but it must not pass through to the right.
-    "|": ("left", "up", "down"),
-    "T": ("left", "right", "down"),
-}
 
 # Kwargs whose values are string enums (not operands/numbers).
 

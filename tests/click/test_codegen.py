@@ -6,12 +6,10 @@ import csv
 import re
 import textwrap
 import warnings
-from itertools import product
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
+from laddercodec import CSV_HEADER
 
 from pyrung.click import (
     ClickBlocks,
@@ -50,6 +48,7 @@ from pyrung.core.program import (
 )
 from tests.click.helpers import (
     build_program,
+    circuit_refusal,
     exec_with_source,
     join_continued,
     normalize_pyrung,
@@ -204,8 +203,9 @@ class TestCsvParsing:
 
         raw_rungs = _parse_csv(csv_path)
         assert len(raw_rungs) == 1
-        assert raw_rungs[0].comment_lines == []
-        assert raw_rungs[0].rows == [rows[1]]
+        assert raw_rungs[0].rung.comment is None
+        assert raw_rungs[0].afs == ["out(Y001)"]
+        assert list(raw_rungs[0].contacts.values()) == [("X001", 0, 0)]
 
     def test_comment_rows(self, tmp_path: Path):
         csv_path = tmp_path / "test.csv"
@@ -225,7 +225,7 @@ class TestCsvParsing:
 
         raw_rungs = _parse_csv(csv_path)
         assert len(raw_rungs) == 1
-        assert raw_rungs[0].comment_lines == ["Start motor", "when button pressed"]
+        assert raw_rungs[0].rung.comment == "Start motor\nwhen button pressed"
 
     def test_multiple_rungs(self, tmp_path: Path):
         csv_path = tmp_path / "test.csv"
@@ -427,10 +427,10 @@ class TestTopologyAnalysis:
 
 
 # ---------------------------------------------------------------------------
-# Phase 2 graph-walk edge cases (synthetic grids)
+# Phase 2 wiring edge cases (synthetic grids)
 # ---------------------------------------------------------------------------
 
-# _CONDITION_COLS (31) + marker + AF = 33 cells per row.
+# Marker, 31 condition columns and AF make 33 cells per row.
 _GRID_WIDTH = 33
 
 
@@ -458,6 +458,22 @@ def _fill_dashes(cells: dict[int, str], start: int, end: int) -> dict[int, str]:
 def _contact_row(marker: str, contact: str, af: str) -> list[str]:
     """Build a row with *contact* in column A and wires from it to the output *af*."""
     return _make_row(marker, _fill_dashes({0: contact}, 1, 31), af)
+
+
+_GRID_HEADER = list(CSV_HEADER)
+
+
+def _analyze_grid(rows: list[list[str]], **kwargs):
+    """Return the pyrung rungs that the importer reads from the CSV *rows*."""
+    from pyrung.click.codegen.parser import _parse_rows
+
+    return _analyze_rungs(_parse_rows([_GRID_HEADER, *rows]), subroutine=False, **kwargs)
+
+
+def _analyze_one(rows: list[list[str]]):
+    """Return the one pyrung rung that the importer reads from the rows of one CSV rung."""
+    (analyzed,) = _analyze_grid(rows)
+    return analyzed
 
 
 def _find_parallel(node):
@@ -497,55 +513,6 @@ def _leaf_labels(node) -> list[str]:
     return [leaf.label for leaf in _collect_leaves(node)]
 
 
-def _eval_tree(node, values: dict[str, bool]) -> bool:
-    """Evaluate an SP tree against a contact-value mapping."""
-    from pyrung.click._topology import Leaf, Parallel, Series
-
-    if node is None:
-        return True
-    if isinstance(node, Leaf):
-        return values[node.label]
-    if isinstance(node, Series):
-        return all(_eval_tree(child, values) for child in node.children)
-    if isinstance(node, Parallel):
-        return any(_eval_tree(child, values) for child in node.children)
-    raise TypeError(f"Unsupported SP node: {type(node)!r}")
-
-
-def _is_reachable(start: str, sink: str, edges: list[tuple[str, str]]) -> bool:
-    """Return whether *sink* is reachable through closed-contact conductivity."""
-    stack = [start]
-    seen: set[str] = set()
-    adjacency: dict[str, list[str]] = {}
-    for src, dst in edges:
-        adjacency.setdefault(src, []).append(dst)
-        adjacency.setdefault(dst, []).append(src)
-
-    while stack:
-        node = stack.pop()
-        if node == sink:
-            return True
-        if node in seen:
-            continue
-        seen.add(node)
-        stack.extend(adjacency.get(node, ()))
-
-    return False
-
-
-def _wheatstone_expected(contacts: tuple[str, str, str, str, str], values: dict[str, bool]) -> bool:
-    """Brute-force reachability for the canonical 5-edge bridge shape."""
-    contact_edges = [
-        ("source", "M1", contacts[0]),
-        ("source", "M2", contacts[1]),
-        ("M1", "sink", contacts[2]),
-        ("M2", "sink", contacts[3]),
-        ("M1", "M2", contacts[4]),
-    ]
-    active_edges = [(src, dst) for src, dst, label in contact_edges if values[label]]
-    return _is_reachable("source", "sink", active_edges)
-
-
 def _make_wheatstone_rows(
     contacts: tuple[str, str, str, str, str],
     *,
@@ -574,112 +541,66 @@ def _make_wheatstone_rows(
     ]
 
 
-@st.composite
-def _wheatstone_grid(draw):
-    """Generate renamed and shifted Wheatstone bridge grids."""
-    contacts = tuple(
-        draw(
-            st.lists(
-                st.integers(min_value=1, max_value=999).map(lambda n: f"X{n:03d}"),
-                min_size=5,
-                max_size=5,
-                unique=True,
-            )
-        )
-    )
-    offset = draw(st.integers(min_value=0, max_value=27))
-    return _make_wheatstone_rows(contacts, offset=offset), contacts, offset
-
-
 class TestDroppedContactValidation:
     """A source contact wired to no output must not vanish silently.
 
     A second contact stacked in condition column 0 on a continuation row can
     resemble an OR branch while lacking the required tee/down wiring. Its right
-    side then dangles, and the reachable-subgraph filter in ``_sp_reduce``
-    prunes it. See the analyzer's dropped-contact detection.
+    side then dangles. laddercodec's ``circuits()`` refuses the rung, and so does the
+    import, whatever ``validate`` is.
     """
 
     @staticmethod
-    def _dropped_or_rung():
+    def _dropped_or_rows():
         """R1 with X001 reaching out(Y001) and X002 dangling (no tee wiring)."""
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="out(Y001)")
         row1 = _make_row("", {0: "X002"})  # no T on row0, no trailing wires: dangles
-        return _RawRung(comment_lines=[], rows=[row0, row1])
+        return [row0, row1]
 
-    def test_dropped_contact_warns_by_default(self):
-        from pyrung.click.codegen.analyzer import _analyze_rungs
+    @pytest.mark.parametrize("validate", [False, True])
+    def test_dropped_contact_is_refused(self, validate: bool):
+        from pyrung.click.ladder.types import LadderBundle
 
-        rung = self._dropped_or_rung()
-        with pytest.warns(UserWarning, match="connects to no output"):
-            analyzed = _analyze_rungs([rung], subroutine=False)
-
-        # X001 survives; the dangling X002 is omitted from the logic.
-        labels = _leaf_labels(analyzed[0].condition_tree)
-        for instruction in analyzed[0].instructions:
-            labels.extend(_leaf_labels(instruction.branch_tree))
-        assert "X001" in labels
-        assert "X002" not in labels
-
-    def test_dropped_contact_raises_when_validate(self):
-        from pyrung.click.codegen.analyzer import _analyze_rungs
-
-        rung = self._dropped_or_rung()
+        rows = (tuple(_GRID_HEADER), *(tuple(row) for row in self._dropped_or_rows()))
+        bundle = LadderBundle(main_rows=rows, subroutine_rows=())
         # The error reports the contact, so no warning comes before it.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            with pytest.raises(ValueError, match="X002"):
-                _analyze_rungs([rung], validate=True, subroutine=False)
+            with pytest.raises(
+                ValueError,
+                match="^Main program, rung 1: "
+                + circuit_refusal("row 1 column 0: the contact feeds no box"),
+            ):
+                ladder_to_pyrung(bundle, validate=validate)
 
-    @pytest.mark.parametrize(
-        ("subroutine", "source_name", "place"),
-        [
-            (False, None, "main, rung 2"),
-            (True, 'Subroutine "Worker"', 'subroutine "Worker", rung 2'),
-        ],
-    )
-    def test_dropped_contact_warning_names_program_and_rung(self, subroutine, source_name, place):
-        from pyrung.click.codegen.analyzer import _analyze_rungs
-        from pyrung.click.codegen.models import _RawRung
+    @pytest.mark.parametrize("subroutine", [False, True])
+    def test_dropped_contact_error_names_program_and_rung(self, subroutine: bool):
+        from pyrung.click.codegen.parser import _parse_rows
 
-        first = _RawRung(
-            comment_lines=[],
-            rows=[_make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="out(Y001)")],
-        )
-        with pytest.warns(UserWarning) as caught:
-            _analyze_rungs(
-                [first, self._dropped_or_rung()],
-                subroutine=subroutine,
-                source_name=source_name,
-            )
-        (message,) = [str(w.message) for w in caught]
-        assert message.startswith(f"In {place}, contact 'X002' on row 2 connects to no output.")
+        source_name = 'Subroutine "Worker"' if subroutine else "Main program"
+        first = _make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="out(Y001)")
+        rows = [_GRID_HEADER, first, *self._dropped_or_rows()]
+        with pytest.raises(ValueError) as caught:
+            _analyze_rungs(_parse_rows(rows), subroutine=subroutine, source_name=source_name)
+        message = str(caught.value)
+        assert message.startswith(f"{source_name}, rung 2: laddercodec refuses the rung's circuit")
         assert message.isascii()
 
     def test_wired_or_is_not_flagged(self):
         """A correctly tee-wired OR keeps both contacts and never warns/raises."""
-        from pyrung.click.codegen.analyzer import _analyze_rungs
-        from pyrung.click.codegen.models import _RawRung
-
         # Row 0 carries a T down-connector; row 1's contact wires up through it.
         row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
         row1 = _make_row("", {0: "X002"})
-        rung = _RawRung(comment_lines=[], rows=[row0, row1])
 
-        for validate in (False, True):
-            with warnings.catch_warnings():
-                warnings.simplefilter("error")  # any warning becomes a failure
-                analyzed = _analyze_rungs([rung], validate=validate, subroutine=False)
-            par = _find_parallel(analyzed[0].condition_tree)
-            assert par is not None
-            assert sorted(_leaf_labels(c) for c in par.children) == [["X001"], ["X002"]]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # any warning becomes a failure
+            analyzed = _analyze_grid([row0, row1])
+        par = _find_parallel(analyzed[0].condition_tree)
+        assert par is not None
+        assert sorted(_leaf_labels(c) for c in par.children) == [["X001"], ["X002"]]
 
     def test_equal_labels_in_two_cells_stay_two_contacts(self):
         """Two C001 cells are two contacts (two reads), each kept on its own branch."""
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row(
             "R",
             _fill_dashes({0: "rise(X001)", 1: "T:C001"}, 2, 31),
@@ -693,18 +614,17 @@ class TestDroppedContactValidation:
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            analyzed = _analyze_rungs(
-                [_RawRung(comment_lines=[], rows=[row0, row1])], validate=True, subroutine=False
-            )
+            analyzed = _analyze_grid([row0, row1])
 
         assert _leaf_labels(analyzed[0].condition_tree) == ["rise(X001)"]
         assert [instruction.af_token for instruction in analyzed[0].instructions] == [
-            "copy(0,DS001,oneshot=1)",
-            "reset(C010..C012)",
+            "copy(0,DS1,oneshot=1)",
+            "reset(C10..C12)",
         ]
+        # The importer reads laddercodec's text, which writes C001 as C1.
         assert [_leaf_labels(i.branch_tree) for i in analyzed[0].instructions] == [
-            ["C001"],
-            ["C001"],
+            ["C1"],
+            ["C1"],
         ]
 
     @pytest.mark.parametrize("source_kind", ["bundle", "directory"])
@@ -714,7 +634,7 @@ class TestDroppedContactValidation:
         """Public imports locate a malformed rung in either supported source form."""
         from pyrung.click.ladder.types import LadderBundle
 
-        header = tuple(["marker", *[f"col_{i}" for i in range(31)], "AF"])
+        header = CSV_HEADER
         main_rung = _make_row(
             "R",
             _fill_dashes({0: "X001"}, 1, 31),
@@ -752,9 +672,11 @@ class TestDroppedContactValidation:
         else:
             source = bundle
 
-        match = (
-            r'^Subroutine "Worker", rung 2: The rung has contacts that connect to no '
-            r"output: X004 \(row 2\)\."
+        # The file is worker.csv and main calls "Worker". Errors name the file's subroutine,
+        # and the file itself when the user gave one.
+        file = r" \(worker\.csv\)" if source_kind == "directory" else ""
+        match = f'^Subroutine "worker"{file}, rung 2: ' + circuit_refusal(
+            "row 1 column 0: the contact feeds no box"
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -765,44 +687,48 @@ class TestDroppedContactValidation:
 _UNWIRED_RUNGS = {
     "blank cells before an output": (
         [_make_row("R", {0: "X001"}, af="out(Y001)")],
-        r"Row 1 has blank cells before out\(Y001\)\.",
+        circuit_refusal("row 0: the box input reaches no rail"),
     ),
     "a gap between two contacts": (
         [_make_row("R", _fill_dashes({0: "X001", 2: "X002"}, 3, 31), af="out(Y001)")],
-        r"No wire joins the left rail to out\(Y001\) on row 1\.",
+        circuit_refusal("row 0 column 2: the contact's input reaches no rail"),
     ),
     "a second row that starts past column A": (
         [
             _contact_row("R", "X001", "out(Y001)"),
             _make_row("", _fill_dashes({2: "X002"}, 3, 31), af="out(Y002)"),
         ],
-        r"No wire joins the left rail to out\(Y002\) on row 2\.",
+        circuit_refusal("row 1 column 2: the contact's input reaches no rail"),
     ),
     "blank cells before a pin": (
         [
             _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
             _make_row("", {0: "X002"}, af=".reset()"),
         ],
-        r"Row 2 has blank cells before \.reset\(\)\.",
+        circuit_refusal("row 2 column 0: the contact feeds no box"),
     ),
     "no cell in column A": (
         [_make_row("R", _fill_dashes({1: "X001"}, 2, 31), af="out(Y001)")],
-        r"Row 1 has no wire from the left rail\.",
+        circuit_refusal("row 0 column 1: the contact's input reaches no rail"),
     ),
     "an output row with no cells under another row": (
         [_contact_row("R", "X001", "out(Y001)"), _make_row("", {}, af="out(Y002)")],
-        r"Row 2 has no wire to out\(Y002\)\.",
+        circuit_refusal("row 1: the box input reaches no rail"),
     ),
     "a pin row with no cells": (
         [
             _contact_row("R", "X001", "count_up(CT1,CTD1,preset=1)"),
             _make_row("", {}, af=".reset()"),
         ],
-        r"Row 2 has no wire to \.reset\(\)\.",
+        r"No wire joins the left rail to \.reset\(\) of count_up\(CT1,CTD1,preset=1\)\.",
+    ),
+    "one row with no cells": (
+        [_make_row("R", {}, af="out(Y001)")],
+        circuit_refusal("row 0: the box input reaches no rail"),
     ),
     "two rows with no cells": (
         [_make_row("R", {}, af="out(Y001)"), _make_row("", {}, af="out(Y002)")],
-        r"Row 1 has no wire to out\(Y001\)\.",
+        circuit_refusal("row 0: the box input reaches no rail"),
     ),
 }
 
@@ -814,7 +740,7 @@ class TestMissingWire:
     add a wire that the CLICK did not draw. It refuses the rung whatever ``validate`` is.
     """
 
-    _HEADER = tuple(["marker", *[f"col_{i}" for i in range(31)], "AF"])
+    _HEADER = CSV_HEADER
 
     def _bundle(self, rows: list[list[str]]):
         from pyrung.click.ladder.types import LadderBundle
@@ -845,8 +771,10 @@ class TestMissingWire:
         code = ladder_to_pyrung(self._bundle([_contact_row("R", "X001", "out(Y001)")]))
         assert "with rung(X001):\n        out(Y001)" in code
 
-    def test_a_rung_of_one_row_with_no_cells_is_unconditional(self):
-        code = ladder_to_pyrung(self._bundle([_make_row("R", {}, af="out(Y001)")]))
+    def test_wires_across_every_column_make_an_unconditional_rung(self):
+        code = ladder_to_pyrung(
+            self._bundle([_make_row("R", _fill_dashes({}, 0, 31), af="out(Y001)")])
+        )
         assert "with rung():\n        out(Y001)" in code
 
 
@@ -859,14 +787,9 @@ class TestGraphWalkEdgeCases:
         Row 0: R | X001 | T | - ... - | out(Y001)
         Row 1:   | X002 | - |         |
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
         row1 = _make_row("", {0: "X002"})
-        rung = _RawRung(comment_lines=[], rows=[row0, row1])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1])
         par = _find_parallel(result.condition_tree)
         assert par is not None
         assert len(par.children) == 2
@@ -882,14 +805,9 @@ class TestGraphWalkEdgeCases:
         X001 at (1,0) has blank to its right at (1,1).  T at (0,1) has
         'down', so the diagonal UP-RIGHT rule fires: X001 → T → AF.
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({1: "T"}, 2, 31), af="out(Y001)")
         row1 = _make_row("", {0: "X001"})
-        rung = _RawRung(comment_lines=[], rows=[row0, row1])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1])
         assert _leaf_labels(result.condition_tree) == ["X001"]
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
@@ -902,12 +820,9 @@ class TestGraphWalkEdgeCases:
 
         Single root (X001).  T forks: right→Y001, down→bridge→Y002.
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         r0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
         r1 = _make_row("", _fill_dashes({1: "-"}, 2, 31), af="out(Y002)")
-        result = _analyze_single_rung(_RawRung(comment_lines=[], rows=[r0, r1]))
+        result = _analyze_one([r0, r1])
 
         assert _leaf_labels(result.condition_tree) == ["X001"]
         assert [instruction.af_token for instruction in result.instructions] == [
@@ -922,15 +837,10 @@ class TestGraphWalkEdgeCases:
         Row 1:   | X002 | T |         |
         Row 2:   | X003 | - |         |
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
         row1 = _make_row("", {0: "X002", 1: "|"})
         row2 = _make_row("", {0: "X003"})
-        rung = _RawRung(comment_lines=[], rows=[row0, row1, row2])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1, row2])
         par = _find_parallel(result.condition_tree)
         assert par is not None
         assert len(par.children) == 3
@@ -943,49 +853,39 @@ class TestGraphWalkEdgeCases:
     def test_nested_t_cascade(self):
         """Nested T cascade: T at (0,1) forks, T at (1,1) forks again.
 
-        Row 0: R | btn | T | -   ... - | out(L1)
-        Row 1:   |     | T | auto ... - | out(L2)
-        Row 2:   |     | - | -   ... - | out(L3)
+        Row 0: R | X001 | T | -    ... - | out(Y001)
+        Row 1:   |      | T | X002 ... - | out(Y002)
+        Row 2:   |      | - | -    ... - | out(Y003)
 
-        Expected: shared=[btn], three instructions in scan order (right-first).
+        Expected: shared=[X001], three instructions in scan order (right-first).
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
-        row0 = _make_row("R", _fill_dashes({0: "btn", 1: "T"}, 2, 31), af="out(L1)")
-        row1 = _make_row("", _fill_dashes({1: "T", 2: "auto"}, 3, 31), af="out(L2)")
-        row2 = _make_row("", _fill_dashes({1: "-"}, 2, 31), af="out(L3)")
-        rung = _RawRung(comment_lines=[], rows=[row0, row1, row2])
-
-        result = _analyze_single_rung(rung)
+        row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
+        row1 = _make_row("", _fill_dashes({1: "T", 2: "X002"}, 3, 31), af="out(Y002)")
+        row2 = _make_row("", _fill_dashes({1: "-"}, 2, 31), af="out(Y003)")
+        result = _analyze_one([row0, row1, row2])
         assert _find_parallel(result.condition_tree) is None
-        assert _leaf_labels(result.condition_tree) == ["btn"]
+        assert _leaf_labels(result.condition_tree) == ["X001"]
         assert [instruction.af_token for instruction in result.instructions] == [
-            "out(L1)",
-            "out(L2)",
-            "out(L3)",
+            "out(Y001)",
+            "out(Y002)",
+            "out(Y003)",
         ]
 
-        # The instruction for L2 has a branch-local condition containing "auto"
-        l2_instr = next(i for i in result.instructions if i.af_token == "out(L2)")
+        # The instruction for Y002 has a branch-local condition containing X002
+        l2_instr = next(i for i in result.instructions if i.af_token == "out(Y002)")
         assert l2_instr.branch_tree is not None
-        assert _leaf_labels(l2_instr.branch_tree) == ["auto"]
+        assert _leaf_labels(l2_instr.branch_tree) == ["X002"]
 
-        # L1 and L3 have no branch-local conditions
-        l1_instr = next(i for i in result.instructions if i.af_token == "out(L1)")
-        l3_instr = next(i for i in result.instructions if i.af_token == "out(L3)")
+        # Y001 and Y003 have no branch-local conditions
+        l1_instr = next(i for i in result.instructions if i.af_token == "out(Y001)")
+        l3_instr = next(i for i in result.instructions if i.af_token == "out(Y003)")
         assert l1_instr.branch_tree is None
         assert l3_instr.branch_tree is None
 
     def test_unconditional_rung(self):
         """rung with no conditions — all dashes to AF."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row = _make_row("R", _fill_dashes({}, 0, 31), af="out(Y001)")
-        rung = _RawRung(comment_lines=[], rows=[row])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row])
         assert result.condition_tree is None
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
@@ -995,16 +895,11 @@ class TestGraphWalkEdgeCases:
         Row 0: R | X001 | T | C1 | C2 | - ... | out(Y001)
         Row 1:   | X002 | - |    |    |       |
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row(
             "R", _fill_dashes({0: "X001", 1: "T", 2: "C1", 3: "C2"}, 4, 31), af="out(Y001)"
         )
         row1 = _make_row("", {0: "X002"})
-        rung = _RawRung(comment_lines=[], rows=[row0, row1])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1])
         par = _find_parallel(result.condition_tree)
         assert par is not None
         assert len(par.children) == 2
@@ -1021,19 +916,16 @@ class TestGraphWalkEdgeCases:
 
         Pin (.reset at row 2) attaches to on_delay (row 1), not out (row 0).
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
-        row1 = _make_row("", _fill_dashes({1: "-"}, 2, 31), af="on_delay(T1)")
+        row1 = _make_row(
+            "", _fill_dashes({1: "-"}, 2, 31), af="on_delay(T1,TD1,preset=250,unit=Tms)"
+        )
         row2 = _make_row("", _fill_dashes({0: "X002"}, 1, 31), af=".reset()")
-        rung = _RawRung(comment_lines=[], rows=[row0, row1, row2])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1, row2])
         assert _leaf_labels(result.condition_tree) == ["X001"]
         assert [instruction.af_token for instruction in result.instructions] == [
             "out(Y001)",
-            "on_delay(T1)",
+            "on_delay(T1,TD1,preset=250,unit=Tms)",
         ]
         assert result.instructions[0].pins == []
         assert len(result.instructions[1].pins) == 1
@@ -1042,50 +934,38 @@ class TestGraphWalkEdgeCases:
 
     def test_pin_row_after_padding_row_attaches(self):
         """A padding row between an instruction and its pin is allowed (CLICK draws it)."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
-        row0 = _make_row("R", _fill_dashes({0: "X001"}, 1, 31), af="on_delay(T1)")
+        row0 = _make_row(
+            "R", _fill_dashes({0: "X001"}, 1, 31), af="on_delay(T1,TD1,preset=250,unit=Tms)"
+        )
         row1 = _make_row("", {})
         row2 = _make_row("", _fill_dashes({0: "X002"}, 1, 31), af=".reset()")
-        rung = _RawRung(comment_lines=[], rows=[row0, row1, row2])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row0, row1, row2])
         assert [pin.name for pin in result.instructions[0].pins] == ["reset"]
         assert result.instructions[0].pins[0].conditions == ["X002"]
 
     def test_pin_row_without_instruction_rejected(self):
         """A pin label with no instruction row above it cannot be attributed."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row0 = _make_row("R", _fill_dashes({0: "X002"}, 1, 31), af=".reset()")
-        row1 = _make_row("", _fill_dashes({0: "X001"}, 1, 31), af="on_delay(T1)")
-        rung = _RawRung(comment_lines=[], rows=[row0, row1])
-
-        with pytest.raises(ValueError, match="no instruction row above it"):
-            _analyze_single_rung(rung)
+        row1 = _make_row(
+            "", _fill_dashes({0: "X001"}, 1, 31), af="on_delay(T1,TD1,preset=250,unit=Tms)"
+        )
+        with pytest.raises(
+            ValueError, match=r"^Main program, rung 1: The \.reset\(\) row has no box above it\."
+        ):
+            _analyze_grid([row0, row1])
 
     def test_adjacency_table_content_default(self):
         """Content tokens (contacts, comparisons) default to left/right exits.
 
         Ensures tokens like 'DS1==5' are traversed the same as '-'.
         """
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         row = _make_row("R", _fill_dashes({0: "X001", 1: "DS1==5"}, 2, 31), af="out(Y001)")
-        rung = _RawRung(comment_lines=[], rows=[row])
-
-        result = _analyze_single_rung(rung)
+        result = _analyze_one([row])
         assert _leaf_labels(result.condition_tree) == ["X001", "DS1==5"]
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
 
-    def test_warns_when_imported_topology_bypasses_a_contact(self):
-        """Collapsed contact cells should warn instead of disappearing silently."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
+    def test_refuses_a_contact_that_a_wire_runs_around(self):
+        """A CLICK's Syntax Check refuses such a contact (C0002), so the import does too."""
         rows = [
             _make_row(
                 "R",
@@ -1099,56 +979,41 @@ class TestGraphWalkEdgeCases:
             _make_row("", _fill_dashes({2: "T:~C1262"}, 3, 31), af="latch(C1615)"),
             _make_row("", _fill_dashes({2: "~C1264"}, 3, 31), af="latch(C1616)"),
         ]
-        rung = _RawRung(comment_lines=[], rows=rows)
+        with pytest.raises(
+            ValueError,
+            match="^"
+            + circuit_refusal(
+                "row 1, column C: a wire joins the two sides of the contact, so a circuit "
+                "can't hold it"
+            )
+            + r" .* \(C0002\)\.",
+        ):
+            _analyze_grid(rows)
 
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            result = _analyze_single_rung(rung)
+    def test_t_fork_down_through_a_contact_to_another_rail_path_is_refused(self):
+        """X003 joins the node after X001 to the node after X002, which makes a bridge.
 
-        assert [str(item.message) for item in caught] == [
-            "In the imported ladder, a wire runs around contact 'DD2==DS353', so the "
-            "contact has no effect. The generated code leaves the contact out."
-        ]
-        labels = set(_leaf_labels(result.condition_tree))
-        for instruction in result.instructions:
-            labels.update(_leaf_labels(instruction.branch_tree))
-        assert "DD2==DS353" not in labels
-
-    def test_another_case_t_fork_down_through_contact(self):
-        """T fork down through contact reaches second AF without reverse leakage."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
+        Y001 and Y002 close the bridge through the right rail, so a CLICK's Syntax Check
+        refuses the rung.
+        """
         rows = [
             _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)"),
             _make_row("", {1: "X003", 2: "|"}),
             _make_row("", _fill_dashes({0: "X002"}, 1, 31), af="out(Y002)"),
         ]
-        rung = _RawRung(comment_lines=[], rows=rows)
-        result = _analyze_single_rung(rung)
-
-        assert result.condition_tree is None
-        assert [instruction.af_token for instruction in result.instructions] == [
-            "out(Y001)",
-            "out(Y002)",
-        ]
-        assert [_leaf_labels(instruction.branch_tree) for instruction in result.instructions] == [
-            ["X001"],
-            ["X001", "X003", "X002"],
-        ]
+        with pytest.raises(
+            ValueError, match="^" + circuit_refusal("the rung's circuit is not series-parallel")
+        ):
+            _analyze_grid(rows)
 
     def test_or_with_all_offs_t_prefix_rows_above_output(self):
         """T:-prefixed stacked OR rows above output row remain reachable."""
-        from pyrung.click.codegen.analyzer import _analyze_single_rung
-        from pyrung.click.codegen.models import _RawRung
-
         rows = [
             _make_row("R", {1: "T:X006", 2: "X007", 3: "|"}),
             _make_row("", {1: "T:X004", 2: "X005", 3: "|"}),
             _make_row("", _fill_dashes({0: "X001", 1: "X002", 2: "X003"}, 3, 31), af="out(Y001)"),
         ]
-        rung = _RawRung(comment_lines=[], rows=rows)
-        result = _analyze_single_rung(rung)
+        result = _analyze_one(rows)
 
         assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
         assert set(_leaf_labels(result.condition_tree)) == {
@@ -1163,120 +1028,35 @@ class TestGraphWalkEdgeCases:
         par = _find_parallel(result.condition_tree)
         assert par is not None
 
-    def test_bridge_reduction_is_stable_across_edge_order(self):
-        """Bridge-topology fallback should choose the same expansion edge each time."""
-        from pyrung.click._topology import Leaf, Parallel
-        from pyrung.click.codegen.analyzer import _Edge, _sp_reduce, _trees_equal
 
-        s, u, v, t = 0, 1, 2, 3
-        edges = [
-            _Edge(s, u, Leaf("A"), 0, 0),
-            _Edge(s, v, Leaf("B"), 1, 0),
-            _Edge(u, t, Leaf("C"), 0, 1),
-            _Edge(v, t, Leaf("D"), 1, 1),
-            _Edge(u, v, Leaf("E"), 0, 2),
-        ]
+class TestBridgeRefusal:
+    """A CLICK's Syntax Check refuses a bridge (C0001), so the import refuses it too."""
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            tree_a = _sp_reduce(s, t, edges)
-            tree_b = _sp_reduce(s, t, [edges[4], *edges[:4]])
+    _MESSAGE = (
+        "^Main program, rung 1: "
+        + circuit_refusal("the rung's circuit is not series-parallel")
+        + r" A CLICK's Syntax Check refuses a rung that is not series-parallel, such as a "
+        r"bridge \(C0001\)\. Redraw the rung in CLICK as contacts in series and in parallel\.$"
+    )
 
-        assert tree_a is not None
-        assert tree_b is not None
-        assert _trees_equal(tree_a, tree_b)
-        assert isinstance(tree_a, Parallel)
-        assert {label for label in _leaf_labels(tree_a)} == {"A", "B", "C", "D", "E"}
-
-
-class TestShannonBridgeCoverage:
-    def test_wheatstone_bridge_csv(self):
-        """The real Wheatstone fixture triggers Shannon expansion and preserves all contacts."""
-        raw_rungs = _parse_csv(_WHEATSTONE_FIXTURE)
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            analyzed = _analyze_rungs(raw_rungs, subroutine=False)
-
-        assert len(analyzed) == 1
-        assert [str(item.message) for item in caught] == [
-            "The rung has a bridge, a contact that joins two parallel branches. The "
-            "generated code rewrites the rung as branches with the same logic. Some "
-            "contacts may appear more than once."
-        ]
-
-        result = analyzed[0]
-        assert [instruction.af_token for instruction in result.instructions] == ["out(Y001)"]
-
-        tree = result.condition_tree
-        assert tree is not None
-        assert {leaf.label for leaf in _collect_leaves(tree)} == set(_WHEATSTONE_CONTACTS)
-
-    def test_wheatstone_bridge_truth_table(self):
-        """The Shannon-expanded tree matches brute-force reachability for all 2^5 inputs."""
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            tree = _analyze_rungs(_parse_csv(_WHEATSTONE_FIXTURE), subroutine=False)[
-                0
-            ].condition_tree
-
-        assert tree is not None
-
-        for bits in product([False, True], repeat=5):
-            values = dict(zip(_WHEATSTONE_CONTACTS, bits, strict=True))
-            expected = _wheatstone_expected(_WHEATSTONE_CONTACTS, values)
-            actual = _eval_tree(tree, values)
-            assert actual == expected, f"Mismatch for {values}"
-
-    @pytest.mark.hypothesis
-    @settings(max_examples=40, deadline=None)
-    @given(_wheatstone_grid())
-    def test_wheatstone_bridge_variants_round_trip(self, grid):
-        """Renamed and shifted bridge variants still trigger Shannon and stay stable."""
-        from pyrung.click.codegen.analyzer import (
-            _analyze_single_rung,
-            _grid_to_graph,
-            _sp_reduce,
-            _trees_equal,
+    def test_the_wheatstone_fixture_is_refused(self):
+        # A file that the user gives is named after the program.
+        message = self._MESSAGE.replace(
+            "^Main program, ", r"^Main program \(wheatstone_bridge\.csv\), ", 1
         )
-        from pyrung.click.codegen.models import _RawRung
+        with pytest.raises(ValueError, match=message):
+            ladder_to_pyrung(_WHEATSTONE_FIXTURE)
 
-        rows, contacts, offset = grid
-        rung = _RawRung(comment_lines=[], rows=rows)
+    @pytest.mark.parametrize("offset", [0, 13, 27])
+    def test_a_shifted_bridge_is_refused(self, offset: int):
+        from pyrung.click.ladder.types import LadderBundle
 
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            result = _analyze_single_rung(rung)
-
-        assert [str(item.message) for item in caught] == [
-            "The rung has a bridge, a contact that joins two parallel branches. The "
-            "generated code rewrites the rung as branches with the same logic. Some "
-            "contacts may appear more than once."
-        ]
-
-        tree = result.condition_tree
-        assert tree is not None
-        assert {leaf.label for leaf in _collect_leaves(tree)} == set(contacts)
-
-        for bits in product([False, True], repeat=5):
-            values = dict(zip(contacts, bits, strict=True))
-            expected = _wheatstone_expected(contacts, values)
-            actual = _eval_tree(tree, values)
-            assert actual == expected, f"offset={offset}, values={values}"
-
-        source, sinks, edges, _ = _grid_to_graph(rows, set())
-        assert source is not None
-        assert len(sinks) == 1
-        sink, _, _ = sinks[0]
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            tree_a = _sp_reduce(source, sink, edges)
-            tree_b = _sp_reduce(source, sink, list(reversed(edges)))
-
-        assert tree_a is not None
-        assert tree_b is not None
-        assert _trees_equal(tree_a, tree_b)
+        rows = _make_wheatstone_rows(_WHEATSTONE_CONTACTS, offset=offset)
+        bundle = LadderBundle(
+            main_rows=(tuple(_GRID_HEADER), *(tuple(row) for row in rows)), subroutine_rows=()
+        )
+        with pytest.raises(ValueError, match=self._MESSAGE):
+            ladder_to_pyrung(bundle)
 
 
 # ---------------------------------------------------------------------------
@@ -1991,11 +1771,11 @@ class TestRoundTrip:
         assert _strip_codegen_program_body(code) == normalize_pyrung(
             textwrap.dedent(
                 """
-                with rung(DH001 == 0x0000):
-                    out(C001)
+                with rung(DH1 == 0x0000):
+                    out(C1)
 
-                with rung(DH001 == 0xFFFF):
-                    out(C002)
+                with rung(DH1 == 0xFFFF):
+                    out(C2)
                 """
             )
         )
@@ -2026,10 +1806,10 @@ class TestRoundTrip:
             textwrap.dedent(
                 """
                 with rung():
-                    math(DH001 & 0x00FF, DH002)
+                    math(DH001 & 0x00FF, DH2)
 
                 with rung():
-                    math(DH001 & 0xFFFF, DH003)
+                    math(DH001 & 0xFFFF, DH3)
                 """
             )
         )
@@ -2065,7 +1845,7 @@ class TestRoundTrip:
 
             # --- Tags ---
             DS134 = ds[134]
-            DH051 = dh[51]
+            DH51 = dh[51]
 
             # --- Tag Map ---
             mapping = TagMap({})
@@ -2073,7 +1853,7 @@ class TestRoundTrip:
             # --- Program ---
             with Program() as logic:
                 with rung():
-                    copy(dh[DS134], DH051)
+                    copy(dh[DS134], DH51)
 
             """,
         )
@@ -2696,7 +2476,14 @@ class TestRoundTrip:
             subroutine_rows=(),
         )
 
-        with pytest.raises(ValueError, match="Unsupported CSV operand expression"):
+        # laddercodec refuses three of the forms as it reads the CSV, and pyrung the fourth.
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"Unsupported CSV operand expression|ModbusAddress|"
+                r"invalid literal for int\(\) with base 10: 'DS1'"
+            ),
+        ):
             ladder_to_pyrung(bundle)
 
     @pytest.mark.parametrize("instruction", ["send", "receive"])
@@ -2832,11 +2619,193 @@ class TestRoundTrip:
         if refused:
             with pytest.raises(
                 ValueError,
-                match=rf"needs a Real source, such as a DF or a Real constant\. The source here is {re.escape(source)}\.",
+                match=(
+                    r"^Main program, rung 1: Copy\.exponential: to_text\(exponential=True\) "
+                    # laddercodec quotes an address and not a constant.
+                    rf"needs a DF source or a real constant, not '?{re.escape(source)}'?;"
+                ),
             ):
                 ladder_to_pyrung(bundle)
         else:
             assert "to_text(exponential=True)" in ladder_to_pyrung(bundle)
+
+    _DRUM = "outputs=[C11,C12],events=[C13,C14],pattern=[[1,0],[0,1]],current_step=DS1,"
+
+    @pytest.mark.parametrize(
+        ("rows", "message"),
+        [
+            pytest.param(
+                [("R", "X001", "copy(DF1,TXT1,convert=to_text(suppress_zero=1))")],
+                "Copy.suppress_zero: to_text(suppress_zero=...) is not an option for 'DF1'",
+                id="suppress_zero from a DF",
+            ),
+            pytest.param(
+                [("R", "X001", "copy(2.5,TXT1,convert=to_text(suppress_zero=0))")],
+                "Copy.suppress_zero: to_text(suppress_zero=...) is not an option for 2.5;",
+                id="suppress_zero from a Real constant",
+            ),
+            pytest.param(
+                [
+                    ("R", "X001", f"event_drum({_DRUM}unit=Tms,completion_flag=C15)"),
+                    ("", "X002", ".reset()"),
+                ],
+                "Drum.unit: an event drum has no time unit. Leave unit blank.",
+                id="unit on an event drum",
+            ),
+            pytest.param(
+                [
+                    ("R", "X001", f"event_drum({_DRUM}accumulator=TD1,completion_flag=C15)"),
+                    ("", "X002", ".reset()"),
+                ],
+                "Drum.accumulator: an event drum has no accumulator.",
+                id="accumulator on an event drum",
+            ),
+            pytest.param(
+                [
+                    ("R", "X001", f"event_drum({_DRUM}presets=[10,20],completion_flag=C15)"),
+                    ("", "X002", ".reset()"),
+                ],
+                "Drum.presets: an event drum has events, not presets.",
+                id="presets on an event drum",
+            ),
+            pytest.param(
+                [
+                    (
+                        "R",
+                        "X001",
+                        "time_drum(outputs=[C11,C12],presets=[10,20],pattern=[[1,0],[0,1]],"
+                        "current_step=DS1,unit=Tms,accumulator=TD1,events=[C13,C14],"
+                        "completion_flag=C15)",
+                    ),
+                    ("", "X002", ".reset()"),
+                ],
+                "Drum.events: a time drum has presets, not events.",
+                id="events on a time drum",
+            ),
+            pytest.param(
+                [("R", "X001", "latch(Y001,oneshot=1)")],
+                "Coil.oneshot: latch() has no one-shot form",
+                id="oneshot on a latch",
+            ),
+            pytest.param(
+                [
+                    ("R", "X001", "off_delay(T1,TD1,preset=100,unit=Tms)"),
+                    ("", "X002", ".reset()"),
+                ],
+                "Timer.retained: an off_delay timer can't be retentive.",
+                id="reset on an off_delay",
+            ),
+            pytest.param(
+                [("R", "X001", "copy(DS1,DS2,termination_code=$0D)")],
+                "Copy.termination_code: '$0D' needs a copy into TXT",
+                id="termination_code on a copy of a number",
+            ),
+        ],
+    )
+    def test_import_refuses_an_option_that_click_does_not_offer(self, rows, message):
+        """laddercodec reads such an option and keeps its refusal. The import raises it."""
+        from pyrung.click.ladder.types import LadderBundle
+
+        good = _contact_row("R", "X009", "out(Y009)")
+        bundle = LadderBundle(
+            main_rows=(
+                CSV_HEADER,
+                tuple(good),
+                *(tuple(_contact_row(m, c, af)) for m, c, af in rows),
+            ),
+            subroutine_rows=(),
+        )
+        with pytest.raises(ValueError) as caught:
+            ladder_to_pyrung(bundle)
+        text = str(caught.value)
+        assert text.startswith(f"Main program, rung 2: {message}"), text
+        assert ", rung at line 3, row " in text and text.endswith(", column AF)"), text
+
+    @pytest.mark.parametrize(
+        ("rows", "message"),
+        [
+            pytest.param(
+                [("R", "X001", "out(Y001,foo=1)")],
+                "out(...) does not accept foo=. Remove it, or use one of its keywords: oneshot=.",
+                id="unknown keyword",
+            ),
+            pytest.param(
+                [("R", "X001", "on_delay(T1,TD1,preset=1,preset=2,unit=Tms)")],
+                "on_delay(...) has preset= more than once. Keep one, such as preset=1.",
+                id="repeated keyword",
+            ),
+            pytest.param(
+                [("R", "X001", "count_up(CT1,CTD1,preset=5)"), ("", "X002", ".reset(1)")],
+                "Could not read '.reset(1)' as a pin row. Write it as .reset().",
+                id="argument on a pin row",
+            ),
+            pytest.param(
+                [
+                    ("R", "X001", f"event_drum(5,{_DRUM}completion_flag=C15)"),
+                    ("", "X002", ".reset()"),
+                ],
+                "event_drum(...) takes only keywords. Remove 5.",
+                id="positional argument on a drum",
+            ),
+        ],
+    )
+    def test_import_refuses_a_keyword_or_argument_that_the_instruction_lacks(self, rows, message):
+        """laddercodec refuses such a cell rather than drop the keyword or the argument."""
+        from pyrung.click.ladder.types import LadderBundle
+
+        bundle = LadderBundle(
+            main_rows=(CSV_HEADER, *(tuple(_contact_row(m, c, af)) for m, c, af in rows)),
+            subroutine_rows=(),
+        )
+        with pytest.raises(ValueError) as caught:
+            ladder_to_pyrung(bundle)
+        assert str(caught.value).startswith(f"Main program, rung 1: {message} (at main.csv, ")
+
+    @pytest.mark.parametrize("project", [False, True])
+    @pytest.mark.parametrize("token", ["math(DS1 +,DS2)", "copy(ModbusAddress(offset=1),DS1)"])
+    def test_an_error_while_rendering_names_the_program_and_rung(self, token, project):
+        """The emitter reads these cells after the analysis, and it can't render them."""
+        from pyrung.click.ladder.types import LadderBundle
+
+        bundle = LadderBundle(
+            main_rows=(
+                CSV_HEADER,
+                tuple(_contact_row("R", "X001", "out(Y001)")),
+                tuple(_contact_row("R", "X002", token)),
+            ),
+            subroutine_rows=(),
+        )
+        convert = ladder_to_pyrung_project if project else ladder_to_pyrung
+        with pytest.raises(ValueError, match=r"^Main program, rung 2: Unsupported CSV operand"):
+            convert(bundle)
+
+    @pytest.mark.parametrize(
+        "box", ["count_up(CT1,CTD1,preset=5)", "on_delay(T1,TD1,preset=100,unit=Tms)"]
+    )
+    def test_import_refuses_a_pin_row_that_is_only_a_wire(self, box):
+        """laddercodec refuses a pin input with no contact of its own.
+
+        It names no CLICK error for these boxes, so the message names none either.
+        """
+        from pyrung.click.ladder.types import LadderBundle
+
+        bundle = LadderBundle(
+            main_rows=(
+                CSV_HEADER,
+                tuple(_contact_row("R", "X001", box)),
+                tuple(_make_row("", _fill_dashes({}, 0, 31), af=".reset()")),
+            ),
+            subroutine_rows=(),
+        )
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"^Main program, rung 1: laddercodec refuses the rung's circuit: \".*\.reset\(\) "
+                r"input with no contact.*\"\. Put a contact on the pin's row in CLICK, or "
+                r"delete the row\.$"
+            ),
+        ):
+            ladder_to_pyrung(bundle)
 
     def test_send_block_range(self):
         """Send with BlockRange source round-trips through DS1..DS3."""
@@ -3997,7 +3966,7 @@ class TestContinuedRoundTrip:
 
         Outputs: B·C·G, B·C·H, B·E under rung A.
         Pair {1,2} shares [B,C]; triple {1,2,3} shares only [B].
-        ``_group_outputs`` absorbs the globally-shared B into the rung
+        The analyzer moves the globally-shared B into the rung
         condition.  The emitter's greedy loop then finds C shared between
         the first two outputs and nests them.
         """
@@ -4058,7 +4027,7 @@ class TestContinuedRoundTrip:
         """All outputs share the same single-level prefix — one group.
 
         Outputs: B·C, B·D, B·E under rung A.
-        All three share [B]; ``_group_outputs`` absorbs B into the rung
+        All three share [B]; the analyzer moves B into the rung
         condition, leaving C, D, E as flat sibling branches.
         """
         _assert_codegen_body(
@@ -6091,7 +6060,9 @@ class TestNop:
             subroutine_rows=(),
         )
 
-        with pytest.raises(ValueError, match="no path joins the left rail to an output"):
+        with pytest.raises(
+            ValueError, match=circuit_refusal("row 0 column 0: the contact feeds no box")
+        ):
             ladder_to_pyrung(bundle)
 
     def test_render_pin_rejects_lossy_flat_conditions(self):
@@ -6182,7 +6153,7 @@ class TestIndexedMarkerImport:
                 self._make_header(),
                 tuple(_contact_row("R", "X001", "out(Y001)")),
                 tuple(_contact_row("R", "X002", "out(Y002)")),
-                tuple(_make_row("R", {}, "out(Y003)")),
+                tuple(_make_row("R", _fill_dashes({}, 0, 31), "out(Y003)")),
             ),
             subroutine_rows=(),
         )
@@ -6370,7 +6341,7 @@ def test_a_send_to_a_click_address_keeps_its_one_txt() -> None:
 
 def test_a_one_txt_receive_row_is_refused_on_import(tmp_path: Path) -> None:
     csv_path = tmp_path / "main.csv"
-    header = ["marker", *[chr(c) for c in range(ord("A"), ord("A") + 31)], "AF"]
+    header = CSV_HEADER
     cell = (
         'receive(target=ModbusTcpTarget(name="p",ip="127.0.0.1",port=502,device_id=1),'
         "remote_start=ModbusAddress(address=400257),dest=TXT41,receiving=C2,success=C1,"

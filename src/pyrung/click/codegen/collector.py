@@ -30,6 +30,7 @@ from pyrung.click.codegen.models import (
     _PhysicalSpec,
     _PlainBlockDecl,
     _RangeDecl,
+    _rung_errors,
     _SemanticRender,
     _StructureDecl,
     _SystemSlotDecl,
@@ -172,46 +173,8 @@ def _collect_operands(
         _scan_token_for_operands(address, collection, nicknames)
 
     for rung in rungs:
-        if _tree_uses_Or(rung.condition_tree):
-            collection.has_Or = True
-        if _tree_has_And(rung.condition_tree):
-            collection.has_And = True
-
-        if rung.comment:
-            collection.has_comment = True
-        if rung.role is RungRole.FORLOOP_START:
-            collection.has_forloop = True
-
-        # Scan conditions from tree
-        for cond in _walk_tree_labels(rung.condition_tree):
-            _scan_token_for_operands(cond, collection, nicknames)
-
-        # Scan instructions
-        for instr in rung.instructions:
-            _scan_af_token(instr.af_token, collection, nicknames)
-            for cond in _walk_tree_labels(instr.branch_tree):
-                _scan_token_for_operands(cond, collection, nicknames)
-            if _tree_uses_Or(instr.branch_tree):
-                collection.has_Or = True
-            if _tree_has_And(instr.branch_tree):
-                collection.has_And = True
-            if instr.branch_tree is not None:
-                collection.has_branch = True
-            if keeps_nop(rung, instr):
-                collection.has_nop = True
-            for pin in instr.pins:
-                if pin.condition_tree is not None:
-                    for cond in _walk_tree_labels(pin.condition_tree):
-                        _scan_token_for_operands(cond, collection, nicknames)
-                    if _tree_uses_Or(pin.condition_tree):
-                        collection.has_Or = True
-                    if _tree_has_And(pin.condition_tree):
-                        collection.has_And = True
-                else:
-                    for cond in pin.conditions:
-                        _scan_token_for_operands(cond, collection, nicknames)
-                if pin.arg:
-                    _scan_token_for_operands(pin.arg, collection, nicknames)
+        with _rung_errors(rung):
+            _collect_rung(rung, collection, nicknames)
 
     # Enrich with semantic ownership metadata if available
     if structured_map is not None:
@@ -222,6 +185,51 @@ def _collect_operands(
         if decl is not None and not decl.metadata.readonly:
             decl.metadata.external = True
     return collection
+
+
+def _collect_rung(
+    rung: _AnalyzedRung, collection: _OperandCollection, nicknames: dict[str, str] | None
+) -> None:
+    if _tree_uses_Or(rung.condition_tree):
+        collection.has_Or = True
+    if _tree_has_And(rung.condition_tree):
+        collection.has_And = True
+
+    if rung.comment:
+        collection.has_comment = True
+    if rung.role is RungRole.FORLOOP_START:
+        collection.has_forloop = True
+
+    # Scan conditions from tree
+    for cond in _walk_tree_labels(rung.condition_tree):
+        _scan_token_for_operands(cond, collection, nicknames)
+
+    # Scan instructions
+    for instr in rung.instructions:
+        _scan_af_token(instr.af_token, collection, nicknames)
+        for cond in _walk_tree_labels(instr.branch_tree):
+            _scan_token_for_operands(cond, collection, nicknames)
+        if _tree_uses_Or(instr.branch_tree):
+            collection.has_Or = True
+        if _tree_has_And(instr.branch_tree):
+            collection.has_And = True
+        if instr.branch_tree is not None:
+            collection.has_branch = True
+        if keeps_nop(rung, instr):
+            collection.has_nop = True
+        for pin in instr.pins:
+            if pin.condition_tree is not None:
+                for cond in _walk_tree_labels(pin.condition_tree):
+                    _scan_token_for_operands(cond, collection, nicknames)
+                if _tree_uses_Or(pin.condition_tree):
+                    collection.has_Or = True
+                if _tree_has_And(pin.condition_tree):
+                    collection.has_And = True
+            else:
+                for cond in pin.conditions:
+                    _scan_token_for_operands(cond, collection, nicknames)
+            if pin.arg:
+                _scan_token_for_operands(pin.arg, collection, nicknames)
 
 
 def _hw_address_name(tag: Any) -> str:

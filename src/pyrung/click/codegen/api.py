@@ -22,9 +22,11 @@ from pyrung.click.codegen.analyzer import _analyze_rungs
 from pyrung.click.codegen.collector import _collect_operands
 from pyrung.click.codegen.emitter import _generate_code
 from pyrung.click.codegen.parser import (
+    _analyze_subroutines,
     _find_call_names,
+    _parse_bundle_rows,
     _parse_csv,
-    _parse_rows,
+    _parse_folder,
     _parse_subroutines,
 )
 from pyrung.click.codegen.shaping import emitted_logic_mismatch
@@ -284,7 +286,6 @@ def _prepare_codegen(
     nickname_csv: str | Path | None = None,
     nicknames: dict[str, str] | None = None,
     analog_inputs: Iterable[str] = (),
-    validate: bool = False,
 ) -> tuple[
     list[_AnalyzedRung],
     _OperandCollection,
@@ -295,10 +296,6 @@ def _prepare_codegen(
     """Shared pipeline: parse, analyze, collect operands.
 
     Returns (main_rungs, collection, nick_map, subroutines, structured_map).
-
-    When *validate* is True, rung analysis raises ``ValueError`` for any source
-    contact that reaches no output (a dropped condition — see
-    ``analyzer._analyze_single_rung``); otherwise such drops only warn.
     """
     if nickname_csv is not None and nicknames is not None:
         raise ValueError("Provide nickname_csv or nicknames, not both.")
@@ -320,30 +317,35 @@ def _prepare_codegen(
     from pyrung.click.ladder.types import LadderBundle as _LadderBundle
 
     if isinstance(source, _LadderBundle):
-        raw_rungs = _parse_rows(source.main_rows)
+        raw_rungs, files = _parse_bundle_rows(source.main_rows, source.subroutine_rows)
         main_file = None
-        call_names = _find_call_names(raw_rungs)
-        subroutines = _parse_subroutines_from_bundle(source, call_names, validate=validate)
+        subroutines = _analyze_subroutines(files, _find_call_names(raw_rungs), folder=None)
     elif isinstance(source, (str, Path)):
         csv_path = Path(source)
         if csv_path.is_dir():
             main_path = csv_path / "main.csv"
             if not main_path.exists():
                 raise ValueError(f"main.csv not found in {csv_path}")
-            dir_path = csv_path
+            raw_rungs, files = _parse_folder(csv_path)
+            call_names = _find_call_names(raw_rungs)
+            subroutine_dir = csv_path / "subroutines"
+            if call_names and not subroutine_dir.is_dir():
+                raise ValueError(
+                    f"subroutines directory not found in {csv_path}; expected {subroutine_dir}"
+                )
+            subroutines = _analyze_subroutines(files, call_names, folder=subroutine_dir)
         else:
             main_path = csv_path
-            dir_path = csv_path.parent
-
-        raw_rungs = _parse_csv(main_path)
+            raw_rungs = _parse_csv(main_path)
+            call_names = _find_call_names(raw_rungs)
+            # CLICK keeps a subroutine that nothing calls, so read the folder even without a
+            # call.
+            subroutines = (
+                _parse_subroutines(main_path.parent, call_names)
+                if call_names or (main_path.parent / "subroutines").is_dir()
+                else []
+            )
         main_file = main_path.name
-        call_names = _find_call_names(raw_rungs)
-        # CLICK keeps a subroutine that nothing calls, so read the folder even without a call.
-        subroutines = (
-            _parse_subroutines(dir_path, call_names, validate=validate)
-            if call_names or (dir_path / "subroutines").is_dir()
-            else []
-        )
     else:
         raise TypeError(
             f"source must be a path (str/Path) or LadderBundle, got {type(source).__name__}"
@@ -351,7 +353,6 @@ def _prepare_codegen(
 
     analyzed = _analyze_rungs(
         raw_rungs,
-        validate=validate,
         source_name="Main program",
         file_name=main_file,
         subroutine=False,
@@ -387,7 +388,7 @@ def ladder_to_pyrung(
     Args:
         source: A file path (to main.csv or a directory containing main.csv
             and optional ``subroutines/*.csv`` files), or a
-            :class:`LadderBundle` for in-memory round-trip without disk I/O.
+            :class:`LadderBundle` that ``pyrung_to_ladder()`` returned.
         nickname_csv: Optional path to a Click nickname CSV file (Address.csv).
             Read via ``pyclickplc.read_csv()``, extracts ``{display_address: nickname}``
             pairs for variable name substitution.
@@ -397,25 +398,24 @@ def ladder_to_pyrung(
             parameters; their generated tags are marked external.
         output_path: Optional path to write the generated Python file.
             If ``None``, the code is returned as a string only.
-        validate: When *True* (default), run three codegen self-checks.  A settings
+        validate: When *True* (default), run two codegen self-checks.  A settings
             check runs the tag part of the generated code and exports its nickname rows.  It confirms
             that each address has the Retentive setting and initial value of its row
-            in the nickname CSV (it raises :class:`CodegenIdentityError`).  A rung-analysis check confirms that no
-            source contact is silently dropped for lack of wiring into an output.  A
+            in the nickname CSV (it raises :class:`CodegenIdentityError`).  A
             logic check confirms that every output in the generated code keeps the
             condition (each contact from its own cell), pins, CLICK rung and wire that
-            the source rows give it.  The last two raise ``ValueError``.  When *False*,
-            a dropped contact only warns and the logic check is skipped.
+            the source rows give it (it raises ``ValueError``).  When *False*, both
+            checks are skipped.
 
     Returns:
         The generated Python source code as a string.
 
     Raises:
         ValueError: If both ``nickname_csv`` and ``nicknames`` are provided,
-            if required subroutine CSV files are missing, if the CSV format is
-            invalid, or if ``validate`` is *True* and a rung drops a source
-            contact (one that reaches no output, or one the generated code
-            would leave out).
+            if required subroutine CSV files are missing, if laddercodec can't read
+            the CSV, if a rung has no circuit that CLICK's Syntax Check accepts (laddercodec's
+            ``circuits()`` refuses it), or if ``validate`` is *True* and the generated code
+            would change a rung's logic.
         TypeError: If ``source`` is not a supported type.
         CodegenIdentityError: If ``validate`` is *True* and the generated code would
             not give an address the settings of its nickname CSV row.
@@ -425,7 +425,6 @@ def ladder_to_pyrung(
         nickname_csv=nickname_csv,
         nicknames=nicknames,
         analog_inputs=analog_inputs,
-        validate=validate,
     )
 
     if validate:
@@ -444,31 +443,6 @@ def ladder_to_pyrung(
         out.write_text(code, encoding="utf-8")
 
     return code
-
-
-def _parse_subroutines_from_bundle(
-    bundle: LadderBundle,
-    call_names: dict[str, str],
-    *,
-    validate: bool = False,
-) -> list:
-    """Parse subroutine rows from a LadderBundle (in-memory, no disk I/O)."""
-    from pyrung.click.codegen.models import _SubroutineInfo
-    from pyrung.click.codegen.utils import _slugify
-
-    subs = []
-    for subroutine_name, rows in bundle.subroutine_rows:
-        slug = _slugify(subroutine_name)
-        name = call_names.get(slug, subroutine_name)
-        raw = _parse_rows(rows)
-        analyzed = _analyze_rungs(
-            raw,
-            validate=validate,
-            source_name=f'Subroutine "{name}"',
-            subroutine=True,
-        )
-        subs.append(_SubroutineInfo(name=name, analyzed=analyzed))
-    return subs
 
 
 def ladder_to_pyrung_project(
@@ -493,7 +467,7 @@ def ladder_to_pyrung_project(
     Args:
         source: A file path (to main.csv or a directory containing main.csv
             and optional ``subroutines/*.csv`` files), or a
-            :class:`LadderBundle` for in-memory round-trip without disk I/O.
+            :class:`LadderBundle` that ``pyrung_to_ladder()`` returned.
         nickname_csv: Optional path to a Click nickname CSV file (Address.csv).
             The project gets a copy of it as ``nicknames.csv``.  pyrung also runs
             the generated ``tags.py`` and ``system_tags.py`` once and saves their
@@ -518,9 +492,9 @@ def ladder_to_pyrung_project(
             header (e.g. from the .ckp filename).
         validate: When *True* (default), run codegen self-checks (see
             :func:`ladder_to_pyrung`): a check of each address's settings
-            (raises :class:`CodegenIdentityError`), a dropped-contact check and
-            a generated-logic check (both raise ``ValueError``).  When *False*,
-            dropped contacts only warn.  If ``tags.py`` or ``system_tags.py`` raises
+            (raises :class:`CodegenIdentityError`) and a generated-logic check
+            (raises ``ValueError``).  When *False*, both are skipped.  If ``tags.py`` or
+            ``system_tags.py`` raises
             when pyrung runs it to write ``nicknames.pyrung.csv``, the error goes up when
             *validate* is True.  When *False*, pyrung warns and writes the other
             files.
@@ -557,7 +531,6 @@ def ladder_to_pyrung_project(
         nickname_csv=nickname_csv,
         nicknames=nicknames,
         analog_inputs=analog_inputs,
-        validate=validate,
     )
 
     if validate:

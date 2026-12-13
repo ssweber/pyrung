@@ -6,14 +6,14 @@ CSV operands accept supported CLICK expressions, not arbitrary Python calls. Uns
 
 ## Single-file codegen
 
-`ladder_to_pyrung()` accepts a file path (to a CSV or directory) or a `LadderBundle` for in-memory round-trip without disk I/O.
+`ladder_to_pyrung()` accepts a file path (to a CSV or directory) or the `LadderBundle` that `pyrung_to_ladder()` returns.
 
 ```python
 from pyrung.click import ladder_to_pyrung
 
 code = ladder_to_pyrung("main.csv")                    # from CSV file
 code = ladder_to_pyrung("ladder_dir/")                  # from directory with subroutines/*.csv
-code = ladder_to_pyrung(bundle)                         # from LadderBundle (no disk)
+code = ladder_to_pyrung(bundle)                         # from LadderBundle
 code = ladder_to_pyrung("main.csv", output_path="generated.py")  # write to file
 ```
 

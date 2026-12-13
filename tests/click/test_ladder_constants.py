@@ -18,7 +18,7 @@ import json
 import math as pymath
 
 import pytest
-from laddercodec import Code
+from laddercodec import CSV_HEADER, Code
 
 from pyrung import PLC
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
@@ -44,7 +44,7 @@ def _tokens(logic: Program) -> list[str]:
 
 def _bundle(*rows: tuple[str, str]) -> LadderBundle:
     """One rung per (contact, af) pair."""
-    header = ("marker", *[f"c{i}" for i in range(_WIDTH - 2)], "AF")
+    header = CSV_HEADER
     body = []
     for contact, af in rows:
         row = ["R", contact or "-", *["-"] * (_WIDTH - 3), af]

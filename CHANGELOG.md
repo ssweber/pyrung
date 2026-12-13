@@ -33,6 +33,24 @@
   Write the field in a rung, or give it a start value with `Field(retentive=False, default=...)`.
 - `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now refuse a rung with a missing wire (they filled the wire in). One row's wire stops before its output or pin, or no wire joins an output to the left rail. A CLICK never runs such a rung.
   Draw the wire in CLICK, or delete the rung.
+- With `validate=False`, the import now refuses a contact that feeds no output (it left the contact out with a warning). The default `validate=True` refused it already.
+  Wire the contact to an output in CLICK, or delete it.
+- The import now refuses a bridge and a contact that a wire runs around, as a CLICK's Syntax Check does (it rewrote a bridge as branches and left such a contact out, each with a warning).
+  Redraw a bridge in CLICK as contacts in series and in parallel. Delete the contact or the wire that runs around it.
+- The import now refuses a pin row whose contacts also feed another output, such as a `.reset()` row that also feeds an `out()` below it (it read the pin and the output).
+  Give the pin row contacts of its own, and move the other output to its own rung.
+- The import now refuses a pin row that is only a wire from the left rail, with no contact (it read the pin).
+  Put a contact on the pin row in CLICK, or delete the row.
+- The import now reads only a CSV with laddercodec's header and 33 cells in every row (it also read another header and shorter rows). It refuses any other CSV with laddercodec's message.
+  Write the CSV again with laddercodec or `pyrung_to_ladder()`.
+- The import now refuses each cell that laddercodec refuses (it read them). Examples are `on_delay(T1)` with no accumulator, `.jump(2)`, and a keyword that the instruction doesn't take, such as `count=` on a `send()`.
+  Write the cell as CLICK exports it, such as `on_delay(T1,TD1,preset=250,unit=Tms)` or `.jump(DS2)`.
+- The import now refuses a cell with one keyword twice (it kept the second of two values), and an argument on a pin row such as `.reset(1)` (it passed the argument to the pin).
+  Keep one of the two keywords, and remove the argument.
+- The import now refuses an option that CLICK doesn't offer, such as `oneshot=1` on a `latch()`, a `.reset()` row under an `off_delay()`, or `presets=` on an `event_drum()` (it read them).
+  Remove the option or the row.
+- The import now refuses a subroutine name that a CLICK refuses, such as a name over 24 characters (it read the name).
+  Rename the subroutine to a name that CLICK accepts.
 
 ### Fixes
 
@@ -42,6 +60,7 @@
 - The ladder export no longer refuses a name over 24 characters that pyrung made, such as `Pump10_Speed_Setpoint_rpm`. The nickname CSV export leaves such a name out, and the import makes it again.
 - Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
+- A CSV cell `copy(DS1,TXT1,convert=to_text())` now imports with the leading zeros kept, as a CLICK runs it (it imported as `to_text()`, which leaves them out).
 
 ## v0.25.0 (2026-12-10)
 

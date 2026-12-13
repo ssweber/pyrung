@@ -158,7 +158,8 @@ def test_the_import_refuses_a_subroutine_marker_that_says_end(tmp_path: Path) ->
     # write_csv() writes stop=end unless it is told otherwise.
     marker = marker_rung(Undecoded(_SUB_ERROR, 1, 2, 31, "end"))
     write_csv(source / "subroutines" / "sub.csv", [sub[0], marker])
-    expected = 'Subroutine "Sub" (sub.csv), rung 2: the undecoded marker says stop=end'
+    # An error names the subroutine by its file, as laddercodec's errors do.
+    expected = 'Subroutine "sub" (sub.csv), rung 2: the undecoded marker says stop=end'
     with pytest.raises(ValueError, match=re.escape(expected)) as raised:
         ladder_to_pyrung(source)
     assert 'write_csv(..., stop="return")' in str(raised.value)
@@ -401,14 +402,26 @@ def test_the_notice_and_the_finding_say_the_marker_stands_for_every_rung_after_i
     )
 
 
-@pytest.mark.parametrize("bad", ["0", "2", "true", "True", ""])
-def test_the_import_refuses_a_bad_to_the_end(tmp_path: Path, bad: str) -> None:
+def _with_to_the_end(tmp_path: Path, value: str) -> Path:
     source = _write_project(tmp_path)
     path = source / "main.csv"
     text = path.read_text(encoding="utf-8")
-    path.write_text(text.replace("stop=end)", f"stop=end,to_the_end={bad})"), encoding="utf-8")
-    with pytest.raises(ValueError, match=r"laddercodec writes to_the_end=1 or leaves it out"):
-        ladder_to_pyrung(source)
+    path.write_text(text.replace("stop=end)", f"stop=end,to_the_end={value})"), encoding="utf-8")
+    return source
+
+
+@pytest.mark.parametrize("bad", ["2", "true", "True", ""])
+def test_the_import_refuses_a_bad_to_the_end(tmp_path: Path, bad: str) -> None:
+    with pytest.raises(ValueError, match=r"Undecoded\.to_the_end: "):
+        ladder_to_pyrung(_with_to_the_end(tmp_path, bad))
+
+
+def test_the_import_reads_to_the_end_0_as_no_to_the_end(tmp_path: Path, imported) -> None:
+    # laddercodec reads to_the_end=0 as the field left out.
+    code, _namespace = imported
+    folder = tmp_path / "zero"
+    folder.mkdir()
+    assert ladder_to_pyrung(_with_to_the_end(folder, "0")) == code
 
 
 def test_a_marker_from_laddercodec_0_5_0_imports_as_before(imported) -> None:

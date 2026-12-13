@@ -12,6 +12,7 @@ from typing import Any
 
 import pyclickplc
 import pytest
+from laddercodec import CSV_HEADER
 from pyclickplc.addresses import AddressRecord, get_addr_key, parse_address
 from pyclickplc.banks import DEFAULT_RETENTIVE
 from pyclickplc.blocks import parse_block_tag
@@ -19,7 +20,6 @@ from pyclickplc.blocks import parse_block_tag
 from pyrung import PLC, Block, TagType
 from pyrung.click import CodegenIdentityError, TagMap, ladder_to_pyrung, ladder_to_pyrung_project
 from pyrung.click.codegen import api
-from pyrung.click.codegen.constants import _HEADER_WIDTH
 from tests.click.helpers import exec_with_source
 from tests.click.test_nickname_round_trip import codegen_differences, tag_map_export
 
@@ -57,8 +57,7 @@ def _addr(bank: str, number: int) -> str:
 
 def _write(tmp_path: Path, rows: list[Row], rungs: tuple[str, ...]) -> tuple[Path, Path]:
     """Write a program and its nickname CSV, and return their paths."""
-    header = ["marker", *[chr(65 + i) for i in range(26)], "AA", "AB", "AC", "AD", "AE", "AF"]
-    assert len(header) == _HEADER_WIDTH
+    header = list(CSV_HEADER)
     main = tmp_path / "main.csv"
     with main.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)

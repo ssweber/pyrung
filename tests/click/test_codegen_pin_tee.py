@@ -10,6 +10,7 @@ re-exported wiring must be the rail form of the same logic.
 from __future__ import annotations
 
 import pytest
+from laddercodec import CSV_HEADER
 
 from pyrung.click import ClickBlocks, TagMap, ladder_to_pyrung, pyrung_to_ladder
 from pyrung.click.ladder.types import LadderBundle
@@ -28,7 +29,7 @@ Ctr = Counter("Counter")
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
 _WIDTH = 33
-_HEADER = ("marker", *[f"c{i}" for i in range(_WIDTH - 2)], "AF")
+_HEADER = CSV_HEADER
 _TAG_MAP = TagMap({Ctr.Done: ct[1], Ctr.Acc: ctd[1]}, include_system=False)
 
 # (box factory, pins as (method, own contact index) in pin order)
