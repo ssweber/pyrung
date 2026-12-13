@@ -55,8 +55,8 @@
 - Validation no longer reports `CLK_TXT_INITIAL_VALUE` for a retentive TXT.
 - Exporting a one-instance UDT now writes its `<Name.field:udt />` marker, so importing the file gives the UDT back.
 - A CSV cell `copy(DS1,TXT1,convert=to_text())` now imports with the leading zeros kept, as a CLICK runs it (it imported as `to_text()`, which leaves them out).
-- The import now reads the input and output words, XD0 to XD8, YD0 to YD8, `XD0u` and `YD0u`, such as in `copy(DS1,YD5)` (it refused them, so the whole project failed to open).
-- `==` on a tag of an `InputBlock` or `OutputBlock`, such as `xd[1] == 0x1234`, now makes a condition (it gave `False`, so `rung()` raised `TypeError`).
+- The import now reads CLICK's input and output words (`XD0` to `XD8`, `YD0` to `YD8`, `XD0u`, `YD0u`), such as `copy(DS1,YD5)` (it refused them, so the whole project failed to open).
+- `==` on a tag of an `InputBlock` or `OutputBlock`, such as `xd[1] == 0x1234`, now gives a condition (it gave `False`, so `rung()` raised `TypeError`).
 
 ## v0.25.0 (2026-12-10)
 

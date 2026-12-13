@@ -17,9 +17,9 @@ from pyrung.click.codegen.constants import (
     _FUNC_RE,
     _OPERAND_PREFIXES,
     _OPERAND_RE,
-    _UPPER_WORDS,
     _RANGE_RE,
     _STRING_KWARGS,
+    _UPPER_WORDS,
     _sub_operands,
 )
 from pyrung.click.codegen.formula import (

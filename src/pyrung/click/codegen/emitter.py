@@ -26,9 +26,9 @@ from pyrung.click.codegen.constants import (
     _FUNC_RE,
     _INSTRUCTION_NAMES,
     _OPERAND_PREFIXES,
-    _UPPER_WORDS,
     _PIN_NAMES,
     _RANGE_RE,
+    _UPPER_WORDS,
     _split_compare,
 )
 from pyrung.click.codegen.models import (
