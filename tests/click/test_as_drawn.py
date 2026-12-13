@@ -320,9 +320,18 @@ def test_laddercodec_encodes_the_export_as_it_encodes_the_source(imported, tmp_p
     )
     source_bundle.write(tmp_path / "source")
     bundle.write(tmp_path / "export")
-    for name in ("main.csv", "subroutines/sub.csv"):
-        source = read_csv(tmp_path / "source" / name, as_written=True)
-        export = read_csv(tmp_path / "export" / name, as_written=True)
+
+    # Match files by name without case, because the writers may differ in the case of a
+    # subroutine's file name and Linux file names are case-sensitive.
+    def files(root: Path) -> dict[str, Path]:
+        return {path.relative_to(root).as_posix().lower(): path for path in root.rglob("*.csv")}
+
+    source_files, export_files = files(tmp_path / "source"), files(tmp_path / "export")
+    assert {"main.csv", "subroutines/sub.csv"} <= source_files.keys()
+    assert source_files.keys() == export_files.keys()
+    for name, path in source_files.items():
+        source = read_csv(path, as_written=True)
+        export = read_csv(export_files[name], as_written=True)
         assert encode(export) == encode(source)
 
 
