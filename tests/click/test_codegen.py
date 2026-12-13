@@ -776,6 +776,34 @@ class TestMissingWire:
         assert "with rung():\n        out(Y001)" in code
 
 
+@pytest.mark.parametrize(
+    ("contact", "af"),
+    [
+        ("X001", "copy(DS1,YD5)"),
+        ("X001", "copy(XD0,DH2)"),
+        ("X001", "copy(XD8,YD8)"),
+        ("X001", "copy(XD0u,DS3)"),
+        ("X001", "copy(DH1,YD0u)"),
+        ("X001", "copy(XD[DS1],DH1)"),
+        ("X001", "math(XD1 + YD2,DH3,mode=hex)"),
+        ("X001", "math(XD0u + YD0u,DH3,mode=hex)"),
+        ("XD1==1234h", "out(Y001)"),
+        ("XD0u!=YD0u", "out(Y001)"),
+    ],
+)
+def test_the_input_and_output_words_import_and_export_again(contact: str, af: str):
+    from pyrung.click.ladder.types import LadderBundle
+
+    row = tuple(_make_row("R", _fill_dashes({0: contact}, 1, 31), af=af))
+    code = ladder_to_pyrung(LadderBundle(main_rows=(CSV_HEADER, row), subroutine_rows=()))
+    ns: dict = {}
+    exec_with_source(code, ns)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bundle = pyrung_to_ladder(ns["logic"], ns["mapping"])
+    assert bundle.main_rows[1] == row
+
+
 class TestGraphWalkEdgeCases:
     """Synthetic grids exercising SP graph reduction from the Phase 2 spec."""
 

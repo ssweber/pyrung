@@ -26,6 +26,7 @@ from pyrung.click.codegen.constants import (
     _FUNC_RE,
     _INSTRUCTION_NAMES,
     _OPERAND_PREFIXES,
+    _UPPER_WORDS,
     _PIN_NAMES,
     _RANGE_RE,
     _split_compare,
@@ -595,7 +596,10 @@ def _emit_slot_aliases(
     # Pass 2: alias assignments
     for decl in sorted_tags:
         has_nickname = decl.var_name != decl.operand
-        line = f"{decl.var_name} = {decl.block_var}[{decl.block_index}]"
+        if decl.operand in _UPPER_WORDS:
+            line = f"{decl.var_name} = {decl.block_var}"
+        else:
+            line = f"{decl.var_name} = {decl.block_var}[{decl.block_index}]"
         if has_nickname and not suppress_comments:
             line += f"  # {decl.operand}"
         lines.append(line)

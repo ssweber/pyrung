@@ -22,15 +22,21 @@ _OPERAND_PREFIXES: list[tuple[str, str, str]] = [
     ("DD", "Dint", "dd"),
     ("DH", "Word", "dh"),
     ("DF", "Real", "df"),
+    ("XD", "Word", "xd"),
+    ("YD", "Word", "yd"),
     ("X", "Bool", "x"),
     ("Y", "Bool", "y"),
     ("C", "Bool", "c"),
     ("T", "Bool", "t"),
 ]
 
+# CLICK's two words that are not a bank address. pyrung names each as a tag of its own.
+_UPPER_WORDS = ("XD0u", "YD0u")
+
 # An address stands alone: the tail of ``FFC0h`` or ``0xFFC0`` is not ``C0``.
 _OPERAND_PATTERN = (
-    r"(?<![A-Za-z0-9_])(?:CTD|CT|TD|TXT|SC|SD|DS|DD|DH|DF|X|Y|C|T)\d+(?![A-Za-z0-9_])"
+    r"(?<![A-Za-z0-9_])(?:[XY]D0u|(?:CTD|CT|TD|TXT|SC|SD|DS|DD|DH|DF|XD|YD|X|Y|C|T)\d+)"
+    r"(?![A-Za-z0-9_])"
 )
 
 _OPERAND_RE = re.compile(_OPERAND_PATTERN)
