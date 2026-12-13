@@ -904,15 +904,12 @@ class TestGraphWalkEdgeCases:
         assert sorted(_leaf_labels(child) for child in par.children) == [["X001"], ["X002"]]
         assert set(_leaf_labels(result.condition_tree)) == {"X001", "X002", "C1", "C2"}
 
-    def test_pin_attached_to_correct_instruction(self):
-        """Pin row attaches to its nearest preceding instruction.
+    def test_coil_above_a_box_on_its_input_wire_imports_as_drawn(self):
+        """CLICK refuses a coil above a box on the box's input wire (C000A).
 
-        Real encoder layout for branch + timer w/ pin:
         Row 0: R | X001 | T | - ... | out(Y001)
         Row 1:   |      | - | - ... | on_delay(T1)
         Row 2:   | X002 | - | - ... | .reset()
-
-        Pin (.reset at row 2) attaches to on_delay (row 1), not out (row 0).
         """
         row0 = _make_row("R", _fill_dashes({0: "X001", 1: "T"}, 2, 31), af="out(Y001)")
         row1 = _make_row(
@@ -920,15 +917,8 @@ class TestGraphWalkEdgeCases:
         )
         row2 = _make_row("", _fill_dashes({0: "X002"}, 1, 31), af=".reset()")
         result = _analyze_one([row0, row1, row2])
-        assert _leaf_labels(result.condition_tree) == ["X001"]
-        assert [instruction.af_token for instruction in result.instructions] == [
-            "out(Y001)",
-            "on_delay(T1,TD1,preset=250,unit=Tms)",
-        ]
-        assert result.instructions[0].pins == []
-        assert len(result.instructions[1].pins) == 1
-        assert result.instructions[1].pins[0].name == "reset"
-        assert result.instructions[1].pins[0].conditions == ["X002"]
+        assert "(C000A)" in (result.comment or "")
+        assert [i.af_token.split(",")[0] for i in result.instructions] == ["as_drawn(end"]
 
     def test_pin_row_after_padding_row_attaches(self):
         """A padding row between an instruction and its pin is allowed (CLICK draws it)."""

@@ -156,6 +156,20 @@ def test_the_project_import_exports_every_rung_again(tmp_path: Path) -> None:
     assert bundle.subroutine_rows == (("Sub", (*_SUB, _return_rung())),)
 
 
+def test_the_import_writes_a_coil_above_a_box_on_its_input_wire_as_its_rows() -> None:
+    # circuits() reads this rung, but CLICK refuses it (C000A).
+    rows = (
+        _row("R", _wires({0: "X001", 1: "T"}, 2), "out(Y002)"),
+        _row("", _wires({1: "X003"}, 2), "on_delay(T2,TD2,preset=1000,unit=Tms)"),
+        _row("", _wires({0: "X002"}, 1), ".reset()"),
+    )
+    main = (CSV_HEADER, *rows, _contact("X004", "out(Y003)"))
+    code = ladder_to_pyrung(LadderBundle(main_rows=main, subroutine_rows=()))
+    assert '(C000A). Redraw it in CLICK.")' in code
+    assert 'as_drawn("""\n        R,X001,T,' in code
+    _load(code)
+
+
 def test_the_import_refuses_a_refused_rung_inside_a_for_loop() -> None:
     main = (CSV_HEADER, _contact("X001", "for(3)"), *_UNWIRED_ROWS, _contact("-", "next()"))
     bundle = LadderBundle(main_rows=main, subroutine_rows=())
