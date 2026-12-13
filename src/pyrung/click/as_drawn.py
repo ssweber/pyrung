@@ -117,8 +117,8 @@ class Refusal:
         return f"In CLICK, {change}."
 
 
-def _unwired_pin(found: Iterable[Circuit]) -> bool:
-    """Return True if a box in *found* uses a pin that no wire from the left rail reaches."""
+def _boxes(found: Iterable[Circuit]) -> Iterator[Box]:
+    """Yield every box of *found*."""
 
     def boxes(branch: Branch) -> Iterator[Box]:
         for item in branch.outputs:
@@ -128,40 +128,52 @@ def _unwired_pin(found: Iterable[Circuit]) -> bool:
                 yield from boxes(item)
 
     for circuit in found:
-        for box in boxes(circuit.branch):
-            names = getattr(box.instruction, "pin_names", None)
-            labels = getattr(box.instruction, "pin_labels", None)
-            if names is None or labels is None:
-                continue
-            wired = dict(box.pins)
-            for name, label in zip(names(), labels(), strict=True):
-                if label is not None and name not in wired:
-                    return True
+        yield from boxes(circuit.branch)
+
+
+def _unwired_pin(found: Iterable[Circuit]) -> bool:
+    """Return True if a box in *found* uses a pin that no wire from the left rail reaches."""
+    for box in _boxes(found):
+        names = getattr(box.instruction, "pin_names", None)
+        labels = getattr(box.instruction, "pin_labels", None)
+        if names is None or labels is None:
+            continue
+        wired = dict(box.pins)
+        for name, label in zip(names(), labels(), strict=True):
+            if label is not None and name not in wired:
+                return True
     return False
 
 
 def read_circuits(rung: LcRung) -> list[Circuit] | Refusal:
     """Return laddercodec's circuits of *rung*, or a :class:`Refusal` if CLICK refuses it.
 
-    CLICK refuses a rung whose circuit ``circuits()`` can't read, and a rung where a box
-    uses a pin that no wire reaches. The refusal quotes the first finding of laddercodec's
+    CLICK refuses a rung whose circuit ``circuits()`` can't read, a rung where a box uses a
+    pin that no wire reaches, and a rung with a ``check()`` wiring finding that CLICK is
+    known to refuse. The refusal quotes the first finding of laddercodec's
     ``check()`` that has a CLICK error. Without one, it quotes the ``LayoutError``, with the
     cell of a ``check()`` finding of the same code. The finding counts rows from 1, as
     CLICK does. Some ``LayoutError`` messages count them from 0.
     """
     error: LayoutError | None = None
+    found: list[Circuit] | None = None
     try:
         found = circuits(rung)
     except LayoutError as exc:
         error = exc
-    else:
-        if not _unwired_pin(found):
-            return found
+    unwired = found is not None and _unwired_pin(found)
+    # CLICK refuses some rungs that circuits() reads, such as a coil above a box on the box's
+    # input wire (C000A). Only a box with pin rows can have that shape, and check() is slow,
+    # so other rungs skip it.
+    if found is not None and not unwired and not any(box.pins for box in _boxes(found)):
+        return found
     findings = check([rung])
     for finding in findings:
         if finding.captured and finding.click_id and finding.code in WIRING_CODES:
             message = finding.message.removesuffix(f" (CLICK: {finding.click_id})")
             return Refusal(message, finding.click_id, str(finding.code))
+    if found is not None and not unwired:
+        return found
     if error is None:
         return Refusal("a pin of a box has no wire from the left rail", None, None)
     code = None if error.code is None else str(error.code)

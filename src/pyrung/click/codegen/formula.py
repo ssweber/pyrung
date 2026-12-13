@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import TypeAlias
 
-from pyrung.click.codegen.constants import _OPERAND_PREFIXES
+from pyrung.click.codegen.constants import _OPERAND_PREFIXES, _UPPER_WORDS
 
 #: CLICK's binary operators by tier, tightest first. A CLICK applies the operators of one
 #: tier from the left, so ``2 ^ 3 ^ 2`` is 64 and ``6 OR 3 AND 8`` is 0. A minus sign
@@ -620,6 +620,8 @@ class _Parser:
         return Number(-value if negative else value, f"{sign}{text}", is_hex)
 
     def _address(self, word: str) -> Address:
+        if word in _UPPER_WORDS:
+            return Address(word, 0, word)
         match = _ADDRESS_RE.fullmatch(word)
         if match is None:
             raise self._error(f"{word!r} is not an address")

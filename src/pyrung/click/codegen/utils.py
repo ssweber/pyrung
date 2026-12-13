@@ -19,6 +19,7 @@ from pyrung.click.codegen.constants import (
     _OPERAND_RE,
     _RANGE_RE,
     _STRING_KWARGS,
+    _UPPER_WORDS,
     _sub_operands,
 )
 from pyrung.click.codegen.formula import (
@@ -105,7 +106,7 @@ _RANGE_AGG_RE = re.compile(
 )
 
 # Pointer/indirect addressing: DH[DS134] means "DH at index stored in DS134"
-_POINTER_RE = re.compile(r"(CTD|CT|TD|TXT|SC|SD|DS|DD|DH|DF|X|Y|C|T)\[(.+?)\]")
+_POINTER_RE = re.compile(r"(CTD|CT|TD|TXT|SC|SD|DS|DD|DH|DF|XD|YD|X|Y|C|T)\[(.+?)\]")
 
 # Map Click memory-type prefix → pyrung block variable for pointer addressing
 _PREFIX_TO_BLOCK: dict[str, str] = {p: bv for p, _, bv in _OPERAND_PREFIXES}
@@ -124,6 +125,8 @@ _EXPR_FUNC_IMPORT_NAMES = (frozenset(_CLICK_FUNC_TO_PYTHON.values()) - _BUILTIN_
 
 def _parse_operand_prefix(operand: str) -> tuple[str, str, str, int] | None:
     """Parse an operand like X001 → (prefix, tag_type, block_var, index)."""
+    if operand in _UPPER_WORDS:
+        return operand, "Word", operand.lower(), 0
     for prefix, tag_type, block_var in _OPERAND_PREFIXES:
         if operand.startswith(prefix):
             num_str = operand[len(prefix) :]
