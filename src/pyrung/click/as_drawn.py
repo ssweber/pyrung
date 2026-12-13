@@ -168,8 +168,11 @@ def read_circuits(rung: LcRung) -> list[Circuit] | Refusal:
     for finding in findings:
         same = finding.code == error.code and finding.code in WIRING_CODES
         if same and finding.row is not None:
-            # The finding ends with why CLICK's response is unknown, in brackets.
-            message = finding.message.rsplit(" (", 1)[0]
+            # The finding ends with why CLICK's response is unknown, in brackets. Strip only
+            # a trailing bracket, so an inner " (" never cuts the reason short.
+            message = finding.message
+            if message.endswith(")") and " (" in message:
+                message = message.rsplit(" (", 1)[0]
             return Refusal(message, error.click_id, code)
     return Refusal(str(error), error.click_id, code)
 
