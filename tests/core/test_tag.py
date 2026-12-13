@@ -153,6 +153,16 @@ class TestTagEquality:
         d = {tag1.name: tag1, tag2.name: tag2, tag3.name: tag3}
         assert len(d) == 2
 
+    @pytest.mark.parametrize("block_class", ["InputBlock", "OutputBlock"])
+    def test_an_io_tag_compares_as_any_tag_does(self, block_class: str):
+        import pyrung.core as core
+        from pyrung.core.condition import CompareEq
+
+        block = getattr(core, block_class)("W", core.TagType.WORD, 0, 8)
+        assert isinstance(block[1] == 0x1234, CompareEq)
+        assert isinstance(block[1] == block[2], CompareEq)
+        assert hash(block[1]) == hash(block[1].name)
+
 
 class TestWordHelper:
     """Test Word() convenience constructor."""

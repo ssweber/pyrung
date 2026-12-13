@@ -715,7 +715,7 @@ def immediate(value: Tag | BlockRange | ImmediateRef) -> ImmediateRef:
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class InputTag(Tag):
     """Tag representing a physical input channel.
 
@@ -767,7 +767,7 @@ def tag_written_from_outside(tag: Tag) -> bool:
     return tag.name in RUNTIME_VALUES
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class OutputTag(Tag):
     """Tag representing a physical output channel.
 
