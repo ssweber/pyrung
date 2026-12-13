@@ -95,6 +95,9 @@ def _prescan_expr_funcs(
     """Scan AF tokens for Click expression function names before emitting."""
 
     def _scan_token(token: str) -> None:
+        if token.startswith("as_drawn("):
+            # The rows of as_drawn() are text, and no expression in them runs.
+            return
         # Check for Click-uppercase function names (SQRT, LSH, etc.)
         for m in _CLICK_FUNC_RE.finditer(token):
             py_name = _CLICK_FUNC_TO_PYTHON[m.group(1)]
@@ -413,6 +416,8 @@ def _emit_imports(lines: list[str], collection: _OperandCollection) -> None:
         click_imports.append("raw")
     if "undecoded" in collection.used_instructions:
         click_imports.append("undecoded")
+    if "as_drawn" in collection.used_instructions:
+        click_imports.append("as_drawn")
 
     lines.append(f"from pyrung.click import {', '.join(click_imports)}")
 
@@ -1292,6 +1297,10 @@ def _emit_instruction(
         lines.append(f"{pad}nop()")
         return
 
+    if af.startswith("as_drawn("):
+        lines.extend(_render_as_drawn(af, pad))
+        return
+
     rendered = _render_af_token(af, collection, nicknames, structured_map, call_func_map)
 
     # Handle pin chaining
@@ -1519,6 +1528,30 @@ def _render_undecoded(token: str, args_str: str) -> str:
     if to_the_end is not None:
         parts.append("to_the_end=True")
     return f"undecoded({', '.join(parts)})"
+
+
+def _render_as_drawn(token: str, pad: str) -> list[str]:
+    """Return the lines of the ``as_drawn()`` call that *token* stands for.
+
+    *token* is the text that ``as_drawn_token()`` makes. Each row goes on its own line at
+    the call's indent. A row that a triple-quoted string can't hold puts the rows in one
+    plain string instead.
+    """
+    stop, _, literal = token[len("as_drawn(") : -1].partition(",")
+    text = ast.literal_eval(literal)
+    call_end = f", stop={_string_literal(stop)})"
+    printable = all(char.isprintable() for line in text.split("\n") for char in line)
+    delimiter = next(
+        (quotes for quotes in ('"""', "'''") if quotes not in text),
+        None,
+    )
+    if delimiter is None or not printable:
+        return [f"{pad}as_drawn({text!r}{call_end}"]
+    prefix = "r" if "\\" in text else ""
+    lines = [f"{pad}as_drawn({prefix}{delimiter}"]
+    lines.extend(f"{pad}{line}" for line in text.split("\n"))
+    lines.append(f"{pad}{delimiter}{call_end}")
+    return lines
 
 
 def _render_af_token(

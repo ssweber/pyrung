@@ -25,6 +25,7 @@ from pyrung.core.validation.walker import ProgramLocation
 
 from .families.math import formula_expression
 from .findings import (
+    CLK_AS_DRAWN,
     CLK_EXPR_ONLY_IN_MATH,
     CLK_FORLOOP_INNER_ONESHOT,
     CLK_FORLOOP_NESTING_DEPTH,
@@ -650,6 +651,20 @@ def _evaluate_instruction_portability(
                 message=f"{instruction.reason(location_text)} {instruction.effect()}",
                 location=location_text,
                 suggestion=FIX_TEXT,
+            )
+        )
+
+    if instruction_type == "AsDrawnInstruction":
+        from pyrung.click.as_drawn import FIX_TEXT as AS_DRAWN_FIX_TEXT
+
+        location_text = _format_location(base_location)
+        findings.append(
+            ClickFinding(
+                code=CLK_AS_DRAWN,
+                severity=_route_severity(CLK_AS_DRAWN, mode),
+                message=f"{instruction.reason(location_text)} {instruction.effect()}",
+                location=location_text,
+                suggestion=f"{instruction.refusal.advice} {AS_DRAWN_FIX_TEXT}",
             )
         )
     return findings

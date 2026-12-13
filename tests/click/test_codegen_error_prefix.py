@@ -21,10 +21,10 @@ def _row(token: str, marker: str = "R", contact: str = "X001") -> tuple[str, ...
 
 
 # The rows of one rung for each stage that raises: the read, the analysis of the
-# rung's circuit, and the rendering.
+# rungs, and the rendering. The analysis refuses a next() with no for() above it.
 _CELLS = {
     "read": [_row("latch(Y001,oneshot=1)")],
-    "analysis": [_row("count_up(CT1,CTD1,preset=5)"), _row(".reset()", "", "-")],
+    "analysis": [_row("next()", contact="-")],
     "rendering": [_row("math(DS1 +,DS2)")],
 }
 

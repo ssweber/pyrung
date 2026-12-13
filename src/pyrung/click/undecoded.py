@@ -252,10 +252,17 @@ def undecoded_rungs(program: Program) -> Iterator[tuple[str | None, int, Undecod
 def undecoded_notice(program: Program) -> str:
     """Return one line for each marker in *program*, or ``""`` if it has none.
 
-    Each line names the rung, says why the marker is there and says what it does to the
-    scan.
+    The markers are ``undecoded()`` and ``as_drawn()``. Each line names the rung, says why
+    the marker is there and says what it does to the scan.
     """
+    from pyrung.click.as_drawn import as_drawn_rungs
+
+    scopes = [None, *sorted(program.subroutines)]
+    markers = sorted(
+        [*undecoded_rungs(program), *as_drawn_rungs(program)],
+        key=lambda found: (scopes.index(found[0]), found[1]),
+    )
     return "\n".join(
         f"{marker.reason(rung_label(subroutine, index))} {marker.effect()}"
-        for subroutine, index, marker in undecoded_rungs(program)
+        for subroutine, index, marker in markers
     )

@@ -232,6 +232,7 @@ def ClickBlocks() -> ClickBlockSet:
     )
 
 
+from pyrung.click.as_drawn import AsDrawnInstruction, as_drawn, as_drawn_rungs
 from pyrung.click.codegen import (
     CodegenIdentityError,
     export_project_nicknames,
@@ -326,6 +327,9 @@ __all__ = [
     "undecoded",
     "undecoded_notice",
     "undecoded_rungs",
+    "AsDrawnInstruction",
+    "as_drawn",
+    "as_drawn_rungs",
     "CodegenIdentityError",
     "export_project_nicknames",
     "ladder_to_pyrung",

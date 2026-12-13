@@ -14,23 +14,26 @@ import pytest
 
 from pyrung.click import ladder_to_pyrung
 from tests.click.helpers import (
-    circuit_refusal,
+    as_drawn_comments,
     load_fixtures,
     normalize_pyrung,
+    refused,
     strip_pyrung_boilerplate,
 )
 
 _FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "user_shapes"
 
-# The fixtures whose rung laddercodec's circuits() refuses, with the start of the refusal.
-# A CLICK's Syntax Check refuses a bridge (C0001). It also refuses an output on a box's main
-# input after the box, when a pin of the box is in use (C000A).
+_SHARED_NET = "row 1, column AF: a pin of this box shares its net with another box's input (C000A)"
+
+# The fixtures whose rung CLICK's Syntax Check refuses, with laddercodec's reason. CLICK
+# refuses a bridge (C0001). It also refuses an output on a box's main input after the box,
+# when a pin of the box is in use (C000A).
 _REFUSED = {
-    "wheatstone_bridge": "the rung's circuit is not series-parallel",
-    "wheatstone_bridge_with_reset": "row 2: a pin input shares contacts with a main input",
-    "multiple_pins_shared_reset": "row 2: a pin input shares contacts with a main input",
-    "multiple_pins_tee_feed": "row 2: a pin input shares contacts with a main input",
-    "reset_wire_and_output": "row 1: a pin input shares contacts with a main input",
+    "wheatstone_bridge": "the circuit is not series-parallel (C0001)",
+    "wheatstone_bridge_with_reset": "the circuit is not series-parallel (C0001)",
+    "multiple_pins_shared_reset": _SHARED_NET,
+    "multiple_pins_tee_feed": _SHARED_NET,
+    "reset_wire_and_output": _SHARED_NET,
 }
 
 
@@ -50,10 +53,6 @@ def test_user_fixture(fixture):
 
 
 @pytest.mark.parametrize("name", sorted(_REFUSED))
-def test_the_import_refuses_a_user_fixture(name: str):
+def test_a_refused_user_fixture_imports_as_drawn(name: str):
     path = _FIXTURE_DIR / f"{name}.csv"
-    with pytest.raises(
-        ValueError,
-        match=rf"^Main program \({name}\.csv\), rung 1: " + circuit_refusal(_REFUSED[name]),
-    ):
-        ladder_to_pyrung(path)
+    assert as_drawn_comments(path) == [refused(_REFUSED[name])]

@@ -1154,7 +1154,8 @@ def _scan_af_token(
 
     # raw() args are class name + field specs, not operands — skip scanning.
     # undecoded() args are laddercodec's reason and position, not operands either.
-    if func_name in {"raw", "undecoded"}:
+    # The rows of as_drawn() name addresses, but no rung of the program reads them.
+    if func_name in {"raw", "undecoded", "as_drawn"}:
         return
 
     # Strip quoted strings before scanning for operands
@@ -1421,7 +1422,7 @@ def _ref_af_token(
 
                 refs.subroutine_func_names.add(slugify(sub_name))
 
-    if func_name in {"raw", "undecoded"}:
+    if func_name in {"raw", "undecoded", "as_drawn"}:
         return
 
     if _token_needs_literal_expr(token):

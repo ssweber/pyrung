@@ -25,6 +25,7 @@ import pytest
 import pyrung.core
 import pyrung.core.condition
 from pyrung.circuitpy.validation import _evaluate_timer_resolution
+from pyrung.click.as_drawn import AsDrawnInstruction
 from pyrung.click.ladder.instructions import _InstructionMixin
 from pyrung.click.nop import NopInstruction
 from pyrung.click.raw import RawInstruction
@@ -120,6 +121,7 @@ KIND: dict[type, str] = {
     NopInstruction: "click_only",
     RawInstruction: "click_only",
     UndecodedInstruction: "click_only",
+    AsDrawnInstruction: "click_only",
 }
 
 

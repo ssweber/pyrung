@@ -19,6 +19,7 @@ from pyrung.circuitpy.codegen._util import (
 from pyrung.circuitpy.codegen.context import (
     CodegenContext,
 )
+from pyrung.click.as_drawn import AsDrawnInstruction
 from pyrung.click.nop import NopInstruction
 from pyrung.click.raw import RawInstruction
 from pyrung.click.undecoded import UndecodedInstruction
@@ -458,12 +459,15 @@ def _compile_instruction(
     if isinstance(instr, ModbusReceiveInstruction):
         return _compile_modbus_receive_instruction(instr, enabled_expr, ctx, indent)
     if (
-        isinstance(instr, NopInstruction | RawInstruction | UndecodedInstruction)
+        isinstance(
+            instr, NopInstruction | RawInstruction | UndecodedInstruction | AsDrawnInstruction
+        )
         and ctx.kernel_runtime
         and not ctx.proof_metadata
     ):
-        # pyrung runs all three as no-ops, so the runner's kernel skips them. An
-        # undecoded() is the last rung of its scope, so skipping it stops the scope too.
+        # pyrung runs all four as no-ops, so the runner's kernel skips them. An
+        # undecoded() or an as_drawn() is the last rung of its scope, so skipping it stops
+        # the scope too.
         # A code.py and the static facts' kernel still refuse them.
         return []
 

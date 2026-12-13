@@ -23,17 +23,14 @@ from dataclasses import replace
 from laddercodec import (
     Box,
     Branch,
-    Circuit,
-    Code,
     CompareContact,
     Contact,
-    LayoutError,
-    circuits,
 )
 from laddercodec import Parallel as LcParallel
 from laddercodec import Series as LcSeries
 
 from pyrung.click._topology import Leaf, Parallel, Series, SPNode, make_compound
+from pyrung.click.as_drawn import Refusal, as_drawn_token, read_circuits, rung_rows
 from pyrung.click.codegen._syntax import _cell_text
 from pyrung.click.codegen.constants import _PIN_RE
 from pyrung.click.codegen.models import (
@@ -46,6 +43,7 @@ from pyrung.click.codegen.models import (
 )
 from pyrung.click.codegen.shaping import NOP
 from pyrung.click.codegen.utils import _parse_af_args
+from pyrung.core._messages import internal_error
 
 _RAW_FIELD = re.compile(r",(6076|2223|1221)=([^,]*)")
 
@@ -79,44 +77,26 @@ def _warn_raw(token: str, scope: str, rung_index: int) -> None:
 # One CSV rung
 # ---------------------------------------------------------------------------
 
-_UNWIRED = "A CLICK never runs such a rung. Draw the wire in CLICK, or delete the rung."
 
-#: The sentence that the importer adds to the message of laddercodec's LayoutError, by code.
-_LAYOUT_ADVICE: dict[str, str] = {
-    Code.NOT_SERIES_PARALLEL: (
-        "A CLICK's Syntax Check refuses a rung that is not series-parallel, such as a bridge "
-        "(C0001). Redraw the rung in CLICK as contacts in series and in parallel."
-    ),
-    Code.SHORTED_CONTACT: (
-        "A CLICK's Syntax Check refuses a contact that a wire runs around (C0002). Delete the "
-        "contact or the wire in CLICK."
-    ),
-    Code.INPUT_WITHOUT_CONTACT: "Put a contact on the pin's row in CLICK, or delete the row.",
-    Code.NO_RAIL: _UNWIRED,
-    Code.FEEDS_NO_BOX: _UNWIRED,
-    Code.NO_COIL: _UNWIRED,
-    Code.UNPOWERED_BOX: _UNWIRED,
-}
+def _as_drawn_rung(raw: _RawRung, refusal: Refusal, *, role: RungRole, stop: str) -> _AnalyzedRung:
+    """Return the rung that keeps *raw*, which CLICK's Syntax Check refuses, as ``as_drawn()``.
 
-
-def _read_circuits(raw: _RawRung) -> list[Circuit]:
-    """Return laddercodec's circuits of *raw*: the rung, then each rung CLICK splits off.
-
-    Raise ``ValueError`` with laddercodec's message for a rung that has no circuit, and
-    advice for the codes that have some.
+    A CLICK saves such a rung and refuses only the write to the PLC, so the import keeps
+    it as drawn. The marker stops the scan, so it can't sit inside a For loop.
     """
-    # Some of laddercodec's messages name a CSV row and column, and others a place in its
-    # own drawing of the rung. The message is quoted as it is, because only laddercodec
-    # knows which kind it holds.
-    try:
-        return circuits(raw.rung)
-    except LayoutError as exc:
-        text = f'laddercodec refuses the rung\'s circuit: "{exc}".'
-        advice = _LAYOUT_ADVICE.get(str(exc.code))
-        if exc.code == Code.INPUT_WITHOUT_CONTACT and exc.click_id is not None:
-            # laddercodec gives the CLICK error only for the boxes whose error is known.
-            advice = f"A CLICK's Syntax Check refuses it too ({exc.click_id}). {advice}"
-        raise ValueError(f"{text} {advice}" if advice else text) from None
+    if role is not RungRole.NORMAL:
+        raise ValueError(
+            f"CLICK refuses this rung: {refusal.text}. pyrung keeps such a rung as "
+            f"as_drawn() only outside a For loop. {refusal.advice} Then read the program again."
+        )
+    token = as_drawn_token(rung_rows(raw.rung), stop)
+    return _AnalyzedRung(
+        comment=f"CLICK refuses this rung: {refusal.text}. Redraw it in CLICK.",
+        condition_tree=None,
+        instructions=[_InstructionInfo(token, None, [], wire=0)],
+        role=role,
+        source_outputs=(_SourceOutput(token, None, ()),),
+    )
 
 
 class _CircuitReader:
@@ -160,8 +140,8 @@ class _CircuitReader:
     def pins(self, box: Box, af_token: str) -> list[_PinInfo]:
         """Return the pins that the box uses, each with the circuit that feeds it.
 
-        Raise ``ValueError`` for a pin that the box uses and that no wire reaches. The CSV
-        has the pin's row, so a pyrung instruction without that pin would read other logic.
+        ``read_circuits()`` refuses a rung where no wire reaches a pin that the box uses,
+        so every such pin has a circuit here.
         """
         pin_names = getattr(box.instruction, "pin_names", None)
         pin_labels = getattr(box.instruction, "pin_labels", None)
@@ -178,9 +158,7 @@ class _CircuitReader:
             if match is None:
                 raise TypeError(f"laddercodec returned {label!r} as the label of a pin")
             if name not in terms:
-                raise ValueError(
-                    f"No wire joins the left rail to {label} of {af_token}. {_UNWIRED}"
-                )
+                raise ValueError(internal_error(f"no wire joins the left rail to {label}"))
             tree = self.tree(terms[name])
             pins.append(
                 _PinInfo(
@@ -204,17 +182,20 @@ def _series(terms: list[SPNode]) -> SPNode | None:
 
 
 def _analyze_single_rung(
-    rung: _RawRung, *, role: RungRole = RungRole.NORMAL
+    rung: _RawRung, *, role: RungRole = RungRole.NORMAL, stop: str = "end"
 ) -> list[_AnalyzedRung]:
     """Return the pyrung rungs of one CSV rung: the rung, then a ``.continued()`` rung for
     each rung that CLICK's Syntax Check splits off.
 
     The shared contacts of a circuit's outputs become the rung's condition, and the rest of
     each output's contacts its branch. A For loop's rungs and a rung of NOPs stay one pyrung
-    rung, with no condition of their own.
+    rung, with no condition of their own. A rung that CLICK's Syntax Check refuses becomes
+    one ``as_drawn()`` rung with *stop*, which is ``"return"`` in a subroutine.
     """
     comment = _comment(rung.rung.comment)
-    found = _read_circuits(rung)
+    found = read_circuits(rung.rung)
+    if isinstance(found, Refusal):
+        return [_as_drawn_rung(rung, found, role=role, stop=stop)]
     reader = _CircuitReader(rung)
     pieces: list[_AnalyzedRung] = []
     source: list[_SourceOutput] = []
@@ -323,7 +304,9 @@ def _analyze_rungs(
 
     def analyze_all(rung_index: int, *, role: RungRole = RungRole.NORMAL) -> list[_AnalyzedRung]:
         try:
-            pieces = _analyze_single_rung(raw_rungs[rung_index], role=role)
+            pieces = _analyze_single_rung(
+                raw_rungs[rung_index], role=role, stop="return" if subroutine else "end"
+            )
         except ValueError as exc:
             if source_name is None:
                 raise

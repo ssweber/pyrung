@@ -29,7 +29,7 @@ from pyrung.core.program import (
     time_drum,
     time_event_drum,
 )
-from tests.click.helpers import circuit_refusal, round_trip_logic
+from tests.click.helpers import refused, round_trip_logic
 
 Tmr = Timer("Timer")
 Ctr = Counter("Counter")
@@ -287,11 +287,11 @@ def test_foreign_pin_rejected():
         )
 
 
-def test_unclaimed_row_after_last_pin_rejected():
-    """A contact in a row after the last pin that wires into nothing is refused."""
+def test_unclaimed_row_after_last_pin_imports_as_drawn():
+    """CLICK refuses a contact in a row after the last pin that wires into nothing."""
     stray = [""] * _WIDTH
     stray[1] = "C9"
-    with pytest.raises(
-        ValueError, match="^" + circuit_refusal("row 4 column 0: the contact feeds no box")
-    ):
-        _analyze(_drum_rows(_row("", "C6", ".reset()"), _row("", "C8", ".jog()"), stray))
+    result = _analyze(_drum_rows(_row("", "C6", ".reset()"), _row("", "C8", ".jog()"), stray))
+    reason = "row 5, column A in CLICK's numbering: the contact's output reaches no box (C0202)"
+    assert result.comment == refused(reason)
+    assert result.instructions[0].af_token.startswith("as_drawn(end,")
