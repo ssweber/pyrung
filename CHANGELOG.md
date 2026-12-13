@@ -38,13 +38,15 @@ Upgrade if you import CLICK projects, edit nickname CSVs, or use retentive tags 
 - The import now refuses each of these (0.25.0 read them):
   - a CSV without laddercodec's header, or with a row of fewer than 33 cells
   - a cell that laddercodec refuses, such as `on_delay(T1)` with no accumulator or `.jump(2)`
-  - a keyword that the instruction doesn't take, such as `count=` on a `send()`, or one keyword twice
+  - a keyword that the instruction doesn't take, such as `count=` on a `send()`
+  - a keyword given twice (0.25.0 kept the second value)
   - an argument on a pin row, such as `.reset(1)`
   - an option that CLICK doesn't offer, such as `oneshot=1` on a `latch()`, a `.reset()` row under an `off_delay()`, or `presets=` on an `event_drum()`
   - a subroutine name that CLICK refuses, such as a name over 24 characters
-  - a rung inside a For loop that fails CLICK's Syntax Check (0.25.0 imported some of them)
 
-  Fix the cell, the name or the rung in CLICK, and export the CSV from CLICK again. A CSV that you write yourself must match what CLICK exports, such as `on_delay(T1,TD1,preset=250,unit=Tms)` or `.jump(DS2)`.
+  Fix the cell or the name in CLICK and export the CSV again, or write the CSV again with `pyrung_to_ladder()`. A CSV that you write yourself must match what CLICK exports, such as `on_delay(T1,TD1,preset=250,unit=Tms)` or `.jump(DS2)`.
+- The import now refuses a rung inside a For loop when the rung fails CLICK's Syntax Check (0.25.0 imported some of them).
+  Redraw the rung in CLICK until its Syntax Check passes, then import the project again.
 
 ### Fixes
 
