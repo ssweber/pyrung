@@ -9,7 +9,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
-from pyrung.core._messages import read_only_system_point
+from pyrung.core._messages import read_only_system_point, system_point_not_forced
 from pyrung.core.instruction.conversions import copy_store_transform
 from pyrung.core.storage import (
     CHAR_HOLDS,
@@ -521,9 +521,11 @@ class InputOverrideManager:
         self,
         *,
         is_read_only: Callable[[str], bool],
+        is_system_point: Callable[[str], bool],
         known_type: Callable[[str], TagType | None] | None = None,
     ) -> None:
         self._is_read_only = is_read_only
+        self._is_system_point = is_system_point
         self._known_type = known_type
         self._pending_patches: dict[str, bool | int | float | str] = {}
         self._patch_seqs: dict[str, int] = {}
@@ -603,8 +605,11 @@ class InputOverrideManager:
 
     def add_force(self, tag: str | Tag, value: bool | int | float | str) -> None:
         name = self._normalize_tag_name(tag, method="force")
+        # The runtime writes every system tag, so a force would fight it each scan.
         if self._is_read_only(name):
             raise ValueError(read_only_system_point(name))
+        if self._is_system_point(name):
+            raise ValueError(system_point_not_forced(name))
         self._forces[name] = self._held(tag, name, value, method="force")
 
     def remove_force(self, tag: str | Tag) -> None:

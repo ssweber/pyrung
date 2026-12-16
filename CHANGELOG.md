@@ -18,6 +18,11 @@
 - `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
 - `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
 
+### Behaviour changes
+
+- `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
+  Patch the tag instead, in code and in the recording.
+
 ## v0.26.0 (2026-12-13)
 
 This release brings pyrung closer to a CLICK. A tag from a retentive row of a nickname CSV now starts at zero, as it does on a CLICK. The scan now stops at a rung that CLICK's Syntax Check refuses. A nickname CSV that you import and export again keeps every part of each row, and only your edits change. Upgrade if you import CLICK projects or edit nickname CSVs. The import refuses more than 0.25.0 did, so read Behaviour changes first.

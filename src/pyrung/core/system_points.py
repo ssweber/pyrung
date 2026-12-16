@@ -518,6 +518,9 @@ class SystemPointRuntime:
     def is_read_only(self, name: str) -> bool:
         return name in READ_ONLY_SYSTEM_TAG_NAMES
 
+    def is_system_point(self, name: str) -> bool:
+        return name in SYSTEM_TAGS_BY_NAME
+
     def resolve(self, name: str, ctx_or_state: ScanContext | SystemState) -> tuple[bool, Any]:
         if name not in SYSTEM_TAGS_BY_NAME:
             return False, None

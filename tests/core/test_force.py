@@ -52,11 +52,31 @@ class TestPLCForce:
 
         assert runner.current_state.tags["Button"] is True
 
-    def test_add_force_rejects_read_only_system_point(self, runner_factory):
+    @pytest.mark.parametrize(
+        ("point", "says"),
+        [
+            (system.sys.always_on, "read-only system point. You cannot write it"),
+            (system.rtc.new_second, "system tag. You cannot force it. Patch it instead"),
+            (system.rtc.apply_date, "system tag. You cannot force it. Patch it instead"),
+            (system.sys.cmd_mode_stop, "system tag. You cannot force it. Patch it instead"),
+        ],
+    )
+    def test_add_force_rejects_every_system_point(self, runner_factory, point, says):
         runner = runner_factory(_empty_program())
 
-        with pytest.raises(ValueError, match="read-only system point"):
-            runner.force(system.sys.always_on, False)
+        with pytest.raises(ValueError, match=says):
+            runner.force(point, True)
+        with pytest.raises(ValueError, match=says), runner.forced({point: True}):
+            pass
+        assert dict(runner.forces) == {}
+
+    def test_a_writable_system_point_still_takes_a_patch(self, runner_factory):
+        runner = runner_factory(_empty_program())
+
+        runner.patch({system.rtc.new_second: 5})
+        runner.step()
+
+        assert runner.current_state.tags["rtc.new_second"] == 5
 
     def test_remove_force(self, runner_factory):
         runner = runner_factory(_empty_program())

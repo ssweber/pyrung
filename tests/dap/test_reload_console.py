@@ -1356,15 +1356,6 @@ class TestReloadReportsWhatMoved:
         ]
         assert adapter._runner.forces == {}
 
-    def test_a_force_on_a_system_tag_stays_and_is_not_reported(self, tmp_path: Path):
-        adapter, out, _script = _carry(tmp_path)
-        _repl(adapter, out, "force rtc.new_hour true", seq=10)
-
-        resp, _stopped = _repl(adapter, out, "reload", seq=11)
-
-        assert resp["body"]["carried"] == []
-        assert adapter._runner.forces == {"rtc.new_hour": True}
-
     def test_a_force_on_a_tag_that_changed_type_is_dropped_with_that_reason(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
         _repl(adapter, out, "force A true", seq=10)
@@ -1659,6 +1650,16 @@ class TestPlannedReload:
             }
         ]
         assert adapter._runner.forces == {"B": True}
+
+    def test_a_force_planned_onto_a_system_tag_is_dropped_as_not_forceable(self, tmp_path: Path):
+        adapter, out, _script = _carry(tmp_path)
+        _repl(adapter, out, "force A true", seq=10)
+
+        resp = _plan_reload(adapter, out, forces={"A": "rtc.new_hour"})
+
+        entry = _carried(resp, "A", "force")
+        assert (entry["dropped"], entry["reason"]) == (True, "not forceable")
+        assert adapter._runner.forces == {}
 
     def test_a_force_planned_null_is_released(self, tmp_path: Path):
         adapter, out, _script = _carry(tmp_path)
