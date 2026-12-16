@@ -268,6 +268,43 @@ def _marked(node: ast.expr, lines: list[str], comments: dict[int, str]) -> bool:
     )
 
 
+PILOT_DIR = PROJECT_ROOT / "src" / "pyrung" / "core" / "analysis" / "pilot"
+PILOT_OVERRIDES_MODULE = PILOT_DIR / "session_overrides.py"
+_OVERRIDE_ATTRS = (
+    "_input_overrides",
+    "_forces",
+    "_pending_patches",
+    "forces_mutable",
+    "pending_patches",
+)
+
+
+def find_override_reads(paths: list[Path]) -> list[tuple[Path, int, str]]:
+    """Return the file, line and attribute of each direct read of a PLC's forces or patches.
+
+    PILOT reads the forces and pending patches of a PLC through
+    ``pilot/session_overrides.py``.  The rest of PILOT reads a copy, so a later force or
+    patch cannot change what an earlier read saw.  The rule flags these reads:
+
+    - any ``._input_overrides``, ``._forces``, ``._pending_patches``, ``.forces_mutable`` or
+      ``.pending_patches``
+    - ``getattr()`` with one of those names as a constant
+
+    It misses a read of the public ``PLC.forces``.  A ``SessionOverrides`` copy has a
+    ``forces`` field too, and the rule cannot tell the two apart.
+    """
+    found = []
+    for path in paths:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.expr):
+                continue
+            read = _attribute(node)
+            if read is not None and read[1] in _OVERRIDE_ATTRS:
+                found.append((path, node.lineno, f".{read[1]}"))
+    return sorted(found, key=lambda item: (str(item[0]), item[1]))
+
+
 def main() -> int:
     source = CONDITION_FILE.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(CONDITION_FILE))
@@ -277,8 +314,11 @@ def main() -> int:
     committed = find_committed_reads(
         sorted(path for root in COMMITTED_READ_DIRS for path in root.rglob("*.py"))
     )
+    override_reads = find_override_reads(
+        sorted(path for path in PILOT_DIR.rglob("*.py") if path != PILOT_OVERRIDES_MODULE)
+    )
 
-    if not visitor.violations and not with_rung and not committed:
+    if not visitor.violations and not with_rung and not committed and not override_reads:
         print("semantic-lint: ok")
         return 0
 
@@ -297,6 +337,13 @@ def main() -> int:
             f" `{COMMITTED_READ_MARK} <reason>` on one of its lines or on the line above:"
         )
         for path, line, text in committed:
+            print(f"  - {path}:{line}: {text}")
+    if override_reads:
+        print(
+            "semantic-lint: found direct reads of a PLC's forces or patches in PILOT. Call"
+            " the functions in pilot/session_overrides.py instead:"
+        )
+        for path, line, text in override_reads:
             print(f"  - {path}:{line}: {text}")
     return 1
 

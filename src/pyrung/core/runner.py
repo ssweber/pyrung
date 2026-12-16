@@ -3714,8 +3714,7 @@ class PLC:
         fork._pdg_cache = self._ensure_pdg()
         fork._pdg_consumed_tags = self._pdg_consumed_tags
         fork._pdg_edits = self._pdg_edits
-        fork._input_overrides._forces.clear()
-        fork._input_overrides._forces.update(forces)
+        fork._input_overrides.replace_forces(forces)
         # Historical at-fire replay must execute the same current soft program
         # as its source. PILOT holds and Harness plant rungs live outside the
         # user Program, so copy both brackets explicitly.
@@ -3760,13 +3759,12 @@ class PLC:
                 exact_anchor=True,
             )
             walker._set_rtc_internal(*self._replay_rtc_base_at_state(state, log))
-            walker._input_overrides._forces.update(forces)
+            walker._input_overrides.replace_forces(forces)
             for scan_id in range(at + 1, through + 1):
                 for event in lifecycle_by_scan.get(scan_id, []):
                     _apply_lifecycle_to_replay(walker, event)
                 if scan_id in log.force_changes_by_scan:
-                    walker._input_overrides._forces.clear()
-                    walker._input_overrides._forces.update(log.force_changes_by_scan[scan_id])
+                    walker._input_overrides.replace_forces(log.force_changes_by_scan[scan_id])
                 if scan_id in log.rtc_base_changes:
                     walker._set_rtc_internal(*log.rtc_base_changes[scan_id])
                 if scan_id in log.patches_by_scan:
@@ -3777,7 +3775,7 @@ class PLC:
                         for tag_name, value in record.tag_writes:
                             walker.apply_replay_io_write(tag_name, value)
             state = walker._materialize_replay_state()
-            forces = walker._input_overrides.forces_mutable
+            forces = walker._input_overrides.forces
             at = through
         replay = self._fork_from_reconstructed_state(
             state,
@@ -3811,8 +3809,7 @@ class PLC:
         for event in lifecycle_by_scan.get(scan_id, []):
             _apply_lifecycle_to_replay(replay, event)
         if scan_id in log.force_changes_by_scan:
-            replay._input_overrides._forces.clear()
-            replay._input_overrides._forces.update(log.force_changes_by_scan[scan_id])
+            replay._input_overrides.replace_forces(log.force_changes_by_scan[scan_id])
         if scan_id in log.rtc_base_changes:
             base, base_sim_time = log.rtc_base_changes[scan_id]
             replay._set_rtc_internal(base, base_sim_time)
@@ -4317,8 +4314,7 @@ class PLC:
         )
         replay._set_rtc_internal(*self._replay_rtc_base_at_state(anchor_state, log))
         if anchor is not None:
-            replay._input_overrides._forces.clear()
-            replay._input_overrides._forces.update(log.force_changes_by_scan[anchor])
+            replay._input_overrides.replace_forces(log.force_changes_by_scan[anchor])
 
         results: list[SystemState] = []
         if anchor_scan_id >= start_scan_id:
@@ -4328,8 +4324,7 @@ class PLC:
             for event in lifecycle_by_scan.get(scan_id, []):
                 _apply_lifecycle_to_replay(replay, event)
             if scan_id in log.force_changes_by_scan:
-                replay._input_overrides._forces.clear()
-                replay._input_overrides._forces.update(log.force_changes_by_scan[scan_id])
+                replay._input_overrides.replace_forces(log.force_changes_by_scan[scan_id])
             if scan_id in log.rtc_base_changes:
                 base, base_sim_time = log.rtc_base_changes[scan_id]
                 replay._set_rtc_internal(base, base_sim_time)
@@ -4388,16 +4383,14 @@ class PLC:
             positioned._rtc_at_sim_time(positioned.state.timestamp),
             positioned.state.timestamp,
         )
-        replay._input_overrides._forces.clear()
-        replay._input_overrides._forces.update(positioned._input_overrides.forces)
+        replay._input_overrides.replace_forces(positioned._input_overrides.forces)
 
         results: list[SystemState] = []
         for scan_id in range(start_scan_id, end_scan_id + 1):
             for event in lifecycle_by_scan.get(scan_id, []):
                 _apply_lifecycle_to_replay(replay, event)
             if scan_id in log.force_changes_by_scan:
-                replay._input_overrides._forces.clear()
-                replay._input_overrides._forces.update(log.force_changes_by_scan[scan_id])
+                replay._input_overrides.replace_forces(log.force_changes_by_scan[scan_id])
             if scan_id in log.rtc_base_changes:
                 base, base_sim_time = log.rtc_base_changes[scan_id]
                 replay._set_rtc_internal(base, base_sim_time)
@@ -4794,7 +4787,7 @@ class PLC:
             preserve_rtc_continuity=True,
         )
         self._reset_recording()
-        self._forces.update(kept_forces)
+        self._input_overrides.replace_forces(kept_forces)
         self._running = True
 
     def _refuse_inside_a_call(self) -> None:

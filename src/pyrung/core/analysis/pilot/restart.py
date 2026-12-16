@@ -23,6 +23,7 @@ from pyrung.core.analysis.graph import NO_NEXT_STEP
 from pyrung.core.analysis.pilot.avoid import _avoid_weighed_names, _AvoidCheckRaised
 from pyrung.core.analysis.pilot.budget import WallClock
 from pyrung.core.analysis.pilot.overlay import fork_with_pilot_rungs
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.query import _rung_label
 from pyrung.core.scan_trace import SYSTEM_TAGS_BY_NAME
 
@@ -158,7 +159,7 @@ def try_release(
     Forces belong to the user, so as many as possible stay on.  how() already has its answer
     here.  So a check that raises on a scan of a try costs only that try, not the answer.
     """
-    forces = tuple(sorted(plc._forces))
+    forces = tuple(sorted(session_overrides(plc).forces))
     if not forces:
         return None, False
     clock = WallClock.starting_now(_RELEASE_WALL_S)
@@ -247,7 +248,7 @@ def try_restart(
     if avoided:
         return replace(stopped, restart=RestartReport(reached=False, survivors={}, avoided=avoided))
 
-    released = tuple(sorted(plc._forces))
+    released = tuple(sorted(session_overrides(plc).forces))
     survivors = _survivors(fork, frozenset(setup.steerable))
     try:
         plan, cut_short = ask(fork, _RESTART_WALL_S)

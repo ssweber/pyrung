@@ -966,7 +966,7 @@ class CompiledPLC:
         self._reset_runtime_scope(
             tag_values=tag_values, mode_run=True, preserve_rtc_continuity=True
         )
-        self._forces.update(kept_forces)
+        self._input_overrides.replace_forces(kept_forces)
         self._running = True
 
     def _rebuild_tags_for_reset(self, *, preserve_retentive: bool) -> dict[str, Any]:

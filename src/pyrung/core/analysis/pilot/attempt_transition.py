@@ -31,11 +31,11 @@ from pyrung.core.analysis.pilot.navigation_contracts import (
     act_identity,
 )
 from pyrung.core.analysis.pilot.requirement_evidence import (
-    _configured_input_names,
     _derive_attempt_requirements,
     _retain_expectation_receipt,
     _selected_terminal_target_expectations,
 )
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.steer import execute
 from pyrung.core.analysis.pilot.theory_evidence import (
     _theory_transition_from_attempt,
@@ -206,7 +206,7 @@ def transition_once(
         key=frame.key,
         world=state.snapshot_world(),
         objective=result.objective,
-        configured_inputs=ctx.configured_inputs | _configured_input_names(state.work),
+        configured_inputs=ctx.configured_inputs | session_overrides(state.work).names,
     )
     expectation_checkpoint = (
         attempt_source_checkpoint

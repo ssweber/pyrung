@@ -79,13 +79,13 @@ from pyrung.core.analysis.pilot.recording import (
 )
 from pyrung.core.analysis.pilot.requirement_evidence import (
     _attempt_productive_scan,
-    _configured_input_names,
     _derive_settled_target_requirements,
     _disposable_requirement_state,
     _release_attempt_projections,
 )
 from pyrung.core.analysis.pilot.requirements import RequirementStatus
 from pyrung.core.analysis.pilot.route_judgment import route_forced_names
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.skiff import probe_live_guard_frontiers
 from pyrung.core.analysis.pilot.theory_evidence import (
     _theory_boundary_from_checkpoint,
@@ -656,7 +656,7 @@ def _search_events(
         ),
         world=state.snapshot_world(),
         objective=BearingObjective(ctx.target),
-        configured_inputs=ctx.configured_inputs | _configured_input_names(state.work),
+        configured_inputs=ctx.configured_inputs | session_overrides(state.work).names,
     )
     # The target-relative earned-work model (earned_work.py): event-earned
     # ordinals the threshold-masked search key deliberately aliases.  Static
@@ -871,7 +871,7 @@ def _search_events(
                 key=frame.key,
                 world=state.snapshot_world(),
                 objective=result.objective,
-                configured_inputs=ctx.configured_inputs | _configured_input_names(state.work),
+                configured_inputs=ctx.configured_inputs | session_overrides(state.work).names,
             )
             if active_theory(state.theory_state) is not None and isinstance(result, Bearing)
             else None
@@ -1207,7 +1207,7 @@ def _search_events(
                     key=frame.key,
                     world=state.snapshot_world(),
                     objective=request.bearing.objective,
-                    configured_inputs=(ctx.configured_inputs | _configured_input_names(state.work)),
+                    configured_inputs=(ctx.configured_inputs | session_overrides(state.work).names),
                 )
                 probe_state = _disposable_requirement_state(state, checkpoint)
                 # This clone is a disposable evidence experiment. Bind its one

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pyrsistent import PVector, pvector
 
+from pyrung.core.analysis.pilot.session_overrides import copy_overrides
 from pyrung.core.analysis.pilot.world_key import _rung_identity, _semantic_key
 
 if TYPE_CHECKING:
@@ -623,9 +624,7 @@ def fork_with_pilot_rungs(
     # how() does no Modbus I/O.  The forks it returns keep this flag, including plan.fork.
     fork._modbus_stubbed = True
     if keep_overrides:
-        fork._forces.update(source._forces)
-        if scan_id is None:
-            fork._pending_patches.update(source._pending_patches)
+        copy_overrides(source, fork, patches=scan_id is None)
     _set_pilot_rungs(fork, pilot_rungs)
     return fork
 

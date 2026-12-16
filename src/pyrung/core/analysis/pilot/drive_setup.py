@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pyrung.core.analysis.pilot.target_route as _target_route
@@ -24,7 +23,7 @@ from pyrung.core.analysis.pilot.program_facts import (
     compute_reference_constants,
     compute_resting_values,
 )
-from pyrung.core.analysis.pilot.requirement_evidence import _configured_input_names
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.trace_read import DomainPrior
 from pyrung.core.analysis.pilot.types import _PilotContext
 from pyrung.core.analysis.pilot.world_key import _StateKeyConfig
@@ -34,6 +33,7 @@ if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
     from pyrung.core.analysis.pilot.evidence import PipelineRoles, TransitionEvidence
     from pyrung.core.analysis.pilot.pipeline_graph import StaticTransitionGraph
+    from pyrung.core.input_overrides import SessionOverrides
     from pyrung.core.runner import PLC
 
 logger = logging.getLogger(__name__)
@@ -57,12 +57,10 @@ class DriveSetup:
     evidence: TransitionEvidence | None
     compass: Compass
     opaque_loop: frozenset[str]
-    configured_inputs: frozenset[str]
-    # Forced or patched on the PLC how() was asked of.  The fork has them too.
-    session_overrides: frozenset[str] = frozenset()
-    # The session's own forces and pending patches.  They are not steps of the plan.
-    session_inputs: Mapping[str, Any] = field(default_factory=dict)
-    # The ones of those that no scan had applied yet.  The drive's first scan applies them.
+    # The forces and pending patches on the PLC that how() was asked of.  The fork has them
+    # too.  They are not steps of the plan.
+    overrides: SessionOverrides
+    # The tags of those that no scan had applied yet.  The drive's first scan applies them.
     waiting_overrides: tuple[str, ...] = ()
 
 
@@ -166,7 +164,7 @@ def _make_pilot_context(
         blocked_actions=frozenset(),
         max_scans=max_scans,
         avoid_pred=avoid_pred,
-        configured_inputs=setup.configured_inputs,
+        configured_inputs=setup.overrides.names,
         chart_roles=chart_roles,
     )
 
@@ -180,14 +178,14 @@ def prepare_drive(
 
     from pyrung.core.analysis.pdg import build_program_graph
 
-    configured_inputs = _configured_input_names(plc)
+    overrides = session_overrides(plc)
     work = start_fork(plc)
     program = plc._program
     pdg = build_program_graph(program)
     harness_fb = install_harness(work, unlink=unlink)
     # What the session already has waiting decides the next scan.  Until a scan applies it,
     # the tags do not show it, so run that scan before anything reads the tags.
-    waiting = _waiting_overrides(plc)
+    waiting = _waiting_overrides(plc, overrides)
     if waiting:
         work.step()
     ref_consts = compute_reference_constants(pdg, program, work.tags)
@@ -214,9 +212,7 @@ def prepare_drive(
         evidence=prover.evidence,
         compass=Compass(NavigationCatalog(slices=tuple(opaque_slices))),
         opaque_loop=detect_opaque_loop(pdg, program),
-        configured_inputs=configured_inputs,
-        session_overrides=frozenset(plc._forces) | frozenset(plc._pending_patches),
-        session_inputs={**plc._pending_patches, **plc._forces},
+        overrides=overrides,
         waiting_overrides=waiting,
     )
 
@@ -271,11 +267,14 @@ def modbus_levers(program: Any) -> frozenset[str] | None:
     return frozenset(levers) if found else None
 
 
-def _waiting_overrides(plc: PLC) -> tuple[str, ...]:
-    """Return the tags whose pending patch or force no scan has applied, in the order set."""
+def _waiting_overrides(plc: PLC, overrides: SessionOverrides) -> tuple[str, ...]:
+    """Return the tags whose pending patch or force no scan has applied, in the order set.
+
+    *overrides* is the copy of the forces and patches on *plc*.
+    """
     tags = plc.state.tags
-    names = dict.fromkeys(plc._pending_patches)
-    for name, value in plc._forces.items():
+    names = dict.fromkeys(overrides.patches)
+    for name, value in overrides.forces.items():
         tag = plc._tag_known_or_reached(name)
         current = tags.get(name, None if tag is None else tag.default)
         if current != value:

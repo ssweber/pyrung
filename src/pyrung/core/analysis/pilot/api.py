@@ -23,6 +23,7 @@ import pyrung.core.analysis.pilot.trim as _trim
 from pyrung.core.analysis.graph import Plan, PlanStatus, RouteTaken
 from pyrung.core.analysis.pilot.avoid import _avoid_scan_names, _AvoidCheckRaised
 from pyrung.core.analysis.pilot.navigation_contracts import TargetSpec
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.trace import target_reached
 from pyrung.core.analysis.pilot.types import PilotEvent
 from pyrung.core.runner import AvoidCheckError
@@ -255,7 +256,7 @@ def _plan_from_outcome(
         hold_log=outcome.knowledge.get("hold_log", ()),
         lever_notes=outcome.knowledge.get("lever_notes", {}),
         avoid_names=outcome.knowledge.get("avoid_names", ()),
-        session_inputs=dict(setup.session_inputs),
+        session_inputs=dict(setup.overrides.inputs),
         waiting_overrides=setup.waiting_overrides,
     )
 
@@ -387,7 +388,7 @@ def pilot_how(
     # A search that ran out of time or work did not find there was nothing left to do.  Under a
     # force it may only have run out: the guarded loop declines those, so its waits cost full
     # scans.  The try without them has a budget of its own, and settles what comes next.
-    if outcome.cut_short and not plc._forces:
+    if outcome.cut_short and not setup.overrides.forces:
         return plan
 
     def asker(*, start_had_a_scan: bool) -> Callable[[PLC, float], tuple[Plan, bool]]:
@@ -450,10 +451,11 @@ def _in_stop(plc: PLC, conditions: tuple[Any, ...], avoid_pred: Any = None) -> P
     from pyrung.core.analysis.pdg import build_program_graph
 
     targets = _parse_targets(*conditions)
+    overrides = session_overrides(plc)
     fork = _drive_setup.start_fork(plc)
     tags = dict(fork.state.tags)
     # A running PLC applies its waiting patches and forces first, so their names count as known.
-    known = {**tags, **plc._pending_patches, **plc._forces}
+    known = {**tags, **overrides.inputs}
     _check_operands(targets, build_program_graph(plc._program), known)
     _avoid_scan_names(avoid_pred, tags)
     goal = TargetSpec.conjunction(tuple(TargetSpec(*target) for target in targets))
@@ -475,8 +477,8 @@ def _in_stop(plc: PLC, conditions: tuple[Any, ...], avoid_pred: Any = None) -> P
         else _engine.restart_ahead(f"the PLC is in STOP at scan {plc.state.scan_id}"),
         status=PlanStatus.REACHED if already else PlanStatus.STOPPED,
         anchor_scan=plc.state.scan_id,
-        session_inputs={} if already else {**plc._pending_patches, **plc._forces},
-        waiting_overrides=() if already else _drive_setup._waiting_overrides(plc),
+        session_inputs={} if already else dict(overrides.inputs),
+        waiting_overrides=() if already else _drive_setup._waiting_overrides(plc, overrides),
     )
 
 

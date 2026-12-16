@@ -163,3 +163,55 @@ def test_apply_post_logic_applies_forces_only() -> None:
 
     assert ctx.calls == [{"B": True}]
     assert manager.pending_patches == {"A": 1}
+
+
+def test_snapshot_is_a_copy_that_later_overrides_do_not_change() -> None:
+    manager = _manager()
+    manager.patch({"A": 1, "B": 2})
+    manager.add_force("B", 3)
+    manager.add_force("C", True)
+
+    snapshot = manager.snapshot()
+    manager.add_force("D", False)
+    manager.clear_patches()
+
+    assert dict(snapshot.forces) == {"B": 3, "C": True}
+    assert dict(snapshot.patches) == {"A": 1, "B": 2}
+    assert snapshot.names == {"A", "B", "C"}
+    assert list(snapshot.inputs.items()) == [("A", 1), ("B", 3), ("C", True)]
+    with pytest.raises(TypeError):
+        snapshot.forces["E"] = True  # ty: ignore[invalid-assignment]
+
+
+def test_replace_forces_keeps_the_dict_and_accepts_its_own_view() -> None:
+    manager = _manager()
+    held = manager.forces_mutable
+    manager.add_force("A", True)
+
+    manager.replace_forces({"B": False, "C": 7})
+    assert manager.forces_mutable is held
+    assert list(held.items()) == [("B", False), ("C", 7)]
+
+    manager.replace_forces(manager.forces)
+    assert list(held.items()) == [("B", False), ("C", 7)]
+
+
+def test_copy_onto_adds_forces_and_patches_only_when_asked() -> None:
+    source = _manager()
+    source.patch({"A": 1})
+    source.add_force("B", True)
+    without, with_patches = _manager(), _manager()
+
+    source.copy_onto(without, patches=False)
+    source.copy_onto(with_patches)
+
+    assert dict(without.forces) == {"B": True}
+    assert without.pending_patches == {}
+    assert dict(with_patches.forces) == {"B": True}
+    assert with_patches.pending_patches == {"A": 1}
+    ctx = _CtxProbe()
+    taken = with_patches.apply_pre_scan(ctx)
+    assert ctx.calls == [{"A": 1}, {"B": True}]
+    assert taken is not None
+    with_patches.settle(taken)
+    assert with_patches.pending_patches == {}

@@ -67,6 +67,7 @@ from pyrung.core.analysis.pilot.requirements import (
     RequirementSourceWalkStatus,
     classify_bound_operand_authority,
 )
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.trace import target_reached
 from pyrung.core.analysis.pilot.types import (
     TargetReached,
@@ -118,23 +119,13 @@ def _exact_failed_source(
     return matches[0] if len(matches) == 1 else None
 
 
-def _configured_input_names(plc: Any) -> frozenset[str]:
-    """Snapshot explicit patch/force ownership without retaining its manager."""
-
-    overrides = getattr(plc, "_input_overrides", None)
-    if overrides is None:
-        return frozenset()
-    return frozenset((*overrides.forces, *overrides.pending_patches))
-
-
 def _checkpoint_configured_inputs(checkpoint: Any) -> frozenset[str]:
     """Read checkpoint provenance, falling back for lightweight test stubs."""
 
     configured = getattr(checkpoint, "configured_inputs", None)
     if configured is not None:
         return frozenset(configured)
-    source_work = checkpoint.world.work
-    return _configured_input_names(source_work)
+    return session_overrides(checkpoint.world.work).names
 
 
 def _bound_operand_authorities(

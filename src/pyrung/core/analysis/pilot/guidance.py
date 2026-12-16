@@ -14,6 +14,11 @@ from typing import Any
 from pyrung.core._messages import internal_error
 from pyrung.core.analysis.pilot.compass import CompassObservation
 from pyrung.core.analysis.pilot.physical import upstream_through_plant
+from pyrung.core.analysis.pilot.session_overrides import (
+    drop_patches,
+    replace_forces,
+    session_overrides,
+)
 from pyrung.core.analysis.pilot.skiff import _declared_domain, _skiff_expectation, run_pinned_scan
 from pyrung.core.analysis.pilot.steer import StaleBearingError
 from pyrung.core.analysis.pilot.world_key import ReadIdentity
@@ -107,8 +112,7 @@ def survey_current_inputs(world: Any, *, max_evaluations: int = 64) -> SurveyRes
     )
     replay._set_rtc_internal(work._system_runtime._rtc_now(work.state), work.state.timestamp)
     source = _snapshot_kernel(replay._kernel)
-    pending = dict(work._input_overrides.pending_patches)
-    forces = dict(work._input_overrides.forces)
+    overrides = session_overrides(work)
     evaluations = 0
     confirmations = 0
 
@@ -123,10 +127,9 @@ def survey_current_inputs(world: Any, *, max_evaluations: int = 64) -> SurveyRes
             replay._kernel.load_block_from_tags(spec)
         replay._state = work.state
         replay._sync_runtime_flags_from_state()
-        replay._input_overrides.pending_patches.clear()
-        replay._input_overrides.forces_mutable.clear()
-        replay._input_overrides.forces_mutable.update(forces)
-        replay.patch({**pending, **dict(actions)})
+        drop_patches(replay)
+        replace_forces(replay, overrides.forces)
+        replay.patch({**overrides.patches, **dict(actions)})
         replay.step_replay()
         return dict(replay._kernel.tags)
 

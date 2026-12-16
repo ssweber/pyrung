@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -484,6 +486,30 @@ class TakenPatches(NamedTuple):
     seqs: dict[str, int]
 
 
+@dataclass(frozen=True)
+class SessionOverrides:
+    """A copy of a PLC's forces and pending patches, taken at one moment.
+
+    A force or patch made on the PLC after the copy does not change it.
+    """
+
+    forces: Mapping[str, bool | int | float | str]
+    patches: Mapping[str, bool | int | float | str]
+
+    @cached_property
+    def names(self) -> frozenset[str]:
+        """The tags that a force or a pending patch sets."""
+        return frozenset((*self.forces, *self.patches))
+
+    @cached_property
+    def inputs(self) -> Mapping[str, bool | int | float | str]:
+        """The value that the next scan writes to each of those tags before its rungs run.
+
+        A force on a tag replaces a patch on the same tag.
+        """
+        return MappingProxyType({**self.patches, **self.forces})
+
+
 class InputOverrideManager:
     """Holds one-shot patches and persistent force overrides.
 
@@ -590,6 +616,32 @@ class InputOverrideManager:
     def clear_forces(self) -> None:
         self._forces.clear()
 
+    def replace_forces(self, forces: Mapping[str, bool | int | float | str]) -> None:
+        """Make *forces* the whole force map, without checking the values again.
+
+        A replay or a fork passes a map that was checked when its tags were forced.  The
+        map stays the same dict, because a runner keeps a reference to it.
+        """
+        values = dict(forces)
+        self._forces.clear()
+        self._forces.update(values)
+
+    def copy_onto(self, other: InputOverrideManager, *, patches: bool = True) -> None:
+        """Add these forces to *other*, and these pending patches too if *patches* is true.
+
+        *other* numbers the copied patches when its next scan takes them.
+        """
+        other._forces.update(self._forces)
+        if patches:
+            other._pending_patches.update(self._pending_patches)
+
+    def snapshot(self) -> SessionOverrides:
+        """Return a copy of the forces and pending patches as they are now."""
+        return SessionOverrides(
+            forces=MappingProxyType(dict(self._forces)),
+            patches=MappingProxyType(dict(self._pending_patches)),
+        )
+
     @contextmanager
     def force(
         self,
@@ -603,8 +655,7 @@ class InputOverrideManager:
                 self.add_force(tag, value)
             yield None
         finally:
-            self._forces.clear()
-            self._forces.update(snapshot)
+            self.replace_forces(snapshot)
 
     @property
     def forces(self) -> Mapping[str, bool | int | float | str]:

@@ -51,6 +51,7 @@ from pyrung.core.analysis.pilot.budget import (
 from pyrung.core.analysis.pilot.coast import CoastSession, CoastTrigger
 from pyrung.core.analysis.pilot.overlay import PILOT_RUNGS_BUILT_FROM, fork_with_pilot_rungs
 from pyrung.core.analysis.pilot.recording import with_logic
+from pyrung.core.analysis.pilot.session_overrides import replace_forces, session_overrides
 from pyrung.core.analysis.pilot.world_key import _rung_identity
 from pyrung.core.coast_run import memo_of
 
@@ -150,12 +151,11 @@ def _drive(
     fork = fork_with_pilot_rungs(recording, (), scan_id=plan.anchor_scan)
     # A checkpoint records the forces whether or not they changed.  Only a change is a step.
     forces: dict[int, Mapping[str, Any]] = {}
-    previous = repr(dict(fork._forces))
+    previous = repr(dict(session_overrides(fork).forces))
     for scan in sorted(snap.force_changes_by_scan):
         record = snap.force_changes_by_scan[scan]
         if scan <= plan.anchor_scan:
-            fork._forces.clear()
-            fork._forces.update(record)
+            replace_forces(fork, record)
         elif repr(record) != previous:
             forces[scan] = record
         previous = repr(record)
@@ -189,8 +189,7 @@ def _drive(
             if patch:
                 fork.patch(patch)
             if at + 1 in forces:
-                fork._forces.clear()
-                fork._forces.update(forces[at + 1])
+                replace_forces(fork, forces[at + 1])
             until = min([mark for mark in marks if at < mark < tip] or [tip])
             if not _ran_clear(fork, until - at, avoid, limits) or fork.state.scan_id != until:
                 return None

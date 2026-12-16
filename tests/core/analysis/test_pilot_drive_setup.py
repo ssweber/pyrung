@@ -8,6 +8,7 @@ import pytest
 from pyrung.core import Block, Bool, Program, TagType, latch, out, reset, rung
 from pyrung.core.analysis.pilot import drive_setup
 from pyrung.core.analysis.pilot.compass import Compass, CompassKnowledge, NavigationCatalog
+from pyrung.core.input_overrides import SessionOverrides
 from pyrung.core.tag import metadata_edits
 
 
@@ -34,7 +35,7 @@ def _setup() -> drive_setup.DriveSetup:
             CompassKnowledge(),
         ),
         opaque_loop=frozenset({"State"}),
-        configured_inputs=frozenset({"Configured"}),
+        overrides=SessionOverrides(forces={"Configured": True}, patches={}),
     )
 
 
@@ -89,7 +90,8 @@ def test_context_factory_carries_drive_setup_receipts_exactly(monkeypatch: Any) 
     assert ctx.evidence is setup.evidence
     assert ctx.key_config is setup.key_config
     assert ctx.opaque_loop is setup.opaque_loop
-    assert ctx.configured_inputs is setup.configured_inputs
+    assert ctx.configured_inputs is setup.overrides.names
+    assert ctx.configured_inputs == {"Configured"}
     assert ctx.domain_prior.nd_domains is setup.nd_domains
     assert ctx.domain_prior.stateful_domains is setup.stateful_domains
     assert ctx.domain_prior.func_deps == {"Derived": "projection"}

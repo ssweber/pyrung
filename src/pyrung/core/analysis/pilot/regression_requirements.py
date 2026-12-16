@@ -39,6 +39,7 @@ from pyrung.core.analysis.pilot.requirement_derivation import (
 )
 from pyrung.core.analysis.pilot.requirement_evidence import (
     _bind_guard_derivation_authority,
+    _checkpoint_configured_inputs,
     _walk_program_guard_to_inputs,
 )
 from pyrung.core.analysis.pilot.requirements import (
@@ -882,14 +883,7 @@ def _delayed_requirement_from_regression(
     source_work = source_checkpoint.world.work
     source_tags = source_work.state.tags
     known = source_work.tags
-    configured = getattr(source_checkpoint, "configured_inputs", None)
-    if configured is None:
-        # Lightweight unit-test checkpoints predate the immutable provenance
-        # field; retain their exact manager-backed behavior as a safe fallback.
-        overrides = source_work._input_overrides
-        configured = frozenset((*overrides.forces, *overrides.pending_patches))
-    else:
-        configured = frozenset(configured)
+    configured = _checkpoint_configured_inputs(source_checkpoint)
     # A retained theory correction is configuration, but it is configuration
     # owned by this exact execution attempt. Preserve the receipt provenance so
     # newer evidence may refine it; external force/patch configuration remains
