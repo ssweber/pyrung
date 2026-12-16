@@ -629,7 +629,7 @@ class InputOverrideManager:
     def copy_onto(self, other: InputOverrideManager, *, patches: bool = True) -> None:
         """Add these forces to *other*, and these pending patches too if *patches* is true.
 
-        *other* numbers the copied patches when its next scan takes them.
+        The copied patches get their sequence numbers when *other*'s next scan takes them.
         """
         other._forces.update(self._forces)
         if patches:

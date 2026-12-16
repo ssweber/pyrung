@@ -24,7 +24,8 @@ module.
   (`fork_with_pilot_rungs`), so a plan holds on the session as it is. Those are
   not the plan's steps. A plan that needs a force off says so as its first step
   (`restart.try_release`); the public `PLC.fork()` still starts clean.
-- Only `session_overrides.py` reads or sets a PLC's forces and pending patches.
+- Only `session_overrides.py` reads a PLC's forces and pending patches, or
+  replaces them directly.
   The rest of PILOT reads the `SessionOverrides` copy that it returns.
   `devtools/semantic_lint.py` flags a direct read anywhere else in PILOT.
 - `PlanStatus.REACHED` carries the reached fork. Its scan log and synthesis
