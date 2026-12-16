@@ -363,8 +363,8 @@ The response body is `{result, carried}`, as for the console `reload`. Here `car
 
 ### Supported targets
 
-- Any writable tag may be forced (`bool`, `int`, `float`, `str`).
-- Read-only system points cannot be forced (`ValueError`).
+- Any tag except a system point may be forced (`bool`, `int`, `float`, `str`).
+- A force on a system point raises `ValueError`. The writable ones take a patch.
 
 ### Persistence
 

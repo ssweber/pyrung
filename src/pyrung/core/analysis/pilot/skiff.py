@@ -25,6 +25,7 @@ from pyrung.core.analysis.pilot.compass import (
 )
 from pyrung.core.analysis.pilot.effect_observation import value_or_varied_replay_scan_ids
 from pyrung.core.analysis.pilot.effects import expectation_from_writer
+from pyrung.core.analysis.pilot.session_overrides import replace_forces, session_overrides
 from pyrung.core.analysis.sp_values import _values_match
 from pyrung.core.input_overrides import held_candidates
 
@@ -133,11 +134,17 @@ def run_pinned_scan(
     force_map = _skiff_force_map(fork, before, allowed_tags, pdg)
     scan_before = fork.state.scan_id
 
-    with fork.forced(force_map):
+    # The map holds writable system tags, which force() refuses. The probe needs them held
+    # too, or a rung outside the set could stop the fork or move its clock mid-probe.
+    kept = session_overrides(fork).forces
+    replace_forces(fork, {**kept, **force_map})
+    try:
         if actions:
             fork.patch(dict(actions))
         for _ in range(scans):
             fork.step()
+    finally:
+        replace_forces(fork, kept)
 
     after = dict(fork.state.tags)
     return SkiffResult(

@@ -33,3 +33,8 @@ def needs_modbus_client(call: str) -> str:
 def read_only_system_point(name: str) -> str:
     """Return the message for a write to the read-only system tag *name*."""
     return f"Tag '{name}' is a read-only system point. You cannot write it."
+
+
+def system_point_not_forced(name: str) -> str:
+    """Return the message for a force on the writable system tag *name*."""
+    return f"Tag '{name}' is a system tag. You cannot force it. Patch it instead."

@@ -24,7 +24,9 @@ class _CtxProbe:
 
 def _manager(*, read_only: set[str] | None = None) -> InputOverrideManager:
     locked = read_only or set()
-    return InputOverrideManager(is_read_only=lambda name: name in locked)
+    return InputOverrideManager(
+        is_read_only=lambda name: name in locked, is_system_point=lambda name: name in locked
+    )
 
 
 def test_patch_normalizes_tag_keys_and_rejects_read_only() -> None:

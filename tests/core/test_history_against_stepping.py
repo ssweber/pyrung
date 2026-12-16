@@ -353,16 +353,15 @@ def test_a_seek_adds_a_key_a_patch_stored_its_default_in(replay_path: str) -> No
     _assert_history(plc, truth, [30, 31, 32, 60])
 
 
-@pytest.mark.parametrize(("value", "adds"), [(0, False), (5, True)])
-def test_a_seek_of_a_forced_absent_tag(replay_path: str, value: int, adds: bool) -> None:
-    """A force writes only what differs, so one at the default adds no key."""
+def test_a_seek_of_a_forced_absent_tag(replay_path: str) -> None:
+    """A seek rebuilds the key that a force adds for a tag the program never names."""
     plc = PLC(_only_reads_new_second(), dt=0.01)
     truth: dict[int, Any] = {}
     _scan(plc, 30, truth)
-    plc.force(system.rtc.new_second, value)
+    plc.force(Int("HsSetpoint"), 5)
     _scan(plc, 30, truth)
-    assert "rtc.new_second" not in truth[30].tags
-    assert ("rtc.new_second" in truth[31].tags) is adds
+    assert "HsSetpoint" not in truth[30].tags
+    assert truth[31].tags["HsSetpoint"] == 5
     _assert_history(plc, truth, [30, 31, 32, 60])
 
 

@@ -37,7 +37,6 @@ from pyrung.core.site_memory import (
     seed_new_edge_memory,
 )
 from pyrung.core.state import SystemState
-from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.dap.breakpoints import BreakpointManager
 from pyrung.dap.console import ConsoleResult, register
 from pyrung.dap.handlers.lifecycle_launch import (
@@ -786,11 +785,9 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
             carry.drop(
                 "type changed", target, f"{target} is {_type_name(new_tag)} in the new program"
             )
-        elif (
-            new_tag is None
-            and reloaded._tag_known_or_reached(target) is None
-            and target not in SYSTEM_TAGS_BY_NAME
-        ):
+        elif reloaded._system_runtime.is_system_point(target):
+            carry.drop("not forceable", target)
+        elif new_tag is None and reloaded._tag_known_or_reached(target) is None:
             carry.drop("gone", target)
         else:
             try:

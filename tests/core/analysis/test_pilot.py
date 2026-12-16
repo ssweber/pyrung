@@ -2337,6 +2337,45 @@ def test_skiff_scan_preserves_active_pilot_rungs():
     assert plc.state.tags[SawHold.name] is False
 
 
+def test_skiff_scan_holds_a_writable_system_tag_outside_its_set():
+    """A rung outside the set that stops the PLC must not stop the probe's fork.
+
+    force() refuses a system tag, so the probe holds these tags another way.
+    """
+    from pyrung.core.analysis.pdg import build_program_graph
+    from pyrung.core.analysis.pilot.skiff import run_pinned_scan
+    from pyrung.core.system_points import system
+
+    start, motor, l1, l2, l3 = (Bool(f"SkSys{n}") for n in ("Start", "Motor", "L1", "L2", "L3"))
+    with Program(strict=False) as prog:
+        with rung(l2):
+            out(l3)
+        with rung(l1):
+            out(l2)
+        with rung(motor):
+            out(l1)
+        with rung(start):
+            out(motor)
+        with rung(motor):
+            out(system.sys.cmd_mode_stop)
+
+    plc = PLC(prog)
+    plc.step()  # The probe holds only the tags that a scan has written.
+    result = run_pinned_scan(
+        plc,
+        frozenset(t.name for t in (start, motor, l1, l2, l3)),
+        build_program_graph(prog),
+        pilot_rungs=(),
+        actions=((start.name, True),),
+        scans=4,
+    )
+
+    assert {name for name, _old, new in result.participating_changes if new is True} == {
+        t.name for t in (start, motor, l1, l2, l3)
+    }
+    assert dict(plc.forces) == {}
+
+
 def test_static_routes_remain_in_catalog_not_learned_knowledge():
     """Static paths are queryable without copying them into learned entries."""
     from pyrung.core.analysis.pdg import build_program_graph

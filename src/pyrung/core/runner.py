@@ -1929,6 +1929,7 @@ class PLC:
         )
         self._input_overrides = InputOverrideManager(
             is_read_only=self._system_runtime.is_read_only,
+            is_system_point=self._system_runtime.is_system_point,
             known_type=self._type_a_name_holds,
         )
         self._tags_rungs_reach = TagsRungsReach(self._logic, self._program)

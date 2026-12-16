@@ -181,7 +181,7 @@ plc.forces   # read-only Mapping[str, value]
 
 ### Supported tag types
 
-Any writable tag (`BOOL`, `INT`, `DINT`, `REAL`, `WORD`, `CHAR`) can be forced. Read-only system tags cannot be forced and raise `ValueError`.
+Any tag (`BOOL`, `INT`, `DINT`, `REAL`, `WORD`, `CHAR`) except a system tag can be forced. A force on a system tag raises `ValueError`. Patch a writable system tag, such as `system.rtc.apply_date`, instead.
 
 > Forces and patches also accept string keys (`plc.force("Enable", True)`) for cases where you're working with tag names directly.
 
