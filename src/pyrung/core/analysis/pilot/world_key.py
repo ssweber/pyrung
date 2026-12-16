@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
+
 if TYPE_CHECKING:
     from pyrung.core.runner import EpochRef
     from pyrung.core.state import SystemState
@@ -68,6 +70,7 @@ class ReadIdentity:
         if lineage is None:
             return None
         synthesis = tuple(work._synthesis.all_rungs()) if work._synthesis is not None else ()
+        overrides = session_overrides(work)
         return cls(
             epoch=lineage._current_epoch_ref,
             state=work.state,
@@ -76,8 +79,8 @@ class ReadIdentity:
             dt=work._dt,
             time_mode=work._time_mode,
             dt_override=work._dt_override_for_next_scan,
-            pending=tuple(sorted(work._input_overrides.pending_patches.items())),
-            forces=tuple(sorted(work._input_overrides.forces.items())),
+            pending=tuple(sorted(overrides.patches.items())),
+            forces=tuple(sorted(overrides.forces.items())),
             knowledge_owner=id(knowledge),
             _owners=(work.program, knowledge, *synthesis),
         )

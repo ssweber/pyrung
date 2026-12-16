@@ -81,7 +81,7 @@ def _inputs_to_try(stopped: Any, setup: Any, tags: Any) -> list[tuple[str, Any]]
     else:
         harness = getattr(setup.work, "_harness", None)
         upstream = upstream_through_plant(setup.pdg, harness, (tag for tag, _ in goals))
-    forced = setup.session_overrides
+    forced = setup.overrides.names
     moves: list[tuple[str, Any]] = []
     for name in sorted(frozenset(setup.steerable) & upstream - forced):
         moves.extend((name, value) for value in _input_values(setup, name, tags.get(name)))

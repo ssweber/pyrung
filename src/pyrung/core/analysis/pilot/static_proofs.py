@@ -195,7 +195,7 @@ def facts_for(setup: DriveSetup) -> ProofFacts:
     work = setup.work
     harness = getattr(work, "_harness", None)
     couplings = tuple(harness.couplings()) if harness is not None else ()
-    overridden = setup.session_overrides
+    overridden = setup.overrides.names
     free = (
         frozenset(setup.steerable)
         | overridden

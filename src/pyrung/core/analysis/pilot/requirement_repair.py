@@ -19,7 +19,6 @@ from pyrung.core.analysis.pilot.requirement_derivation import (
 )
 from pyrung.core.analysis.pilot.requirement_evidence import (
     _bind_guard_derivation_authority,
-    _configured_input_names,
     _retain_active_requirement,
 )
 from pyrung.core.analysis.pilot.requirements import (
@@ -30,6 +29,7 @@ from pyrung.core.analysis.pilot.requirements import (
     OperandAuthority,
     RequirementStatus,
 )
+from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.pilot.types import _PilotContext, _PilotState
 from pyrung.core.analysis.pilot.world import _CausalCheckpoint
 from pyrung.core.analysis.pilot.world_key import _semantic_key
@@ -125,7 +125,7 @@ def _program_guard_rebase_surfaces(
             world=checkpoint.world,
             objective=checkpoint.objective,
             configured_inputs=ctx.configured_inputs
-            | _configured_input_names(checkpoint.world.work),
+            | session_overrides(checkpoint.world.work).names,
             owner=checkpoint.owner,
         )
         for checkpoint in state.checkpoints

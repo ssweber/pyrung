@@ -47,6 +47,9 @@ Groups (this is the brief for the tool, written after two branches regressed how
     immediate  pairs of programs that differ only in immediate(): a copy of a reference
                value, a request that the ladder clears, a latched lamp and a pack of bits.
                The two rows of a pair should give the same answer
+    forces     how() asked of a session with a force on.  The force is on an input that
+               blocks the goal, or on a tag that a rung writes, forced on or off.  Each
+               program is asked before any scan has applied the force and after one scan
 
 Cases marked fast=False only run with --full.  The case name is its key.  The tool compares
 two runs by name, so give a new case a name that no case has used, and never rename a case.
@@ -2156,3 +2159,59 @@ for _form, _wrap in (("plain", False), ("in immediate()", True)):
         f"immediate/a pack of input bits, {_form}",
         lambda wrap=_wrap: _immediate_packed_bits(wrap),
     )
+
+
+# --------------------------------------------------------------------------- forces
+
+
+def _forced_stop_input(warm):
+    """Force a Stop input on, so only a release of the force reaches Run."""
+    start, stop, run = Bool("FoStart"), Bool("FoStop"), Bool("FoRun")
+    with Program(strict=False) as prog:
+        with rung(start, ~stop):
+            latch(run)
+        with rung(stop):
+            reset(run)
+    plc = PLC(prog, dt=0.01)
+    plc.force(stop, True)
+    for _ in range(warm):
+        plc.step()
+    return dict(plc=plc, targets=(run,), goal=_tag_goal(run))
+
+
+def _forced_written_tag(value, warm):
+    """Force a Motor that a rung writes, with a timer below it that reads Motor.
+
+    A rung writes Motor before the timer's rung reads it.  A force that holds Motor for the
+    whole scan changes what the timer sees, so these rows show a change to how a force acts.
+    """
+    start, run, motor = Bool("FwStart"), Bool("FwRun"), Bool("FwMotor")
+    lamp, timer = Bool("FwLamp"), Timer("FwT")
+    with Program(strict=False) as prog:
+        with rung(start):
+            latch(run)
+        with rung(run):
+            out(motor)
+        with rung(motor):
+            on_delay(timer, preset=2, unit="s")
+        with rung(timer.Done):
+            out(lamp)
+    plc = PLC(prog, dt=0.01)
+    plc.force(motor, value)
+    for _ in range(warm):
+        plc.step()
+    return dict(plc=plc, targets=(lamp,), goal=_tag_goal(lamp))
+
+
+for _warm in (0, 1):
+    _add(
+        "forces",
+        f"forces/a forced input blocks the goal, w{_warm}",
+        lambda warm=_warm: _forced_stop_input(warm),
+    )
+    for _value in (True, False):
+        _add(
+            "forces",
+            f"forces/a rung writes the forced tag, forced {'on' if _value else 'off'}, w{_warm}",
+            lambda value=_value, warm=_warm: _forced_written_tag(value, warm),
+        )
