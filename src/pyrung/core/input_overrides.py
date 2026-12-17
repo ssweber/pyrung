@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from typing import Any
 
+    from pyrung.core.analysis.pdg import ProgramGraph
     from pyrung.core.context import ScanContext
     from pyrung.core.expression import RandIntExpr
     from pyrung.core.state import SystemState
@@ -508,6 +509,23 @@ class SessionOverrides:
         A force on a tag replaces a patch on the same tag.
         """
         return MappingProxyType({**self.patches, **self.forces})
+
+    def meet_rung_writes(self, graph: ProgramGraph) -> bool:
+        """Return True if a rung may write a forced tag.  See :func:`forces_meet_rung_writes`."""
+        return forces_meet_rung_writes(self.forces, graph)
+
+
+def forces_meet_rung_writes(names: Iterable[str], graph: ProgramGraph) -> bool:
+    """Return True if a rung of the program that *graph* maps may write a tag in *names*.
+
+    The compiled kernel cannot stop a rung from writing a forced tag.  It runs a scan
+    under a force only when this returns False.  Pass the graph of the user's own rungs.
+    Plant and hold rungs run before the forces are applied, and their writes do not count.
+    A write through a pointer counts for every tag in its block, whatever bounds the
+    pointer declares.  A patch can put any value in the pointer, and a rung can move it
+    out of its bounds and back within one scan.
+    """
+    return any(graph.may_write_in_any_scan(name) for name in names)
 
 
 class InputOverrideManager:

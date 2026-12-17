@@ -191,6 +191,10 @@ class ProgramGraph:
     unlisted_writes: dict[Block, tuple[tuple[int, frozenset[int] | None], ...]] = field(
         default_factory=dict
     )
+    # Every block that some rung writes through a pointer, whatever bounds the pointer
+    # declares.  A patch can put a bounded pointer out of its bounds, and a rung can move
+    # it out and back within one scan.  See ``may_write_in_any_scan``.
+    pointer_written_blocks: frozenset[Block] = frozenset()
     # The named slots of a block with no formatter (name -> addresses), and every address with
     # a name.  Keyed by the block and its count of slot-name changes.
     _slot_named: dict[tuple[Block, int], tuple[dict[str, set[int]], set[int]]] = field(
@@ -533,6 +537,18 @@ class ProgramGraph:
         only when the run shows it wrote the tag.
         """
         return self.writers_of.get(tag_name, frozenset()) | self.pointer_writers_of(tag_name)
+
+    def may_write_in_any_scan(self, tag_name: str) -> bool:
+        """Return whether a rung may write ``tag_name`` in some scan, whatever its pointers hold.
+
+        A write through a pointer counts for every element of its block, whatever bounds
+        the pointer declares.  A patch or a force can put any value in a pointer, and a rung
+        can move a pointer out of its bounds and back within one scan.
+        """
+        if self.writers_of.get(tag_name):
+            return True
+        blocks = self.pointer_written_blocks
+        return bool(blocks) and bool(self.tag_positions(tag_name, blocks))
 
     def may_be_written(self, tag_name: str) -> bool:
         """Return whether a rung may write ``tag_name``, whether ``writers_of`` lists it or not."""
@@ -2067,6 +2083,7 @@ def _build_program_graph(program: Program) -> ProgramGraph:
     indirect_writes, indirect_attribution, unlisted_writes = _collect_indirect_writes(
         program, rung_nodes, tag_refs, writer_instrs
     )
+    pointer_written_blocks = _pointer_written_blocks(program)
     for node_index, slots in indirect_attribution.items():
         node = rung_nodes[node_index]
         rung_nodes[node_index] = _dc_replace(node, writes=node.writes | slots)
@@ -2106,6 +2123,7 @@ def _build_program_graph(program: Program) -> ProgramGraph:
         block_ranges=range_acc,
         pointer_tags=pointer_tags,
         indirect_writes=indirect_writes,
+        pointer_written_blocks=pointer_written_blocks,
         pointer_uses=pointer_uses,
         opaque_index_blocks=opaque_index_blocks,
         index_tags=index_tags,
@@ -2339,6 +2357,16 @@ def _collect_indirect_writes(
         {ni: frozenset(slots) for ni, slots in attribution.items()},
         unlisted,
     )
+
+
+def _pointer_written_blocks(program: Program) -> frozenset[Block]:
+    """Return every block that some instruction writes at an address only the scan knows."""
+    blocks: set[Block] = set()
+    for instr in walk_instructions(program):
+        for target in instruction_write_targets(instr):
+            if isinstance(target, (IndirectRef, IndirectExprRef, IndirectBlockRange)):
+                blocks.add(target.block)
+    return frozenset(blocks)
 
 
 #: A write that lists no targets, as its node, its instruction and its destination.

@@ -1444,7 +1444,7 @@ def _mapped_onto_two_banks(bank: Block, other: Block) -> Int:
 @pytest.mark.parametrize("make", [_named_like_a_slot, _mapped_onto_two_banks])
 def test_a_pointer_write_reaches_a_tag_the_bank_names(make: Callable[..., Int]) -> None:
     from pyrung.core.analysis.pdg import build_program_graph
-    from pyrung.core.analysis.pilot.static_proofs import ProofFacts, _pointer_written_blocks
+    from pyrung.core.analysis.pilot.static_proofs import ProofFacts
 
     # Past 1000 elements, so the graph does not take the bank's own tag for every slot.
     bank = Block("Pw", TagType.INT, 1, 2000)
@@ -1455,14 +1455,15 @@ def test_a_pointer_write_reaches_a_tag_the_bank_names(make: Callable[..., Int]) 
             copy(Int("Src", external=True), bank[Int("At", external=True)])
         with rung(tag > 50):
             out(Bool("High"))
+    graph = build_program_graph(prog)
     facts = ProofFacts(
         snapshot={},
-        pdg=build_program_graph(prog),
+        pdg=graph,
         program=prog,
         free=frozenset(),
         overridden=frozenset(),
         couplings=(),
         dt_ms=None,
-        pointer_written_blocks=_pointer_written_blocks(prog),
+        pointer_written_blocks=graph.pointer_written_blocks,
     )
     assert facts._writable_through_pointer(tag.name)

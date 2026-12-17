@@ -210,10 +210,13 @@ def test_compiled_plc_forced_block_tag_survives_battery_reboot() -> None:
     enabled = Bool("ForcedRangeEnabled", external=True)
     # Retentive, so a battery keeps it. A non-retentive slot resets, as on STOP -> RUN.
     values = Block("ForcedRange", TagType.INT, 1, 2, retentive=True)
+    copies = Block("ForcedRangeCopy", TagType.INT, 1, 2)
 
+    # The rung reads the forced block and writes another one.  A CompiledPLC refuses a
+    # scan in which a rung may write a forced tag.
     with Program(strict=False) as program:
         with rung(enabled):
-            fill(7, values.select(1, 2))
+            blockcopy(values.select(1, 2), copies.select(1, 2))
 
     plc = PLC(program, dt=0.010)
     compiled = CompiledPLC(program, dt=0.010)
