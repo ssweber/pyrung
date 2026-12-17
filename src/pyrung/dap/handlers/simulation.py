@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyrung.dap import execution_flow
-from pyrung.dap.handlers.force_patch import json_safe_forces
+from pyrung.dap.handlers.force_patch import json_safe_forces, resolve_patch_targets_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -91,9 +91,12 @@ def set_mode_locked(
     Setting ``run`` while in STOP performs the STOP -> RUN transition without
     executing a scan.  The transition resets non-retentive values and clears
     forces and patches.  The overrides given here are applied after the
-    transition and before any scan, so the first scan sees them.
+    transition and before any scan, so the first scan sees them.  Every value is checked
+    before the mode changes, so a refusal leaves the mode, the forces and the patches as
+    they were.
     """
     runner = adapter._require_runner_locked()
+    check_overrides_locked(adapter, forces=forces, patches=patches)
     if mode == "stop":
         request_stop_locked(adapter)
     else:
@@ -115,6 +118,25 @@ def set_mode_locked(
         execution_flow.invalidate_mid_scan(adapter)
 
 
+def check_overrides_locked(
+    adapter: Any,
+    *,
+    forces: Mapping[str, bool | int | float | str] | None = None,
+    patches: Mapping[str, bool | int | float | str] | None = None,
+) -> None:
+    """Raise the error that applying *forces* and *patches* would raise, and change nothing.
+
+    The targets must be resolved already.  The values go to a blank copy of the runner's
+    forces and patches, which runs the same checks.
+    """
+    runner = adapter._require_runner_locked()
+    trial = runner._input_overrides.blank()
+    for name, value in (forces or {}).items():
+        _apply(adapter, "force", lambda n=name, v=value: trial.add_force(n, v), name)
+    if patches:
+        _apply(adapter, "patch", lambda: trial.patch(dict(patches)), ", ".join(patches))
+
+
 def _apply(adapter: Any, verb: str, action: Any, target: str) -> None:
     try:
         action()
@@ -129,13 +151,19 @@ PAUSE_FIRST_VERBS = frozenset({"step", "run", "reload"})
 
 
 def pause_before_console_command(adapter: Any, expression: str) -> None:
-    """Pause a running continue worker if *expression* runs scans or swaps the runner.
+    """Pause a running continue worker before a command that runs scans or sets the mode.
 
     Call this without the state lock.  Anyone can drive, and the last command wins.  A
     ``step``, ``run`` or ``reload`` sent while continue runs pauses it and then executes.
+    ``mode run`` and ``mode stop`` pause it too, as the ``pyrungSetMode`` request does.
+    ``mode`` alone only reads the mode, so it leaves the worker running.
     """
-    parts = expression.strip().split(None, 1)
-    if parts and parts[0].lower() in PAUSE_FIRST_VERBS:
+    parts = expression.strip().split()
+    if not parts:
+        return
+    verb = parts[0].lower()
+    sets_mode = verb == "mode" and len(parts) == 2 and parts[1].lower() in _MODES
+    if verb in PAUSE_FIRST_VERBS or sets_mode:
         pause_executor(adapter)
 
 
@@ -192,15 +220,23 @@ def on_pyrung_set_mode(adapter: Any, args: dict[str, Any]) -> HandlerResult:
 
     with adapter._state_lock:
         resolved_forces = resolve_targets_locked(adapter, forces)
-        resolved_patches = resolve_targets_locked(adapter, patches)
+        # A patch target that names no tag is skipped, so it never keeps the PLC out of RUN.
+        names, unknown = resolve_patch_targets_locked(adapter, patches or {})
+        resolved_patches = {names[t]: value for t, value in (patches or {}).items() if t in names}
         set_mode_locked(adapter, mode, forces=resolved_forces, patches=resolved_patches)
-        runner = adapter._require_runner_locked()
-        body = {
-            "mode": runner.mode,
-            "forces": json_safe_forces(runner.forces),
-            "pendingPatches": json_safe_forces(runner.pending_patches),
-        }
+        body = mode_body_locked(adapter, unreached=list(unknown))
     return body, []
+
+
+def mode_body_locked(adapter: Any, *, unreached: list[str] | None = None) -> dict[str, Any]:
+    """Return the response body of a mode change, the same for the request and the console."""
+    runner = adapter._require_runner_locked()
+    return {
+        "mode": runner.mode,
+        "forces": json_safe_forces(runner.forces),
+        "pendingPatches": json_safe_forces(runner.pending_patches),
+        "unreached": unreached or [],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +285,8 @@ def resolve_target_locked(adapter: Any, target: str) -> str:
     "ds10") resolves through the session TagMap and the project's Click bank
     blocks.  The function raises ``DAPAdapterError`` for any other target.  It
     refuses the target because forcing or patching it would only create a tag
-    that the program never reads.
+    that the program never reads.  That error carries the target in
+    ``unknown_target``, so a patch of several tags can skip it and apply the rest.
     """
     runner = adapter._require_runner_locked()
     if (
@@ -266,7 +303,7 @@ def resolve_target_locked(adapter: Any, target: str) -> str:
     try:
         bank, index = parse_address(target)
     except ValueError:
-        raise adapter.DAPAdapterError(f"Unknown tag '{target}'.") from None
+        raise _unknown_target(adapter, target, f"Unknown tag '{target}'.") from None
     display = format_address_display(bank, index)
 
     provider = adapter._click_provider
@@ -279,9 +316,17 @@ def resolve_target_locked(adapter: Any, target: str) -> str:
             f"Force or patch the {bank[0]} bit addresses instead."
         )
     suffix = "" if adapter._has_tag_map else "; the project has no TagMap"
-    raise adapter.DAPAdapterError(
-        f"Unknown tag '{target}' (address {display} is not mapped to a tag{suffix})"
+    raise _unknown_target(
+        adapter,
+        target,
+        f"Unknown tag '{target}' (address {display} is not mapped to a tag{suffix})",
     )
+
+
+def _unknown_target(adapter: Any, target: str, message: str) -> Exception:
+    error = adapter.DAPAdapterError(message)
+    error.unknown_target = target
+    return error
 
 
 # ---------------------------------------------------------------------------

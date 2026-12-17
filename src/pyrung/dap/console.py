@@ -18,7 +18,6 @@ from pyrung.core import AvoidCheckError
 from pyrung.core.analysis.graph import NO_NEXT_STEP
 from pyrung.core.state import value_changed
 from pyrung.core.time_mode import run_for_deadline
-from pyrung.dap import execution_flow
 
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
@@ -171,66 +170,109 @@ def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("force", usage="force <tag> <value>", group="data")
 def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
+    from pyrung.dap.handlers.force_patch import force_locked, json_safe_forces
+
     parts = expression.strip().split(None, 2)
     if len(parts) < 3:
         raise adapter.DAPAdapterError("Usage: force <tag> <value>")
     tag = parts[1]
-    raw_value = parts[2]
-    value = adapter._parse_literal(raw_value)
-    runner = adapter._require_runner_locked()
-    name = adapter._resolve_target_locked(tag)
-    before = dict(runner.forces)
-    try:
-        runner.force(name, value)
-    except ValueError as exc:
-        raise adapter.DAPAdapterError(f"cannot force: {exc}") from exc
-    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
-    return ConsoleResult(f"Forced {tag}={runner.forces[name]!r}")
+    value = adapter._parse_literal(parts[2])
+    name = force_locked(adapter, tag, value)
+    forces = adapter._require_runner_locked().forces
+    body = {
+        "tag": name,
+        "value": json_safe_forces({name: forces[name]})[name],
+        "forces": json_safe_forces(forces),
+    }
+    return ConsoleResult(f"Forced {tag}={forces[name]!r}", body=body)
 
 
 @register("unforce", usage="unforce <tag>", group="data")
 def _cmd_unforce(adapter: Any, expression: str) -> ConsoleResult:
+    from pyrung.dap.handlers.force_patch import json_safe_forces, unforce_locked
+
     parts = expression.strip().split()
     if len(parts) != 2:
         raise adapter.DAPAdapterError("Usage: unforce <tag>")
     tag = parts[1]
-    runner = adapter._require_runner_locked()
-    before = dict(runner.forces)
-    runner.unforce(adapter._resolve_target_locked(tag))
-    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
-    return ConsoleResult(f"Removed force {tag}")
+    name, removed = unforce_locked(adapter, tag)
+    body = {
+        "tag": name,
+        "removed": removed,
+        "forces": json_safe_forces(adapter._require_runner_locked().forces),
+    }
+    text = f"Removed force {tag}" if removed else f"{tag} was not forced"
+    return ConsoleResult(text, body=body)
 
 
 @register("clear_forces", usage="clear_forces", group="data")
 def _cmd_clear_forces(adapter: Any, _expression: str) -> ConsoleResult:
-    runner = adapter._require_runner_locked()
-    before = dict(runner.forces)
-    runner.clear_forces()
-    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
-    return ConsoleResult("Cleared all forces")
+    from pyrung.dap.handlers.force_patch import clear_forces_locked
+
+    clear_forces_locked(adapter)
+    return ConsoleResult("Cleared all forces", body={"forces": {}})
 
 
 # ---------------------------------------------------------------------------
 # New state-mutation verbs
 # ---------------------------------------------------------------------------
 
+_PATCH_USAGE = (
+    "Usage: patch <tag> <value> [<tag> <value> ...]. Put quotes around a value that holds a space."
+)
 
-@register("patch", usage="patch <tag> <value>", group="data")
+
+def _split_words(text: str) -> list[str]:
+    """Split *text* at spaces, keeping a quoted value with spaces as one word.
+
+    A word keeps its quotes, so ``_parse_literal`` still reads ``"5"`` as text.  A quote
+    with no closing quote before a space or the end is an ordinary character, so a
+    ``patch Ch '`` still patches one quote character.
+    """
+    words: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i].isspace():
+            i += 1
+            continue
+        if text[i] in "'\"":
+            close = text.find(text[i], i + 1)
+            if close != -1 and (close + 1 == n or text[close + 1].isspace()):
+                words.append(text[i : close + 1])
+                i = close + 1
+                continue
+        end = i
+        while end < n and not text[end].isspace():
+            end += 1
+        words.append(text[i:end])
+        i = end
+    return words
+
+
+@register(
+    "patch",
+    usage="patch <tag> <value> [<tag> <value> ...]",
+    group="data",
+    # The grammar has no slot for a repeating pair, so it describes the first pair only.
+    slots=(Slot(kind="tag", label="tag"), Slot(kind="value", label="value")),
+)
 def _cmd_patch(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split(None, 2)
-    if len(parts) < 3:
-        raise adapter.DAPAdapterError("Usage: patch <tag> <value>")
-    tag = parts[1]
-    raw_value = parts[2]
-    value = adapter._parse_literal(raw_value)
-    runner = adapter._require_runner_locked()
-    name = adapter._resolve_target_locked(tag)
-    try:
-        runner.patch({name: value})
-    except ValueError as exc:
-        raise adapter.DAPAdapterError(f"cannot patch: {exc}") from exc
-    execution_flow.invalidate_mid_scan(adapter)
-    return ConsoleResult(f"Patched {tag}={runner.pending_patches[name]!r}")
+    from pyrung.dap.handlers.force_patch import patch_body_locked, patch_locked
+
+    words = _split_words(expression)[1:]
+    if not words or len(words) % 2:
+        raise adapter.DAPAdapterError(_PATCH_USAGE)
+    values: dict[str, bool | int | float | str] = {}
+    for tag, raw_value in zip(words[::2], words[1::2], strict=True):
+        if tag in values:
+            raise adapter.DAPAdapterError(f"patch names {tag} twice.")
+        values[tag] = adapter._parse_literal(raw_value)
+    outcome = patch_locked(adapter, values)
+    text = "Patched " + ", ".join(f"{tag}={held!r}" for tag, held in outcome.held.items())
+    if outcome.unreached:
+        plural = "s" if len(outcome.unreached) > 1 else ""
+        text += f"\nSkipped unknown tag{plural}: {', '.join(outcome.unreached)}"
+    return ConsoleResult(text, body=patch_body_locked(adapter, outcome))
 
 
 @register("continue", usage="continue", group="execution")
@@ -261,19 +303,22 @@ def _cmd_pause(adapter: Any, _expression: str) -> ConsoleResult:
 
 @register("mode", usage="mode [run|stop]", group="execution", hint="(PLC RUN/STOP mode)")
 def _cmd_mode(adapter: Any, expression: str) -> ConsoleResult:
-    from pyrung.dap.handlers.simulation import set_mode_locked
+    from pyrung.dap.handlers.simulation import mode_body_locked, set_mode_locked
 
     parts = expression.strip().split()
     runner = adapter._require_runner_locked()
     if len(parts) == 1:
-        return ConsoleResult(f"Mode: {runner.mode.upper()}")
+        return ConsoleResult(f"Mode: {runner.mode.upper()}", body=mode_body_locked(adapter))
     mode = parts[1].lower()
     if len(parts) > 2 or mode not in ("run", "stop"):
         raise adapter.DAPAdapterError("Usage: mode [run|stop]")
     set_mode_locked(adapter, mode)
+    body = mode_body_locked(adapter)
+    # The console pauses the worker before this verb runs, but a replayed recording
+    # dispatches without pausing, so the worker may still be running here.
     if mode == "stop" and adapter._pending_stop:
-        return ConsoleResult("Pausing, then entering STOP")
-    return ConsoleResult(f"Mode: {runner.mode.upper()}")
+        return ConsoleResult("Pausing, then entering STOP", body=body)
+    return ConsoleResult(f"Mode: {runner.mode.upper()}", body=body)
 
 
 @register(
@@ -300,8 +345,8 @@ def _cmd_speed(adapter: Any, expression: str) -> ConsoleResult:
         adapter._speed = parse_speed(adapter, raw, prefix="speed")
     speed = adapter._speed
     if speed <= 0:
-        return ConsoleResult("Speed: unpaced")
-    return ConsoleResult(f"Speed: {speed:g}x real time")
+        return ConsoleResult("Speed: unpaced", body={"speed": speed})
+    return ConsoleResult(f"Speed: {speed:g}x real time", body={"speed": speed})
 
 
 @register("stop", usage="stop", group="execution", hint="(ends a running run or how)")
@@ -1467,7 +1512,10 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
     # committed state: a monitor reports the value that each scan commits
     current = runner.current_state.tags.get(tag_name)
     adapter._monitor_values[handle.id] = adapter._format_value(current)
-    return ConsoleResult(f"Monitor added: {tag_name} (id={handle.id})")
+    return ConsoleResult(
+        f"Monitor added: {tag_name} (id={handle.id})",
+        body={"id": handle.id, "tag": tag_name, "enabled": True},
+    )
 
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
@@ -1482,13 +1530,14 @@ def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
             target_id = mid
             break
     if target_id is None:
-        raise adapter.DAPAdapterError(f"No monitor found for tag '{tag_name}'")
+        # pyrungRemoveMonitor accepts an id with no monitor, so this accepts a tag with none.
+        return ConsoleResult(f"No monitor on {tag_name}", body={"id": None, "removed": False})
     handle = adapter._monitor_handles.pop(target_id, None)
     if handle is not None:
         handle.remove()
     adapter._monitor_meta.pop(target_id, None)
     adapter._monitor_values.pop(target_id, None)
-    return ConsoleResult(f"Monitor removed: {tag_name}")
+    return ConsoleResult(f"Monitor removed: {tag_name}", body={"id": target_id, "removed": True})
 
 
 # ---------------------------------------------------------------------------

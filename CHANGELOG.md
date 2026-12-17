@@ -17,13 +17,23 @@
 
 - `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
 - `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
+- The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag the program doesn't have and applies the rest.
+- The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
+- The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
+- For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
 
 ### Behaviour changes
 
+- A `pyrungPatch` or `pyrungSetMode` patch now skips a tag that the program doesn't have and applies the rest (0.26.0 refused the whole request).
+  Read `unreached` in the response to learn which tags the patch skipped.
 - `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
   Patch the tag instead, in code and in the recording.
 - `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).
   If a test or a recording needs a rung to change a tag, patch the tag instead of forcing it.
+
+### Fixes
+
+- A `pyrungSetMode` that refuses a force or a patch now leaves the mode, the forces and the patches as they were (0.26.0 could enter RUN and keep some of the forces).
 
 ## v0.26.0 (2026-12-13)
 

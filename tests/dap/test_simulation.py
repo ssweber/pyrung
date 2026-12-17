@@ -362,7 +362,12 @@ def test_set_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Pat
     )
     body = _response(messages)["body"]
     # STOP -> RUN cleared the old force before it applied the new ones.
-    assert body == {"mode": "run", "forces": {"Button": True}, "pendingPatches": {"Level": 42}}
+    assert body == {
+        "mode": "run",
+        "forces": {"Button": True},
+        "pendingPatches": {"Level": 42},
+        "unreached": [],
+    }
     frame = _events(messages, "pyrungScanFrame")[-1]
     assert frame["mode"] == "run"
     assert frame["running"] is False

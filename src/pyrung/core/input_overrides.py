@@ -555,6 +555,18 @@ class InputOverrideManager:
         self._last_seq = 0
         self._forces: dict[str, bool | int | float | str] = {}
 
+    def blank(self) -> InputOverrideManager:
+        """Return a manager with the same checks and no forces or patches.
+
+        A caller tries values on it first, so that a request that refuses one value changes
+        nothing.
+        """
+        return InputOverrideManager(
+            is_read_only=self._is_read_only,
+            is_system_point=self._is_system_point,
+            known_type=self._known_type,
+        )
+
     @property
     def pending_patches(self) -> dict[str, bool | int | float | str]:
         return self._pending_patches

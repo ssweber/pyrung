@@ -1208,10 +1208,12 @@ class TestMonitorVerbs:
         assert "Monitor removed" in resp["body"]["result"]
         assert len(adapter._monitor_meta) == 0
 
-    def test_unmonitor_unknown_tag(self, tmp_path: Path):
+    def test_unmonitor_of_a_tag_with_no_monitor_does_nothing(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         resp, _ = _repl(adapter, out, "unmonitor NonExistent")
-        assert resp["success"] is False
+        assert resp["success"] is True
+        assert resp["body"]["result"] == "No monitor on NonExistent"
+        assert resp["body"]["removed"] is False
 
     def test_monitor_missing_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
