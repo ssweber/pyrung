@@ -144,7 +144,8 @@ class LiveServer:
         adapter = self._adapter
         changed = False
         try:
-            # The last command wins.  Step, run and reload first pause a running continue.
+            # The last command wins.  Step, run, reload and a mode change first pause a
+            # running continue.
             from pyrung.dap.handlers.simulation import pause_before_console_command
 
             pause_before_console_command(adapter, command)

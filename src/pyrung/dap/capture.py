@@ -14,9 +14,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from pyrung.core.state import SystemState
 from pyrung.core.time_mode import TimeMode
 from pyrung.dap.console import ConsoleResult, register
-from pyrung.dap.expressions import Compare
+from pyrung.dap.expressions import Compare, ExpressionParseError
+from pyrung.dap.expressions import parse as parse_condition
 from pyrung.dap.grammar import Slot
 from pyrung.dap.handlers.stack_variables_evaluate import condition_predicate, parse_known_condition
 from pyrung.dap.recording import (
@@ -286,8 +288,7 @@ def _cmd_assert(adapter: Any, expression: str) -> ConsoleResult:
     parts = expression.strip().split(None, 1)
     if len(parts) < 2:
         raise adapter.DAPAdapterError(_ASSERT_USAGE)
-    runner = adapter._require_runner_locked()
-    state = runner.current_state
+    state = _live_state_locked(adapter, parts[1])
     parsed = parse_known_condition(adapter, state, parts[1])
     if not isinstance(parsed, Compare) or parsed.op != "==" or parsed.right is None:
         raise adapter.DAPAdapterError(_ASSERT_USAGE)
@@ -303,6 +304,27 @@ def _cmd_assert(adapter: Any, expression: str) -> ConsoleResult:
     if not matched:
         raise adapter.DAPAdapterError(f"assert failed: {name} = {actual!r}, expected {expected!r}")
     return ConsoleResult(f"assert ok: {name} = {actual!r}")
+
+
+def _live_state_locked(adapter: Any, expression: str) -> SystemState:
+    """Return the state with each tag that *expression* names at the value ``get`` shows.
+
+    That is the value the next scan reads.  It counts the forces, the pending patches and
+    the system tags, which the committed state does not hold.
+    """
+    runner = adapter._require_runner_locked()
+    overlay = runner._live_overlay()
+    try:
+        references = adapter._expression_references(parse_condition(expression))
+    except ExpressionParseError:
+        references = set()  # parse_known_condition reports the error
+    missing = object()
+    for name in references:
+        if name not in overlay:
+            value = runner.live_value(name, missing)
+            if value is not missing:
+                overlay[name] = value
+    return runner.current_state.with_tags(overlay)
 
 
 # ---------------------------------------------------------------------------

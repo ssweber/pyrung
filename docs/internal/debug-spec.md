@@ -240,7 +240,7 @@ These requests drive the [simulator controls](../guides/dap-vscode.md#simulator-
 
 | Request | Arguments | Response body |
 |---|---|---|
-| `pyrungSetMode` | `{mode: "run" or "stop", patches?: {target: value}, forces?: {target: value}}` | `{mode, forces, pendingPatches}` |
+| `pyrungSetMode` | `{mode: "run" or "stop", patches?: {target: value}, forces?: {target: value}}` | `{mode, forces, pendingPatches, unreached}` |
 | `pyrungSetSpeed` | `{speed}` | `{speed}` |
 | `pyrungModbusInfo` | none | `{running, host, port, clients, error}` |
 | `pyrungLink` | `{feedback, enable, trigger?, onDelay?, offDelay?, flasherOn?, flasherOff?, timed?, maintained?, toggle?, rampOn?, rampOff?, approachTo?, approachRate?, physical?, system?}` | `{text, command}` |
@@ -250,7 +250,7 @@ These requests drive the [simulator controls](../guides/dap-vscode.md#simulator-
 | `pyrungListLinks` | none | `{bench, revision, links: [{feedback, enable, trigger, kind, onDelay, offDelay, flasherOn, flasherOff, timed, maintained, toggle, rampOn, rampOff, approachTo, approachRate, keys, physical, system, source, active, pending, cut?, enabled?}]}` |
 | `pyrungReload` | `{forces?: {old: new or null}, links?: {old feedback: {en, fb} or {cut: true, fb} or null}, declared?: {old feedback: new feedback}}` | `{result, carried}` (see [Planned reload](#planned-reload)) |
 
-`pyrungSetMode` pauses Continue first. `run` from STOP performs the STOP -> RUN transition without executing a scan. The transition resets non-retentive tags, clears patches, and clears forces unless `keepForcesOnRun` is set. `pyrungSetMode` then applies the given forces and patches, so the first scan sees them. Execution stays paused until the client continues or steps. `stop` enters STOP mode. The next step or Continue performs STOP -> RUN again.
+`pyrungSetMode` pauses Continue first. `run` from STOP performs the STOP -> RUN transition without executing a scan. The transition resets non-retentive tags, clears patches, and clears forces unless `keepForcesOnRun` is set. `pyrungSetMode` then applies the given forces and patches, so the first scan sees them. It skips a patch target that names no tag and lists it in `unreached`, so an unknown tag never keeps the PLC out of RUN. `pyrungSetMode` checks every other target and value before the mode changes. So an unknown force target, or a value that a tag cannot hold, refuses the request and changes nothing. Execution stays paused until the client continues or steps. `stop` enters STOP mode. The next step or Continue performs STOP -> RUN again.
 
 The link requests mirror the [bench link](../guides/console.md#bench-links) console verbs. Each response key is one camelCase field, such as `flasherOn` for `flasher_on`. `pyrungListLinks` returns each value as the text a comment would hold (`"0.8"`, `"500ms"`). It returns `maintained` and `toggle` as booleans. `source` is `"project"` for a link the program declares and `"bench"` for a session change. `active` says whether the link runs now.
 
@@ -274,6 +274,33 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 After a request, the last `pyrungScanFrame` describes the state that the request left.
 
 Frames sent outside Continue carry an empty `changes` list and, when paused, the same trace as the latest `pyrungTrace`.
+
+### Console response bodies
+
+These console verbs put fields next to `result` in the `evaluate` response, so a client can read the outcome without parsing the text. For each input that a verb shares with its request, the verb accepts or refuses it as the request does, with the same message.
+
+| Verb | Fields | Request |
+|---|---|---|
+| `force` | `{tag, value, forces}` | `pyrungForce` (returns `{}`) |
+| `unforce` | `{tag, removed, forces}`. `removed` is `false` when the tag had no force. | `pyrungUnforce` (returns `{}`) |
+| `clear_forces` | `{forces}` | `pyrungClearForces` (returns `{}`) |
+| `patch` | `{patched, unreached, pendingPatches}` | `pyrungPatch` (returns the same fields) |
+| `mode` | `{mode, forces, pendingPatches, unreached}` | `pyrungSetMode` without `forces` or `patches` (returns the same fields) |
+| `speed` | `{speed}` | `pyrungSetSpeed` (returns the same field) |
+| `monitor` | `{id, tag, enabled}` | `pyrungAddMonitor` (returns the same fields) |
+| `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. | `pyrungRemoveMonitor` (returns the same fields) |
+
+The console `mode` takes no forces or patches. Its `unreached` is always empty.
+
+`tag` is the tag name that the target resolved to, so `force X001 true` gives the mapped tag's name. `patched` holds each patched tag with the value it holds. `unreached` lists the targets, as given, that name no tag.
+
+A patch skips each target in `unreached` and applies the rest. It is refused, and nothing is queued, in each of these cases:
+
+- no target names a tag
+- two targets name the same tag, such as `X001` and the tag mapped to it
+- a value is one that its tag cannot hold, or a tag is read-only
+
+`unmonitor` takes a tag where `pyrungRemoveMonitor` takes an id.
 
 ### Reload report
 

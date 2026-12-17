@@ -36,7 +36,7 @@ data:
   link <feedback> <[~]enable[:trigger]> key=value ...   (bench wiring)
   links [bench on|off | enable <tag> | disable <tag>]
   monitor <tag>
-  patch <tag> <value>
+  patch <tag> <value> [<tag> <value> ...]
   restore <tag>                                         (drop a bench change)
   unforce <tag>
   unlink <tag>                                          (cut on the bench)
@@ -77,9 +77,15 @@ force Button true          # persistent override, held across scans
 unforce Button             # remove a force
 clear_forces               # remove all forces
 patch Button true          # one-shot input, consumed after one scan
+patch Button true Speed 5  # both tags change in the same scan
+patch Sep " " Button true  # put quotes around a value that is or holds a space
 bounds                     # review runtime min/max/choices violations
 bounds clear               # clear the accumulated violation log
 ```
+
+`patch` skips a tag that the program doesn't have and applies the rest. Its reply names each tag it skipped. If no tag in the line exists, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
+
+`unforce` on a tag that has no force does nothing, and it is not an error. Neither is `unmonitor` on a tag with no monitor.
 
 ## Stepping and running
 
@@ -105,7 +111,7 @@ run until State == HELD within 50  # a choice label stands for its value
 
 The `within` limit is required. Give it room, because the scan count to a step in a sequence can change when the program does.
 
-`mode` and `speed` set the PLC mode and the pacing. Each prints the current setting when given no argument.
+`mode` and `speed` set the PLC mode and the pacing. Each prints the current setting when given no argument. `mode run` and `mode stop` pause a running `continue` first.
 
 ```text
 mode stop                  # put the PLC in STOP
@@ -228,7 +234,7 @@ assert State == HELD       # a choice label stands for its value
 
 `assert` compares one tag with one value. A failed `assert` is an error that reports the value it found. A replay stops at that line. A tag the program doesn't have is an error too. So is a word that isn't one of the tag's choice labels.
 
-`assert` reads the values at the end of the last full scan, as `get` does. After a `next` into the middle of a scan, `assert` doesn't see what that scan's rungs have written so far.
+`assert` reads the value that `get` shows, which is the value the next scan reads. That counts a force, a patch that no scan has taken yet, and a system tag such as `sys.scan_counter`. After a `next` into the middle of a scan, `assert` doesn't see what that scan's rungs have written so far.
 
 ## Autoharness
 
