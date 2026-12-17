@@ -24,6 +24,9 @@ HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
 
 def on_initialize(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
+    adapter._client_supports_invalidated = (
+        isinstance(_args, dict) and _args.get("supportsInvalidatedEvent") is True
+    )
     capabilities = {
         "supportsConfigurationDoneRequest": True,
         "supportsEvaluateForHovers": False,

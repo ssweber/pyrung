@@ -156,10 +156,12 @@ Right-click a tag name in the editor and select **Add to Data View**. Structured
 
 - **Bool tags**: click True/False buttons to stage, double-click to write immediately.
 - **Choice tags**: selecting from the dropdown writes immediately, with no "Write Values" click needed.
-- **Other types**: type a value, then click **Write Values** to patch all pending values in one scan.
-- **Force**: click the Force button to lock a tag to its staged value across scans. Click again to unforce.
+- **Other types**: type a value, then click **Write Values** to patch all pending values in one scan. If a row names a tag that the program no longer has, Write Values patches the other rows and names the skipped tag.
+- **Force**: click the Force button to lock a tag to its staged value across scans. Click again to unforce. A system tag has no Force button, because pyrung refuses a force on it. You can patch a writable one, such as `rtc.apply_date`.
 
-A Force or a Patch while you are paused inside a scan starts that scan again from its first rung.
+Each write, Force and Unforce runs a Debug Console command: `patch`, `force` or `unforce`. So a [recording](console.md#session-capture) holds what you do in the Data View, and a refusal shows the same message as in the console.
+
+A Force or a Patch while you are paused inside a scan starts that scan again from its first rung. The call stack moves to that rung.
 
 ### Tag flag badges
 

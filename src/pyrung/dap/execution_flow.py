@@ -372,6 +372,11 @@ def invalidate_mid_scan(adapter: Any) -> None:
     # last committed scan.  A "stopped" event here would double the one that a mode change
     # or a replay already sends.
     adapter._last_trace_was_step = False
+    # The call stack still shows the dropped rung.  The thread that ran the command sends an
+    # "invalidated" event, unless a "stopped" event is sent or queued first.  A running worker's
+    # call stack is not on show, so its drops need no event.
+    if not adapter._thread_running_locked():
+        adapter._mark_stack_stale_locked()
 
 
 def advance_one_step_locked(adapter: Any) -> bool:

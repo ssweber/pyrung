@@ -19,6 +19,7 @@ from pyrung.core.rung import Rung
 from pyrung.core.runner import ScanStep
 from pyrung.core.state import SystemState
 from pyrung.core.storage import REAL_MAX, char_to_byte, holds_char
+from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.dap import execution_flow
 from pyrung.dap.args import parse_args
 from pyrung.dap.breakpoints import BreakpointManager, SourceBreakpoint
@@ -162,6 +163,14 @@ class DAPAdapter:
         # Whether the client's latest trace is a step ``pyrungTrace`` (True)
         # or a merged scan from a continue frame (False).
         self._last_trace_was_step = False
+        # Records initialize's supportsInvalidatedEvent.  A client that leaves it out gets
+        # no ``invalidated`` event.
+        self._client_supports_invalidated = False
+        # Holds the id of each thread whose command dropped a paused scan.  Each thread
+        # sends its own "invalidated" event, so a Modbus write never sends one for a request
+        # still running on the main thread.  A "stopped" event, sent or queued, clears them
+        # all, because the client fetches the call stack after it anyway.
+        self._stack_stale_threads: set[int] = set()
 
         import pyrung.dap.bounds_console  # noqa: F401
         import pyrung.dap.harness_console  # noqa: F401
@@ -330,8 +339,11 @@ class DAPAdapter:
             return
         with self._state_lock:
             changed = self._state_fingerprint_locked() != before
+            stale = self._take_stale_stack_locked()
         if changed:
             self._send_state_frame(simulation.request_source(command, request.get("arguments")))
+        if stale:
+            self._send_event(*self._stack_invalidated_event())
 
     def _send_response(
         self,
@@ -351,10 +363,39 @@ class DAPAdapter:
         write_message(self._out_stream, envelope)
 
     def _send_event(self, event: str, body: dict[str, Any] | None = None) -> None:
+        if event == "stopped":
+            self._stack_stale_threads.clear()
         envelope = make_event(seq=self._seq.next(), event=event, body=body)
         write_message(self._out_stream, envelope)
 
+    def _mark_stack_stale_locked(self) -> None:
+        """Note that this thread's command dropped a paused scan."""
+        self._stack_stale_threads.add(threading.get_ident())
+
+    def _take_stale_stack_locked(self) -> bool:
+        """Return True once after this thread's command drops a paused scan.
+
+        The caller then sends :meth:`_stack_invalidated_event`.  A client that did not declare
+        ``supportsInvalidatedEvent`` gets nothing.
+        """
+        ident = threading.get_ident()
+        stale = ident in self._stack_stale_threads
+        self._stack_stale_threads.discard(ident)
+        return stale and self._client_supports_invalidated
+
+    def _stack_invalidated_event(self) -> tuple[str, dict[str, Any]]:
+        """Return the event that makes the client fetch the call stack again.
+
+        VS Code then highlights the rung where the next step starts, not the rung of the
+        dropped scan.
+        """
+        return "invalidated", {"areas": ["stacks"], "threadId": self.THREAD_ID}
+
     def _enqueue_internal_event(self, event: str, body: dict[str, Any] | None = None) -> None:
+        if event == "stopped":
+            # The queued stop goes out after this request's answer.  An "invalidated" event
+            # sent now would make the client fetch the call stack twice.
+            self._stack_stale_threads.clear()
         self._queue.put({"kind": "internal_event", "event": event, "body": body})
 
     def _send_queued_events(self) -> None:
@@ -873,6 +914,9 @@ class DAPAdapter:
                 entry["rangeDefault"] = True
             if entry:
                 hints[name] = entry
+        # A force on any system tag raises, so a client can leave out its force control.
+        for name in SYSTEM_TAGS_BY_NAME:
+            hints.setdefault(name, {})["system"] = True
         return hints
 
     @staticmethod

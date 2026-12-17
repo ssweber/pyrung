@@ -41,7 +41,8 @@ Step handlers (next/stepIn/stepOut/pyrungStepScan) emit `pyrungTrace` events syn
 - `decorationController.js` — editor inline decorations from trace regions
 - `inlineValuesProvider.js` — VS Code inline values during debug (filters noise identifiers)
 - `historyPanel.js` — history timeline, Chain tab for causal queries (`pyrungCausal` requests)
-- `dataViewProvider.js` — live tag value grid with force/patch/unforce
+- `dataViewProvider.js` — live tag value grid with force/patch/unforce. Each change goes to the adapter as a console line in a DAP `evaluate` request, so a `record` holds it
+- `consoleCommands.js` — builds those console lines and quotes each value so that the console reads it back unchanged
 - `graphPanel.js` — Cytoscape dependency graph with live value coloring
 
 ## Local Packaging Notes
