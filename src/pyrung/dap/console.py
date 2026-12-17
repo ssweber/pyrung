@@ -179,11 +179,12 @@ def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
     value = adapter._parse_literal(raw_value)
     runner = adapter._require_runner_locked()
     name = adapter._resolve_target_locked(tag)
+    before = dict(runner.forces)
     try:
         runner.force(name, value)
     except ValueError as exc:
         raise adapter.DAPAdapterError(f"cannot force: {exc}") from exc
-    execution_flow.invalidate_mid_scan(adapter)
+    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return ConsoleResult(f"Forced {tag}={runner.forces[name]!r}")
 
 
@@ -194,16 +195,18 @@ def _cmd_unforce(adapter: Any, expression: str) -> ConsoleResult:
         raise adapter.DAPAdapterError("Usage: unforce <tag>")
     tag = parts[1]
     runner = adapter._require_runner_locked()
+    before = dict(runner.forces)
     runner.unforce(adapter._resolve_target_locked(tag))
-    execution_flow.invalidate_mid_scan(adapter)
+    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return ConsoleResult(f"Removed force {tag}")
 
 
 @register("clear_forces", usage="clear_forces", group="data")
 def _cmd_clear_forces(adapter: Any, _expression: str) -> ConsoleResult:
     runner = adapter._require_runner_locked()
+    before = dict(runner.forces)
     runner.clear_forces()
-    execution_flow.invalidate_mid_scan(adapter)
+    execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return ConsoleResult("Cleared all forces")
 
 

@@ -120,8 +120,23 @@ Forces override tag values independently of logic. They are the simulation equiv
 | | `patch()` | `force()` |
 |---|---|---|
 | Duration | One scan | Until explicitly removed |
-| Applied | Pre-logic, once | Pre-logic AND post-logic, every scan |
+| Applied | Before the first rung, once | Before the first rung, and held for the whole scan |
+| Rung writes to the tag | Land as usual | Discarded |
 | Use case | Momentary inputs, test steps | Persistent overrides, test fixtures |
+
+### Force only a tag that no rung writes
+
+```python
+# No rung writes StartButton, so a force on it is safe.
+plc.force(StartButton, True)
+plc.run(cycles=10)
+assert Running.value is True     # the rung that writes Running set it from StartButton
+
+# A rung writes Running.  Patch it to change it for one scan.
+plc.patch({Running: False})
+```
+
+If you force a tag that a rung writes, that rung cannot change it. Force a tag that no rung writes, such as an input. To set a tag that a rung writes, patch it, or drive it from the inputs that set it.
 
 ### Forces as test fixtures
 

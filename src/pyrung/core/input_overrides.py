@@ -19,6 +19,7 @@ from pyrung.core.storage import (
     store_real,
     store_value,
 )
+from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag as TagClass
 from pyrung.core.tag import TagType
 
@@ -524,8 +525,12 @@ def forces_meet_rung_writes(names: Iterable[str], graph: ProgramGraph) -> bool:
     A write through a pointer counts for every tag in its block, whatever bounds the
     pointer declares.  A patch can put any value in the pointer, and a rung can move it
     out of its bounds and back within one scan.
+
+    A system tag also counts.  ``force()`` refuses one, but PILOT's probe can still hold
+    it.  The runtime writes system tags during the scan, and the kernel cannot drop those
+    writes either.
     """
-    return any(graph.may_write_in_any_scan(name) for name in names)
+    return any(name in SYSTEM_TAGS_BY_NAME or graph.may_write_in_any_scan(name) for name in names)
 
 
 class InputOverrideManager:
@@ -713,10 +718,11 @@ class InputOverrideManager:
         return overlay
 
     def apply_pre_scan(self, ctx: ScanContext) -> TakenPatches | None:
-        """Write the queued patches into *ctx*, then apply forces.
+        """Write the queued patches into *ctx*, then the forces.
 
-        Return what the scan took, or None if the queue was empty.  The patches stay
-        queued.  The scan's commit passes the result to :meth:`settle`.
+        A force replaces a patch on the same tag, and *ctx* drops every later write to a
+        forced tag in this scan.  Return what the scan took, or None if the queue was empty.
+        The patches stay queued.  The scan's commit passes the result to :meth:`settle`.
         """
         taken = None
         if self._pending_patches:
@@ -732,7 +738,7 @@ class InputOverrideManager:
             ctx.set_tags(values)
 
         if self._forces:
-            self._apply_forces_if_changed(ctx)
+            ctx._pin_forces(self._forces)
         return taken
 
     def settle(self, taken: TakenPatches) -> None:
@@ -765,17 +771,3 @@ class InputOverrideManager:
         if draws:
             ctx.set_tags(draws)
         return tuple(draws)
-
-    def apply_post_logic(self, ctx: ScanContext) -> None:
-        if self._forces:
-            self._apply_forces_if_changed(ctx)
-
-    def _apply_forces_if_changed(self, ctx: ScanContext) -> None:
-        """Write only forces whose value differs from current pending/state.
-
-        Skipping already-matching writes keeps the ``tags`` PMap structurally
-        shared when a force's value is stable.
-        """
-        diff = {name: value for name, value in self._forces.items() if ctx.get_tag(name) != value}
-        if diff:
-            ctx.set_tags(diff)

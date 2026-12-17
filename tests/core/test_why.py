@@ -798,12 +798,8 @@ class TestForced:
         assert "  r1: out(Lamp) -- Go" in text
         assert "is forced" not in text
 
-    def test_the_force_on_a_contact_explains_a_rung_that_disagrees_with_it(self) -> None:
-        """Check a force that puts Relay back after a rung read it.
-
-        Relay's rung writes it True mid-scan, and the next rung reads that value.  Then the
-        force puts it back.  So Motor is True beside a Relay that reads False.
-        """
+    def test_a_rung_below_a_forced_tag_reads_the_force(self) -> None:
+        """Relay's rung would write it True.  The force discards the write, so Motor is False."""
         plc = self._plc()
         plc.force("Go", True)
         plc.force("Relay", False)
@@ -811,13 +807,14 @@ class TestForced:
 
         chain = plc.why("Motor")
 
-        assert plc.current_state.tags["Motor"] is True
+        assert plc.current_state.tags["Motor"] is False
         assert chain.forced == {"Relay": False, "Go": True}
         text = str(chain)
-        assert "Relay is forced False" in text
+        assert "Motor = False  [why]" in text
+        assert "Relay is forced False: the scan discards every rung write to it" in text
         assert "no writer is firing now" not in text
         assert "*" not in text
-        assert "  r2: out(Relay) -- Go" in text
+        assert "  r3: out(Motor) -- Relay(False)" in text
 
     def test_a_force_no_scan_has_applied_is_pending(self) -> None:
         plc = self._plc()

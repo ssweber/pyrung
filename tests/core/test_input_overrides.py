@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pyrung.core import Bool
+from pyrung.core.context import ScanContext
 from pyrung.core.input_overrides import InputOverrideManager
 from pyrung.core.state import SystemState
 
@@ -20,6 +21,9 @@ class _CtxProbe:
 
     def get_tag(self, name: str, default: object = None) -> object:
         return self._tags.get(name, default)
+
+    def _pin_forces(self, forces: dict[str, object]) -> None:
+        self.set_tags(dict(forces))
 
 
 def _manager(*, read_only: set[str] | None = None) -> InputOverrideManager:
@@ -155,16 +159,21 @@ def test_live_overlay_lays_a_force_over_a_pending_patch() -> None:
     assert manager.live_overlay() == {"A": 1, "B": 3}
 
 
-def test_apply_post_logic_applies_forces_only() -> None:
+def test_a_scan_drops_every_write_to_a_forced_tag_after_the_force() -> None:
     manager = _manager()
-    ctx = _CtxProbe()
-    manager.patch({"A": 1})
+    manager.patch({"A": 1, "B": False})
     manager.add_force("B", True)
+    ctx = ScanContext(SystemState())
 
-    manager.apply_post_logic(ctx)
+    manager.apply_pre_scan(ctx)
+    ctx.set_tag("B", False)
+    ctx.set_tags({"A": 2, "B": False})
+    ctx._set_tag_internal("B", False)
+    ctx._set_tags_internal({"B": False})
 
-    assert ctx.calls == [{"B": True}]
-    assert manager.pending_patches == {"A": 1}
+    assert ctx.get_tag("A") == 2
+    assert ctx.get_tag("B") is True
+    assert ctx._forces_applied == {"B": True}
 
 
 def test_snapshot_is_a_copy_that_later_overrides_do_not_change() -> None:

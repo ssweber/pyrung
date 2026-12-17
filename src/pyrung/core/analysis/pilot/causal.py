@@ -185,8 +185,8 @@ def _program_written_changes(
             value = cur.tags.get(tag)
             scan_id = cur.scan_id
 
-            # A force is re-applied after user logic and therefore owns the
-            # committed value even when an earlier rung happened to write it.
+            # The scan discards every rung write to a forced tag, so the force
+            # set the committed value.
             force_map = plc._replay_force_map_at_scan(scan_id, log)
             if tag in force_map and _values_match(force_map[tag], value):
                 continue

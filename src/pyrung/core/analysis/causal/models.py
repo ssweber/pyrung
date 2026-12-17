@@ -534,8 +534,8 @@ class CausalChain:
         for name, value in self.forced.items():
             if name not in seen_roots:
                 lines.append(
-                    f"  {name} is forced {_fmt_value(name, value, cl)}: its rungs can change it"
-                    " during a scan, the force restores it before outputs are written"
+                    f"  {name} is forced {_fmt_value(name, value, cl)}: the scan discards"
+                    " every rung write to it"
                 )
         for name, value in self.force_pending.items():
             lines.append(f"  {name} is forced {_fmt_value(name, value, cl)} from the next scan")
@@ -552,8 +552,8 @@ class CausalChain:
         }
 
         def is_abnormal(step: ChainStep) -> bool:
-            # A force answers for these: the rung is not blocked, and a rung that
-            # disagrees with a forced contact read it before the force restored it.
+            # A step on a forced tag is not abnormal.  Its rung is not blocked, and the
+            # force discards the rung's write.
             if step.kind not in abnormal or step.transition.tag_name in self.forced:
                 return False
             return step.kind != "transient" or not any(

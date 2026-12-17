@@ -108,7 +108,7 @@ The core interactive workflow is a loop: load the dump, call `why()`, force a ta
 
 ```
 Y001 = False  [why]
-  Y001 is forced False: its rungs can change it during a scan, the force restores it before outputs are written
+  Y001 is forced False: the scan discards every rung write to it
   roots: X001
   r1: out(Y001) -- X001
 ```

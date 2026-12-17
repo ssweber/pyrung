@@ -22,6 +22,8 @@
 
 - `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
   Patch the tag instead, in code and in the recording.
+- `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).
+  If a test or a recording needs a rung to change a tag, patch the tag instead of forcing it.
 
 ## v0.26.0 (2026-12-13)
 

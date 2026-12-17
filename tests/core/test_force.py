@@ -135,14 +135,14 @@ class TestPLCForce:
 
         assert runner.current_state.tags["A"] is True
 
-    def test_force_does_not_lock_midcycle(self):
+    def test_a_read_after_a_write_to_a_forced_tag_sees_the_force(self):
         runner = PLC(logic=[_MidCycleWriteProbeRung()])
         runner.force("Signal", True)
 
         runner.step()
 
         assert runner.current_state.tags["Signal"] is True
-        assert runner.current_state.tags["SawOwnWrite"] is False
+        assert runner.current_state.tags["SawOwnWrite"] is True
 
     def test_force_context_manager_temporary(self, runner_factory):
         runner = runner_factory(_empty_program())

@@ -398,8 +398,8 @@ def _read_flag(world: _Session) -> dict[str, str]:
     return {"Tags pane": shown["Flag"], "watch": watch["body"]["result"]}
 
 
-def test_a_paused_pane_shows_a_rung_that_changed_a_forced_tag(tmp_path: Path):
-    """Rung 1 latches Flag over its force, so rung 2 reads Flag on and latches Seen."""
+def test_a_paused_pane_shows_the_force_after_a_rung_that_writes_the_tag(tmp_path: Path):
+    """Rung 1 latches Flag, and the force discards the write.  Rung 2 reads Flag off."""
     world = _Session(tmp_path, _LATCH_PROGRAM)
     try:
         world.runner.force("Flag", False)
@@ -408,10 +408,10 @@ def test_a_paused_pane_shows_a_rung_that_changed_a_forced_tag(tmp_path: Path):
             while world.adapter._current_rung_index != 1:
                 execution_flow.advance_one_step_locked(world.adapter)
 
-        assert _read_flag(world) == {"Tags pane": "True", "watch": "True"}
+        assert _read_flag(world) == {"Tags pane": "False", "watch": "False"}
 
         world.finish_the_paused_scan()
-        assert world.runner.current_state.tags["Seen"] is True
+        assert world.runner.current_state.tags["Seen"] is False
         assert _read_flag(world) == {"Tags pane": "False", "watch": "False"}
     finally:
         world.shutdown()

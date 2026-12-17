@@ -149,21 +149,18 @@ A `.value` read returns the tag's force if it has one. Otherwise it returns a pe
 
 ### Forces
 
-Forces persist across scans, re-applied at two points each scan:
-
+```python
+runner.force(Flag, True)
+runner.step()      # every read of Flag in this scan sees True
+runner.unforce(Flag)
+runner.step()      # Flag stays True until a rung or a patch writes it
 ```
-Phase 3: APPLY FORCES (pre-logic)    ← sets force values before any rung runs
-Phase 4: EXECUTE LOGIC               ← logic may overwrite forced values mid-scan
-Phase 5: APPLY FORCES (post-logic)   ← re-asserts force values after all logic
-```
 
-This means:
+A force holds its tag for the whole scan, as a CLICK override does. Every contact, comparison, pointer and instruction input reads the forced value, above and below any rung that writes the tag. Every write to the tag is discarded. That includes `out()`, `reset()`, a timer counting its `Acc` and a drum moving to its next step. Forces persist across scans until you remove them.
 
-- Forced values are present at scan start and scan end.
-- Logic may temporarily change a forced value mid-scan (for example, `latch()` on a forced-False tag sets it True temporarily, but the post-logic force pass restores it).
-- Edge detection (`rise`/`fall`) sees the post-force values that carry across scans.
+When you remove a force, the tag keeps the forced value until something writes it. Say an `out()` writes the tag False in the first scan after the release. A `fall()` contact on the tag below that `out()` fires in the same scan. A `fall()` contact above it fires one scan later.
 
-If a tag is both patched and forced in the same scan, the pre-logic force pass overwrites the patched value. The patch is consumed but has no effect.
+If a tag is both patched and forced in the same scan, the force overwrites the patched value. The patch is consumed but has no effect.
 
 For force usage patterns in tests, see [Testing — Forces](testing.md#forces).
 

@@ -161,6 +161,16 @@ class _KernelRuntimeContext:
         for name, value in updates.items():
             self._write(name, value)
 
+    def _pin_forces(self, forces: Mapping[str, Any]) -> None:
+        """Write each force that differs from the tag's value.
+
+        Nothing has to drop a later write.  A kernel runs a scan under a force only when
+        no rung writes a forced tag (see ``CompiledPLC._refuse_a_force_that_meets_a_rung_write``).
+        """
+        for name, value in forces.items():
+            if self._read(name) != value:
+                self._write(name, value)
+
     def set_memory(self, key: str, value: Any) -> None:
         self._memory[key] = value
 
@@ -412,7 +422,7 @@ class CompiledPLC:
             if written:
                 raise RuntimeError(
                     f"CompiledPLC cannot run a scan with {name} forced, because a rung "
-                    f"writes {name}. Run the scan on a PLC instead."
+                    f"or the runtime writes {name}. Run the scan on a PLC instead."
                 )
 
     def _rung_graph(self) -> ProgramGraph:
@@ -570,8 +580,8 @@ class CompiledPLC:
         """Open the scan's block bracket and return the arrays for :meth:`_flush_blocks_tracked`.
 
         Each array is a ``_TrackedList`` with an empty write-set.  It records the writes
-        from the plant pass, the input drain, the main pass and the post-logic force
-        re-apply, so the flush can be incremental.
+        from the plant pass, the input drain and the main pass, so the flush can be
+        incremental.
 
         No reload from ``tags`` is needed: the arrays persist across scans and
         every block-element tag-dict write happens *inside* the bracket (drains,
@@ -647,9 +657,9 @@ class CompiledPLC:
 
         self._materialize_system_tags(ctx)
 
-        # One block bracket spans the plant pass, the input drain, the main pass,
-        # and the post-logic force re-apply — they hand off through the shared
-        # block arrays (no per-scan reload; see :meth:`_open_block_bracket`).
+        # One block bracket spans the plant pass, the input drain and the main pass.
+        # They hand off through the shared block arrays (no per-scan reload; see
+        # :meth:`_open_block_bracket`).
         tracked = self._open_block_bracket()
         ctx.blocks_live = True
         if self._compiled.pre_step_fn is not None:
@@ -658,10 +668,6 @@ class CompiledPLC:
             self._run_kernel_pass(self._compiled.pre_step_fn)
         taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
-        # Post-logic forces re-apply *inside* the bracket so a force that fights a
-        # rung write lands in the block array (and is flushed), keeping the array
-        # authoritative for the next scan's load-free bracket entry.
-        self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
         self._flush_blocks_tracked(tracked)
 
@@ -716,16 +722,15 @@ class CompiledPLC:
         self._materialize_system_tags(ctx)
 
         # Single block bracket (see :meth:`step`): the plant pass lags the
-        # command by one scan on replay exactly as it did live, then the drain,
-        # main pass, and post-logic forces hand off through the shared block
-        # arrays (no per-scan reload; see :meth:`_open_block_bracket`).
+        # command by one scan on replay exactly as it did live, then the drain
+        # and the main pass hand off through the shared block arrays (no per-scan
+        # reload; see :meth:`_open_block_bracket`).
         tracked = self._open_block_bracket()
         ctx.blocks_live = True
         if self._compiled.pre_step_fn is not None:
             self._run_kernel_pass(self._compiled.pre_step_fn)
         taken = self._apply_pre_scan_overrides(scan_ctx)
         self._run_kernel_pass(self._compiled.step_fn)
-        self._input_overrides.apply_post_logic(scan_ctx)
         ctx.blocks_live = False
         # The scan hooks read the system points from ``tags``, so a write to one must be there.
         if not defer_flush or self._system_cells:

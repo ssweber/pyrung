@@ -13,7 +13,8 @@ import pytest
 
 from pyrung import Block, Bool, Int, Program, TagType, Timer, copy, latch, on_delay, out, rung
 from pyrung.click import ModbusTcpTarget, receive
-from pyrung.core import CompiledPLC, jit_stats
+from pyrung.core import CompiledPLC, jit_stats, system
+from pyrung.core.analysis.pilot.session_overrides import replace_forces
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from pyrung.core.input_overrides import forces_meet_rung_writes
 from pyrung.core.instruction.send_receive import _core as _sr
@@ -71,8 +72,8 @@ def test_a_force_on_a_tag_a_rung_writes_keeps_the_run_interpreted() -> None:
     assert not stats.scans.get("compiled")
     stepped = _stepped({Motor.name: False})
     assert dict(plc.state.tags) == stepped[-1]
-    # Rung 2 reads Motor on before the force restores it at the end of the scan.
-    assert plc.state.tags[Seen.name] is True
+    # The force discards rung 1's write, so rung 2 reads Motor off.
+    assert plc.state.tags[Seen.name] is False
     assert plc.state.tags[Motor.name] is False
 
 
@@ -89,7 +90,9 @@ def test_a_compiled_plc_refuses_a_scan_whose_rung_writes_a_forced_tag() -> None:
     compiled.step()
     compiled.step_replay()
     compiled.force(Motor.name, False)
-    with pytest.raises(RuntimeError, match="FkgMotor forced, because a rung writes FkgMotor"):
+    with pytest.raises(
+        RuntimeError, match="FkgMotor forced, because a rung or the runtime writes FkgMotor"
+    ):
         compiled.step()
     with pytest.raises(RuntimeError, match="FkgMotor"):
         compiled.step_replay()
@@ -131,6 +134,31 @@ def test_a_released_force_gives_the_kernel_back_after_the_next_checkpoint() -> N
     plc._replay_slabs.clear()
     for scan in (300, 449, 450, 451, 700, 1899):
         assert dict(plc.history.at(scan).tags) == stepped[scan]
+
+
+def test_a_held_system_tag_keeps_the_run_interpreted() -> None:
+    """PILOT's probe can hold a system tag that ``force()`` refuses.
+
+    The runtime clears ``rtc.apply_date`` at the end of each scan.  The interpreted scan
+    drops that write to the held tag, and the kernel would land it.
+    """
+    apply_date = system.rtc.apply_date.name
+
+    def session() -> PLC:
+        plc = _session({})
+        replace_forces(plc, {apply_date: True})
+        return plc
+
+    plc = session()
+    assert forces_meet_rung_writes((apply_date,), plc._ensure_pdg())
+    with jit_stats.collect() as stats:
+        plc.run_until(Never, max_cycles=SCANS)
+    assert not stats.scans.get("compiled")
+    twin = session()
+    for _ in range(SCANS):
+        twin.step()
+    assert dict(plc.state.tags) == dict(twin.state.tags)
+    assert plc.state.tags[apply_date] is True
 
 
 Slots = Block("FkgSlot", TagType.INT, 1, 10)
@@ -180,7 +208,8 @@ def test_a_write_through_a_bounded_pointer_counts_out_of_its_bounds(kind: str) -
         twin.step()
         stepped.append(dict(twin.state.tags))
     assert dict(plc.state.tags) == stepped[-1]
-    assert plc.state.tags[Spied.name] == 9
+    # The force discards the write to the forced slot, so the read finds the forced 0.
+    assert plc.state.tags[Spied.name] == 0
     assert plc._replay_kernel_from(SCANS - 2, SCANS - 1) is None
     plc._recent_state_cache.clear()
     plc._replay_slabs.clear()
@@ -203,7 +232,7 @@ def test_a_patch_that_puts_a_choices_pointer_out_of_its_bounds_replays_interpret
     for scan in range(1, 6):
         plc.step()
         recorded[scan] = dict(plc.state.tags)
-    assert recorded[5][Spied.name] == 6
+    assert recorded[5][Spied.name] == 0
     assert plc._replay_kernel_from(3, 4) is None
     plc._recent_state_cache.clear()
     plc._replay_slabs.clear()
@@ -245,8 +274,9 @@ def test_a_forced_receive_destination_replays_as_it_was_stepped(
             plc.patch({Enable.name: False})
         plc.step()
         recorded[scan] = dict(plc.state.tags)
-    # The receive() wrote 9 mid-scan, and the force put 3 back at the end of the scan.
-    assert (recorded[5][Local.name], recorded[5][Level.name]) == (9, 3)
+    # The force discards the 9 that receive() writes, so the copy below it reads 3.
+    assert (recorded[5][Local.name], recorded[5][Level.name]) == (3, 3)
+    assert recorded[5][RxOk.name] is True
     assert plc._scan_log.snapshot().io_drains_by_scan
     # The program graph lists the destination and the status bits as written by a rung.
     graph = plc._ensure_pdg()

@@ -340,25 +340,38 @@ def continue_worker(adapter: Any) -> None:
         adapter._pause_event.clear()
 
 
-def invalidate_mid_scan(adapter: Any) -> None:
-    """Discard a partially-advanced scan so the next advance starts fresh.
+def invalidate_mid_scan_if_forces_changed(adapter: Any, before: dict[str, Any]) -> None:
+    """Drop a paused scan only if a request changed the forces from *before*.
 
-    Called when force/patch/unforce/clear_forces modify overrides while
-    the scan generator is paused mid-scan (e.g. after a DAP ``next``).
-    Without this, the override misses the current scan's ``prepare_scan``
-    and only takes effect on the *following* scan — a 1-scan lag that
-    diverges from pure ``PLC.force()`` + ``step()`` behaviour.
+    An unforce of a tag with no force, or a force to the value it already has, keeps the
+    step position.
+    """
+    if dict(adapter._require_runner_locked().forces) != before:
+        invalidate_mid_scan(adapter)
+
+
+def invalidate_mid_scan(adapter: Any) -> None:
+    """Drop a paused scan so the next step starts the scan again from its first rung.
+
+    A request that changes a force or a patch while a scan is paused calls this.  The
+    restarted scan then applies the change.  Without the drop, the change would wait for
+    the scan after it.
 
     The dropped scan never commits, so the patches it applied stay queued for the next
     scan.  Closing the generator ends the scan now, rather than whenever Python frees it.
     """
-    if adapter._scan_gen is not None:
-        adapter._scan_gen.close()
-        adapter._scan_gen = None
-        adapter._current_step = None
-        adapter._current_rung_index = None
-        adapter._current_rung = None
-        adapter._current_ctx = None
+    if adapter._scan_gen is None:
+        return
+    adapter._scan_gen.close()
+    adapter._scan_gen = None
+    adapter._current_step = None
+    adapter._current_rung_index = None
+    adapter._current_rung = None
+    adapter._current_ctx = None
+    # The editor must not keep showing the dropped step, so the next frame carries the
+    # last committed scan.  A "stopped" event here would double the one that a mode change
+    # or a replay already sends.
+    adapter._last_trace_was_step = False
 
 
 def advance_one_step_locked(adapter: Any) -> bool:
