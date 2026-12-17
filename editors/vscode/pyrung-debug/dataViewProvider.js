@@ -1,6 +1,11 @@
 const fs = require("fs");
 const path = require("path");
-const vscode = require("vscode");
+const {
+  forceCommand,
+  patchCommand,
+  skippedTagsText,
+  unforceCommand,
+} = require("./consoleCommands");
 
 class PyrungDataViewProvider {
   constructor(options = {}) {
@@ -117,16 +122,13 @@ class PyrungDataViewProvider {
         return;
       } else if (message.type === "force" && message.tag) {
         try {
-          await this._session.customRequest("pyrungForce", {
-            tag: message.tag,
-            value: message.value,
-          });
+          this._reportDone(await this._runConsole(forceCommand(message.tag, message.value)));
         } catch (error) {
           this._postError(`Force failed: ${error}`);
         }
       } else if (message.type === "unforce" && message.tag) {
         try {
-          await this._session.customRequest("pyrungUnforce", { tag: message.tag });
+          this._reportDone(await this._runConsole(unforceCommand(message.tag)));
         } catch (error) {
           this._postError(`Unforce failed: ${error}`);
         }
@@ -134,17 +136,14 @@ class PyrungDataViewProvider {
         try {
           const patches = message.patches;
           if (patches && Object.keys(patches).length > 0) {
-            await this._session.customRequest("pyrungPatch", { patches });
+            this._reportDone(await this._runConsole(patchCommand(patches)));
           }
         } catch (error) {
           this._postError(`Write failed: ${error}`);
         }
       } else if (message.type === "patchSingle" && message.tag) {
         try {
-          await this._session.customRequest("pyrungPatch", {
-            tag: message.tag,
-            value: message.value,
-          });
+          this._reportDone(await this._runConsole(patchCommand({ [message.tag]: message.value })));
         } catch (error) {
           this._postError(`Patch failed: ${error}`);
         }
@@ -260,8 +259,22 @@ class PyrungDataViewProvider {
     });
   }
 
+  // Send *line* as if typed in the Debug Console, and return the evaluate response body.
+  // A `record` running in the session then keeps the change, and a replay makes it again.
+  _runConsole(line) {
+    return this._session.customRequest("evaluate", { expression: line, context: "repl" });
+  }
+
   _postError(text) {
     this._postMessage({ type: "error", text: String(text) });
+  }
+
+  // Name the tags that a patch skipped. Otherwise clear the message line, so an old
+  // failure does not stay on show after the change worked.
+  _reportDone(body) {
+    const skipped = skippedTagsText(body);
+    if (skipped) this._postError(skipped);
+    else this._postMessage({ type: "clearError" });
   }
 
   _postMessage(message) {
@@ -619,6 +632,7 @@ ${sortableScript}
   const clearBtn = document.getElementById("clear-btn");
   const content = document.getElementById("content");
   const errorEl = document.getElementById("error");
+  let errorTimer = null;
   const searchInput = document.getElementById("search-input");
   const queryResultsEl = document.getElementById("query-results");
   const publicFilter = document.getElementById("public-filter");
@@ -1027,6 +1041,12 @@ ${sortableScript}
     entry._lockBtn.title = locked
       ? "Unlock editing for this read-only tag"
       : "Re-lock this read-only tag";
+  }
+
+  // pyrung refuses a force on a system tag, so its row has no Force button. Patch still works.
+  function applySystemHint(entry) {
+    const isSystem = !!(entry.tagHints && entry.tagHints.system);
+    entry.forceBtn.style.display = isSystem ? "none" : "";
   }
 
   function applyPublicHint(entry) {
@@ -1530,6 +1550,7 @@ ${sortableScript}
         if (hintsChanged) {
           entry.tagHints = nextHints;
           applyReadonlyHint(entry);
+          applySystemHint(entry);
           applyPublicHint(entry);
           applyRangeHint(entry);
         }
@@ -1547,7 +1568,6 @@ ${sortableScript}
         updateForceState(entry, tag in msg.forces);
       }
       if (publicFilterActive) applyPublicFilter();
-      errorEl.textContent = "";
     } else if (msg.type === "queryResults") {
       renderQueryResults(msg.tags, msg.roles);
     } else if (msg.type === "graphData") {
@@ -1578,8 +1598,14 @@ ${sortableScript}
         ge.headerRow.style.display = "";
       }
     } else if (msg.type === "error") {
+      // The message stays 5 seconds. The frame that follows a write must not clear it
+      // before the user can read which tags were skipped.
       errorEl.textContent = msg.text;
-      setTimeout(() => { errorEl.textContent = ""; }, 5000);
+      clearTimeout(errorTimer);
+      errorTimer = setTimeout(() => { errorEl.textContent = ""; }, 5000);
+    } else if (msg.type === "clearError") {
+      errorEl.textContent = "";
+      clearTimeout(errorTimer);
     }
   });
 </script>

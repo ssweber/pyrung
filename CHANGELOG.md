@@ -20,6 +20,7 @@
 - The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag the program doesn't have and applies the rest.
 - The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
 - The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
+- `record` now records every change you make in the VS Code Data View, and `replay` makes it again. Write Values patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
 - For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
 
 ### Behaviour changes
@@ -34,6 +35,7 @@
 ### Fixes
 
 - A `pyrungSetMode` that refuses a force or a patch now leaves the mode, the forces and the patches as they were (0.26.0 could enter RUN and keep some of the forces).
+- In VS Code, the call stack now moves to the first rung when a force or a patch restarts a paused scan (0.26.0 kept it on the rung of the dropped scan).
 
 ## v0.26.0 (2026-12-13)
 

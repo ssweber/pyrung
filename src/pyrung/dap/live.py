@@ -143,6 +143,7 @@ class LiveServer:
 
         adapter = self._adapter
         changed = False
+        stale = False
         try:
             # The last command wins.  Step, run, reload and a mode change first pause a
             # running continue.
@@ -177,6 +178,7 @@ class LiveServer:
                         if cancel is not None:
                             cancel.reset()
                     changed = adapter._state_fingerprint_locked() != before
+                    stale = adapter._take_stale_stack_locked()
                 trace_body = (
                     adapter._current_trace_body_locked()
                     if any(name == "stopped" for name, _body in result.events)
@@ -192,10 +194,14 @@ class LiveServer:
                     adapter._enqueue_internal_event("pyrungTrace", trace_body)
             if changed:
                 adapter._request_state_frame({"origin": "live", "command": command})
+            if stale and not any(name == "stopped" for name, _body in result.events):
+                adapter._enqueue_internal_event(*adapter._stack_invalidated_event())
             conn.send_bytes(result.text.encode("utf-8"))
         except Exception as exc:
             if changed:
                 adapter._request_state_frame({"origin": "live", "command": command})
+            if stale:
+                adapter._enqueue_internal_event(*adapter._stack_invalidated_event())
             conn.send_bytes(f"ERROR: {exc}".encode())
 
 

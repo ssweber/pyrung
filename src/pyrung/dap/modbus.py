@@ -72,7 +72,10 @@ class SessionDataProvider:
             # already prepared.  While continue runs, the next scan picks it up.
             if not adapter._executor_running_locked():
                 execution_flow.invalidate_mid_scan(adapter)
+            stale = adapter._take_stale_stack_locked()
         self._adapter._request_state_frame({"origin": "modbus", "command": f"write {address}"})
+        if stale:
+            adapter._enqueue_internal_event(*adapter._stack_invalidated_event())
 
 
 class ModbusSimServer:

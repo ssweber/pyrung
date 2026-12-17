@@ -1,0 +1,83 @@
+// Build the Debug Console lines that the Data View sends through the DAP `evaluate` request.
+// Each change then goes through the console, so a `record` running in the session keeps it.
+
+const QUOTES = ['"', "'"];
+
+// The console's `patch` splits its line at spaces. A word that starts with a quote ends at
+// the first matching quote that a space or the line end follows. Any other quote is an
+// ordinary character. The adapter then reads a word in matching quotes as text.
+function quoteText(text) {
+  for (const quote of QUOTES) {
+    if (!text.includes(quote)) return quote + text + quote;
+  }
+  // With no space, the console reads the whole word, so any quote inside is kept.
+  if (!/\s/.test(text)) return '"' + text + '"';
+  return null;
+}
+
+// Return the console word for *value*, or null when `patch` cannot read it back unchanged.
+// Text always goes in quotes. Without them, "5" typed into a Char would reach the adapter
+// as the number 5, and "true" as a bool.
+function valueWord(value) {
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number") {
+    // A Real field turns "1e400" into Infinity, which no PLC tag can hold.
+    if (!Number.isFinite(value)) throw new Error(`The value must be a finite number, not ${value}.`);
+    return String(value);
+  }
+  if (typeof value === "string") return quoteText(value);
+  throw new Error("The value must be a bool, a number or text.");
+}
+
+function checkTag(tag) {
+  if (typeof tag !== "string" || tag === "" || /\s/.test(tag) || QUOTES.includes(tag[0])) {
+    throw new Error(
+      `The console cannot name the tag '${tag}'. ` +
+        "A tag name that holds a space or starts with a quote cannot be typed there."
+    );
+  }
+  return tag;
+}
+
+function forceCommand(tag, value) {
+  // `force` reads the rest of its line as the value, so double quotes hold any text.
+  const word = typeof value === "string" ? '"' + value + '"' : valueWord(value);
+  return `force ${checkTag(tag)} ${word}`;
+}
+
+function unforceCommand(tag) {
+  return `unforce ${checkTag(tag)}`;
+}
+
+// Return one `patch` line for every tag in *patches*, so the next scan applies them together.
+function patchCommand(patches) {
+  const words = ["patch"];
+  for (const [tag, value] of Object.entries(patches)) {
+    const word = valueWord(value);
+    if (word === null) {
+      throw new Error(
+        `The value for ${tag} holds a space and both kinds of quote, ` +
+          "so the console cannot read it. Remove one kind of quote."
+      );
+    }
+    words.push(checkTag(tag), word);
+  }
+  return words.join(" ");
+}
+
+// Return the line that tells the user which tags a patch skipped, or null if it skipped none.
+function skippedTagsText(body) {
+  const unreached = body && Array.isArray(body.unreached) ? body.unreached : [];
+  if (unreached.length === 0) return null;
+  const plural = unreached.length > 1 ? "s" : "";
+  return `Skipped unknown tag${plural}: ${unreached.join(", ")}`;
+}
+
+module.exports = {
+  forceCommand,
+  patchCommand,
+  quoteText,
+  skippedTagsText,
+  unforceCommand,
+  valueWord,
+};

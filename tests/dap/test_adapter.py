@@ -14,6 +14,7 @@ import pytest
 
 from pyrung.core import Counter
 from pyrung.core.debug_trace import RungTraceEvent
+from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.protocol import read_message
 
@@ -4466,7 +4467,8 @@ def test_trace_tag_groups_empty_for_plain_tags(tmp_path: Path):
     assert traces
     body = traces[0]["body"]
     assert body["tagGroups"] == {}
-    assert body["tagHints"] == {}
+    # Only the system tags carry a hint, the one that says a force on them raises.
+    assert body["tagHints"] == {name: {"system": True} for name in SYSTEM_TAGS_BY_NAME}
 
 
 def test_existing_debug_console_force_commands_still_work(tmp_path: Path):

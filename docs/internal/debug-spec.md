@@ -234,6 +234,24 @@ Incremental note (Phase 3, 2026-02-21):
 
 The adapter emits `pyrungTrace` after each stop with the current step and region evaluation details used by decorations.
 
+A trace's `tagHints` maps a tag name to its hints. Every system tag has `system: true`, because a force on a system tag raises. The Data View shows no Force button for it.
+
+### Call stack after a dropped scan
+
+While a scan is paused, each of these drops it:
+
+- a force, an unforce or `clear_forces` that changes the forces
+- a patch
+- a mode change
+- a change to the links or the harness
+- a Modbus write
+
+The client's call stack still shows the rung of the dropped scan. So the adapter sends an `invalidated` event with `areas: ["stacks"]`, and VS Code fetches the stack again. The top frame is then the first rung, where the next step starts.
+
+The adapter sends `invalidated` only to a client whose `initialize` request set `supportsInvalidatedEvent`. It sends none when a `stopped` event goes out or is queued after the drop, because a client fetches the stack after every stop. A failing `replay` queues such a stop.
+
+The thread that dropped the scan sends the event when its command ends. So a Modbus write sends none for a request that the main thread is still handling.
+
 ### Simulator custom requests
 
 These requests drive the [simulator controls](../guides/dap-vscode.md#simulator-controls) from a client such as ClickNick.
