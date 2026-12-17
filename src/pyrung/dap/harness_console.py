@@ -132,6 +132,9 @@ def _make_patch_listener(adapter: Any) -> Any:
 
         capture = getattr(adapter, "_capture", None)
         if capture is not None and capture.recording:
+            from pyrung.dap.capture import scans_committed
+
+            scans = scans_committed(adapter)
             runner = adapter._runner
             timestamp = runner.current_state.timestamp if runner else 0.0
             scan_id = (
@@ -145,6 +148,7 @@ def _make_patch_listener(adapter: Any) -> Any:
                     scan_id,
                     timestamp,
                     provenance=provenance,
+                    scans=scans,
                 )
 
     return on_patches

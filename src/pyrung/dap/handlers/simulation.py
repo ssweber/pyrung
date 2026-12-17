@@ -63,6 +63,9 @@ def enter_stop_locked(adapter: Any) -> None:
     execution_flow.invalidate_mid_scan(adapter)
     adapter._current_scan_id = None
     runner.stop()
+    from pyrung.dap.capture import capture_stop_entered
+
+    capture_stop_entered(adapter)
 
 
 def request_stop_locked(adapter: Any) -> None:
@@ -224,8 +227,32 @@ def on_pyrung_set_mode(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         names, unknown = resolve_patch_targets_locked(adapter, patches or {})
         resolved_patches = {names[t]: value for t, value in (patches or {}).items() if t in names}
         set_mode_locked(adapter, mode, forces=resolved_forces, patches=resolved_patches)
+        _capture_set_mode_locked(adapter, mode, resolved_forces or {}, resolved_patches)
         body = mode_body_locked(adapter, unreached=list(unknown))
     return body, []
+
+
+def _capture_set_mode_locked(
+    adapter: Any,
+    mode: str,
+    forces: Mapping[str, bool | int | float | str],
+    patches: Mapping[str, bool | int | float | str],
+) -> None:
+    """Record a mode change as ``mode``, one ``force`` per force, then one ``patch``.
+
+    No scan runs between those commands, so they leave the same state as the request.
+    ``capture_stop_entered`` records a ``mode stop`` at the scan where the PLC enters STOP.
+    """
+    from pyrung.dap.capture import capture_command
+    from pyrung.dap.console import format_literal
+
+    if mode != "stop":
+        capture_command(adapter, f"mode {mode}")
+    for name, value in forces.items():
+        capture_command(adapter, f"force {name} {format_literal(value)}")
+    if patches:
+        words = [f"{name} {format_literal(value)}" for name, value in patches.items()]
+        capture_command(adapter, "patch " + " ".join(words))
 
 
 def mode_body_locked(adapter: Any, *, unreached: list[str] | None = None) -> dict[str, Any]:
@@ -255,9 +282,12 @@ def parse_speed(adapter: Any, raw: Any, *, prefix: str) -> float:
 
 def on_pyrung_set_speed(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     parsed = adapter._parse_request_args(_SetSpeedRequestArgs, args)
+    from pyrung.dap.capture import capture_command
+
     speed = parse_speed(adapter, parsed.speed, prefix="pyrungSetSpeed.speed")
     with adapter._state_lock:
         adapter._speed = speed
+        capture_command(adapter, f"speed {speed!r}")
     return {"speed": speed}, []
 
 

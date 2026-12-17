@@ -453,21 +453,7 @@ class TestReplayVerb:
             ]
             assert stops == ["step"], failing_line
 
-    def test_replay_excluded_from_capture(self, tmp_path: Path):
-        adapter, out = _setup(tmp_path)
-        transcript = _write_transcript(
-            tmp_path,
-            "session.txt",
-            "patch Button true\nstep 1\n",
-        )
-        _repl(adapter, out, "record my_action", seq=10)
-        _repl(adapter, out, f"replay {transcript}", seq=11)
-        commands = [e.command for e in adapter._capture.entries]
-        assert "patch Button true" in commands
-        assert "step 1" in commands
-        assert not any("replay" in c for c in commands)
-
-    def test_replay_inner_commands_captured(self, tmp_path: Path):
+    def test_replay_is_refused_while_recording(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         transcript = _write_transcript(
             tmp_path,
@@ -475,8 +461,21 @@ class TestReplayVerb:
             "patch Button true\nstep 2\n",
         )
         _repl(adapter, out, "record my_action", seq=10)
-        _repl(adapter, out, f"replay {transcript}", seq=11)
-        assert len(adapter._capture.entries) == 2
+        resp, _ = _repl(adapter, out, f"replay {transcript}", seq=11)
+        assert resp["success"] is False
+        assert resp["message"] == "Cannot replay while recording. Run 'record stop' first."
+        assert adapter._capture.entries == []
+
+    def test_a_replay_that_starts_a_recording_records_the_lines_after_it(self, tmp_path: Path):
+        adapter, out = _setup(tmp_path)
+        transcript = _write_transcript(
+            tmp_path,
+            "session.txt",
+            "record my_action\npatch Button true\nstep 1\n",
+        )
+        _repl(adapter, out, f"replay {transcript}", seq=10)
+        commands = [e.command for e in adapter._capture.entries]
+        assert commands == ["patch Button true", "step 1"]
 
     def test_replay_runs_past_a_step_that_is_not_the_last_line(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

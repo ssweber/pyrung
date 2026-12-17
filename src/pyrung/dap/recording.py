@@ -2,8 +2,8 @@
 
 A recording is a transcript of console commands. Its header is a block of ``# key: value``
 comment lines at the top, so ``replay`` and a paste into the console skip it like any comment.
-The header names the program, its scan time and whether its harness was on, so a replay
-runs the commands the way they ran.
+The header names the program, its scan time, whether its harness was on and the PLC's clock,
+so a replay runs the commands the way they ran.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ _PYRUNG = "pyrung"
 _SCAN_TIME = "scan time"
 _HARNESS = "harness"
 _REALTIME = "realtime"
+_RTC = "rtc"
 
 
 class RecordingFormatError(ValueError):
@@ -54,6 +56,7 @@ class RecordingHeader:
 
     ``program`` is the path as the file writes it, relative to the recording's folder.
     ``scan_time`` is in seconds, and ``realtime`` means scans took their time from the clock.
+    ``rtc`` is the PLC's clock when the recording started.
     """
 
     action: str | None = None
@@ -63,6 +66,7 @@ class RecordingHeader:
     scan_time: float | None = None
     realtime: bool = False
     harness: bool | None = None
+    rtc: datetime | None = None
 
     def lines(self) -> list[str]:
         out: list[str] = []
@@ -81,6 +85,9 @@ class RecordingHeader:
             out.append(f"# {_SCAN_TIME}: {self.scan_time!r} s")
         if self.harness is not None:
             out.append(f"# {_HARNESS}: {'on' if self.harness else 'off'}")
+        if self.rtc is not None:
+            # isoformat() keeps the microseconds, so the replay's clock reads the same.
+            out.append(f"# {_RTC}: {self.rtc.isoformat()}")
         return out
 
 
@@ -120,6 +127,14 @@ def parse_header(lines: list[str]) -> RecordingHeader:
             if value.lower() not in {"on", "off"}:
                 raise RecordingFormatError(lineno, f"harness must be on or off, not '{value}'")
             values["harness"] = value.lower() == "on"
+        elif key == _RTC:
+            try:
+                values["rtc"] = datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise RecordingFormatError(
+                    lineno,
+                    f"rtc must be a date and time such as 2026-12-17T09:30:00, not '{value}'",
+                ) from exc
     return RecordingHeader(**values)
 
 

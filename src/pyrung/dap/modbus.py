@@ -64,14 +64,18 @@ class SessionDataProvider:
 
     def write(self, address: str, value: PlcValue) -> None:
         from pyrung.dap import execution_flow
+        from pyrung.dap.capture import capture_modbus_write
 
         adapter = self._adapter
         with adapter._state_lock:
-            self._provider_locked().write(address, value)
+            provider = self._provider_locked()
+            before = dict(adapter._require_runner_locked().pending_patches)
+            provider.write(address, value)
             # When paused mid-scan, the patch would otherwise miss the scan that is
             # already prepared.  While continue runs, the next scan picks it up.
             if not adapter._executor_running_locked():
                 execution_flow.invalidate_mid_scan(adapter)
+            capture_modbus_write(adapter, before)
             stale = adapter._take_stale_stack_locked()
         self._adapter._request_state_frame({"origin": "modbus", "command": f"write {address}"})
         if stale:

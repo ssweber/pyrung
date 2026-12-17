@@ -20,7 +20,12 @@
 - The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag the program doesn't have and applies the rest.
 - The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
 - The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
-- `record` now records every change you make in the VS Code Data View, and `replay` makes it again. Write Values patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
+- `replay` now runs the same scans as the session it recorded, scan for scan. `record` writes the scans that ran between two commands as a `run N` line. Those scans can come from Continue or Step in VS Code, Step in ClickNick, or RUN mode (0.26.0 left them out, so the replay ran fewer scans).
+- A recording at a realtime scan time now holds how long each scan took, so its timers replay the same.
+- A recording now holds the PLC's clock at its start. `replay` sets the clock to it, so `rtc.*` tags replay the same.
+- The console's new `scan_times` sets how long each of the next scans takes, as in `scan_times 0.5 0.25`. A recording writes it for each scan that took a time other than the PLC's scan time.
+- `record` now records every change you make in VS Code or ClickNick, and `replay` makes it again at the same scan. That covers a write or a Force, a mode change and a speed change. It also records each write from a Modbus client.
+- The VS Code Data View's Write Values now patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
 - For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
 
 ### Behaviour changes
@@ -31,6 +36,10 @@
   Patch the tag instead, in code and in the recording.
 - `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).
   If a test or a recording needs a rung to change a tag, patch the tag instead of forcing it.
+- The VS Code history panel now refuses to fork while you record (0.26.0 forked, and the recording no longer matched the session).
+  Run `record stop` before you fork.
+- The console's `replay` now refuses to run while you record (0.26.0 ran it, and the recording missed the harness that the replay set).
+  Run `record stop` before you replay.
 
 ### Fixes
 
