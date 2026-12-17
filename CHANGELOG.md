@@ -27,6 +27,7 @@
 - `record` now records every change you make in VS Code or ClickNick, and `replay` makes it again at the same scan. That covers a write or a Force, a mode change and a speed change. It also records each write from a Modbus client.
 - The VS Code Data View's Write Values now patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
 - For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
+- For DAP client authors, the console's `mode run` and `mode stop` now take forces and patches as one JSON argument, and `reload` takes a reload plan. Each line does what `pyrungSetMode` or `pyrungReload` does.
 - For DAP client authors, `pyrungSeek` now also returns `forces`, the forces that the scan held.
 - For DAP client authors, `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops. A CLICK does the same.
 
@@ -50,6 +51,7 @@
 - A `pyrungSetMode` that refuses a force or a patch now leaves the mode, the forces and the patches as they were (0.26.0 could enter RUN and keep some of the forces).
 - In VS Code, the call stack now moves to the first rung when a force or a patch restarts a paused scan (0.26.0 kept it on the rung of the dropped scan).
 - When VS Code pauses on a rung, the Data View, the graph and the values beside the code now show what the scan has written so far (0.26.0 showed the last finished scan).
+- In STOP, or while paused between scans, the Data View and the values beside the code now show a Force's value at once (0.26.0 showed the old value until the next scan). A CLICK shows an override the same way.
 - The console's `pause` now finishes the scan before it stops, as its reply says (0.26.0 stopped at the next rung).
 - The history of a forked PLC now replays its scans without the forces that only its parent held (0.26.0 could replay them with those forces).
 

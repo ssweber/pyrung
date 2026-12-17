@@ -20,9 +20,9 @@ Type `help` to print the list below. All three take these commands, with these d
 execution:
   autoreload [off]
   continue
-  mode [run|stop]                                       (PLC RUN/STOP mode)
+  mode [run|stop] [<json>]                              (PLC RUN/STOP mode)
   pause
-  reload
+  reload [<json>]
   run <N | duration> | run until <expression> within <N | duration>
   speed [N|max]                                         (1 = real time; 0 or max = unpaced)
   step [N]
@@ -120,6 +120,20 @@ mode run                   # back to RUN
 speed 2                    # run Continue at twice real time
 speed max                  # unpaced (same as speed 0)
 ```
+
+`mode run` and `mode stop` also take forces and patches as one JSON object. The mode changes first, and then the forces and patches apply, before any scan runs:
+
+```text
+mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}
+```
+
+`forces` and `patches` are both optional. Inside them, each key is a tag name or a CLICK address. The console refuses the whole line in these cases, and the mode, the forces and the patches stay as they were:
+
+- A force names a tag that the program doesn't have.
+- A force or a patch names a read-only tag.
+- A value doesn't fit its tag.
+
+A patch on a tag that the program doesn't have is skipped and named in the reply. The other patches still apply. A line whose JSON doesn't parse shows the usage and changes nothing. A running `continue` keeps running.
 
 ## Why, cause, effect, and how
 
@@ -233,7 +247,8 @@ scan_times 0.0102 0.0097   # how long the next scans take
 - A write from a Modbus client becomes a `modbus: patch` line at the scan that read it. While Continue runs, the scan in progress has already read its inputs. So the write waits for the next scan, and the line goes there.
 - A Modbus write to a forced tag changes nothing, and it changes nothing in the replay either.
 - A Force, a write, a mode change or a speed change from VS Code or ClickNick becomes the console command that makes the same change.
-- A `mode stop` line goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
+- A mode change with forces or patches becomes one `mode` line with its JSON.
+- A `mode stop` line, with or without JSON, goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
 - A PLC with a realtime scan time takes each scan's time from the clock. The recording writes `scan_times` lines before the scans, with the seconds that each scan took. The replay gives each scan the same time, so timers and timestamps match scan for scan.
 - A scan at a fixed scan time can take another time too. Type `scan_times 0.5 0.25` and the next two scans take 0.5 s and 0.25 s. The recording writes `scan_times` lines for those scans as well.
 
@@ -359,6 +374,14 @@ Forces and bench links follow the tag name. A reload names each force and bench 
 The force on A moved from C1 to C5.
 Dropped the force on B because B is not in the new program.
 ```
+
+A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan is the body of the `pyrungReload` request:
+
+```text
+reload {"forces": {"Fill": "FillValve"}}
+```
+
+This plan moves the force on `Fill` to `FillValve`. A force or bench link that the plan leaves out follows its tag name. A line whose JSON doesn't parse shows the usage and reloads nothing.
 
 `autoreload` does the same on every file save. See [Auto-reload](dap-vscode.md#auto-reload-on-file-save) for how it watches.
 

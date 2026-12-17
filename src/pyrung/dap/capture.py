@@ -299,7 +299,7 @@ def capture_hook(
     capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
     if capture is None or not capture.recording or verb in _CAPTURE_EXCLUDED:
         return
-    if verb == "mode" and [word.lower() for word in expression.split()[1:]] == ["stop"]:
+    if verb == "mode" and [word.lower() for word in expression.split()[1:2]] == ["stop"]:
         # ``capture_stop_entered`` records it at the scan where the PLC enters STOP.
         return
     scans_at = None
@@ -315,15 +315,17 @@ def capture_command(adapter: Any, command: str) -> None:
     capture_hook(adapter, command.split(maxsplit=1)[0].lower(), command)
 
 
-def capture_stop_entered(adapter: Any) -> None:
-    """Record ``mode stop`` when the PLC enters STOP.
+def capture_stop_entered(adapter: Any, line: str = "mode stop") -> None:
+    """Record *line*, the command that asked for STOP, when the PLC enters STOP.
 
     While continue runs, a STOP request waits until the scans pause, so the request's own
     scan is too early.  A Modbus write to SC50 asks for STOP without a console command.
+    A ``mode stop`` with forces or patches applies them at once.  The worker runs no scan
+    between that request and STOP, so the replay of the line at STOP is the same.
     """
     capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
     if capture is not None and capture.recording:
-        _append_locked(adapter, capture, "mode stop", provenance="console", scans_at=None)
+        _append_locked(adapter, capture, line, provenance="console", scans_at=None)
 
 
 def _append_locked(

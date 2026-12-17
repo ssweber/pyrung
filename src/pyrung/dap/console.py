@@ -8,6 +8,7 @@ acquire it.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -284,8 +285,7 @@ def _cmd_patch(adapter: Any, expression: str) -> ConsoleResult:
     outcome = patch_locked(adapter, values)
     text = "Patched " + ", ".join(f"{tag}={held!r}" for tag, held in outcome.held.items())
     if outcome.unreached:
-        plural = "s" if len(outcome.unreached) > 1 else ""
-        text += f"\nSkipped unknown tag{plural}: {', '.join(outcome.unreached)}"
+        text += _skipped_text(list(outcome.unreached))
     return ConsoleResult(text, body=patch_body_locked(adapter, outcome))
 
 
@@ -309,24 +309,68 @@ def _cmd_pause(adapter: Any, _expression: str) -> ConsoleResult:
     return ConsoleResult("Pausing after current scan")
 
 
-@register("mode", usage="mode [run|stop]", group="execution", hint="(PLC RUN/STOP mode)")
-def _cmd_mode(adapter: Any, expression: str) -> ConsoleResult:
-    from pyrung.dap.handlers.simulation import mode_body_locked, set_mode_locked
+_MODE_USAGE = 'Usage: mode [run|stop] [{"forces": {<tag>: <value>}, "patches": {<tag>: <value>}}]'
 
-    parts = expression.strip().split()
-    runner = adapter._require_runner_locked()
+
+def json_argument(adapter: Any, text: str, keys: tuple[str, ...], usage: str) -> dict[str, Any]:
+    """Return the JSON object in *text*.
+
+    Refuse with *usage* anything that is not a JSON object, or an object with a key
+    outside *keys*.  A misspelt key would otherwise be ignored, and the command would
+    change less than the user asked for.
+    """
+    try:
+        value = json.loads(text)
+    except ValueError:
+        raise adapter.DAPAdapterError(usage) from None
+    if not isinstance(value, dict) or not set(value) <= set(keys):
+        raise adapter.DAPAdapterError(usage)
+    return value
+
+
+def _skipped_text(unreached: list[str]) -> str:
+    plural = "s" if len(unreached) > 1 else ""
+    return f"\nSkipped unknown tag{plural}: {', '.join(unreached)}"
+
+
+def parse_mode_line(adapter: Any, expression: str) -> tuple[str | None, Any, Any]:
+    """Return the mode, forces and patches of a ``mode`` line.
+
+    The mode is None for ``mode`` alone, which only reads the mode.  The check needs no
+    lock, so the console runs it before it pauses a running worker.
+    """
+    from pyrung.dap.handlers.simulation import parse_mode_overrides
+
+    parts = expression.strip().split(None, 2)
     if len(parts) == 1:
-        return ConsoleResult(f"Mode: {runner.mode.upper()}", body=mode_body_locked(adapter))
+        return None, None, None
     mode = parts[1].lower()
-    if len(parts) > 2 or mode not in ("run", "stop"):
-        raise adapter.DAPAdapterError("Usage: mode [run|stop]")
-    set_mode_locked(adapter, mode)
-    body = mode_body_locked(adapter)
+    if mode not in ("run", "stop"):
+        raise adapter.DAPAdapterError(_MODE_USAGE)
+    if len(parts) == 2:
+        return mode, None, None
+    raw = json_argument(adapter, parts[2], ("forces", "patches"), _MODE_USAGE)
+    forces, patches = parse_mode_overrides(
+        adapter, raw.get("forces"), raw.get("patches"), prefix="mode"
+    )
+    return mode, forces, patches
+
+
+@register("mode", usage="mode [run|stop] [<json>]", group="execution", hint="(PLC RUN/STOP mode)")
+def _cmd_mode(adapter: Any, expression: str) -> ConsoleResult:
+    from pyrung.dap.handlers.simulation import change_mode_locked, mode_body_locked
+
+    mode, forces, patches = parse_mode_line(adapter, expression)
+    runner = adapter._require_runner_locked()
+    if mode is None:
+        return ConsoleResult(f"Mode: {runner.mode.upper()}", body=mode_body_locked(adapter))
+    body = change_mode_locked(adapter, mode, forces, patches, typed=expression)
+    skipped = _skipped_text(body["unreached"]) if body["unreached"] else ""
     # The console pauses the worker before this verb runs, but a replayed recording
     # dispatches without pausing, so the worker may still be running here.
     if mode == "stop" and adapter._pending_stop:
-        return ConsoleResult("Pausing, then entering STOP", body=body)
-    return ConsoleResult(f"Mode: {runner.mode.upper()}", body=body)
+        return ConsoleResult("Pausing, then entering STOP" + skipped, body=body)
+    return ConsoleResult(f"Mode: {runner.mode.upper()}" + skipped, body=body)
 
 
 @register(

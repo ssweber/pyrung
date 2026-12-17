@@ -7,6 +7,7 @@ the same message, the same change to the PLC and a body the client can read.
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from typing import Any
@@ -404,7 +405,7 @@ def test_set_mode_that_refuses_a_value_changes_nothing(
     assert dict(runner.forces) == {"Latched": 9}
     assert runner.pending_patches == {"Level": 4}
     assert runner.current_state.scan_id == scan_id
-    assert requests.adapter._pending_stop is False
+    assert requests.adapter._pending_stop is None
 
 
 def test_set_mode_from_stop_that_refuses_a_value_stays_in_stop(requests: _Session):
@@ -463,6 +464,327 @@ def test_mode_through_pyrung_live_pauses_a_running_continue_first(tmp_path: Path
         assert adapter._runner is not None and adapter._runner.mode == "stop"
     finally:
         _shutdown(adapter, out)
+
+
+# ---------------------------------------------------------------------------
+# mode with forces and patches
+# ---------------------------------------------------------------------------
+
+
+def _plc_view(session: _Session) -> dict[str, Any]:
+    runner = session.runner
+    return {
+        "mode": runner.mode,
+        "forces": dict(runner.forces),
+        "pending": dict(runner.pending_patches),
+        "scan": runner.current_state.scan_id,
+        # committed state: both sessions compare the scans that they committed
+        "tags": dict(runner.current_state.tags),
+    }
+
+
+def _mode_line(mode: str, overrides: dict[str, Any]) -> str:
+    return f"mode {mode} {json.dumps(overrides)}"
+
+
+@pytest.mark.parametrize(
+    ("start", "mode", "overrides"),
+    [
+        pytest.param(
+            "stop",
+            "run",
+            {"forces": {"Button": True}, "patches": {"Level": 4, "Nope": 1}},
+            id="run with forces and patches",
+        ),
+        pytest.param("stop", "run", {"forces": {"Level": 3}}, id="run with forces"),
+        pytest.param("run", "stop", {"patches": {"Sep": " "}}, id="stop with patches"),
+        pytest.param("run", "stop", {"forces": {"Button": True}}, id="stop with forces"),
+        pytest.param("stop", "run", {}, id="an empty object"),
+    ],
+)
+def test_mode_with_json_does_what_the_request_does(
+    console: _Session, requests: _Session, start: str, mode: str, overrides: dict[str, Any]
+):
+    for session in (console, requests):
+        session.request("pyrungStepScan")
+        session.request("pyrungSetMode", {"mode": start})
+
+    said = console.say(_mode_line(mode, overrides))
+    sent = requests.request("pyrungSetMode", {"mode": mode, **overrides})
+
+    assert sent["success"] is True, sent.get("message")
+    assert _verb_body(said) == sent["body"]
+    assert _plc_view(console) == _plc_view(requests)
+    for session in (console, requests):
+        session.request("pyrungStepScan")
+    assert _plc_view(console) == _plc_view(requests)
+
+
+def test_mode_with_json_names_the_patches_it_skipped(console: _Session):
+    console.say("mode stop")
+    said = console.say(_mode_line("run", {"patches": {"Level": 4, "Nope": 1}}))
+    assert said["body"]["result"] == "Mode: RUN\nSkipped unknown tag: Nope"
+    assert _verb_body(said)["unreached"] == ["Nope"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"forces": {"Nope": 1}}, id="an unknown force"),
+        pytest.param({"patches": {"Level": "hello", "Nope": 1}}, id="a bad patch value"),
+        pytest.param({"forces": {"Button": True, "Level": "hello"}}, id="a bad force value"),
+        pytest.param({"forces": {"sys.always_on": False}}, id="a read-only force"),
+        pytest.param({"forces": {"rtc.apply_date": True}}, id="a system tag force"),
+        pytest.param({"patches": {"Button": True, "sys.always_on": False}}, id="read-only patch"),
+    ],
+)
+@pytest.mark.parametrize("start", ["stop", "run"])
+def test_mode_with_a_bad_value_refuses_the_whole_line(
+    console: _Session, requests: _Session, start: str, overrides: dict[str, Any]
+):
+    for session in (console, requests):
+        session.request("pyrungStepScan")
+        session.request("pyrungSetMode", {"mode": start})
+        assert session.request("pyrungForce", {"tag": "Latched", "value": 9})["success"] is True
+        assert session.request("pyrungPatch", {"tag": "Level", "value": 4})["success"] is True
+    before = _plc_view(console)
+    target = "run" if start == "stop" else "stop"
+
+    said = console.say(_mode_line(target, overrides))
+    sent = requests.request("pyrungSetMode", {"mode": target, **overrides})
+
+    assert said["success"] is False
+    assert "Internal adapter error" not in said["message"]
+    _same_outcome(said, sent)
+    assert _plc_view(console) == before == _plc_view(requests)
+    assert console.adapter._pending_stop is None
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "mode run {",
+        "mode run [1, 2]",
+        "mode run 5",
+        'mode run {"force": {"Button": true}}',
+        'mode stop {"forces": {"Button": true}} extra',
+        "mode walk",
+    ],
+)
+def test_mode_with_malformed_json_shows_the_usage(console: _Session, line: str):
+    before = _plc_view(console)
+    said = console.say(line)
+    assert said["success"] is False
+    assert said["message"] == (
+        'Usage: mode [run|stop] [{"forces": {<tag>: <value>}, "patches": {<tag>: <value>}}]'
+    )
+    assert _plc_view(console) == before
+
+
+def test_mode_with_a_field_that_is_not_an_object_is_refused(console: _Session):
+    said = console.say('mode run {"forces": [1]}')
+    assert said["message"] == "mode.forces must be an object"
+
+
+def test_mode_with_json_pauses_a_running_continue_first(console: _Session):
+    console.request("continue")
+    _wait_for(console.adapter, console.out, "pyrungScanFrame", lambda b: b["running"] is True)
+
+    said = console.say(_mode_line("stop", {"forces": {"Button": True}}))
+    assert said["body"]["result"] == "Mode: STOP"
+    assert console.adapter._continue_thread is None
+    assert console.runner.mode == "stop"
+    assert dict(console.runner.forces) == {"Button": True}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "mode run {",
+        "mode stop [1]",
+        'mode stop {"force": {"Button": true}}',
+        'mode run {"forces": [1]}',
+        'mode stop {"patches": {"Level": [1]}}',
+        "reload {",
+        "reload []",
+        'reload {"forces": [1]}',
+    ],
+)
+def test_a_refused_json_line_leaves_continue_running(console: _Session, line: str):
+    console.request("continue")
+    _wait_for(console.adapter, console.out, "pyrungScanFrame", lambda b: b["running"] is True)
+    runner = console.runner
+
+    said = console.say(line)
+
+    assert said["success"] is False
+    thread = console.adapter._continue_thread
+    assert isinstance(thread, threading.Thread) and thread.is_alive()
+    assert console.adapter._runner is runner
+    console.request("pause")
+    thread.join(timeout=5.0)
+    assert runner.mode == "run"
+    assert dict(runner.forces) == {}
+
+
+def test_a_stop_with_forces_that_waits_on_the_worker_records_one_line(tmp_path: Path):
+    from pyrung.dap.handlers.simulation import change_mode_locked
+
+    line = 'mode stop {"forces": {"Button": true}}'
+
+    def drive(session: _Session) -> None:
+        adapter = session.adapter
+        session.request("continue")
+        _wait_for(adapter, session.out, "pyrungScanFrame", lambda b: b["running"] is True)
+        # Another client's Continue can start between a request's pause and its lock.  The
+        # STOP then waits on the worker, and the recording gets its line when STOP is entered.
+        with adapter._state_lock:
+            change_mode_locked(adapter, "stop", {"Button": True}, None)
+            assert adapter._pending_stop == line
+        thread = adapter._continue_thread
+        if thread is not None:
+            thread.join(timeout=5.0)
+        assert session.runner.mode == "stop"
+        assert session.say("assert Button == true")["success"] is True
+
+    lines = _recorded_lines(tmp_path, "deferred_stop", drive)
+    assert lines.count(line) == 1
+    assert "mode stop" not in lines
+    assert lines.index(line) < lines.index("assert Button == true")
+
+
+def _recorded_lines(tmp_path: Path, name: str, drive: Any) -> list[str]:
+    session = _Session(tmp_path)
+    try:
+        assert session.say(f"record {name}")["success"] is True
+        drive(session)
+        assert session.say("record save")["success"] is True
+    finally:
+        session.close()
+    saved = tmp_path / f"{name}.rec"
+    replay_recording(saved)
+    return [line for line in saved.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
+
+
+def test_a_set_mode_with_forces_records_one_line_that_replays(tmp_path: Path):
+    def drive(session: _Session) -> None:
+        stop = {"mode": "stop", "forces": {"Button": True}}
+        assert session.request("pyrungSetMode", stop)["success"] is True
+        run = {"mode": "run", "forces": {"Level": 3}, "patches": {"Sep": " ", "Nope": 1}}
+        assert session.request("pyrungSetMode", run)["success"] is True
+        for line in ("step", "assert Latched == 3", "assert SepSeen == ' '"):
+            assert session.say(line)["success"] is True, line
+
+    lines = _recorded_lines(tmp_path, "set_mode", drive)
+    assert lines[:2] == [
+        'mode stop {"forces": {"Button": true}}',
+        'mode run {"forces": {"Level": 3}, "patches": {"Sep": " "}}',
+    ]
+
+
+def test_a_typed_mode_stop_with_forces_records_one_line(tmp_path: Path):
+    line = _mode_line("stop", {"forces": {"Button": True}})
+
+    def drive(session: _Session) -> None:
+        for command in (line, "assert Button == true"):
+            assert session.say(command)["success"] is True, command
+
+    assert _recorded_lines(tmp_path, "typed_stop", drive)[:1] == [line]
+
+
+# ---------------------------------------------------------------------------
+# reload with a plan
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        pytest.param({"forces": {"Button": None}}, id="release a force"),
+        pytest.param({"forces": {"Button": "Light"}}, id="move a force"),
+        pytest.param({"forces": {"Nope": "Light"}, "links": {}, "declared": {}}, id="no match"),
+        pytest.param({}, id="an empty plan"),
+    ],
+)
+def test_reload_with_a_plan_does_what_the_request_does(
+    console: _Session, requests: _Session, plan: dict[str, Any]
+):
+    for session in (console, requests):
+        session.say("force Button true")
+        session.say("step")
+
+    said = console.say(f"reload {json.dumps(plan)}")
+    sent = requests.request("pyrungReload", plan)
+
+    assert sent["success"] is True, sent.get("message")
+    assert said["success"] is True, said.get("message")
+    assert said["body"]["result"] == sent["body"]["result"]
+    assert _verb_body(said) == {"carried": sent["body"]["carried"]}
+    assert _plc_view(console) == _plc_view(requests)
+
+
+def test_reload_without_a_plan_reports_carried(console: _Session):
+    said = console.say("reload")
+    assert _verb_body(said) == {"carried": []}
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["reload {", "reload []", 'reload {"force": {}}', "reload plan"],
+)
+def test_reload_with_malformed_json_shows_the_usage(console: _Session, line: str):
+    runner = console.runner
+    said = console.say(line)
+    assert said["success"] is False
+    assert said["message"] == (
+        'Usage: reload [{"forces": {...}, "links": {...}, "declared": {...}}]'
+    )
+    assert console.adapter._runner is runner
+
+
+def test_reload_with_a_field_that_is_not_an_object_is_refused(
+    console: _Session, requests: _Session
+):
+    said = console.say('reload {"forces": ["Button"]}')
+    sent = requests.request("pyrungReload", {"forces": ["Button"]})
+    assert said["message"] == "reload.forces must be an object"
+    assert sent["message"] == "pyrungReload.forces must be an object"
+
+
+def test_reload_with_a_plan_pauses_a_running_continue_first(console: _Session):
+    console.request("continue")
+    _wait_for(console.adapter, console.out, "pyrungScanFrame", lambda b: b["running"] is True)
+
+    said = console.say('reload {"forces": {}}')
+    assert said["success"] is True, said.get("message")
+    assert console.adapter._continue_thread is None
+
+
+# ---------------------------------------------------------------------------
+# frames between scans
+# ---------------------------------------------------------------------------
+
+
+def _frame_after(session: _Session, line: str) -> dict[str, Any]:
+    messages = _request(session.adapter, session.out, "evaluate", {"expression": line})
+    assert _response(messages)["success"] is True
+    return _events(messages, "pyrungScanFrame")[-1]
+
+
+@pytest.mark.parametrize("mode", ["run", "stop"])
+def test_a_force_between_scans_shows_in_the_next_frame(console: _Session, mode: str):
+    console.say("step")
+    console.say(f"mode {mode}")
+    scan_id = console.runner.current_state.scan_id
+
+    frame = _frame_after(console, "force Level 7")
+    assert frame["scanId"] == scan_id
+    assert frame["trace"]["tagValues"]["Level"] == "7"
+
+    frame = _frame_after(console, "patch Button true")
+    assert frame["trace"]["tagValues"]["Level"] == "7"
+    assert frame["trace"]["tagValues"]["Button"] == "False"
+    assert frame["pendingPatches"] == {"Button": True}
 
 
 # ---------------------------------------------------------------------------

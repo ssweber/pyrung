@@ -425,8 +425,7 @@ class TestWaits:
             "mode stop",
             "run 5",
             "mode stop",
-            "mode run",
-            "patch Start true",
+            'mode run {"patches": {"Start": true}}',
             "run 9",
             "patch Start false",
         ]
@@ -820,9 +819,7 @@ class TestRequests:
             "clear_forces",
             "run 1",
             "mode stop",
-            "mode run",
-            "force Level 2",
-            "patch Start true",
+            'mode run {"forces": {"Level": 2}, "patches": {"Start": true}}',
             "run 2",
         ]
         _assert_same_scans(recorded, replayed)

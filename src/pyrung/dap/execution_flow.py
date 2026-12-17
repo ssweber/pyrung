@@ -397,7 +397,7 @@ def continue_worker(adapter: Any) -> None:
             adapter._worker_phase = STOPPING
             # A STOP asked for while the worker ran waits for its end, whatever ends it.
             if adapter._pending_stop and adapter._runner is not None:
-                enter_stop_locked(adapter)
+                enter_stop_locked(adapter, line=adapter._pending_stop)
         try:
             _emit_scan_frame(force=True, running=False)
         except Exception:
@@ -410,8 +410,8 @@ def continue_worker(adapter: Any) -> None:
             adapter._pending_predicate_pause = False
             # A STOP asked for after the worker's last frame still takes effect.
             if adapter._pending_stop and adapter._runner is not None:
-                enter_stop_locked(adapter)
-            adapter._pending_stop = False
+                enter_stop_locked(adapter, line=adapter._pending_stop)
+            adapter._pending_stop = None
             adapter._actual_speed = None
             adapter._session.scan_frame_buffer = None
             adapter._pause_event.clear()
