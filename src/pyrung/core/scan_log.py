@@ -104,6 +104,15 @@ class ScanLogSnapshot:
         """Return the RTC base in effect at ``scan_id``, as :meth:`ScanLog.rtc_base_at` does."""
         return _rtc_base_at(self.rtc_base_changes, self.rtc_origin, scan_id)
 
+    def forces_at(self, scan_id: int) -> Mapping[str, Any]:
+        """Return the forces that scan ``scan_id`` held, as :meth:`ScanLog.forces_at` does."""
+        return _forces_at(self.force_changes_by_scan, scan_id)
+
+
+def _forces_at(changes: Mapping[int, Mapping[str, Any]], scan_id: int) -> Mapping[str, Any]:
+    latest = max((scan for scan in changes if scan <= scan_id), default=None)
+    return {} if latest is None else changes[latest]
+
 
 def _rtc_base_at(
     changes: Mapping[int, tuple[datetime, float]],
@@ -158,6 +167,14 @@ class ScanLog:
         """
         self._force_changes_by_scan[scan_id] = dict(forces)
         self._effective_input_cache.clear()
+
+    def forces_at(self, scan_id: int) -> Mapping[str, Any]:
+        """Return the forces that scan ``scan_id`` held.
+
+        The answer is the latest record at or before the scan.  A scan before the first
+        record held no force.
+        """
+        return _forces_at(self._force_changes_by_scan, scan_id)
 
     def forced_names_between(self, first: int | None, last: int | None) -> set[str]:
         """Return the tags forced in the records from scan *first* through scan *last*.

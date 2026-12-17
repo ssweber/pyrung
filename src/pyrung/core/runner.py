@@ -1311,7 +1311,7 @@ class EpochQuery:
         runner._initial_scan_id = epoch.initial_scan_id
         runner._initial_state = epoch.initial_state
         runner._playhead = epoch.last_scan
-        runner._scan_log = epoch.scan_log.clone(up_to=epoch.last_scan)
+        runner._take_scan_log(epoch.scan_log.clone(up_to=epoch.last_scan), epoch.last_scan)
         runner._checkpoints = dict(epoch.checkpoints)
         runner._plant_changes = list(epoch.plant_changes)
         runner._recent_state_cache = OrderedDict(epoch.state_cache)
@@ -1403,6 +1403,12 @@ class EpochQuery:
     def rtc_at(self, state: SystemState) -> datetime:
         runner = self._runner()
         return runner._replay_rtc_at_state(state, runner._scan_log)
+
+    def forces_at(self, scan_id: int) -> Mapping[str, Any]:
+        # A sealed epoch reads its own log.  The answer then builds no query runner.
+        live = self._live_plc
+        log = live._scan_log if live is not None else self.epoch.scan_log
+        return log.forces_at(scan_id)
 
     def cause(
         self,
@@ -2057,6 +2063,16 @@ class PLC:
         if owner is None:
             raise KeyError(scan_id)
         return owner.state_at(scan_id)
+
+    def _forces_held_at(self, scan_id: int) -> Mapping[str, Any]:
+        """Return the forces that scan *scan_id* held, read from the epoch that ran it.
+
+        Raises ``KeyError`` when history does not keep the scan.
+        """
+        owner = self._causal_lineage.owner_at(scan_id)
+        if owner is None:
+            raise KeyError(scan_id)
+        return owner.forces_at(scan_id)
 
     def _timestamp_at(self, scan_id: int) -> float:
         """Return a scan's timestamp, added up from the nearest state its epoch holds."""
@@ -3131,7 +3147,7 @@ class PLC:
             # a chain of execution forks accumulates the whole history —
             # the returned fork is a continuous recording from the anchor, not just
             # its final segment.
-            fork._scan_log = self._scan_log.clone(up_to=target_scan_id)
+            fork._take_scan_log(self._scan_log.clone(up_to=target_scan_id), target_scan_id)
             fork._causal_lineage = CausalLineage(
                 fork,
                 self._causal_lineage.seal_through(target_scan_id),
@@ -3749,9 +3765,9 @@ class PLC:
             lifecycle_by_scan.setdefault(event.at_scan_id, []).append(event)
         at = anchor if anchor is not None else self._initial_scan_id
         state = self._checkpoints[anchor] if anchor is not None else self._initial_state
-        # Each checkpoint has a full force record.  The oldest kept scan has no forces, as a
-        # new PLC has none.
-        forces = log.force_changes_by_scan[anchor] if anchor is not None else {}
+        # Each checkpoint has a full force record.  A fork's first scan is its parent's scan,
+        # and the parent's records say which forces that scan held.  A new PLC has no record.
+        forces = log.forces_at(at)
         if kernel is not None and through > at:
             walker = CompiledPLC(
                 self._soft_exec_program(),
@@ -3830,10 +3846,7 @@ class PLC:
         scan_id: int,
         log: ScanLogSnapshot,
     ) -> Mapping[str, bool | int | float | str]:
-        force_scan = max((sid for sid in log.force_changes_by_scan if sid <= scan_id), default=None)
-        if force_scan is None:
-            return {}
-        return log.force_changes_by_scan[force_scan]
+        return log.forces_at(scan_id)
 
     def _replay_rtc_at_state(
         self,
@@ -4328,8 +4341,9 @@ class PLC:
             program_graph=self._ensure_pdg,
         )
         replay._set_rtc_internal(*self._replay_rtc_base_at_state(anchor_state, log))
-        if anchor is not None:
-            replay._input_overrides.replace_forces(log.force_changes_by_scan[anchor])
+        # A fork's first scan held the forces that its parent's records give, as in
+        # _build_replay_fork.
+        replay._input_overrides.replace_forces(log.forces_at(anchor_scan_id))
 
         results: list[SystemState] = []
         if anchor_scan_id >= start_scan_id:
@@ -4567,6 +4581,17 @@ class PLC:
     def set_rtc(self, value: datetime) -> None:
         """Set the current RTC value for the runner."""
         self._set_rtc_and_record(self._normalize_rtc_datetime(value), self._state.timestamp)
+
+    def _take_scan_log(self, log: ScanLog, last_scan: int) -> None:
+        """Continue *log*, a copy of a log that holds the scans through *last_scan*.
+
+        A scan records its forces only when they differ from the last record.  So the next
+        scan compares with the log's own last record.  Compared with no record, a fork that
+        holds no force would record nothing, and a replay of its scans would apply the
+        parent's forces.
+        """
+        self._scan_log = log
+        self._forces_last_recorded = dict(log.forces_at(last_scan))
 
     def _set_time_mode(self, mode: TimeMode, *, dt: float = 0.010) -> None:
         """Set the time mode (internal, used by fork, reload and a replay before its first scan)."""

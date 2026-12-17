@@ -180,12 +180,10 @@ class LiveServer:
                     changed = adapter._state_fingerprint_locked() != before
                     stale = adapter._take_stale_stack_locked()
                 trace_body = (
-                    adapter._current_trace_body_locked()
+                    adapter._stop_trace_body_locked()
                     if any(name == "stopped" for name, _body in result.events)
                     else None
                 )
-                if trace_body is not None:
-                    adapter._last_trace_was_step = True
             # Tell the DAP client what a live command did, as a DAP request would.
             # Send its events, the trace that follows a stop, and a frame.
             for event_name, event_body in result.events:

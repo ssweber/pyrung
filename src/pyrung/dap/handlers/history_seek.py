@@ -12,6 +12,7 @@ from typing import Any
 
 from pyrung.core.state import value_changed
 from pyrung.dap.handlers import monitor_data_breakpoints
+from pyrung.dap.handlers.force_patch import json_safe_forces
 from pyrung.dap.internal_tags import visible_tag_names
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
@@ -105,11 +106,14 @@ def on_pyrung_seek(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             raise adapter.DAPAdapterError(f"Scan {raw_scan_id} is not retained in history") from exc
 
         tags = adapter._tag_values_body(state.tags)
+        # The forces that this scan held.  They may differ from the forces set at the tip.
+        forces = json_safe_forces(runner._forces_held_at(state.scan_id))
 
     return {
         "scanId": state.scan_id,
         "timestamp": state.timestamp,
         "tags": tags,
+        "forces": forces,
     }, []
 
 

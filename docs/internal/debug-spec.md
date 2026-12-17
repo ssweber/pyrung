@@ -234,6 +234,19 @@ Incremental note (Phase 3, 2026-02-21):
 
 The adapter emits `pyrungTrace` after each stop with the current step and region evaluation details used by decorations.
 
+The debugger stops either inside a scan or between scans.
+
+- **Inside a scan.** `next`, `stepIn`, `stepOut`, a breakpoint, a data breakpoint and a plain `pause` stop at a rung. The trace after the stop shows the paused step, and so does every frame until the debugger runs again. The trace's `scanId` is the id of the paused scan. Its `tagValues` are the scan's draft. The paused rung reads the draft. The draft holds the forces and patches that the scan took and what the rungs above wrote. The Tags pane and the watches show the same draft.
+- **Between scans.** `pyrungStepScan`, the console's `step` and `run`, and `pause` with `"pyrungFinishScan": true` run the open scan to its end. A CLICK also finishes its scan before it stops. The console's `pause` always finishes the scan. An exception drops the open scan. After each of these stops, the trace and the frames show the whole last committed scan, and `scanId` is that scan's id. Their `tagValues` leave out a force or a patch made since that scan committed.
+
+`pause` with `"pyrungFinishScan": true` stops at once when no scan is open. A breakpoint that the scan reaches before its end still stops the debugger at that rung. A console `step` or `run` checks the breakpoints on the first rung of the next scan after each scan. On a hit, the debugger pauses inside that scan, at that rung.
+
+The console's `get` and `assert` read the last committed scan, with the queued patches and the forces over it. A replay runs a recorded `assert` between scans, where no paused scan exists.
+
+The Forces scope and a step trace's `forces` show the forces that the paused scan holds. A `PLC.force()` call made while the scan is paused shows from the next scan.
+
+`pyrungSeek` answers with the scan's `tags` and the `forces` that the scan held.
+
 A trace's `tagHints` maps a tag name to its hints. Every system tag has `system: true`, because a force on a system tag raises. The Data View shows no Force button for it.
 
 ### Call stack after a dropped scan
@@ -290,6 +303,8 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 | `source` | Who caused the frame: `{origin, command}`, origin one of `dap`, `live`, `worker`, `modbus`, `autoreload` |
 
 After a request, the last `pyrungScanFrame` describes the state that the request left.
+
+After a `pause` with `"pyrungFinishScan": true`, `running` stays true until the open scan ends. Until then each frame shows the last committed scan.
 
 Frames sent outside Continue carry an empty `changes` list and, when paused, the same trace as the latest `pyrungTrace`.
 

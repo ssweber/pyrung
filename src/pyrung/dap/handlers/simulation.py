@@ -77,7 +77,7 @@ def request_stop_locked(adapter: Any) -> None:
     """
     if adapter._thread_running_locked():
         adapter._pending_stop = True
-        adapter._pause_event.set()
+        execution_flow.request_pause(adapter, finish_scan=False)
         return
     enter_stop_locked(adapter)
 
@@ -176,7 +176,7 @@ def pause_executor(adapter: Any) -> None:
         thread = adapter._continue_thread
         if thread is None or not thread.is_alive():
             return
-        adapter._pause_event.set()
+        execution_flow.request_pause(adapter, finish_scan=False)
     thread.join(timeout=_PAUSE_JOIN_TIMEOUT)
     if thread.is_alive():
         raise adapter.DAPAdapterError("Timed out waiting for execution to pause")
@@ -364,6 +364,26 @@ def _unknown_target(adapter: Any, target: str, message: str) -> Exception:
 # ---------------------------------------------------------------------------
 
 
+class _Same:
+    """Hold an object, and equal only a holder of that same object.
+
+    A fingerprint cannot hold an ``id()``.  Python can give a new object the id of a freed
+    one, and then the fingerprint misses the change.  The holder keeps its object alive, so
+    no new object can take its place.
+    """
+
+    __slots__ = ("obj",)
+
+    def __init__(self, obj: object) -> None:
+        self.obj = obj
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Same) and other.obj is self.obj
+
+    def __hash__(self) -> int:
+        return id(self.obj)
+
+
 def state_fingerprint_locked(adapter: Any) -> tuple[Any, ...] | None:
     """Return a cheap value that changes whenever a state frame is due.
 
@@ -375,9 +395,9 @@ def state_fingerprint_locked(adapter: Any) -> tuple[Any, ...] | None:
         return None
     executing = adapter._executor_running_locked()
     return (
-        id(runner),
-        None if executing else id(runner.current_state),
-        None if executing else id(adapter._current_step),
+        _Same(runner),
+        None if executing else _Same(runner.current_state),
+        None if executing else _Same(adapter._current_step),
         tuple(runner.forces.items()),
         tuple(runner.pending_patches.items()),
         runner.mode,
@@ -393,12 +413,17 @@ def frame_body_locked(
     running: bool,
     trace_body: dict[str, Any] | None = None,
     changes: list[dict[str, Any]] | None = None,
+    changes_scan_id: int | None = None,
     monitors: list[dict[str, Any]] | None = None,
     snapshots: list[dict[str, Any]] | None = None,
     outputs: list[str] | None = None,
     source: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a ``pyrungScanFrame`` body for the current runner.
+
+    *changes* end at the committed scan *changes_scan_id*.  The client files them under the
+    frame's ``scanId``, the scan of the trace.  A frame refuses changes of another scan.  The
+    History panel would otherwise list them at a scan that never committed them.
 
     *source* says who caused the frame: ``{"origin": "dap" | "live" |
     "worker" | "modbus" | "autoreload", "command": str}``.
@@ -407,8 +432,13 @@ def frame_body_locked(
     if trace_body is None:
         trace_body = adapter._live_trace_body_locked(allow_empty=True)
     assert trace_body is not None
+    scan_id = trace_body.get("scanId")
+    if changes and changes_scan_id != scan_id:
+        raise ValueError(
+            f"a frame of scan {scan_id} cannot carry the changes of scan {changes_scan_id}"
+        )
     return {
-        "scanId": trace_body.get("scanId"),
+        "scanId": scan_id,
         "trace": trace_body,
         "monitors": monitors or [],
         "changes": changes or [],
@@ -432,14 +462,14 @@ def state_frame_body_locked(adapter: Any, source: dict[str, Any] | None) -> dict
     """
     if adapter._runner is None or not adapter._configuration_done:
         return None
-    # After a step, carry the same trace that the step's ``pyrungTrace`` did.  Editor
-    # decorations then keep showing it rather than a merged scan.
-    trace_body = None
-    if adapter._last_trace_was_step and not adapter._thread_running_locked():
-        trace_body = adapter._current_trace_body_locked()
+    # A frame that says the PLC is not running carries the trace that a stop shows.  Editor
+    # decorations then keep showing the paused rung rather than a merged scan.  A worker that
+    # has a pause to act on counts as stopped, so its last frames agree with its stop.
+    running = adapter._executor_running_locked()
+    trace_body = None if running else adapter._stop_trace_body_locked(allow_empty=True)
     return frame_body_locked(
         adapter,
-        running=adapter._executor_running_locked(),
+        running=running,
         trace_body=trace_body,
         source=source,
     )

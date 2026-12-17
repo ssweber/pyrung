@@ -322,7 +322,7 @@ class TestStopCommand:
         def _run() -> None:
             result["ok"], result["text"] = send_command(session_name, command)
 
-        start_scan = adapter._current_scan_id
+        start_scan = adapter._runner.current_state.scan_id
         worker = threading.Thread(target=_run, daemon=True)
         worker.start()
         deadline = time.monotonic() + 5.0
@@ -338,7 +338,7 @@ class TestStopCommand:
         assert not worker.is_alive(), f"{command} kept running after stop"
         assert result["ok"] is True, result["text"]
         assert "(stopped)" in result["text"]
-        assert adapter._current_scan_id > start_scan
+        assert adapter._runner.current_state.scan_id > start_scan
 
     def test_a_stop_does_not_outlive_its_command(
         self, live_session: Any, slow_verb: threading.Event

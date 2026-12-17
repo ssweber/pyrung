@@ -109,7 +109,9 @@ with Program(strict=False) as prog:
     with rung(start):
         latch(running)
     with rung(running):
-        on_delay(ton, preset=30)
+        # Long enough that three scans paced by time.sleep(0.002) leave it running.  A
+        # Windows sleep can last 16 ms.
+        on_delay(ton, preset=100)
     with rung():
         copy(level, latched)
 

@@ -291,27 +291,21 @@ def _cmd_patch(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("continue", usage="continue", group="execution")
 def _cmd_continue(adapter: Any, _expression: str) -> ConsoleResult:
-    import threading
+    from pyrung.dap.execution_flow import start_worker_locked
 
     adapter._require_runner_locked()
-    if adapter._thread_running_locked():
+    if not start_worker_locked(adapter):
         raise adapter.DAPAdapterError("Already running")
-    adapter._pause_event.clear()
-    thread = threading.Thread(
-        target=adapter._continue_worker,
-        daemon=True,
-        name="pyrung-dap-continue",
-    )
-    adapter._continue_thread = thread
-    thread.start()
     return ConsoleResult("Continuing")
 
 
 @register("pause", usage="pause", group="execution")
 def _cmd_pause(adapter: Any, _expression: str) -> ConsoleResult:
+    from pyrung.dap.execution_flow import request_pause
+
     if not adapter._thread_running_locked():
         raise adapter.DAPAdapterError("Not running")
-    adapter._pause_event.set()
+    request_pause(adapter, finish_scan=True)
     return ConsoleResult("Pausing after current scan")
 
 
@@ -391,13 +385,12 @@ def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
     hit_bp = False
     with stop_if_scans_ran(adapter):
         for _ in range(n):
-            _advance_one_full_scan(adapter)
+            hit_bp = _scan_hits_breakpoint(adapter)
             scans_completed += 1
-            if adapter._current_rung_hits_breakpoint_locked():
-                hit_bp = True
+            if hit_bp:
                 break
 
-    scan_id = adapter._current_scan_id
+    scan_id = _now_at_scan(adapter)
     suffix = " (breakpoint)" if hit_bp else ""
     return ConsoleResult(
         f"Stepped {scans_completed} scan(s), now at scan {scan_id}{suffix}",
@@ -495,17 +488,16 @@ def _run_until(adapter: Any, rest: list[str]) -> ConsoleResult:
             raise adapter.DAPAdapterError(
                 f"run until: {condition} still false after {scans} scan(s) ({elapsed:.3f}s)"
             )
-        _advance_one_full_scan(adapter)
+        hit_bp = _scan_hits_breakpoint(adapter)
         scans += 1
-        if adapter._current_rung_hits_breakpoint_locked():
-            hit_bp = True
+        if hit_bp:
             break
         if _stop_requested(adapter) and not holds(runner.current_state):
             stopped = True
             break
 
     elapsed = runner.current_state.timestamp - start_time
-    scan_id = adapter._current_scan_id
+    scan_id = _now_at_scan(adapter)
     if hit_bp:
         outcome = " (breakpoint)"
     elif stopped:
@@ -576,15 +568,14 @@ def _run_cycles(adapter: Any, runner: Any, cycles: int) -> ConsoleResult:
     hit_bp = False
     stopped = False
     for _ in range(cycles):
-        _advance_one_full_scan(adapter)
+        hit_bp = _scan_hits_breakpoint(adapter)
         scans += 1
-        if adapter._current_rung_hits_breakpoint_locked():
-            hit_bp = True
+        if hit_bp:
             break
         if _stop_requested(adapter):
             stopped = True
             break
-    scan_id = adapter._current_scan_id
+    scan_id = _now_at_scan(adapter)
     suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
     return ConsoleResult(
         f"Ran {scans} scan(s), now at scan {scan_id}{suffix}",
@@ -618,10 +609,9 @@ def _run_duration(adapter: Any, runner: Any, seconds: float) -> ConsoleResult:
     hit_bp = False
     stopped = False
     while runner.current_state.timestamp < target_time:
-        _advance_one_full_scan(adapter)
+        hit_bp = _scan_hits_breakpoint(adapter)
         scans += 1
-        if adapter._current_rung_hits_breakpoint_locked():
-            hit_bp = True
+        if hit_bp:
             break
         if _stop_requested(adapter):
             stopped = True
@@ -635,19 +625,23 @@ def _run_duration(adapter: Any, runner: Any, seconds: float) -> ConsoleResult:
     )
 
 
-def _advance_one_full_scan(adapter: Any) -> None:
-    """Advance through one complete scan using the debug stepping machinery."""
-    origin_ctx = adapter._current_ctx
-    if origin_ctx is None:
-        if not adapter._advance_with_step_logpoints_locked():
-            return
-        origin_ctx = adapter._current_ctx
-    while adapter._current_ctx is origin_ctx:
-        if not adapter._advance_with_step_logpoints_locked():
-            return
-    from pyrung.dap.bounds_console import emit_bounds_violations
+def _scan_hits_breakpoint(adapter: Any) -> bool:
+    """Run one whole scan, or the rest of the paused one, and return True on a breakpoint.
 
-    emit_bounds_violations(adapter)
+    The scan commits, and no scan is open after it unless a breakpoint on the first rung
+    of the next scan hits.
+    """
+    from pyrung.dap.execution_flow import step_scan_locked, stop_at_next_scan_breakpoint_locked
+
+    step_scan_locked(adapter)
+    return stop_at_next_scan_breakpoint_locked(adapter)
+
+
+def _now_at_scan(adapter: Any) -> int:
+    """Return the scan that the debugger is stopped in, or the last committed one."""
+    if adapter._current_scan_id is not None:
+        return adapter._current_scan_id
+    return adapter._require_runner_locked().current_state.scan_id
 
 
 # ---------------------------------------------------------------------------

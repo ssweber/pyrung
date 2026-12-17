@@ -148,6 +148,8 @@ The Debug Console verbs `mode [run|stop]` and `speed [N|max]` set the PLC mode a
 
 The Data View panel (in the debug sidebar) shows watched tags with live values, types, and editing controls.
 
+When VS Code pauses on a rung, the Data View shows what the scan has written so far. These are the values that the paused rung reads. The console's `get` shows the last committed scan, with the forces and the queued patches over it.
+
 ### Adding tags
 
 Right-click a tag name in the editor and select **Add to Data View**. Structured tags (UDTs, named arrays) auto-promote to expandable groups with collapsible member rows.
