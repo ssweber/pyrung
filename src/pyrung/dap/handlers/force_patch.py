@@ -207,22 +207,51 @@ def on_pyrung_force(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     value = _require_value(parsed, prefix="pyrungForce", error=adapter.DAPAdapterError)
 
     with adapter._state_lock:
-        force_locked(adapter, tag_name, value)
+        name = force_locked(adapter, tag_name, value)
+        capture_force_locked(adapter, name, value)
     return {}, []
 
 
+def capture_force_locked(adapter: Any, name: str, value: bool | int | float | str) -> None:
+    """Record a force that a request made, as the console command that makes it."""
+    from pyrung.dap.capture import capture_command
+    from pyrung.dap.console import format_literal
+
+    capture_command(adapter, f"force {name} {format_literal(value)}")
+
+
+def capture_patch_locked(
+    adapter: Any, outcome: PatchOutcome, values: Mapping[str, bool | int | float | str]
+) -> None:
+    """Record a patch of *values* that a request made, as the console command that makes it.
+
+    The command names only the tags that the patch reached.
+    """
+    from pyrung.dap.capture import capture_command
+    from pyrung.dap.console import format_literal
+
+    words = [f"{name} {format_literal(values[target])}" for target, name in outcome.names.items()]
+    capture_command(adapter, "patch " + " ".join(words))
+
+
 def on_pyrung_unforce(adapter: Any, args: dict[str, Any]) -> HandlerResult:
+    from pyrung.dap.capture import capture_command
+
     parsed = adapter._parse_request_args(_TagOnlyRequestArgs, args)
     tag_name = _require_tag(parsed, prefix="pyrungUnforce", error=adapter.DAPAdapterError)
 
     with adapter._state_lock:
-        unforce_locked(adapter, tag_name)
+        name, _removed = unforce_locked(adapter, tag_name)
+        capture_command(adapter, f"unforce {name}")
     return {}, []
 
 
 def on_pyrung_clear_forces(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
+    from pyrung.dap.capture import capture_command
+
     with adapter._state_lock:
         clear_forces_locked(adapter)
+        capture_command(adapter, "clear_forces")
     return {}, []
 
 
@@ -237,7 +266,9 @@ def on_pyrung_patch(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     value = _require_value(parsed, prefix="pyrungPatch", error=adapter.DAPAdapterError)
 
     with adapter._state_lock:
-        body = patch_body_locked(adapter, patch_locked(adapter, {tag_name: value}))
+        outcome = patch_locked(adapter, {tag_name: value})
+        capture_patch_locked(adapter, outcome, {tag_name: value})
+        body = patch_body_locked(adapter, outcome)
     return body, []
 
 
@@ -257,7 +288,9 @@ def _on_pyrung_patch_batch(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     cleaned = {k.strip(): v for k, v in patches.items()}
 
     with adapter._state_lock:
-        body = patch_body_locked(adapter, patch_locked(adapter, cleaned))
+        outcome = patch_locked(adapter, cleaned)
+        capture_patch_locked(adapter, outcome, cleaned)
+        body = patch_body_locked(adapter, outcome)
     return body, []
 
 

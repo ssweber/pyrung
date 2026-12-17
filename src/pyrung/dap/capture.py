@@ -5,16 +5,22 @@ recording is active gets appended to the buffer with its scan_id
 and timestamp.  ``record ACTION`` / ``record stop`` bracket a
 named capture.  On stop the buffer yields a plain-text transcript
 that ``replay`` runs, and ``record save`` writes it to a file.
+
+A request that changes the PLC, and a Modbus write, are recorded as the console command
+that makes the same change.  The transcript writes the scans that passed between two
+commands as ``run N``.  A replay then runs the same scans as the session, whatever
+advanced them.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from pyrung.core.state import SystemState
+from pyrung.core.state import SystemState, value_changed
 from pyrung.core.time_mode import TimeMode
 from pyrung.dap.console import ConsoleResult, register
 from pyrung.dap.expressions import Compare, ExpressionParseError
@@ -44,6 +50,13 @@ class CaptureEntry:
     scan_id: int | None
     timestamp: float
     provenance: str = "console"
+    #: How many scans the session had committed when the command ended.  The count goes on
+    #: through a STOP -> RUN, which restarts ``scan_id`` at 0.
+    scans: int | None = None
+    #: How many scans the session had committed when a replay must run the command.
+    #: ``None`` means ``scans``.  A typed ``step`` or ``run`` sets it to the count when the
+    #: command started.  A Modbus write that waits for the next scan sets it one past ``scans``.
+    scans_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +90,11 @@ class CaptureBuffer:
     entries: list[CaptureEntry] = field(default_factory=list)
     start_scan_id: int | None = None
     start_timestamp: float = 0.0
+    #: How many scans the session had committed when the recording started.
+    start_scans: int | None = None
+    #: The time in seconds of each scan committed since the start, or ``None`` for a scan
+    #: with a fixed scan time.
+    scan_times: list[float | None] = field(default_factory=list)
     header: RecordingHeader = field(default_factory=RecordingHeader)
     program_path: Path | None = None
     #: The last stopped recording, which ``record save`` writes.
@@ -94,13 +112,21 @@ class CaptureBuffer:
         *,
         header: RecordingHeader | None = None,
         program_path: Path | None = None,
+        scans: int | None = None,
     ) -> None:
         self.action = action
         self.entries = []
         self.start_scan_id = scan_id
         self.start_timestamp = timestamp
+        self.start_scans = scans
+        self.scan_times = []
         self.header = header if header is not None else RecordingHeader()
         self.program_path = program_path
+
+    def scan_committed(self, scan_time: float | None) -> None:
+        """Record the time in seconds of a scan that committed, or ``None`` if it is unknown."""
+        if self.recording:
+            self.scan_times.append(scan_time)
 
     def append(
         self,
@@ -108,21 +134,67 @@ class CaptureBuffer:
         scan_id: int | None,
         timestamp: float,
         provenance: str = "console",
+        *,
+        scans: int | None = None,
+        scans_at: int | None = None,
     ) -> None:
         if self.recording:
-            self.entries.append(CaptureEntry(command, scan_id, timestamp, provenance=provenance))
+            self.entries.append(
+                CaptureEntry(
+                    command,
+                    scan_id,
+                    timestamp,
+                    provenance=provenance,
+                    scans=scans,
+                    scans_at=scans_at,
+                )
+            )
 
-    def stop(self) -> tuple[str, list[CaptureEntry]]:
+    def scan_restarted(self, scans: int) -> None:
+        """Move each Modbus write that waits for a later scan into the restarted scan.
+
+        A Modbus write that lands while continue runs waits a scan, because the scan in
+        progress has already read the patches.  When something restarts that scan, the
+        restarted scan reads the write.  *scans* is how many scans the session has committed.
+        """
+        for index in range(len(self.entries) - 1, -1, -1):
+            entry = self.entries[index]
+            if entry.scans is not None and entry.scans < scans:
+                break
+            if entry.scans_at is not None and entry.scans_at > scans:
+                self.entries[index] = replace(entry, scans_at=scans)
+
+    def stop(self, end_scans: int | None = None) -> tuple[str, list[CaptureEntry]]:
         """Stop recording and return ``(transcript, raw_entries)``.
 
         The transcript names the program by its file name, as a recording saved beside it does.
+        It writes a ``run N`` for the scans that passed between two commands, and for the
+        scans between the last command and *end_scans*, so a replay runs the same scans.
+        *end_scans* is how many scans the session has committed.  Before the lines that run
+        scans, it writes ``scan_times`` lines with the time each scan took, unless every one
+        of those scans took the header's fixed scan time.
         """
         lines: list[str] = []
+        cursor = self.start_scans
         for entry in self.entries:
+            at = entry.scans_at if entry.scans_at is not None else entry.scans
+            if at is not None and end_scans is not None:
+                # A write that waits for a scan the recording never reached is still pending.
+                at = min(at, end_scans)
+            if at is not None and cursor is not None and at > cursor:
+                lines += self._scan_time_lines(cursor, at)
+                lines.append(f"run {at - cursor}")
+            if at is not None and entry.scans is not None and entry.scans > at:
+                # A typed step or run that ran these scans.
+                lines += self._scan_time_lines(at, entry.scans)
             if entry.provenance == "console":
                 lines.append(entry.command)
             else:
                 lines.append(f"{entry.provenance}: {entry.command}")
+            cursor = _latest(cursor, at, entry.scans)
+        if end_scans is not None and cursor is not None and end_scans > cursor:
+            lines += self._scan_time_lines(cursor, end_scans)
+            lines.append(f"run {end_scans - cursor}")
         self.finished = FinishedRecording(
             header=replace(self.header, action=self.action),
             program_path=self.program_path,
@@ -134,11 +206,34 @@ class CaptureBuffer:
         folder = self.program_path.parent if self.program_path is not None else None
         return self.finished.text(folder), raw
 
+    def _scan_time_lines(self, first: int, last: int) -> list[str]:
+        """Return ``scan_times`` lines for the scans after count *first* up to count *last*.
+
+        Return no lines when every one of those scans took the header's fixed scan time,
+        because the replay gives each scan that time.  A typed ``scan_times`` gives a scan
+        another time at a fixed scan time too.
+        """
+        if self.start_scans is None:
+            return []
+        times = self.scan_times[first - self.start_scans : last - self.start_scans]
+        if len(times) != last - first or any(seconds is None for seconds in times):
+            return []
+        fixed = None if self.header.realtime else self.header.scan_time
+        if fixed is not None and all(seconds == fixed for seconds in times):
+            return []
+        words = [repr(float(seconds)) for seconds in times if seconds is not None]
+        return [
+            "scan_times " + " ".join(words[index : index + _SCAN_TIMES_PER_LINE])
+            for index in range(0, len(words), _SCAN_TIMES_PER_LINE)
+        ]
+
     def reset(self) -> None:
         self.action = None
         self.entries = []
         self.start_scan_id = None
         self.start_timestamp = 0.0
+        self.start_scans = None
+        self.scan_times = []
         self.header = RecordingHeader()
         self.program_path = None
         self.finished = None
@@ -148,18 +243,197 @@ class CaptureBuffer:
 # Console verb
 # ---------------------------------------------------------------------------
 
-_CAPTURE_EXCLUDED = frozenset({"record", "replay", "help", "pause", "continue"})
+#: ``scan_times`` is left out because the recording writes every scan's time itself.
+_CAPTURE_EXCLUDED = frozenset({"record", "replay", "help", "pause", "continue", "scan_times"})
+
+#: Console verbs that run scans.
+_SCAN_VERBS = frozenset({"step", "run"})
+
+#: How many scan times one ``scan_times`` line holds.
+_SCAN_TIMES_PER_LINE = 10
 
 
-def capture_hook(adapter: Any, verb: str, expression: str, *, provenance: str = "console") -> None:
-    """Called by ``dispatch()`` after every successful command."""
+def _latest(*counts: int | None) -> int | None:
+    known = [count for count in counts if count is not None]
+    return max(known) if known else None
+
+
+def scans_committed(adapter: Any) -> int | None:
+    """Return how many scans the session has committed, or ``None`` with no session."""
+    session = getattr(adapter, "_session", None)
+    return session.scans_committed if session is not None else None
+
+
+@dataclass(frozen=True)
+class CaptureMark:
+    """Where a recording stood when a console command started."""
+
+    runner: Any
+    scans: int | None
+    entries: int
+
+
+def capture_mark(adapter: Any) -> CaptureMark | None:
+    """Return where the recording stands, or ``None`` when nothing is recording."""
+    capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
+    runner = getattr(adapter, "_runner", None)
+    if capture is None or not capture.recording or runner is None:
+        return None
+    return CaptureMark(runner, scans_committed(adapter), len(capture.entries))
+
+
+def capture_hook(
+    adapter: Any,
+    verb: str,
+    expression: str,
+    *,
+    provenance: str = "console",
+    mark: CaptureMark | None = None,
+    result: ConsoleResult | None = None,
+) -> None:
+    """Called by ``dispatch()`` after every successful command.
+
+    A ``step`` or ``run`` is kept as typed only when its replay runs the same scans.
+    Otherwise the recording leaves it out, and ``stop`` writes its scans as a ``run N``.
+    """
     capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
     if capture is None or not capture.recording or verb in _CAPTURE_EXCLUDED:
         return
+    if verb == "mode" and [word.lower() for word in expression.split()[1:]] == ["stop"]:
+        # ``capture_stop_entered`` records it at the scan where the PLC enters STOP.
+        return
+    scans_at = None
+    if verb in _SCAN_VERBS:
+        if mark is None or not _replays_same_scans(adapter, capture, expression, mark, result):
+            return
+        scans_at = mark.scans
+    _append_locked(adapter, capture, expression.strip(), provenance=provenance, scans_at=scans_at)
+
+
+def capture_command(adapter: Any, command: str) -> None:
+    """Record *command* for a request that made the same change as the console command."""
+    capture_hook(adapter, command.split(maxsplit=1)[0].lower(), command)
+
+
+def capture_stop_entered(adapter: Any) -> None:
+    """Record ``mode stop`` when the PLC enters STOP.
+
+    While continue runs, a STOP request waits until the scans pause, so the request's own
+    scan is too early.  A Modbus write to SC50 asks for STOP without a console command.
+    """
+    capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
+    if capture is not None and capture.recording:
+        _append_locked(adapter, capture, "mode stop", provenance="console", scans_at=None)
+
+
+def _append_locked(
+    adapter: Any, capture: CaptureBuffer, command: str, *, provenance: str, scans_at: int | None
+) -> None:
     runner = getattr(adapter, "_runner", None)
     timestamp = runner.current_state.timestamp if runner else 0.0
     scan_id = runner.current_state.scan_id if runner else getattr(adapter, "_current_scan_id", None)
-    capture.append(expression.strip(), scan_id, timestamp, provenance=provenance)
+    capture.append(
+        command,
+        scan_id,
+        timestamp,
+        provenance=provenance,
+        scans=scans_committed(adapter),
+        scans_at=scans_at,
+    )
+
+
+def _replays_same_scans(
+    adapter: Any,
+    capture: CaptureBuffer,
+    expression: str,
+    mark: CaptureMark,
+    result: ConsoleResult | None,
+) -> bool:
+    """Return whether a replay of *expression* runs the scans that it ran here.
+
+    A breakpoint or a stop can end a ``step`` or a ``run`` early.  A harness input recorded
+    during it must replay between its scans.  So must a Modbus write that waited for one of
+    its scans.  A duration on realtime scans runs a different number of scans each time.
+    """
+    from pyrung.dap.console import _run_spec, _stop_requested
+
+    if result is None or result.hit_breakpoint or _stop_requested(adapter):
+        return False
+    if adapter._runner is not mark.runner or len(capture.entries) != mark.entries:
+        return False
+    if mark.scans is not None and any(
+        entry.scans_at is not None and entry.scans_at > mark.scans for entry in capture.entries
+    ):
+        return False
+    parts = expression.split()
+    if parts[0].lower() == "run" and len(parts) > 1 and parts[1].lower() != "until":
+        try:
+            int(_run_spec(parts[1:]))
+        except ValueError:
+            return mark.runner.time_mode != TimeMode.REALTIME
+    return True
+
+
+def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
+    """Record the patches that a Modbus write queued, as one ``modbus: patch`` line.
+
+    *before* holds the pending patches from before the write.  A tag is written by the
+    name that the console's ``patch`` accepts, or by its address.  A replay applies the
+    line at the scan that applied the write.
+    """
+    from pyrung.dap.console import format_literal
+
+    capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
+    runner = getattr(adapter, "_runner", None)
+    if capture is None or not capture.recording or runner is None:
+        return
+    words: list[str] = []
+    for name, value in runner.pending_patches.items():
+        if name in before and not value_changed(before[name], value):
+            continue
+        target = _console_target_locked(adapter, name)
+        if target is not None:
+            words += [target, format_literal(value)]
+    if not words:
+        return
+    state = runner.current_state
+    scans = scans_committed(adapter)
+    # The scan in progress has already read the patches, so the write waits for the scan
+    # after it.  ``scan_restarted`` moves it back if something restarts that scan.
+    if scans is not None and adapter._scan_gen is not None:
+        scans_at: int | None = scans + 1
+    else:
+        scans_at = scans
+    capture.append(
+        "patch " + " ".join(words),
+        state.scan_id,
+        state.timestamp,
+        provenance="modbus",
+        scans=scans,
+        scans_at=scans_at,
+    )
+
+
+def _console_target_locked(adapter: Any, name: str) -> str | None:
+    """Return the tag name or address that the console's ``patch`` reads as *name*.
+
+    A tag that no rung uses has no name the console knows, so its address stands in.
+    Return ``None`` when the console has no way to patch the tag.
+    """
+    candidates = [name]
+    tag_map = getattr(adapter, "_tag_map", None)
+    if tag_map is not None:
+        try:
+            candidates.append(tag_map.resolve(name))
+        except KeyError:
+            pass
+    for target in candidates:
+        try:
+            if adapter._resolve_target_locked(target) == name:
+                return target
+        except adapter.DAPAdapterError:
+            continue
+    return None
 
 
 _RECORD_USAGE = "record <action> | record stop | record save [file]"
@@ -179,7 +453,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
             raise adapter.DAPAdapterError(
                 "No recording is running. Start one with 'record <action>'."
             )
-        transcript, _entries = capture.stop()
+        transcript, _entries = capture.stop(scans_committed(adapter))
         return ConsoleResult(
             f"Recording stopped. 'record save' writes it to {_default_file_name(capture.finished)}.\n"
             f"{transcript}"
@@ -217,8 +491,16 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         scan_time=None if realtime else runner.dt,
         realtime=realtime,
         harness=adapter._harness is not None,
+        rtc=runner._rtc_at_sim_time(runner.current_state.timestamp),
     )
-    capture.start(action_name, scan_id, timestamp, header=header, program_path=program_path)
+    capture.start(
+        action_name,
+        scan_id,
+        timestamp,
+        header=header,
+        program_path=program_path,
+        scans=scans_committed(adapter),
+    )
 
     text = f"Recording '{action_name}' from scan {scan_id}"
     if warnings:
@@ -234,7 +516,7 @@ def _default_file_name(finished: FinishedRecording | None) -> str:
 def _save_recording(adapter: Any, capture: CaptureBuffer, file_text: str | None) -> ConsoleResult:
     stopped = ""
     if capture.recording:
-        capture.stop()
+        capture.stop(scans_committed(adapter))
         stopped = "Recording stopped. "
     finished = capture.finished
     if finished is None:
@@ -328,6 +610,43 @@ def _live_state_locked(adapter: Any, expression: str) -> SystemState:
 
 
 # ---------------------------------------------------------------------------
+# Scan times verb
+# ---------------------------------------------------------------------------
+
+_SCAN_TIMES_USAGE = "scan_times <seconds> [<seconds> ...]"
+
+
+@register(
+    "scan_times",
+    usage=_SCAN_TIMES_USAGE,
+    group="capture",
+    hint="(how long the next scans take)",
+)
+def _cmd_scan_times(adapter: Any, expression: str) -> ConsoleResult:
+    from pyrung.dap import execution_flow
+
+    words = expression.split()[1:]
+    if not words:
+        raise adapter.DAPAdapterError(f"Usage: {_SCAN_TIMES_USAGE}")
+    times: list[float] = []
+    for word in words:
+        try:
+            seconds = float(word)
+        except ValueError:
+            seconds = math.nan
+        if not math.isfinite(seconds) or seconds < 0:
+            raise adapter.DAPAdapterError(
+                f"scan_times: '{word}' is not a number of seconds of 0 or more."
+            )
+        times.append(seconds)
+    adapter._session.scan_times.extend(times)
+    # The scan in progress took its time from the clock before this command ran.
+    execution_flow.invalidate_mid_scan(adapter)
+    count = len(adapter._session.scan_times)
+    return ConsoleResult(f"The next {count} scan(s) take the times given.")
+
+
+# ---------------------------------------------------------------------------
 # Replay verb
 # ---------------------------------------------------------------------------
 
@@ -340,6 +659,9 @@ def _cmd_replay(adapter: Any, expression: str) -> ConsoleResult:
     parts = expression.strip().split(None, 1)
     if len(parts) < 2:
         raise adapter.DAPAdapterError(f"Usage: {_REPLAY_USAGE}")
+    # A replay sets the clock and the harness, and no recorded line does that again.
+    if adapter._capture.recording:
+        raise adapter.DAPAdapterError("Cannot replay while recording. Run 'record stop' first.")
 
     filepath_text, harness_mode = _parse_replay_args(parts[1].strip())
     filepath = resolve_session_path(adapter, filepath_text)
@@ -370,35 +692,45 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     commands = _replay_commands(lines, harness_mode=harness_mode)
 
     scan_time_note = _apply_scan_time(adapter, header)
+    _apply_rtc(adapter, header)
     _configure_replay_harness(adapter, harness_mode)
 
     executed = 0
     hit_bp = False
     last_stop: dict[str, Any] | None = None
     start = scan_mark(adapter)
-    for lineno, cmd in commands:
-        try:
-            result = dispatch(adapter, cmd)
-        except Exception as exc:
-            error = adapter.DAPAdapterError(
-                f"Replay error at line {lineno}: {exc}\n"
-                f"Executed {executed}/{len(commands)} command(s)"
-            )
-            error.stop_queued = getattr(exc, "stop_queued", False)
-            error.replay_line = lineno
-            error.replay_reason = str(exc)
-            if last_stop is not None or scans_ran_since(adapter, start):
-                # Queue a "step" stop and never a reload's "entry" stop, because an "entry"
-                # stop would clear the editor's decorations.
-                queue_stop_for_error(adapter, error)
-            raise error from exc
-        executed += 1
-        for event_name, body in result.events:
-            if event_name == "stopped":
-                last_stop = body
-        if result.hit_breakpoint:
-            hit_bp = True
-            break
+    try:
+        for lineno, cmd in commands:
+            try:
+                result = dispatch(adapter, cmd)
+            except Exception as exc:
+                error = adapter.DAPAdapterError(
+                    f"Replay error at line {lineno}: {exc}\n"
+                    f"Executed {executed}/{len(commands)} command(s)"
+                )
+                error.stop_queued = getattr(exc, "stop_queued", False)
+                error.replay_line = lineno
+                error.replay_reason = str(exc)
+                if last_stop is not None or scans_ran_since(adapter, start):
+                    # Queue a "step" stop and never a reload's "entry" stop, because an
+                    # "entry" stop would clear the editor's decorations.
+                    queue_stop_for_error(adapter, error)
+                raise error from exc
+            executed += 1
+            for event_name, body in result.events:
+                if event_name == "stopped":
+                    last_stop = body
+            if result.hit_breakpoint:
+                hit_bp = True
+                break
+    finally:
+        # Scan times that the replay never used must not time the scans after it.  The scan
+        # in progress has taken the first of them, so it restarts.
+        if adapter._session.scan_times:
+            from pyrung.dap import execution_flow
+
+            adapter._session.scan_times.clear()
+            execution_flow.invalidate_mid_scan(adapter)
 
     scan_id = adapter._current_scan_id
     remaining = len(commands) - executed
@@ -443,6 +775,20 @@ def _apply_scan_time(adapter: Any, header: RecordingHeader) -> str | None:
         )
     runner._set_time_mode(mode, dt=dt)
     return f"Scan time set to {recorded}, as recorded"
+
+
+def _apply_rtc(adapter: Any, header: RecordingHeader) -> None:
+    """Set the PLC's clock to the one the recording started with, so ``rtc`` tags read the same.
+
+    A recording without an ``rtc`` line leaves the clock alone.
+    """
+    if header.rtc is None:
+        return
+    from pyrung.dap import execution_flow
+
+    adapter._require_runner_locked().set_rtc(header.rtc)
+    # A scan in progress may have read the old clock already.
+    execution_flow.invalidate_mid_scan(adapter)
 
 
 def _scan_time_text(mode: TimeMode, dt: float) -> str:

@@ -63,6 +63,7 @@ capture:
   harness <install|remove|status>                       needs physical+link=
   record <action> | record stop | record save [file]
   replay <filepath> [--harness current|recorded|off]
+  scan_times <seconds> [<seconds> ...]                  (how long the next scans take)
 
 other:
   help
@@ -204,12 +205,39 @@ A recording is a text file with one command per line, under a header of `#` line
 # pyrung: 0.17.0
 # scan time: 0.01 s
 # harness: on
+# rtc: 2026-12-17T09:30:00.250000
 patch Start true
 run until Running within 2 s
 assert Running == true
 ```
 
-The `program` line names the program file, relative to the recording's folder. Replay reads the `scan time` and `harness` lines. The other lines are there for a person reading the file.
+The `program` line names the program file, relative to the recording's folder. Replay reads the `scan time`, `harness` and `rtc` lines. The other lines are there for a person reading the file.
+
+The `rtc` line holds the PLC's clock when the recording started. Replay sets the clock to it before the first command, so `rtc.*` tags read the same values scan for scan. A recording without an `rtc` line leaves the clock alone.
+
+A replay runs the same scans that the session ran, scan for scan. The recording writes these lines for you:
+
+```text
+run 40                     # the scans that ran between two commands
+modbus: patch Level 21     # a write from a Modbus client
+force Stop true            # a Force from VS Code or ClickNick
+scan_times 0.0102 0.0097   # how long the next scans take
+```
+
+- Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or Step in ClickNick, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
+- A `step` or `run` that you type stays as you typed it, unless its replay could run a different number of scans. Then the recording writes a `run N` in its place. These cases do that:
+    - A breakpoint or `stop` ended the command early.
+    - The harness changed an input during the command.
+    - A Modbus write waited for one of the command's scans.
+    - The command was a `run` for a time, and the PLC takes its scan time from the clock.
+- A write from a Modbus client becomes a `modbus: patch` line at the scan that read it. While Continue runs, the scan in progress has already read its inputs. So the write waits for the next scan, and the line goes there.
+- A Modbus write to a forced tag changes nothing, and it changes nothing in the replay either.
+- A Force, a write, a mode change or a speed change from VS Code or ClickNick becomes the console command that makes the same change.
+- A `mode stop` line goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
+- A PLC with a realtime scan time takes each scan's time from the clock. The recording writes `scan_times` lines before the scans, with the seconds that each scan took. The replay gives each scan the same time, so timers and timestamps match scan for scan.
+- A scan at a fixed scan time can take another time too. Type `scan_times 0.5 0.25` and the next two scans take 0.5 s and 0.25 s. The recording writes `scan_times` lines for those scans as well.
+
+You can't run `replay` while you record, or fork from the history panel. Run `record stop` first.
 
 ```text
 replay start_machine.rec                      # the harness as it was recorded

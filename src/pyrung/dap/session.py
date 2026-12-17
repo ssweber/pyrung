@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from typing import Any
@@ -36,3 +37,9 @@ class DebugSession:
     configuration_done: bool = False
     scan_frame_buffer: ScanFrameBuffer | None = None
     session_name: str | None = None
+    #: How many scans the session has committed.  A recording measures the time between two
+    #: commands with it, because a STOP -> RUN restarts the scan id at 0.
+    scans_committed: int = 0
+    #: The times in seconds that the next scans take, oldest first.  A replay of a realtime
+    #: recording fills it with ``scan_times``, so each scan takes the time it took.
+    scan_times: deque[float] = field(default_factory=deque)

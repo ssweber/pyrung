@@ -129,7 +129,7 @@ def _format_verb_line(usage: str, hint: str | None) -> str:
 
 
 def dispatch(adapter: Any, expression: str, *, provenance: str = "console") -> ConsoleResult:
-    from pyrung.dap.capture import capture_hook  # capture imports this module
+    from pyrung.dap.capture import capture_hook, capture_mark  # capture imports this module
 
     parts = expression.strip().split()
     if not parts:
@@ -142,9 +142,23 @@ def dispatch(adapter: Any, expression: str, *, provenance: str = "console") -> C
             f"Unknown command '{verb}'. Available: {known}. "
             "To watch a condition such as Motor == 1, add it to the Watch panel."
         )
+    mark = capture_mark(adapter)
     result = entry.handler(adapter, expression)
-    capture_hook(adapter, verb, expression, provenance=provenance)
+    capture_hook(adapter, verb, expression, provenance=provenance, mark=mark, result=result)
     return result
+
+
+def format_literal(value: bool | int | float | str) -> str:
+    """Return *value* as console text that a command reads back as the same value.
+
+    Text gets quotes, so a ``"5"`` or a ``"true"`` stays text.
+    """
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return repr(value)
+    quote = "'" if '"' in value else '"'
+    return f"{quote}{value}{quote}"
 
 
 # ---------------------------------------------------------------------------

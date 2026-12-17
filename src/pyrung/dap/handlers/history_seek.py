@@ -323,6 +323,9 @@ def on_pyrung_fork_at(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             raise adapter.DAPAdapterError(
                 "Cannot fork while the debugger is running scans. Pause first."
             )
+        # A replay could not repeat the fork, because the recording holds only commands.
+        if adapter._capture.recording:
+            raise adapter.DAPAdapterError("Cannot fork while recording. Run 'record stop' first.")
 
         runner = adapter._require_runner_locked()
         try:

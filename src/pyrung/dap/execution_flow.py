@@ -364,6 +364,9 @@ def invalidate_mid_scan(adapter: Any) -> None:
         return
     adapter._scan_gen.close()
     adapter._scan_gen = None
+    capture = getattr(adapter, "_capture", None)
+    if capture is not None and capture.recording:
+        capture.scan_restarted(adapter._session.scans_committed)
     adapter._current_step = None
     adapter._current_rung_index = None
     adapter._current_rung = None
@@ -382,7 +385,10 @@ def invalidate_mid_scan(adapter: Any) -> None:
 def advance_one_step_locked(adapter: Any) -> bool:
     runner = adapter._require_runner_locked()
     if not adapter._top_level_rungs(runner):
+        before = runner.current_state
+        _take_recorded_scan_time(adapter, runner)
         runner.step()
+        _note_commit_locked(adapter, runner, before)
         adapter._scan_gen = None
         adapter._current_scan_id = None
         adapter._current_step = None
@@ -391,22 +397,57 @@ def advance_one_step_locked(adapter: Any) -> bool:
         adapter._current_ctx = None
         return False
 
-    if adapter._scan_gen is None:
-        adapter._scan_gen = runner.debug.scan_steps_debug()
-        adapter._current_scan_id = runner.current_state.scan_id + 1
-
     try:
-        step = next(adapter._scan_gen)
-    except StopIteration:
-        adapter._scan_gen = runner.debug.scan_steps_debug()
-        adapter._current_scan_id = runner.current_state.scan_id + 1
-        step = next(adapter._scan_gen)
+        if adapter._scan_gen is None:
+            _start_scan_locked(adapter, runner)
+        before = runner.current_state
+        try:
+            step = next(adapter._scan_gen)
+        except StopIteration:
+            # The generator ends after it commits the scan.
+            _note_commit_locked(adapter, runner, before)
+            _start_scan_locked(adapter, runner)
+            step = next(adapter._scan_gen)
+    except Exception:
+        # A raise ends the generator before its scan commits.  The next advance must start
+        # a fresh scan, and must not count the dead one as committed.
+        invalidate_mid_scan(adapter)
+        raise
 
     adapter._current_step = step
     adapter._current_rung_index = step.rung_index
     adapter._current_rung = step.rung
     adapter._current_ctx = step.ctx
     return True
+
+
+def _start_scan_locked(adapter: Any, runner: Any) -> None:
+    _take_recorded_scan_time(adapter, runner)
+    adapter._scan_gen = runner.debug.scan_steps_debug()
+    adapter._current_scan_id = runner.current_state.scan_id + 1
+
+
+def _take_recorded_scan_time(adapter: Any, runner: Any) -> None:
+    """Give the scan about to start the next time that ``scan_times`` queued.
+
+    The time stays queued until the scan commits, because a restarted scan takes it again.
+    """
+    queued = adapter._session.scan_times
+    if queued:
+        runner._dt_override_for_next_scan = queued[0]
+
+
+def _note_commit_locked(adapter: Any, runner: Any, before: Any) -> None:
+    """Count the scan that just ended, if it committed a state other than *before*."""
+    if runner.current_state is before:
+        return
+    session = adapter._session
+    session.scans_committed += 1
+    if session.scan_times:
+        session.scan_times.popleft()
+    capture = getattr(adapter, "_capture", None)
+    if capture is not None and capture.recording:
+        capture.scan_committed(runner.current_state.memory.get("_dt"))
 
 
 def advance_with_step_logpoints_locked(adapter: Any) -> bool:
