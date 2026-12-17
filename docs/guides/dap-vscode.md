@@ -159,6 +159,8 @@ Right-click a tag name in the editor and select **Add to Data View**. Structured
 - **Other types**: type a value, then click **Write Values** to patch all pending values in one scan.
 - **Force**: click the Force button to lock a tag to its staged value across scans. Click again to unforce.
 
+A Force or a Patch while you are paused inside a scan starts that scan again from its first rung.
+
 ### Tag flag badges
 
 Badges appear next to the tag name when flags are set:

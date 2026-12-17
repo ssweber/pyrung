@@ -319,6 +319,9 @@ class ScanContext:
         "_memory_write_sources",
         "_resolver",
         "_read_only_tags",
+        "_pinned",
+        "_guarded",
+        "_forces_applied",
         "_condition_snapshot",
         "_condition_scope_token",
         "_rung_firings",
@@ -397,6 +400,13 @@ class ScanContext:
         self._memory_write_sources: dict[str, OccurrenceSourceToken] | None = None
         self._resolver = resolver
         self._read_only_tags = read_only_tags
+        # The forced tags.  Every write to one of them is dropped for the rest of the scan,
+        # as a CLICK override drops it.  ``_guarded`` joins them to the read-only tags so a
+        # write checks one set.
+        self._pinned: frozenset[str] = frozenset()
+        self._guarded: frozenset[str] = read_only_tags
+        # The force map that :meth:`_pin_forces` applied, or None if the scan had no force.
+        self._forces_applied: dict[str, Any] | None = None
         self._condition_snapshot: ConditionView | None = None
         self._condition_scope_token = object()
         self._rung_firings: dict[int, dict[str, Any]] = {}
@@ -534,8 +544,10 @@ class ScanContext:
             name: The tag name to set.
             value: The value to set.
         """
-        if name in self._read_only_tags:
-            raise ValueError(read_only_system_point(name))
+        if name in self._guarded:
+            if name in self._read_only_tags:
+                raise ValueError(read_only_system_point(name))
+            return
         sink = self._write_sink
         if sink is not None:
             source = sink("tag", name, self._get_tag_internal(name), value)
@@ -550,9 +562,14 @@ class ScanContext:
         Args:
             updates: Dict of tag names to values.
         """
+        guarded = self._guarded
         for name in updates:
-            if name in self._read_only_tags:
-                raise ValueError(read_only_system_point(name))
+            if name in guarded:
+                for each in updates:
+                    if each in self._read_only_tags:
+                        raise ValueError(read_only_system_point(each))
+                updates = self._without_pinned(updates)
+                break
         sink = self._write_sink
         if sink is not None:
             for name, value in updates.items():
@@ -566,6 +583,8 @@ class ScanContext:
 
     def _set_tag_internal(self, name: str, value: Any) -> None:
         """Set a tag while bypassing read-only guards (runtime-only use)."""
+        if name in self._pinned:
+            return
         sink = self._write_sink
         if sink is not None:
             source = sink("tag", name, self._get_tag_internal(name), value)
@@ -576,6 +595,8 @@ class ScanContext:
 
     def _set_tags_internal(self, updates: dict[str, Any]) -> None:
         """Set multiple tags while bypassing read-only guards (runtime-only use)."""
+        if self._pinned:
+            updates = self._without_pinned(updates)
         sink = self._write_sink
         if sink is not None:
             for name, value in updates.items():
@@ -586,6 +607,26 @@ class ScanContext:
             for name in updates:
                 self._journal_capture(name, updates[name])
         self._tags_pending.update(updates)
+
+    def _without_pinned(self, updates: dict[str, Any]) -> dict[str, Any]:
+        pinned = self._pinned
+        return {name: value for name, value in updates.items() if name not in pinned}
+
+    def _pin_forces(self, forces: Mapping[str, Any]) -> None:
+        """Write each force that differs from the tag's value, then drop later writes to it.
+
+        A CLICK override holds its bit for the whole scan.  Every rung reads the forced
+        value, and a rung's write to the tag is discarded.  The plant, the holds and the
+        patches write before this call, so a force replaces them.  Skipping a force that
+        already matches keeps the committed tags shared with the last state.
+        """
+        diff = {name: value for name, value in forces.items() if self.get_tag(name) != value}
+        if diff:
+            self.set_tags(diff)
+        pinned = frozenset(forces)
+        self._pinned = pinned
+        self._guarded = self._read_only_tags | pinned
+        self._forces_applied = dict(forces)
 
     def set_memory(self, key: str, value: Any) -> None:
         """Set a memory value (batched, committed at end of scan).

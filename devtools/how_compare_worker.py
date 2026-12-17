@@ -206,6 +206,9 @@ def session_step_reach(plc, goal, cap, budget=False):
     try:
         deadline = time.perf_counter() + STEP_BUDGET_S if budget else None
         twin = plc.fork()
+        # A fork starts with no forces, and a plan made under a force must be checked under it.
+        for name, value in plc.forces.items():
+            twin.force(name, value)
         start = twin.state.scan_id
         if safe_goal(goal, dict(twin.state.tags)):
             return start, start

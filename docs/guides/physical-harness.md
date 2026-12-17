@@ -289,7 +289,7 @@ report = logic.check(extend_select={"PHYS"})
 
 ## Forces override the harness
 
-Forces take precedence over harness patches. If you force a feedback tag to a specific value, the harness patch lands but the force re-applies on top of it:
+A force replaces the harness's feedback. If you force a feedback tag, the harness writes its value first, and the force overwrites it for the whole scan:
 
 ```python
 with PLC(logic, dt=0.010) as plc:

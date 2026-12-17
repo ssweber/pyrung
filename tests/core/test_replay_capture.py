@@ -699,7 +699,7 @@ def test_replay_capture_preserves_repeated_writes_inside_one_instruction() -> No
     assert run.writes == ((state.name, 2),)
 
 
-def test_replay_capture_orders_force_rung_and_post_force_writes() -> None:
+def test_replay_capture_records_the_force_and_no_rung_write_to_the_forced_tag() -> None:
     signal = Bool("Signal")
 
     with Program(strict=False) as program:
@@ -728,15 +728,11 @@ def test_replay_capture_orders_force_rung_and_post_force_writes() -> None:
         if write.domain == "tag" and write.name == signal.name
     )
 
-    assert len(root_signal_writes) == 2
-    assert len(nested_signal_writes) == 1
-    (pre_index, pre_force), (post_index, post_force) = root_signal_writes
-    (rung_write,) = nested_signal_writes
-    assert pre_index < main_index < post_index
-    assert (pre_force.before, pre_force.after) == (False, True)
-    assert (rung_write.before, rung_write.after) == (True, False)
-    assert (post_force.before, post_force.after) == (False, True)
-    assert pre_force.ordinal < rung_write.ordinal < post_force.ordinal
+    # The force discards the reset, so the rung records no write to Signal.
+    assert nested_signal_writes == ()
+    ((force_index, force),) = root_signal_writes
+    assert force_index < main_index
+    assert (force.before, force.after) == (False, True)
 
 
 def test_replay_capture_loop_iteration_owns_index_before_child() -> None:

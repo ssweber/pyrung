@@ -374,50 +374,47 @@ The response body is `{result, carried}`, as for the console `reload`. Here `car
 
 ### Scan cycle integration
 
-Force is applied before and after code execution:
-
-1. Read inputs
-2. Apply force values
-3. Process code
-4. Apply force values
-5. Write outputs
-
-At each force pass, all prepared force values are written by the runtime system,
-regardless of whether those variables are used in the task/program.
+A force holds its tag for the whole scan. A CLICK override does the same. The scan writes each
+forced value once, after the plant, the holds and the patches, and before the first rung.
+From then on the scan discards every write to a forced tag. That includes rung writes,
+instruction writes and the runtime's writes.
 
 Mapped to core engine phases:
 
 ```
 0. SCAN START
-1. APPLY PATCH
-2. READ INPUTS
-3. APPLY FORCES (pre-logic)
+1. READ INPUTS
+2. APPLY PATCH
+3. APPLY FORCES (written, then held for the rest of the scan)
 4. EXECUTE LOGIC
-5. APPLY FORCES (post-logic)
-6. WRITE OUTPUTS
-7. ADVANCE CLOCK
-8. SNAPSHOT/HISTORY
+5. WRITE OUTPUTS
+6. ADVANCE CLOCK
+7. SNAPSHOT/HISTORY
 ```
+
+The history records, for each scan, the forces that scan held.
+
+A `PLC.force()` call made while a scan is paused takes effect from the next scan. The
+debugger's commands drop the paused scan instead. They are the `force`, `unforce` and
+`clear_forces` console verbs and the `pyrungForce`, `pyrungUnforce` and `pyrungClearForces`
+requests. The next step then starts the scan again with the new forces. A command that
+leaves the forces as they were keeps the paused scan.
 
 ### In-cycle behavior
 
-- Pre-logic force pass writes prepared values before IEC code begins.
-- IEC code may assign different values during processing.
-- External client writes (if present in a runtime integration) may also overwrite values mid-cycle.
-- Mid-cycle reads observe the current in-cycle value (including IEC assignments).
-- Post-logic force pass writes prepared values again before output write.
-- Therefore, force does **not** lock a variable to one value for the entire cycle; it reasserts at cycle boundaries.
+- Every read of a forced tag in the scan returns the forced value: contacts, comparisons, pointers and instruction inputs, above and below any rung that writes the tag.
+- After `unforce()`, the tag keeps the forced value until something writes it.
 
 ### Force and patch
 
 - `patch` remains one-shot and is consumed as usual.
-- If a tag is both patched and forced in the same scan, the pre-logic force pass overwrites the patched value.
+- If a tag is both patched and forced in the same scan, the force overwrites the patched value.
 
 ### Force and edge detection
 
 - Each `rise()` / `fall()` contact has its own memory (`_edge:e{N}` in `SystemState.memory`). The memory is the bit as that contact last saw it. It updates on every scan that solves the contact's row, powered or not. It is off at RUN and at STOP->RUN.
-- A contact compares the value present when it is solved with that memory. Forced variables may diverge mid-cycle. A contact below a rung that assigns a forced tag sees the assigned value. A contact above that rung sees the pre-logic force value.
-- The memory a contact carries into the next scan is therefore the value it read, not the committed post-force value. Two contacts on one forced tag can remember different values.
+- A contact on a forced tag reads the forced value, so its memory stores the forced value.
+- In the first scan after a release, a rung that writes the tag changes it. A contact below that rung sees the change in that scan. A contact above it sees the change in the next scan.
 - Breakpoint and `run_until()` edges are no contact of the program: each keeps private memory, judged on the committed scan snapshot (see below).
 
 ---
@@ -492,7 +489,7 @@ Missing scan/rung trace raises `KeyError`.
 
 Planned future expansion:
 
-- attempted writes and force re-apply events (pre-logic and post-logic)
+- attempted writes, including the writes that a force discards
 
 The `RungTrace` schema will continue to evolve during Phase 3 based on editor rendering needs.
 

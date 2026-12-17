@@ -2019,14 +2019,11 @@ class TestRunForScanCount:
 
 
 def _forced_gate_program(edge: bool) -> Program:
-    """``G`` is written mid-scan and forced the other way at the boundaries.
+    """Return a program whose rung writes ``G`` the other way from its force.
 
-    The stored (forced) value says the reader of the clock copy is off, but
-    the rung between the writer and the post-logic force sees the written
-    value and copies the second every scan.  With *edge*, the reader is
-    ``fall(G)`` in a subroutine called on both sides of the writer: the first
-    call sees the forced True, the second the written False, so the one
-    contact falls on every scan.
+    The force discards the write, so the reader of the clock copy stays off.  With
+    *edge*, the reader is ``fall(G)`` in a subroutine called on both sides of the writer.
+    Both calls read the forced True, so the contact never falls.
     """
     from pyrung import call, copy, fall, latch, subroutine
 
@@ -2039,12 +2036,12 @@ def _forced_gate_program(edge: bool) -> Program:
             with rung():
                 call("Reader")
             with rung(Tmr.Acc < 0):
-                out(G)  # False mid-scan; forced True
+                out(G)  # writes False, and the force discards it
             with rung():
                 call("Reader")
         else:
             with rung(Tmr.Acc >= 0):
-                out(G)  # True mid-scan; forced False
+                out(G)  # writes True, and the force discards it
             with rung(G):
                 copy(Sec, Log)
         with rung(Log == 30):
@@ -2061,8 +2058,9 @@ def _forced_gate_program(edge: bool) -> Program:
 
 
 class TestSoftRtcForcedTags:
-    """A force re-applies after logic. So the stored value of a forced tag is not what a rung
-    between a mid-scan writer and the force saw. The off judgement never reads a forced tag."""
+    """A run with a force on a tag that a rung writes ends where stepping ends.
+
+    The force holds ``G`` for the whole scan, so no rung copies the clock."""
 
     _START = (2026, 3, 1, 12, 59, 5, 250_000)
 
@@ -2077,7 +2075,9 @@ class TestSoftRtcForcedTags:
         folded, stepped = _folded_and_stepped(
             lambda: _forced_gate_program(edge), run, dt=dt, start=self._START
         )
-        assert stepped.state.tags["Seen"] is True
+        assert stepped.state.tags["Seen"] is False
+        # Only the first scan, before the force, copied the clock (second 5).
+        assert stepped.state.tags.get("Log", 0) == (0 if edge else 5)
         assert folded.state.scan_id == stepped.state.scan_id
         assert _plain_tags(folded) == _plain_tags(stepped)
 
@@ -2090,7 +2090,7 @@ class TestSoftRtcForcedTags:
         truth = _step_noting(plc, 4_001, (2_490, 2_599))
         for target in (2_490, 2_599):
             assert _full_state(plc.replay_to(target)) == truth[target]
-        assert plc.replay_to(2_599).state.tags["Seen"] is True
+        assert plc.replay_to(2_599).state.tags["Seen"] is False
 
 
 class TestSoftRtcCallablePredicate:

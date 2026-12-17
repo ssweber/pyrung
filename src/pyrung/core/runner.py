@@ -4149,9 +4149,8 @@ class PLC:
         ctx, _dt = replay._prepare_scan(synthesis_observer=capture)
         execute_program(replay._program, ctx, capture_rungs=True, observer=capture)
         # Finish observable scan phases without committing the disposable
-        # replay. Post-logic forces and scan-end runtime writes remain part of
-        # the same root journal, while timelines/history/monitors stay untouched.
-        replay._input_overrides.apply_post_logic(ctx)
+        # replay. Scan-end runtime writes remain part of the same root journal,
+        # while timelines/history/monitors stay untouched.
         replay._system_runtime.on_scan_end(ctx)
         capture.exit_tags = ctx.commit(dt=_dt).tags
         return capture
@@ -4859,18 +4858,17 @@ class PLC:
         self._input_overrides.restore_patch(recorded)
 
     def force(self, tag: str | Tag, value: bool | int | float | str) -> None:
-        """Persistently override a tag value until explicitly removed.
+        """Hold a tag at *value* until you remove the force.
 
-        The forced value is applied at the pre-logic force pass (phase 3) and
-        re-applied at the post-logic force pass (phase 5) every scan.  Logic
-        may temporarily diverge the value mid-scan, but the post-logic pass
-        restores it before outputs are written.
+        Each scan writes the forced value before its first rung.  Every read in the scan
+        sees the forced value, and every write to the tag is discarded, as a CLICK
+        override does.  That includes rung and instruction writes.
 
         Forces persist across scans until `unforce()` or `clear_forces()`
         is called.  Multiple forces may be active simultaneously.
 
         If a tag is both patched and forced in the same scan, the force
-        overwrites the patch during the pre-logic pass.
+        overwrites the patch.
 
         Args:
             tag: Tag name or `Tag` object to override.
@@ -4888,8 +4886,7 @@ class PLC:
     def unforce(self, tag: str | Tag) -> None:
         """Remove a single persistent force override.
 
-        After removal the tag resumes its logic-computed value starting
-        from the next scan.
+        The tag keeps the forced value until a rung or a patch writes it.
 
         Args:
             tag: Tag name or `Tag` object whose force to remove.
@@ -4899,8 +4896,7 @@ class PLC:
     def clear_forces(self) -> None:
         """Remove all active persistent force overrides.
 
-        All forced tags resume their logic-computed values starting
-        from the next scan.
+        Each tag keeps its forced value until a rung or a patch writes it.
         """
         had_forces = bool(self._input_overrides.forces)
         self._input_overrides.clear_forces()
@@ -5172,9 +5168,8 @@ class PLC:
 
         Between scans that is the pending patches, then the forces.  Inside a paused scan
         *ctx* it is the scan's draft only.  The draft already holds the patches the scan took
-        and the forces applied before the logic.  A force laid over it again would hide a
-        rung that changed the forced tag, and a newer write would show a value that the
-        scan's rungs never read.
+        and the forces that the scan holds.  A force made after the scan started would show
+        a value that the scan's rungs never read.
         """
         if ctx is not None:
             return dict(ctx._tags_pending)
@@ -5248,8 +5243,8 @@ class PLC:
             )
             # ``holds`` (pre / input-steer): PILOT pins inputs after the plant lays
             # down feedback but *before* the drain — canonical precedence
-            # ``plant < holds < patches < forces`` (a patch overrides a hold, a
-            # ``force`` is the hard pin applied in the pre/post force pass).
+            # ``plant < holds < patches < forces``.  A patch overrides a hold.  A force
+            # overrides them all, and the scan drops every later write to a forced tag.
             self._evaluate_synthesis(
                 ctx,
                 self._synthesis.holds,
@@ -5325,8 +5320,6 @@ class PLC:
         """
         previous_state = self._state
         previous_tip_scan_id = previous_state.scan_id
-        self._input_overrides.apply_post_logic(ctx)
-
         self._system_runtime.on_scan_end(ctx)
         if self._constrained_tags:
             self._bounds_violations = check_bounds(ctx._tags_pending, self._constrained_tags)
@@ -5367,7 +5360,10 @@ class PLC:
             # the queue until this scan's state holds it.
             self._scan_log.record_patches(new_scan_id, taken.values)
             self._input_overrides.settle(taken)
-        current_forces = dict(self._input_overrides.forces)
+        # Record the forces that this scan held.  A force made while the scan was paused
+        # takes effect from the next scan, and replay must apply it there too.
+        applied = ctx._forces_applied
+        current_forces = {} if applied is None else applied
         if is_checkpoint or current_forces != self._forces_last_recorded:
             self._scan_log.record_force_changes(new_scan_id, current_forces)
             self._forces_last_recorded = current_forces
@@ -5505,16 +5501,15 @@ class PLC:
         Scan phases:
         1. Create ScanContext from current state
         2. Apply pending patches to context
-        3. Apply persistent force overrides (pre-logic)
+        3. Apply the forces, and drop every later write to a forced tag
         4. Calculate dt and inject into context
         5. Evaluate all logic (writes batched in context), yielding after each rung
-        6. Re-apply force overrides (post-logic)
-        7. Commit all changes in single operation
+        6. Commit all changes in single operation
 
         Edge contacts store their own memory while their rows are scanned
         (``_edge:e{N}``, see :mod:`pyrung.core.site_memory`).
 
-        The commit in phase 7 only happens when the generator is exhausted.
+        The commit in phase 6 only happens when the generator is exhausted.
         """
         self._ensure_running()
         ctx, dt = self._prepare_scan()

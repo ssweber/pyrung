@@ -712,9 +712,9 @@ def test_why_reads_a_blocked_write_pointer_before_a_later_rung_moves_it() -> Non
         assert "copy(Big9) --" not in str(chain)
 
 
-def test_why_does_not_credit_a_write_whose_forced_pointer_a_rung_above_moves() -> None:
-    # The force on Ptr applies before and after the rungs, so r1 aims the copy at Big9
-    # every scan.  Big5's 60 is a patch.
+def test_why_credits_a_write_through_a_forced_pointer_that_a_rung_above_writes() -> None:
+    # The force holds Ptr at 5 for the whole scan.  r1's write to Ptr is discarded, so r2
+    # copies into Big5 every scan.
     big, ptr = Block("Big", TagType.INT, 1, 2000), Int("Ptr")
     with Program(strict=False) as prog:
         with rung():
@@ -725,12 +725,14 @@ def test_why_does_not_credit_a_write_whose_forced_pointer_a_rung_above_moves() -
             out(HIGH)
     plc = PLC(prog, dt=0.01)
     plc.force("Ptr", 5)
-    plc.patch({"Big5": 60, "Source": 3, "Write": True})
+    plc.patch({"Source": 70, "Write": True})
     plc.step()
-    assert plc.current_state.tags["Big9"] == 3
+    plc.step()
+    assert plc.current_state.tags["Big5"] == 70
+    assert plc.current_state.tags.get("Big9", 0) == 0
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
-        assert _writers(chain, "Big5") == []
+        assert _writers(chain, "Big5") == [1]
 
 
 def test_why_credits_a_write_that_stores_the_value_again_in_the_trial() -> None:

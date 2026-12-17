@@ -28,25 +28,24 @@ class SystemState(Mapping[str, Any]):
 
 ## Scan cycle
 
-Every `step()` executes exactly one complete scan cycle through nine phases:
+Every `step()` executes exactly one complete scan cycle through eight phases:
 
 ```
 Phase 0  SCAN START     System-point resets (RTC apply errors, command bits)
 Phase 1  APPLY PATCH    One-shot inputs from patch() written to context
 Phase 2  READ INPUTS    InputBlock values copied from external source
-Phase 3  APPLY FORCES   Pre-logic force pass (debug overrides)
+Phase 3  APPLY FORCES   Forced values written, then held for the whole scan
 Phase 4  EXECUTE LOGIC  Rungs evaluated top-to-bottom
-Phase 5  APPLY FORCES   Post-logic force pass (re-assert force values)
-Phase 6  WRITE OUTPUTS  OutputBlock values pushed to external sink
-Phase 7  ADVANCE CLOCK  scan_id += 1, timestamp updated per time mode
-Phase 8  SNAPSHOT       New SystemState committed
+Phase 5  WRITE OUTPUTS  OutputBlock values pushed to external sink
+Phase 6  ADVANCE CLOCK  scan_id += 1, timestamp updated per time mode
+Phase 7  SNAPSHOT       New SystemState committed
 ```
 
-All writes within a scan are batched and committed atomically at phase 8. Rungs see each other's writes immediately. A write in rung 3 is visible to rung 4 in the same scan.
+From phase 3 on, the scan discards every write to a forced tag. All writes within a scan are batched and committed atomically at phase 7. Rungs see each other's writes immediately. A write in rung 3 is visible to rung 4 in the same scan.
 
 ## Batched writes
 
-Inside a scan, tag writes and memory updates accumulate in a mutable working space. The engine creates this space at scan start. Instructions write into it throughout execution. Phase 8 commits everything at once to produce the next immutable `SystemState`.
+Inside a scan, tag writes and memory updates accumulate in a mutable working space. The engine creates this space at scan start. Instructions write into it throughout execution. Phase 7 commits everything at once to produce the next immutable `SystemState`.
 
 User code never interacts with this layer directly. Inside a `with PLC(...) as plc:` block, tag reads and writes are routed through the runner's pending scan state and committed atomically when the scan completes.
 

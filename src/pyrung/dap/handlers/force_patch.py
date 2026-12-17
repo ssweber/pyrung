@@ -55,6 +55,7 @@ def on_pyrung_force(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
         tag_name = adapter._resolve_target_locked(tag_name)
+        before = dict(runner.forces)
         try:
             runner.force(tag_name, value)
         except KeyError as exc:
@@ -67,6 +68,7 @@ def on_pyrung_force(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             raise adapter.DAPAdapterError(
                 f"force operation failed: {type(exc).__name__}: {exc}"
             ) from exc
+        execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return {}, []
 
 
@@ -77,6 +79,7 @@ def on_pyrung_unforce(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
         tag_name = adapter._resolve_target_locked(tag_name)
+        before = dict(runner.forces)
         try:
             runner.unforce(tag_name)
         except KeyError:
@@ -87,18 +90,21 @@ def on_pyrung_unforce(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             raise adapter.DAPAdapterError(
                 f"unforce operation failed: {type(exc).__name__}: {exc}"
             ) from exc
+        execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return {}, []
 
 
 def on_pyrung_clear_forces(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
+        before = dict(runner.forces)
         try:
             runner.clear_forces()
         except Exception as exc:
             raise adapter.DAPAdapterError(
                 f"force operation failed: {type(exc).__name__}: {exc}"
             ) from exc
+        execution_flow.invalidate_mid_scan_if_forces_changed(adapter, before)
     return {}, []
 
 

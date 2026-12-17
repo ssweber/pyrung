@@ -764,34 +764,42 @@ class TestAnEnableThatMovesMidScan:
     """Each holds the opposed state for good while the plant, reading at the boundary, sees none."""
 
     @pytest.mark.parametrize(
-        ("build", "enable", "feedback", "forced", "inputs"),
+        ("build", "enable", "feedback", "inputs"),
         [
-            (_cleared_after_the_read, None, None, {}, {"Go": True}),
+            (_cleared_after_the_read, None, None, {"Go": True}),
             (
                 _cleared_at_the_top,
                 None,
                 Bool("Fb", physical=Physical("Fb", on_delay="100ms", off_delay="100ms"), link="En"),
-                {},
                 {"Go": True},
             ),
-            (_clears_itself, Bool("En", external=True), None, {}, {"En": True}),
-            (_latched, None, None, {"En": False}, {"Go": True}),
-            (_reset_only, None, None, {"En": True}, {"Go": True}),
-            (_cleared_by_a_subroutine, None, None, {}, {"Go": True}),
+            (_clears_itself, Bool("En", external=True), None, {"En": True}),
+            (_cleared_by_a_subroutine, None, None, {"Go": True}),
         ],
         ids=[
             "set, read, cleared",
             "cleared, read, set",
             "external, clears itself",
-            "forced off over a latch",
-            "forced on over a reset",
             "a subroutine clears it",
         ],
     )
-    def test_no_proof(
-        self, build: Any, enable: Any, feedback: Any, forced: dict[str, Any], inputs: dict[str, Any]
-    ) -> None:
+    def test_no_proof(self, build: Any, enable: Any, feedback: Any, inputs: dict[str, Any]) -> None:
         program, hit = _mid_scan(build, enable=enable, feedback=feedback)
+
+        assert _step_to(_harnessed(program), hit, inputs, 500) is not None
+        assert _harnessed(program).how(hit, max_scans=1000).status is not PlanStatus.CANNOT_REACH
+
+    @pytest.mark.parametrize(
+        ("build", "forced"),
+        [(_latched, {"En": False}), (_reset_only, {"En": True})],
+        ids=["forced off over a latch", "forced on over a reset"],
+    )
+    def test_a_force_holds_it_but_gives_no_proof(self, build: Any, forced: dict[str, Any]) -> None:
+        """The force holds En for the whole scan, so stepping never reaches the hit.
+
+        A release of the force would reach it, so ``CANNOT_REACH`` would still be false.
+        """
+        program, hit = _mid_scan(build)
 
         def session() -> PLC:
             plc = _harnessed(program)
@@ -799,7 +807,7 @@ class TestAnEnableThatMovesMidScan:
                 plc.force(name, value)
             return plc
 
-        assert _step_to(session(), hit, inputs, 500) is not None
+        assert _step_to(session(), hit, {"Go": True}, 500) is None
         assert session().how(hit, max_scans=1000).status is not PlanStatus.CANNOT_REACH
 
     def test_a_pointer_clears_it(self) -> None:

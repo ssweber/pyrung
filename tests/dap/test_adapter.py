@@ -2213,6 +2213,124 @@ def test_variables_overlay_pending_mid_scan_values(tmp_path: Path):
     assert variables["Light"] == "True"
 
 
+@pytest.mark.parametrize(
+    ("command", "arguments", "light"),
+    [
+        ("pyrungForce", {"tag": "Light", "value": False}, "False"),
+        ("pyrungUnforce", {"tag": "Light"}, "True"),
+        ("pyrungClearForces", {}, "True"),
+    ],
+)
+def test_a_force_request_while_paused_mid_scan_starts_the_scan_again(
+    tmp_path: Path, command: str, arguments: dict[str, Any], light: str
+):
+    out_stream = io.BytesIO()
+    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
+    script = _write_script(tmp_path, "logic_two_rung.py", _two_rung_unconditional_script())
+
+    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
+    _drain_messages(out_stream)
+    if command != "pyrungForce":
+        assert adapter._runner is not None
+        adapter._runner.force("Light", False)
+    # Pause the scan after rung 0 has written Light.
+    _send_request(adapter, out_stream, seq=2, command="next")
+    _send_request(adapter, out_stream, seq=3, command="next")
+    _drain_messages(out_stream)
+    assert adapter._scan_gen is not None
+
+    _send_request(adapter, out_stream, seq=7, command=command, arguments=arguments)
+    assert adapter._scan_gen is None
+
+    _send_request(adapter, out_stream, seq=5, command="next")
+    _send_request(adapter, out_stream, seq=6, command="next")
+    messages = _send_request(
+        adapter,
+        out_stream,
+        seq=7,
+        command="variables",
+        arguments={"variablesReference": adapter.TAGS_SCOPE_REF},
+    )
+    response = _single_response(messages)
+    variables = {item["name"]: item["value"] for item in response["body"]["variables"]}
+    assert variables["Light"] == light
+
+
+def _paused_in_a_later_scan(
+    tmp_path: Path, forces: dict[str, Any] | None = None
+) -> tuple[DAPAdapter, io.BytesIO]:
+    """Pause on rung 1 of a scan that follows a scan stepped to its end."""
+    out_stream = io.BytesIO()
+    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
+    script = _write_script(tmp_path, "logic_two_rung.py", _two_rung_unconditional_script())
+    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
+    # Scan frames go out only after configurationDone.
+    _send_request(adapter, out_stream, seq=10, command="configurationDone")
+    assert adapter._runner is not None
+    for name, value in (forces or {}).items():
+        adapter._runner.force(name, value)
+    for seq in range(2, 7):
+        _send_request(adapter, out_stream, seq=seq, command="next")
+    _drain_messages(out_stream)
+    assert adapter._scan_gen is not None
+    assert adapter._current_rung_index == 0
+    return adapter, out_stream
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments", "forces"),
+    [
+        ("pyrungForce", {"tag": "Light", "value": True}, {"Light": True}),
+        ("pyrungUnforce", {"tag": "Light"}, {}),
+        ("pyrungClearForces", {}, {}),
+        ("evaluate", {"expression": "force Light True", "context": "repl"}, {"Light": True}),
+        ("evaluate", {"expression": "unforce Light", "context": "repl"}, {}),
+        ("evaluate", {"expression": "clear_forces", "context": "repl"}, {}),
+    ],
+    ids=[
+        "force same",
+        "unforce",
+        "clear",
+        "console force same",
+        "console unforce",
+        "console clear",
+    ],
+)
+def test_a_force_request_that_changes_no_force_keeps_the_paused_scan(
+    tmp_path: Path, command: str, arguments: dict[str, Any], forces: dict[str, Any]
+):
+    adapter, out_stream = _paused_in_a_later_scan(tmp_path, forces)
+    step = adapter._current_step
+
+    _send_request(adapter, out_stream, seq=7, command=command, arguments=arguments)
+
+    assert adapter._scan_gen is not None
+    assert adapter._current_step is step
+
+
+def test_a_dropped_paused_scan_leaves_the_editor_at_the_scan_boundary(tmp_path: Path):
+    adapter, out_stream = _paused_in_a_later_scan(tmp_path)
+
+    messages = _send_request(
+        adapter,
+        out_stream,
+        seq=7,
+        command="pyrungForce",
+        arguments={"tag": "Light", "value": False},
+    )
+
+    assert adapter._scan_gen is None
+    # The frame shows the last committed scan, not the dropped step.
+    frames = _scan_frame_events(messages)
+    assert frames
+    assert frames[-1]["body"]["trace"]["step"] is None
+    # A later request that sends a frame must not bring the dropped step back.
+    messages = _send_request(
+        adapter, out_stream, seq=8, command="pyrungPatch", arguments={"tag": "Light", "value": True}
+    )
+    assert all(frame["body"]["trace"]["step"] is None for frame in _scan_frame_events(messages))
+
+
 def test_evaluate_force_commands_mutate_force_map(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
@@ -4056,11 +4174,14 @@ def test_trace_tag_values_reflect_forced_state(tmp_path: Path):
         arguments={"tag": "Button", "value": True},
     )
 
-    messages = _send_request(adapter, out_stream, seq=5, command="next")
+    # The force drops the paused scan.  The next step starts the scan again, and the step
+    # after it commits the scan that held the force.
+    _send_request(adapter, out_stream, seq=5, command="next")
+    messages = _send_request(adapter, out_stream, seq=6, command="next")
     traces = _trace_events(messages)
     assert traces
     tag_values = traces[0]["body"]["tagValues"]
-    # Forced value should be reflected in tagValues
+    # tagValues shows the committed scan, which held the force
     assert tag_values["Button"] == "True"
 
 
@@ -4456,7 +4577,7 @@ def test_pyrung_force_numeric_value_types(tmp_path: Path):
 
     # Force with int
     messages = _send_request(
-        adapter, out_stream, seq=4, command="pyrungForce", arguments={"tag": "Counter", "value": 99}
+        adapter, out_stream, seq=7, command="pyrungForce", arguments={"tag": "Counter", "value": 99}
     )
     response = _single_response(messages)
     assert response["success"] is True

@@ -1015,7 +1015,8 @@ class TestWrittenInputs:
             assert stats["stretches"] >= 1
 
     def test_a_force_over_a_write_above_the_reader(self) -> None:
-        plc, ref, _stats = _coast_and_step(self._timer(200, None), force=("P", 5000))
+        # The force discards the write of 5000, so the timer reads the forced 100.
+        plc, ref, _stats = _coast_and_step(self._timer(5000, None), force=("P", 100))
         _assert_same_tags(plc, ref)
         assert ref.state.tags["Hit"] is True
 
