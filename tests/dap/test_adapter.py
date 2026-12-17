@@ -119,9 +119,17 @@ def _wait_for_stop_reason(
     *,
     reason: str,
     attempts: int = 100,
+    already: list[dict[str, Any]] | None = None,
 ) -> bool:
+    """Wait for a stop with *reason*, looking first in *already*.
+
+    Pass the messages of the request that started the worker as *already*.  A worker that
+    stops at once can send its events with that request's response.
+    """
+    pending = list(already or [])
     for _ in range(attempts):
-        flushed = _drain_messages(out_stream)
+        flushed = pending + _drain_messages(out_stream)
+        pending = []
         stops = _stopped_events(flushed)
         if stops and stops[0]["body"]["reason"] == reason:
             return True
@@ -1445,7 +1453,7 @@ def test_stepout_from_top_level_advances_to_new_scan_context(tmp_path: Path):
     assert adapter._current_ctx is not origin_ctx
 
 
-def test_pyrung_step_scan_from_entry_advances_to_next_scan(tmp_path: Path):
+def test_pyrung_step_scan_from_entry_commits_one_scan_and_opens_none(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "logic.py", _runner_script())
@@ -1459,11 +1467,12 @@ def test_pyrung_step_scan_from_entry_advances_to_next_scan(tmp_path: Path):
     assert response["success"] is True
     stopped = _stopped_events(messages)
     assert stopped and stopped[0]["body"]["reason"] == "step"
-    assert adapter._current_ctx is not None
-    assert adapter._current_scan_id == 2
+    assert adapter._current_ctx is None
+    assert adapter._current_scan_id is None
+    assert adapter._runner.current_state.scan_id == 1
 
 
-def test_pyrung_step_scan_from_nested_step_advances_to_new_scan_context(tmp_path: Path):
+def test_pyrung_step_scan_from_nested_step_finishes_that_scan(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "nested_logic.py", _nested_debug_script())
@@ -1485,10 +1494,9 @@ def test_pyrung_step_scan_from_nested_step_advances_to_new_scan_context(tmp_path
     assert response["success"] is True
     stopped = _stopped_events(messages)
     assert stopped and stopped[0]["body"]["reason"] == "step"
-    assert adapter._current_ctx is not origin_ctx
-    assert adapter._current_scan_id is not None
-    assert origin_scan_id is not None
-    assert adapter._current_scan_id > origin_scan_id
+    assert origin_ctx is not None
+    assert adapter._current_ctx is None
+    assert adapter._runner.current_state.scan_id == origin_scan_id
 
 
 def test_stepin_walks_chained_builder_substeps_with_friendly_labels_and_trace_lines(
@@ -1991,8 +1999,8 @@ def test_a_breakpoint_on_a_rung_that_an_end_skips_fires_once_the_end_is_off(tmp_
     assert _wait_for_stop_reason(adapter, out_stream, reason="pause") is True
 
     _release_the_end(adapter)
-    _send_request(adapter, out_stream, seq=6, command="continue")
-    assert _wait_for_stop_reason(adapter, out_stream, reason="breakpoint") is True
+    started = _send_request(adapter, out_stream, seq=6, command="continue")
+    assert _wait_for_stop_reason(adapter, out_stream, reason="breakpoint", already=started) is True
     assert adapter._current_rung_index == 2
 
 
@@ -2163,13 +2171,14 @@ def test_continue_breakpoint_stop_emits_trace_once(tmp_path: Path):
     )
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=4, command="continue")
-    _drain_messages(out_stream)
+    # The worker can stop before the continue request returns, so keep its messages.
+    started = _send_request(adapter, out_stream, seq=4, command="continue")
 
     breakpoint_stops = 0
     frames = 0
     for _ in range(100):
-        flushed = _drain_messages(out_stream)
+        flushed = started + _drain_messages(out_stream)
+        started = []
         for stopped in _stopped_events(flushed):
             if stopped["body"]["reason"] == "breakpoint":
                 breakpoint_stops += 1
@@ -3633,30 +3642,43 @@ def test_continue_emits_scan_frames(tmp_path: Path):
     _send_request(adapter, out_stream, seq=2, command="configurationDone")
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=3, command="continue")
-    _drain_messages(out_stream)
+    flushed = _send_request(adapter, out_stream, seq=3, command="continue")
 
-    # Let the continue thread complete some scans before pausing.
-    time.sleep(0.05)
-    _send_request(adapter, out_stream, seq=4, command="pause")
-    _drain_messages(out_stream)
+    # Pause once the worker has committed a scan.  A pause before its first advance would
+    # find no scan open.
+    runner = adapter._runner
+    assert runner is not None
+    deadline = time.monotonic() + 5.0
+    while runner.current_state.scan_id < 2:
+        assert time.monotonic() < deadline, "the worker committed no scan"
+        time.sleep(0.001)
+    # The worker may stop and send its frames during a request, so those messages count too.
+    flushed += _send_request(adapter, out_stream, seq=4, command="pause")
 
     # Collect all messages until the pause stop.
-    frames: list[dict[str, Any]] = []
-    stopped = False
+    frames: list[dict[str, Any]] = _scan_frame_events(flushed)
+    stopped = bool(_stopped_events(flushed))
     for _ in range(200):
+        if stopped:
+            break
         _drain_internal_events_with_wait(adapter)
         flushed = _drain_messages(out_stream)
         frames.extend(_scan_frame_events(flushed))
-        if _stopped_events(flushed):
-            stopped = True
-            break
+        stopped = bool(_stopped_events(flushed))
 
     assert stopped, "Expected pause stop"
     assert len(frames) >= 1, "Expected at least one pyrungScanFrame"
+    # The plain pause stops inside a scan, so the last frame shows the paused step.
+    assert adapter._current_ctx is not None
+    assert frames[-1]["body"]["trace"]["step"] is not None
     for frame in frames:
         body = frame["body"]
-        assert body["trace"]["step"] is None
+        if body["running"] or body["changes"]:
+            # A running frame shows a whole scan. When changes are pending at the stop, the
+            # worker sends them in a frame of the committed scan before the stop frame.
+            assert body["trace"]["step"] is None
+        else:
+            assert body["trace"]["step"] is not None
         assert "tagValues" in body["trace"]
         assert "changes" in body
         assert "monitors" in body

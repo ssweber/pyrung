@@ -66,42 +66,87 @@ def on_pyrung_step_scan(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
     adapter._pause_executor()
     with adapter._state_lock:
         adapter._assert_can_step_locked()
-        origin_ctx = adapter._current_ctx
-
-        if origin_ctx is None:
-            if not adapter._advance_with_step_logpoints_locked():
-                return {}, [("stopped", adapter._stopped_body("step"))]
-            origin_ctx = adapter._current_ctx
-
-        while adapter._current_ctx is origin_ctx:
-            if not adapter._advance_with_step_logpoints_locked():
-                break
-
-        from pyrung.dap.bounds_console import emit_bounds_violations
-
-        emit_bounds_violations(adapter)
-
+        step_scan_locked(adapter)
     return {}, [("stopped", adapter._stopped_body("step"))]
+
+
+def step_scan_locked(adapter: Any) -> None:
+    """Run one whole scan, or the rest of the paused one, and stop with no scan open.
+
+    A CLICK finishes its scan before it stops, so a stop between scans shows the committed
+    scan.
+    """
+    if adapter._scan_gen is None and not adapter._advance_with_step_logpoints_locked():
+        return  # A program with no rungs ran its whole scan in that one advance.
+    while adapter._advance_with_step_logpoints_locked(start_next=False):
+        pass
+
+    from pyrung.dap.bounds_console import emit_bounds_violations
+
+    emit_bounds_violations(adapter)
+
+
+# What the continue worker is doing.  Only code that holds ``_state_lock`` changes it, and
+# every check of whether the PLC runs reads it.
+IDLE = "idle"  # No worker.
+RUNNING = "running"  # The worker runs scans.
+FINISHING = "finishing"  # The worker runs the open scan to its end, then stops.
+STOPPING = "stopping"  # The worker scans no more and sends its stop.
 
 
 def on_continue(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         adapter._require_runner_locked()
-        if not adapter._thread_running_locked():
-            adapter._pause_event.clear()
-            thread = threading.Thread(
-                target=adapter._continue_worker,
-                daemon=True,
-                name="pyrung-dap-continue",
-            )
-            adapter._continue_thread = thread
-            thread.start()
+        start_worker_locked(adapter)
     return {"allThreadsContinued": True}, []
 
 
-def on_pause(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
-    adapter._pause_event.set()
+def start_worker_locked(adapter: Any) -> bool:
+    """Start the continue worker, or return False when one is active."""
+    if adapter._worker_phase != IDLE:
+        return False
+    adapter._pause_request = None
+    adapter._pause_event.clear()
+    adapter._worker_phase = RUNNING
+    thread = threading.Thread(
+        target=adapter._continue_worker,
+        daemon=True,
+        name="pyrung-dap-continue",
+    )
+    adapter._continue_thread = thread
+    thread.start()
+    return True
+
+
+def on_pause(adapter: Any, args: dict[str, Any]) -> HandlerResult:
+    request_pause(adapter, finish_scan=args.get("pyrungFinishScan") is True)
     return {}, []
+
+
+def request_pause(adapter: Any, *, finish_scan: bool) -> None:
+    """Ask the continue worker to stop.
+
+    With *finish_scan* it runs the open scan to its end first, as a CLICK does, and stops
+    with no scan open.  Otherwise it stops at the next rung.  A plain pause wins over one
+    that finishes the scan.
+
+    A long request can hold the state lock, and a pause must not wait for it.  So a pause
+    leaves a request, and the worker takes it at its next step.
+    """
+    if not finish_scan:
+        adapter._pause_request = STOPPING
+    elif adapter._pause_request is None:
+        adapter._pause_request = FINISHING
+    adapter._pause_event.set()  # Wakes a worker that waits to pace its scans.
+
+
+def _take_pause_request_locked(adapter: Any) -> None:
+    """Move the worker to the phase that the pause asks for."""
+    request = adapter._pause_request
+    if request == STOPPING and adapter._worker_phase in (RUNNING, FINISHING):
+        adapter._worker_phase = STOPPING
+    elif request == FINISHING and adapter._worker_phase == RUNNING:
+        adapter._worker_phase = FINISHING
 
 
 #: Real-time pacing stops catching up once it falls this far behind.
@@ -209,11 +254,16 @@ def continue_worker(adapter: Any) -> None:
                 return
             # A program with no rungs has no trace; its frames still carry the scan.
             no_rungs = not adapter._top_level_rungs(adapter._runner)
-            trace_body = adapter._live_trace_body_locked(allow_empty=force or no_rungs)
+            if running:
+                # The scan that the worker opened after this commit has run no rung yet.
+                trace_body = adapter._live_trace_body_locked(allow_empty=force or no_rungs)
+            else:
+                trace_body = adapter._stop_trace_body_locked(allow_empty=True)
             if trace_body is None:
                 return
+            committed = adapter._runner.current_state
             # committed state: a frame's changes compare one committed scan with the last
-            current_tags = dict(adapter._runner.current_state.tags)
+            current_tags = dict(committed.tags)
 
             changes: list[dict[str, Any]] = []
             prev = buffer.previous_tags
@@ -229,12 +279,28 @@ def continue_worker(adapter: Any) -> None:
                         }
                     )
 
-            adapter._last_trace_was_step = False
+            if changes and trace_body.get("scanId") != committed.scan_id:
+                # A stop inside a scan shows that scan, and it has committed nothing.  The
+                # changes go first, in a frame of the committed scan that they end at.
+                adapter._enqueue_internal_event(
+                    "pyrungScanFrame",
+                    frame_body_locked(
+                        adapter,
+                        running=running,
+                        trace_body=adapter._live_trace_body_locked(allow_empty=True),
+                        changes=changes,
+                        changes_scan_id=committed.scan_id,
+                        source=WORKER_SOURCE,
+                    ),
+                )
+                changes = []
+
             frame_body = frame_body_locked(
                 adapter,
                 running=running,
                 trace_body=trace_body,
                 changes=changes,
+                changes_scan_id=committed.scan_id,
                 monitors=buffer.monitors,
                 snapshots=buffer.snapshots,
                 outputs=buffer.outputs,
@@ -266,20 +332,21 @@ def continue_worker(adapter: Any) -> None:
 
         try:
             while not adapter._stop_event.is_set():
-                if adapter._pause_event.is_set():
-                    with adapter._state_lock:
-                        if adapter._pending_stop and adapter._runner is not None:
-                            enter_stop_locked(adapter)
-                    stop = adapter._stopped_body("pause")
-                    break
-
                 with adapter._state_lock:
                     if adapter._runner is None:
                         return
+                    _take_pause_request_locked(adapter)
+                    # A pause that finishes the scan keeps going until the open scan commits.
+                    if adapter._worker_phase == FINISHING and adapter._scan_gen is None:
+                        adapter._worker_phase = STOPPING
+                    if adapter._worker_phase == STOPPING:
+                        stop = adapter._stopped_body("pause")
+                        break
+                    finishing = adapter._worker_phase == FINISHING
                     old_scan_id = adapter._current_scan_id
                     old_state = adapter._runner.current_state
                     try:
-                        advanced = adapter._advance_one_step_locked()
+                        advanced = adapter._advance_one_step_locked(start_next=not finishing)
                     except Exception:
                         # The scan did not commit. Drop it so the next step starts fresh.
                         invalidate_mid_scan(adapter)
@@ -324,20 +391,38 @@ def continue_worker(adapter: Any) -> None:
         except Exception as exc:
             # A raise in the scan, a frame or a bounds check ends the run like any other stop.
             stop = {**adapter._stopped_body("exception"), "text": str(exc) or repr(exc)}
+        with adapter._state_lock:
+            # From here on a request's frame says the PLC is not running.  It shows the stop,
+            # as the worker's last frame does.
+            adapter._worker_phase = STOPPING
+            # A STOP asked for while the worker ran waits for its end, whatever ends it.
+            if adapter._pending_stop and adapter._runner is not None:
+                enter_stop_locked(adapter)
         try:
             _emit_scan_frame(force=True, running=False)
         except Exception:
             pass  # The stopped event still goes out.
-        if stop is not None:
-            adapter._enqueue_internal_event("stopped", stop)
     finally:
         with adapter._state_lock:
             adapter._continue_thread = None
+            adapter._worker_phase = IDLE
+            adapter._pause_request = None
             adapter._pending_predicate_pause = False
+            # A STOP asked for after the worker's last frame still takes effect.
+            if adapter._pending_stop and adapter._runner is not None:
+                enter_stop_locked(adapter)
             adapter._pending_stop = False
             adapter._actual_speed = None
             adapter._session.scan_frame_buffer = None
-        adapter._pause_event.clear()
+            adapter._pause_event.clear()
+            # A client may answer "stopped" with "continue" at once.  This worker has cleared
+            # its thread and its flags by then, so that request starts a new worker.
+            if stop is not None:
+                adapter._enqueue_internal_event("stopped", stop)
+                # A stop that a request causes sends its trace after "stopped", and so does this.
+                trace_body = adapter._stop_trace_body_locked()
+                if trace_body is not None:
+                    adapter._enqueue_internal_event("pyrungTrace", trace_body)
 
 
 def invalidate_mid_scan_if_forces_changed(adapter: Any, before: dict[str, Any]) -> None:
@@ -371,10 +456,8 @@ def invalidate_mid_scan(adapter: Any) -> None:
     adapter._current_rung_index = None
     adapter._current_rung = None
     adapter._current_ctx = None
-    # The editor must not keep showing the dropped step, so the next frame carries the
-    # last committed scan.  A "stopped" event here would double the one that a mode change
-    # or a replay already sends.
-    adapter._last_trace_was_step = False
+    # With no scan open, the next frame carries the last committed scan.  A "stopped" event
+    # here would double the one that a mode change or a replay already sends.
     # The call stack still shows the dropped rung.  The thread that ran the command sends an
     # "invalidated" event, unless a "stopped" event is sent or queued first.  A running worker's
     # call stack is not on show, so its drops need no event.
@@ -382,19 +465,19 @@ def invalidate_mid_scan(adapter: Any) -> None:
         adapter._mark_stack_stale_locked()
 
 
-def advance_one_step_locked(adapter: Any) -> bool:
+def advance_one_step_locked(adapter: Any, *, start_next: bool = True) -> bool:
+    """Advance to the next step, and return False when no scan is open after it.
+
+    When the open scan ends, it commits.  With *start_next* the next scan then opens at its
+    first step.  Without it, no scan is open.  A program with no rungs runs one whole scan.
+    """
     runner = adapter._require_runner_locked()
     if not adapter._top_level_rungs(runner):
         before = runner.current_state
         _take_recorded_scan_time(adapter, runner)
         runner.step()
         _note_commit_locked(adapter, runner, before)
-        adapter._scan_gen = None
-        adapter._current_scan_id = None
-        adapter._current_step = None
-        adapter._current_rung_index = None
-        adapter._current_rung = None
-        adapter._current_ctx = None
+        _close_scan_locked(adapter)
         return False
 
     try:
@@ -406,6 +489,9 @@ def advance_one_step_locked(adapter: Any) -> bool:
         except StopIteration:
             # The generator ends after it commits the scan.
             _note_commit_locked(adapter, runner, before)
+            if not start_next:
+                _close_scan_locked(adapter)
+                return False
             _start_scan_locked(adapter, runner)
             step = next(adapter._scan_gen)
     except Exception:
@@ -419,6 +505,15 @@ def advance_one_step_locked(adapter: Any) -> bool:
     adapter._current_rung = step.rung
     adapter._current_ctx = step.ctx
     return True
+
+
+def _close_scan_locked(adapter: Any) -> None:
+    adapter._scan_gen = None
+    adapter._current_scan_id = None
+    adapter._current_step = None
+    adapter._current_rung_index = None
+    adapter._current_rung = None
+    adapter._current_ctx = None
 
 
 def _start_scan_locked(adapter: Any, runner: Any) -> None:
@@ -450,8 +545,8 @@ def _note_commit_locked(adapter: Any, runner: Any, before: Any) -> None:
         capture.scan_committed(runner.current_state.memory.get("_dt"))
 
 
-def advance_with_step_logpoints_locked(adapter: Any) -> bool:
-    advanced = adapter._advance_one_step_locked()
+def advance_with_step_logpoints_locked(adapter: Any, *, start_next: bool = True) -> bool:
+    advanced = adapter._advance_one_step_locked(start_next=start_next)
     adapter._flush_pending_snapshots_locked()
     adapter._process_logpoints_for_current_rung_locked()
     adapter._flush_pending_snapshots_locked()
@@ -475,13 +570,40 @@ def assert_can_step_locked(adapter: Any) -> None:
 
 
 def thread_running_locked(adapter: Any) -> bool:
-    return adapter._continue_thread is not None and adapter._continue_thread.is_alive()
+    """Return True while a continue worker is active, stopping included."""
+    return adapter._worker_phase != IDLE
+
+
+def executor_running_locked(adapter: Any) -> bool:
+    """Return True while the continue worker runs scans, finishing the last one included."""
+    return adapter._worker_phase in (RUNNING, FINISHING)
 
 
 def current_rung_hits_breakpoint_locked(adapter: Any) -> bool:
+    return _rung_hits_breakpoint_locked(adapter, adapter._current_rung, adapter._current_scan_id)
+
+
+def stop_at_next_scan_breakpoint_locked(adapter: Any) -> bool:
+    """Between scans, stop on a breakpoint at the first rung of the next scan.
+
+    A breakpoint stops inside a scan, so a hit opens the next scan at that rung.  With no
+    hit, no scan opens.  The breakpoint's condition reads the committed state, whether or not
+    a scan is open.
+    """
+    runner = adapter._require_runner_locked()
+    rungs = adapter._top_level_rungs(runner)
+    if adapter._scan_gen is not None or not rungs:
+        return False
+    if not _rung_hits_breakpoint_locked(adapter, rungs[0], runner.current_state.scan_id + 1):
+        return False
+    adapter._advance_with_step_logpoints_locked()
+    return True
+
+
+def _rung_hits_breakpoint_locked(adapter: Any, rung: Any, scan_id: int | None) -> bool:
     return adapter._breakpoints.current_rung_hits_breakpoint(
-        current_rung=adapter._current_rung,
-        current_scan_id=adapter._current_scan_id,
+        current_rung=rung,
+        current_scan_id=scan_id,
         runner=adapter._runner,
         on_logpoint_hit=lambda breakpoint, state, scan_id: adapter._handle_logpoint_hit_locked(
             breakpoint,

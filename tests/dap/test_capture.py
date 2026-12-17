@@ -367,7 +367,7 @@ def _write_transcript(tmp_path: Path, name: str, content: str) -> Path:
 class TestReplayVerb:
     def test_replay_executes_commands(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
-        scan_before = adapter._current_scan_id
+        scan_before = adapter._runner.current_state.scan_id
         transcript = _write_transcript(
             tmp_path,
             "session.txt",
@@ -377,9 +377,7 @@ class TestReplayVerb:
         assert resp["success"] is True
         assert "Replayed 2/2" in resp["body"]["result"]
         assert adapter._runner.forces["Button"] is True
-        assert adapter._current_scan_id is not None
-        assert scan_before is not None
-        assert adapter._current_scan_id > scan_before
+        assert adapter._runner.current_state.scan_id == scan_before + 3
 
     def test_replay_skips_comments_and_blanks(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

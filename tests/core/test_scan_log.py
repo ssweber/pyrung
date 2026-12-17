@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from pyrung.core import PLC, Bool
+from pyrung.core import PLC, Bool, Int, Program, copy, rung
 from pyrung.core.scan_log import ScanLog
 from pyrung.core.time_mode import TimeMode
 
@@ -74,6 +74,108 @@ def test_force_changes_recorded_only_when_map_changes():
         4: {"X": True, "Y": False},
         5: {"Y": False},
     }
+
+
+def test_forces_held_at_each_scan():
+    plc = _idle_plc()
+    plc.step()  # scan 1, no force
+    plc.force(Bool("X"), True)
+    plc.step()  # scan 2
+    plc.step()  # scan 3
+    plc.force(Bool("Y"), False)
+    plc.unforce("X")
+    plc.step()  # scan 4
+    plc.force(Bool("Z"), True)  # set after scan 4, so no scan held it
+
+    held = {scan: dict(plc._forces_held_at(scan)) for scan in range(5)}
+    assert held == {0: {}, 1: {}, 2: {"X": True}, 3: {"X": True}, 4: {"Y": False}}
+    assert dict(plc.forces) == {"Y": False, "Z": True}
+    snap = plc._scan_log.snapshot()
+    assert {scan: dict(snap.forces_at(scan)) for scan in range(5)} == held
+    with pytest.raises(KeyError):
+        plc._forces_held_at(5)
+
+
+def test_forces_held_at_a_scan_through_a_compiled_run_and_a_fork():
+    plc = _idle_plc(checkpoint_interval=10)
+    plc.force(Bool("X"), True)
+    plc.run_for(0.25)  # scans 1..25, several checkpoints
+    assert plc.current_state.scan_id == 25
+    plc.unforce("X")
+    plc.step()  # scan 26
+
+    fork = plc.fork(20)
+    fork.force(Bool("Y"), True)
+    fork.step()  # scan 21 of the fork
+
+    assert dict(plc._forces_held_at(25)) == {"X": True}
+    assert dict(plc._forces_held_at(26)) == {}
+    # The fork reads scans up to 20 from its parent's epoch, and scan 21 from its own.
+    assert dict(fork._forces_held_at(13)) == {"X": True}
+    assert dict(fork._forces_held_at(21)) == {"Y": True}
+
+
+def test_a_fork_that_holds_no_force_records_that_its_scans_held_none():
+    level = Int("Level")
+    with Program(strict=False) as prog:
+        with rung():
+            copy(5, level)
+    plc = PLC(prog, dt=0.01, checkpoint_interval=10)
+    plc.force(level, 9)
+    for _ in range(5):
+        plc.step()
+
+    # The fork starts with no force.  It changes no force, so a missing baseline would
+    # leave the parent's force record in effect for the fork's scans.
+    fork = plc.fork(3)
+    fork.step()  # scan 4 of the fork
+    fork.step()  # scan 5 of the fork
+
+    assert fork.current_state.tags["Level"] == 5
+    assert dict(fork._forces_held_at(3)) == {"Level": 9}
+    assert dict(fork._forces_held_at(4)) == {}
+    assert dict(fork._forces_held_at(5)) == {}
+    replay = fork._replay_capture_at(5)
+    assert replay is not None
+    assert replay.exit_tags["Level"] == 5
+
+
+@pytest.mark.parametrize("fork_force", [None, 9, 7], ids=["none", "the parent's", "another"])
+def test_a_replay_from_a_forks_first_scan_holds_the_forks_forces(fork_force):
+    level = Int("Level")
+    with Program(strict=False) as prog:
+        with rung():
+            copy(5, level)
+    plc = PLC(prog, dt=0.01, checkpoint_interval=10)
+    plc.force(level, 9)
+    for _ in range(5):
+        plc.step()
+
+    fork = plc.fork()
+    if fork_force is not None:
+        fork.force(level, fork_force)
+    fork.step()
+    fork.step()
+
+    # A replay with no checkpoint starts at the fork's first scan, which is its parent's scan.
+    replay, log, anchor, lifecycle = fork._build_replay_fork(None)
+    assert anchor == 5
+    for scan in range(anchor + 1, fork.current_state.scan_id + 1):
+        fork._apply_log_entries_for_scan(replay, scan, log, lifecycle)
+        replay.step()
+    assert replay.current_state.tags["Level"] == fork.current_state.tags["Level"]
+    assert replay.current_state.tags["Level"] == (5 if fork_force is None else fork_force)
+
+
+def test_forces_held_at_the_oldest_scan_that_history_keeps():
+    plc = PLC(logic=[], dt=0.01, history=20, checkpoint_interval=10)
+    plc.force(Bool("X"), True)
+    for _ in range(60):
+        plc.step()
+
+    oldest = plc.history.oldest_scan_id
+    assert oldest > 1
+    assert dict(plc._forces_held_at(oldest)) == {"X": True}
 
 
 def test_clear_forces_records_lifecycle_and_force_change():

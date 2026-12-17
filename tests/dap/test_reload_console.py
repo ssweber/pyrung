@@ -188,7 +188,8 @@ def test_a_reload_continues_a_running_off_delay(
     adapter._runner.patch({"En": True})
     _repl(adapter, out, "step 10", seq=10)
     adapter._runner.patch({"En": False})
-    _repl(adapter, out, "step 8", seq=11)
+    # ``step`` stops between scans, so the patch reaches the first of these scans.
+    _repl(adapter, out, "step 7", seq=11)
     assert adapter._runner.current_state.tags["Fb"] is True
     script_path.write_text(_off_delay_script(edited), encoding="utf-8")
 
@@ -1509,13 +1510,26 @@ class TestReloadReportsWhatMoved:
         assert "Dropped" not in resp["body"]["result"]
 
 
+def _worker_that_waits_for(adapter: Any, gate: Any) -> Any:
+    """Return a continue worker that waits for *gate*, then ends as the real worker does."""
+    from pyrung.dap import execution_flow
+
+    def worker() -> None:
+        gate.wait(10)
+        with adapter._state_lock:
+            adapter._continue_thread = None
+            adapter._worker_phase = execution_flow.IDLE
+
+    return worker
+
+
 class TestReloadWaitsForThePause:
     def test_a_reload_after_pause_waits_until_the_worker_lands(self, tmp_path: Path, monkeypatch):
         import threading
 
         adapter, out, _script_path = _setup(tmp_path)
         gate = threading.Event()
-        monkeypatch.setattr(adapter, "_continue_worker", lambda: gate.wait(10))
+        monkeypatch.setattr(adapter, "_continue_worker", _worker_that_waits_for(adapter, gate))
         _send_request(adapter, out, seq=10, command="continue")
         _send_request(adapter, out, seq=11, command="pause")
         assert adapter._thread_running_locked()
@@ -1535,7 +1549,7 @@ class TestReloadWaitsForThePause:
         monkeypatch.setattr(simulation, "_PAUSE_JOIN_TIMEOUT", 0.05)
         adapter, out, _script_path = _setup(tmp_path)
         gate = threading.Event()
-        monkeypatch.setattr(adapter, "_continue_worker", lambda: gate.wait(10))
+        monkeypatch.setattr(adapter, "_continue_worker", _worker_that_waits_for(adapter, gate))
         _send_request(adapter, out, seq=10, command="continue")
         old_runner = adapter._runner
         try:

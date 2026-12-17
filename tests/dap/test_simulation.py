@@ -15,7 +15,12 @@ from typing import Any
 import pytest
 
 from pyrung.dap.adapter import DAPAdapter
-from pyrung.dap.execution_flow import PACE_MAX_LAG_SECONDS, ScanPacer, SpeedMeter
+from pyrung.dap.execution_flow import (
+    PACE_MAX_LAG_SECONDS,
+    ScanPacer,
+    SpeedMeter,
+    request_pause,
+)
 from pyrung.dap.live import send_command
 from pyrung.dap.modbus import SessionDataProvider
 from pyrung.dap.protocol import read_message
@@ -68,11 +73,20 @@ def _wait_for(
     name: str,
     predicate: Any = None,
     timeout: float = 5.0,
+    *,
+    already: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Wait for event *name*, looking first in *already*.
+
+    Pass the messages of the request that started the worker as *already*.  A worker that
+    stops at once can send its events with that request's response.
+    """
     seen: list[dict[str, Any]] = []
+    pending = list(already or [])
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        messages = _flush(adapter, out_stream)
+        messages = pending + _flush(adapter, out_stream)
+        pending = []
         seen.extend(messages)
         for body in _events(messages, name):
             if predicate is None or predicate(body):
@@ -221,13 +235,13 @@ def test_continue_worker_paces_with_injected_clock(tmp_path: Path):
         waits.append(seconds)
         clock.now += seconds
         if len(waits) >= 20:
-            adapter._pause_event.set()
+            request_pause(adapter, finish_scan=False)
         return adapter._pause_event.is_set()
 
     adapter._clock = clock
     adapter._pace_wait = fake_wait
-    _request(adapter, out_stream, "continue")
-    _wait_for(adapter, out_stream, "stopped", lambda b: b["reason"] == "pause")
+    started = _request(adapter, out_stream, "continue")
+    _wait_for(adapter, out_stream, "stopped", lambda b: b["reason"] == "pause", already=started)
 
     assert len(waits) >= 19
     # With dt = 10 ms at 2x real time, every scan after the baseline waits 5 ms.
@@ -980,8 +994,8 @@ runner = PLC(prog, dt=0.010)
 
 def _free_run_until_raise(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO, list[dict[str, Any]]]:
     adapter, out_stream = _launch(tmp_path, _RAISING_PROGRAM)
-    _request(adapter, out_stream, "continue")
-    _, seen = _wait_for(adapter, out_stream, "stopped")
+    started = _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped", already=started)
     thread = adapter._continue_thread
     if thread is not None:
         thread.join(timeout=5.0)
@@ -997,9 +1011,17 @@ def test_a_scan_that_raises_in_a_free_run_ends_on_a_stopped_event(tmp_path: Path
     assert "scan blew up" in stopped["text"]
     frames = _events(seen, "pyrungScanFrame")
     assert frames[-1]["running"] is False
-    # The last frame comes before the stopped event.
-    names = [m["event"] for m in seen if m.get("type") == "event"]
-    assert names.index("stopped") > max(i for i, n in enumerate(names) if n == "pyrungScanFrame")
+    # The worker's last frame comes before the stopped event.  The continue request can send
+    # a frame of its own after both.
+    events = [m for m in seen if m.get("type") == "event"]
+    names = [m["event"] for m in events]
+    worker_frames = [
+        i
+        for i, m in enumerate(events)
+        if m["event"] == "pyrungScanFrame" and m["body"]["source"]["origin"] == "worker"
+    ]
+    assert worker_frames
+    assert names.index("stopped") > max(worker_frames)
     _shutdown(adapter, out_stream)
 
 
@@ -1021,8 +1043,8 @@ def test_a_patch_pending_when_a_scan_raises_is_applied_by_the_next_step(tmp_path
     adapter, out_stream = _launch(tmp_path, source)
     assert adapter._runner is not None
     adapter._runner.patch({"Button": True})
-    _request(adapter, out_stream, "continue")
-    _, seen = _wait_for(adapter, out_stream, "stopped")
+    started = _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped", already=started)
     assert _events(seen, "stopped")[-1]["reason"] == "exception"
     assert adapter._runner.current_state.scan_id == 0
     thread = adapter._continue_thread
@@ -1061,8 +1083,8 @@ def test_a_raise_in_a_scan_with_no_rungs_ends_on_its_own_error(
 
     monkeypatch.setattr(runner._system_runtime, "on_scan_end", raise_once)
     runner.patch({"Flag": True})
-    _request(adapter, out_stream, "continue")
-    _, seen = _wait_for(adapter, out_stream, "stopped")
+    started = _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped", already=started)
     thread = adapter._continue_thread
     if thread is not None:
         thread.join(timeout=5.0)
@@ -1085,8 +1107,8 @@ def test_a_raise_after_a_scan_frame_still_ends_on_a_stopped_event(
         raise RuntimeError("no trace")
 
     monkeypatch.setattr("pyrung.dap.bounds_console.emit_bounds_violations", broken)
-    _request(adapter, out_stream, "continue")
-    _, seen = _wait_for(adapter, out_stream, "stopped")
+    started = _request(adapter, out_stream, "continue")
+    _, seen = _wait_for(adapter, out_stream, "stopped", already=started)
 
     stopped = _events(seen, "stopped")[-1]
     assert stopped["reason"] == "exception"

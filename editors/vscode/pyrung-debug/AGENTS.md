@@ -7,7 +7,7 @@
 During Continue, the adapter emits `pyrungScanFrame` compound events at ~30fps (33ms throttle). Each frame contains everything live views need:
 
 - `trace` — regions, tagValues, forces, tagTypes, tagHints, tagGroups (for decorations, data view, graph)
-- `changes` — net tag deltas since last frame (for history panel live-append)
+- `changes` — net tag deltas since last frame (for history panel live-append). They end at the frame's `scanId`, a committed scan. A stop inside a scan sends them first, in a frame of the last committed scan. The stop's own frame then carries none.
 - `monitors` — user monitor change notifications
 - `snapshots` — logpoint-triggered snapshot confirmations
 - `outputs` — logpoint output messages
@@ -20,13 +20,15 @@ Frames are also sent after any state change outside continue (step, force, patch
 
 After a `stopped` event, views that need historical data use DAP custom requests:
 - `pyrungTagChanges` — backward pagination of tag change history. Each entry is a scan that changed a tag. Scans a compiled run didn't record are stepped again on the request, within a 3 s allowance; what's left comes back as one last entry with `window: true`, spanning `prevScanId`+1..`scanId`, whose `changes` are the net across it and claim no scan
-- `pyrungSeek` — move playhead to a historical scan
+- `pyrungSeek` — move playhead to a historical scan. The answer holds that scan's `tags` and the `forces` that it held
 - `pyrungForkAt` — fork a new runner from a historical scan
 - `pyrungHistoryInfo` — get retained scan range
 
 ### Step Commands
 
-Step handlers (next/stepIn/stepOut/pyrungStepScan) emit `pyrungTrace` events synchronously with `step` populated (per-rung, single step context), then a state frame carrying that same trace.
+Step handlers (next/stepIn/stepOut) emit `pyrungTrace` events synchronously with `step` populated (per-rung, single step context), then a state frame carrying that same trace. A breakpoint or a plain `pause` during continue stops inside a scan too, and its last frame and trace show the paused step the same way.
+
+`pyrungStepScan` and `pause` with `"pyrungFinishScan": true` run the open scan to its end and stop between scans. Their trace is the whole committed scan, with `step` null. `pyrungStepScan` ignores breakpoints. The console's `pause` always finishes the scan. See `docs/internal/debug-spec.md`, Trace event.
 
 ## Adding a New Live View
 

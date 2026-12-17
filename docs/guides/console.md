@@ -97,10 +97,10 @@ run 100                    # run 100 scans
 run 500ms                  # run for 500ms of sim time
 run 2 s                    # run for 2 seconds (split unit ok)
 continue                   # run continuously (background)
-pause                      # stop a running continue
+pause                      # stop a running continue at the end of its scan
 ```
 
-`step` and `run` process breakpoints and logpoints during execution. If a breakpoint fires, the command stops early and reports it. Duration parsing accepts `ms`, `s`, `m`, `min`, `h`, and `d`, including compact compound durations such as `1h30min`.
+`step`, `run` and `pause` finish the scan in progress before they stop. A CLICK does the same. `step` and `run` process breakpoints and logpoints during execution. If a breakpoint fires, the command stops early and reports it. Duration parsing accepts `ms`, `s`, `m`, `min`, `h`, and `d`, including compact compound durations such as `1h30min`.
 
 ```text
 run until Done within 500          # stop on the first scan that ends with Done on
@@ -262,7 +262,7 @@ assert State == HELD       # a choice label stands for its value
 
 `assert` compares one tag with one value. A failed `assert` is an error that reports the value it found. A replay stops at that line. A tag the program doesn't have is an error too. So is a word that isn't one of the tag's choice labels.
 
-`assert` reads the value that `get` shows, which is the value the next scan reads. That counts a force, a patch that no scan has taken yet, and a system tag such as `sys.scan_counter`. After a `next` into the middle of a scan, `assert` doesn't see what that scan's rungs have written so far.
+`assert` reads the value that `get` shows. That is the last committed scan, with the queued patches and the forces over it. It counts a system tag such as `sys.scan_counter` too. After a `next` into the middle of a scan, `assert` doesn't see what that scan's rungs have written so far. A replay runs a recorded `assert` between scans, where no paused scan exists.
 
 ## Autoharness
 

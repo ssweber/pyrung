@@ -6,7 +6,7 @@ import queue
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import replace
 from typing import Any, BinaryIO, ClassVar, TypeVar
 
@@ -149,6 +149,10 @@ class DAPAdapter:
         self._clock: Callable[[], float] = time.monotonic
         self._pace_wait: Callable[[float], object] = self._pause_event.wait
         self._pending_stop = False
+        # What the continue worker is doing, one of the phases in execution_flow.
+        self._worker_phase = execution_flow.IDLE
+        # A pause that the worker has not taken yet.  A pause does not wait for the state lock.
+        self._pause_request: str | None = None
         # launch.keepForcesOnRun; None leaves the program's own setting.
         self._keep_forces_on_run: bool | None = None
         self._click_provider: Any = None
@@ -160,9 +164,6 @@ class DAPAdapter:
         self._state_frame_lock = threading.Lock()
         self._state_frame_queued = False
         self._state_frame_source: dict[str, Any] | None = None
-        # Whether the client's latest trace is a step ``pyrungTrace`` (True)
-        # or a merged scan from a continue frame (False).
-        self._last_trace_was_step = False
         # Records initialize's supportsInvalidatedEvent.  A client that leaves it out gets
         # no ``invalidated`` event.
         self._client_supports_invalidated = False
@@ -457,19 +458,17 @@ class DAPAdapter:
         simulation.pause_executor(self)
 
     def _executor_running_locked(self) -> bool:
-        """Return True while the continue worker runs and no pause is pending."""
-        return self._thread_running_locked() and not self._pause_event.is_set()
+        """Return True while the continue worker runs scans, finishing the last one included."""
+        return execution_flow.executor_running_locked(self)
 
     def _resolve_target_locked(self, target: str) -> str:
         return simulation.resolve_target_locked(self, target)
 
     def _emit_trace_event(self) -> None:
         with self._state_lock:
-            body = self._current_trace_body_locked()
-            if body is None:
-                return
-            self._last_trace_was_step = True
-        self._send_event("pyrungTrace", body)
+            body = self._stop_trace_body_locked()
+        if body is not None:
+            self._send_event("pyrungTrace", body)
 
     def _parse_request_args(self, model: type[ParsedArgs], args: Any) -> ParsedArgs:
         """Parse handler arguments while preserving legacy non-object failures."""
@@ -637,11 +636,11 @@ class DAPAdapter:
     def _continue_worker(self) -> None:
         execution_flow.continue_worker(self)
 
-    def _advance_one_step_locked(self) -> bool:
-        return execution_flow.advance_one_step_locked(self)
+    def _advance_one_step_locked(self, *, start_next: bool = True) -> bool:
+        return execution_flow.advance_one_step_locked(self, start_next=start_next)
 
-    def _advance_with_step_logpoints_locked(self) -> bool:
-        return execution_flow.advance_with_step_logpoints_locked(self)
+    def _advance_with_step_logpoints_locked(self, *, start_next: bool = True) -> bool:
+        return execution_flow.advance_with_step_logpoints_locked(self, start_next=start_next)
 
     def _step_until(self, should_stop: Callable[[ScanStep | None], bool]) -> None:
         execution_flow.step_until(self, should_stop)
@@ -786,13 +785,51 @@ class DAPAdapter:
             format_value=self._format_value,
         )
         if body is not None:
-            body["forces"] = force_patch.json_safe_forces(runner.forces)
-            # committed state: a trace shows the values of the scan that it traced
-            body["tagValues"] = self._tag_values_body(runner.current_state.tags)
+            body["forces"] = force_patch.json_safe_forces(self._shown_forces_locked())
+            body["tagValues"] = self._tag_values_body(self._step_tags_locked(runner))
             body["tagTypes"] = self._tag_types_locked(runner)
             body["tagHints"] = self._tag_hints_locked(runner)
             body["tagGroups"] = self._tag_groups_locked(runner)
         return body
+
+    def _stop_trace_body_locked(self, *, allow_empty: bool = False) -> dict[str, Any] | None:
+        """Return the trace that a stop shows.
+
+        Inside a paused scan it is the paused step's trace.  Between scans it is the whole
+        last committed scan.
+        """
+        if self._current_ctx is not None:
+            body = self._current_trace_body_locked()
+            if body is not None:
+                return body
+        return self._live_trace_body_locked(allow_empty=allow_empty)
+
+    def _shown_forces_locked(self) -> dict[str, Any]:
+        """Return the forces that the Forces scope and a step's trace show.
+
+        Inside a paused scan they are the forces that the scan holds.  A ``PLC.force()`` call
+        made while the scan is paused takes effect from the next scan.  Between scans they
+        are the forces that the next scan will hold.
+        """
+        ctx = self._current_ctx
+        runner = self._require_runner_locked()
+        if ctx is not None:
+            return dict(ctx._forces_applied or {})
+        return dict(runner.forces)
+
+    def _step_tags_locked(self, runner: PLC) -> Mapping[str, Any]:
+        """Return the tags that a step's trace shows.
+
+        Inside a paused scan they are the scan's draft, which the paused rung reads.  The
+        draft holds every write that the scan has made so far.  These include its forces,
+        its patches and the writes of the rungs above.  Outside a scan they are the last
+        committed scan.
+        """
+        ctx = self._current_ctx
+        if ctx is None:
+            # committed state: outside a paused scan, a trace shows the scan that it traced
+            return runner.current_state.tags
+        return runner.current_state.with_tags(runner._live_overlay(ctx)).tags
 
     def _live_trace_body_locked(self, *, allow_empty: bool = False) -> dict[str, Any] | None:
         """Build a single merged trace body from the last committed scan.

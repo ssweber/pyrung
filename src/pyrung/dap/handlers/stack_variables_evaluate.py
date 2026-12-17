@@ -119,7 +119,7 @@ def on_variables(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
         state = effective_evaluate_state_locked(adapter)
-        forces = dict(runner.forces)
+        forces = adapter._shown_forces_locked()
 
     if ref == adapter.TAGS_SCOPE_REF:
         values = dict(state.tags)
