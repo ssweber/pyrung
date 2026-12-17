@@ -149,6 +149,23 @@ def test_survey_preserves_live_forces():
     assert world.state.work.forces["SurveyB"] is False
 
 
+def test_survey_declines_a_session_force_on_a_tag_that_a_rung_writes():
+    """The survey runs the compiled kernel, which cannot stop a rung writing a forced tag."""
+    _, world = _world()
+    world.state.work.force("SurveyDone", False)
+    fresh = world.context.compass.orient(
+        replace(world, frame=None, read_identity=None),
+        world.context.target,
+        NavigationConstraints(),
+    )
+    assert fresh.orientation is not None
+    world = fresh.orientation.world
+    result = survey_current_inputs(world)
+    assert result.reason == "a session force on a tag that a rung writes"
+    assert result.evaluations == 0
+    assert world.state.budget.spent == 0
+
+
 def test_survey_cannot_use_a_stale_source():
     from pyrung.core.analysis.pilot.steer import StaleBearingError
 

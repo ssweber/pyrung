@@ -103,16 +103,19 @@ def survey_current_inputs(world: Any, *, max_evaluations: int = 64) -> SurveyRes
     compiled = work._compiled_replay_supported_kernel()
     if compiled is None or work._dt_override_for_next_scan is not None:
         return SurveyResult(reason="current execution configuration has no compiled survey")
+    overrides = session_overrides(work)
+    if overrides.meet_rung_writes(ctx.pdg):
+        return SurveyResult(reason="a session force on a tag that a rung writes")
     replay = CompiledPLC(
         work._soft_exec_program(),
         work.state,
         dt=work._dt,
         compiled=compiled,
         tags_rungs_reach=work._soft_exec_tags_rungs_reach(),
+        program_graph=lambda: ctx.pdg,
     )
     replay._set_rtc_internal(work._system_runtime._rtc_now(work.state), work.state.timestamp)
     source = _snapshot_kernel(replay._kernel)
-    overrides = session_overrides(work)
     evaluations = 0
     confirmations = 0
 

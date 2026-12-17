@@ -52,6 +52,7 @@ from pyrung.core.input_overrides import (
     InputOverrideManager,
     TagsKnownOrReached,
     TagsRungsReach,
+    forces_meet_rung_writes,
 )
 from pyrung.core.instruction.operands import (
     ConstArg,
@@ -3295,7 +3296,7 @@ class PLC:
         anchor_scan = anchor if anchor is not None else self._initial_scan_id
         slab_start = max(anchor_scan + 1, desired_start)
 
-        kernel = self._replay_kernel_from(anchor_scan)
+        kernel = self._replay_kernel_from(anchor_scan, slab_end)
         # A single kernel run cannot cross an edited checkpoint, so _replay_range splits the
         # range there.
         crosses = any(slab_start <= at <= slab_end for at, _plant in self._plant_changes)
@@ -3758,6 +3759,7 @@ class PLC:
                 dt=self._dt,
                 compiled=kernel,
                 exact_anchor=True,
+                program_graph=self._ensure_pdg,
             )
             walker._set_rtc_internal(*self._replay_rtc_base_at_state(state, log))
             walker._input_overrides.replace_forces(forces)
@@ -3946,8 +3948,12 @@ class PLC:
         self._causal_lineage.invalidate_current_epoch()
         self._sync_runtime_flags_from_state()
 
-    def _replay_kernel_from(self, scan_id: int) -> CompiledKernel | None:
+    def _replay_kernel_from(
+        self, scan_id: int, through: int | None = None
+    ) -> CompiledKernel | None:
         """Return the kernel if it can rebuild every key after *scan_id*'s checkpoint.
+
+        *through* is the last scan that the replay runs.  None means the newest scan in the log.
 
         Stepping adds a tag to the state on its first write.  A kernel holds an absent
         tag at its default. It notices the first write only when the value leaves the
@@ -3958,6 +3964,9 @@ class PLC:
         A rung that reads the scan time minimum is another case. The first scan's hook sets
         the scan time when the tag is absent. A kernel has the tag, at 0, so the value would
         stay 0.
+
+        A force on a tag that a rung writes also replays interpreted.  A compiled rung writes
+        its tags directly, and no force can stop that write.
         """
         if self._earlier_plant_at(scan_id) is not None:
             return None  # The kernel is compiled from the current plant.
@@ -3967,6 +3976,10 @@ class PLC:
         anchor = self._nearest_checkpoint_at_or_before(scan_id)
         state = self._checkpoints[anchor] if anchor is not None else self._initial_state
         if _SCAN_TIME_MIN_NAME in kernel.referenced_tags and _SCAN_TIME_MIN_NAME not in state.tags:
+            return None
+        # A replay starts from the anchor's full force record, and earlier records do not apply.
+        forced = self._scan_log.forced_names_between(anchor, through)
+        if forced and forces_meet_rung_writes(forced, self._ensure_pdg()):
             return None
         absent = absent_scalars(kernel, state.tags)
         if not absent:
@@ -3994,7 +4007,8 @@ class PLC:
         """Reconstruct historical state, preferring compiled replay when supported."""
         self._check_replay_target(target_scan_id)
         # Both paths run from the checkpoint before the target.
-        return self._replay_to(target_scan_id, self._replay_kernel_from(target_scan_id - 1))
+        kernel = self._replay_kernel_from(target_scan_id - 1, target_scan_id)
+        return self._replay_to(target_scan_id, kernel)
 
     def replay_trace_at(self, target_scan_id: int) -> dict[int, RungTrace]:
         """Reconstruct the rung-trace dict for a historical scan.
@@ -4312,6 +4326,7 @@ class PLC:
             dt=self._dt,
             compiled=kernel,
             exact_anchor=True,
+            program_graph=self._ensure_pdg,
         )
         replay._set_rtc_internal(*self._replay_rtc_base_at_state(anchor_state, log))
         if anchor is not None:
@@ -4379,6 +4394,7 @@ class PLC:
             dt=self._dt,
             compiled=kernel,
             exact_anchor=True,
+            program_graph=self._ensure_pdg,
         )
         replay._set_rtc_internal(
             positioned._rtc_at_sim_time(positioned.state.timestamp),
@@ -4416,7 +4432,7 @@ class PLC:
                     *self._replay_range(start_scan_id, changed_at - 1),
                     *self._replay_range(changed_at, end_scan_id),
                 ]
-        kernel = self._replay_kernel_from(start_scan_id)
+        kernel = self._replay_kernel_from(start_scan_id, end_scan_id)
         if kernel is None:
             return self._replay_range_interpreted(start_scan_id, end_scan_id)
         return self._replay_range_compiled(start_scan_id, end_scan_id, kernel)

@@ -159,6 +159,18 @@ class ScanLog:
         self._force_changes_by_scan[scan_id] = dict(forces)
         self._effective_input_cache.clear()
 
+    def forced_names_between(self, first: int | None, last: int | None) -> set[str]:
+        """Return the tags forced in the records from scan *first* through scan *last*.
+
+        None for *first* means the oldest record.  None for *last* means the newest.
+        """
+        return {
+            name
+            for at, forces in self._force_changes_by_scan.items()
+            if (first is None or at >= first) and (last is None or at <= last)
+            for name in forces
+        }
+
     def drop_force_records_unchanged_at(self, scan_ids: Collection[int]) -> None:
         """Drop the records at *scan_ids* that repeat the record before them."""
         records = self._force_changes_by_scan

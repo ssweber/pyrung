@@ -59,6 +59,24 @@ def _engines() -> list[Any]:
     return [PLC(_program(), dt=0.01), CompiledPLC(_program(), dt=0.01)]
 
 
+def _reading_program() -> Program:
+    """Read each tag of ``TAGS`` and write none of them.
+
+    A CompiledPLC refuses a scan in which a rung may write a forced tag.  So a CompiledPLC
+    runs this program, and a PLC runs ``_program()``.
+    """
+    with Program(strict=False) as program:
+        with rung(Enable):
+            out(Lamp)
+            copy(Ii, Int("IOut"))
+        with rung(Lamp):
+            copy(D, Dint("DOut"))
+            copy(W, Word("WOut"))
+            copy(R, Real("ROut"))
+            copy(C, Char("COut"))
+    return program
+
+
 HELD = [
     # A zero of another type used to be published over the default value that it equals.
     ("I", 0.0, 0),
@@ -113,7 +131,7 @@ def test_a_patch_stores_what_the_tag_holds(name: str, value: Any, want: Any, by_
 
 @pytest.mark.parametrize(("name", "value", "want"), HELD, ids=repr)
 def test_a_force_stores_what_the_tag_holds(name: str, value: Any, want: Any) -> None:
-    for plc in _engines():
+    for plc in (PLC(_program(), dt=0.01), CompiledPLC(_reading_program(), dt=0.01)):
         plc.force(name, value)
         assert type(plc.forces[name]) is type(want)
         plc.step()

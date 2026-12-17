@@ -65,18 +65,17 @@ from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.pilot.trace import _scope_ref
 from pyrung.core.analysis.simplified import And, Atom, Const, Or, _conditions_list_to_expr
 from pyrung.core.analysis.sp_values import _values_match
-from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_writes_tag
+from pyrung.core.analysis.write_sites import instruction_writes_tag
 from pyrung.core.crossing import CrossingContext, Literal
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import ForLoopInstruction
 from pyrung.core.instruction.operands import ConstArg, Preset, TagArg
 from pyrung.core.instruction.timers import OnDelayInstruction
-from pyrung.core.memory_block import Block, IndirectBlockRange, IndirectExprRef, IndirectRef
+from pyrung.core.memory_block import Block
 from pyrung.core.synthesis import coil_timer
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import TagType, tag_written_from_outside
 from pyrung.core.time_mode import TimeMode
-from pyrung.core.validation._common import walk_instructions
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph, RungNode
@@ -169,16 +168,6 @@ def _has_a_loop(rung: Any) -> bool:
     return any(isinstance(instr, ForLoopInstruction) for instr in rung._instructions)
 
 
-def _pointer_written_blocks(program: Any) -> frozenset[Block]:
-    """Return every block that some instruction writes at an address only the scan knows."""
-    blocks: set[Block] = set()
-    for instr in walk_instructions(program):
-        for target in instruction_write_targets(instr):
-            if isinstance(target, (IndirectRef, IndirectExprRef, IndirectBlockRange)):
-                blocks.add(target.block)
-    return frozenset(blocks)
-
-
 def _constant_preset(preset: Preset) -> int | None:
     """Return the constant in *preset*, or None for a tag."""
     match preset:
@@ -211,7 +200,7 @@ def facts_for(setup: DriveSetup) -> ProofFacts:
         overridden=overridden,
         couplings=couplings,
         dt_ms=work._dt * 1000 if work._time_mode is TimeMode.FIXED_STEP else None,
-        pointer_written_blocks=_pointer_written_blocks(setup.program),
+        pointer_written_blocks=setup.pdg.pointer_written_blocks,
     )
 
 
