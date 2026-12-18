@@ -11,7 +11,9 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
-## Unreleased
+## v0.27.1 (2026-12-18)
+
+A bug fix for recordings. Upgrade if you record sessions to replay as tests.
 
 ### Fixes
 
