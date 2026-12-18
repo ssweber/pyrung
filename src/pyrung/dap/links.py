@@ -31,7 +31,14 @@ from pyrung.core.physical import PHYSICAL_KEYS, Physical, parse_duration
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import TagType
 from pyrung.dap import execution_flow
-from pyrung.dap.console import ConsoleResult, register
+from pyrung.dap.console import (
+    ConsoleResult,
+    name_words,
+    quote_name,
+    quoted_name,
+    register,
+    unquote_name,
+)
 from pyrung.dap.grammar import Slot
 
 #: Keys a link takes after its two tags, as in a Click nickname comment.
@@ -195,9 +202,12 @@ def physical_tokens(coupling: Coupling) -> list[str]:
 
 def link_command(adapter: Any, coupling: Coupling) -> str:
     """Return the console command that creates *coupling* as a bench link."""
-    return " ".join(
-        ["link", coupling.fb_name, enable_text(adapter, coupling), *physical_tokens(coupling)]
+    enable = format_link_spec(
+        quote_name(coupling.en_name),
+        coupling.trigger_value,
+        bit=_is_bit(adapter, coupling.en_name),
     )
+    return " ".join(["link", quote_name(coupling.fb_name), enable, *physical_tokens(coupling)])
 
 
 # ---------------------------------------------------------------------------
@@ -501,29 +511,44 @@ def parse_link_keys(adapter: Any, tokens: list[str]) -> dict[str, str | bool]:
     ),
 )
 def _cmd_link(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = name_words(expression)
     if len(parts) < 4:
         raise adapter.DAPAdapterError(f"Usage: {_LINK_USAGE}")
     coupling = build_coupling_locked(
-        adapter, parts[1], parts[2], parse_link_keys(adapter, parts[3:])
+        adapter,
+        unquote_name(parts[1]),
+        _enable_spec(parts[2]),
+        parse_link_keys(adapter, parts[3:]),
     )
     return ConsoleResult(set_link_locked(adapter, coupling))
 
 
+def _enable_spec(word: str) -> str:
+    """Return the enable *word* without the quotes around its tag name.
+
+    ``~"Start PB"`` becomes ``~Start PB``, and ``"Start PB":1`` becomes ``Start PB:1``.
+    """
+    parts = quoted_name(word)
+    if parts is None or parts[2][:1] not in ("", ":"):
+        return word
+    prefix, name, trigger = parts
+    return f"{prefix}{name}{trigger}"
+
+
 @register("unlink", usage="unlink <tag>", group="data", hint="(cut on the bench)")
 def _cmd_unlink(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = name_words(expression)
     if len(parts) != 2:
         raise adapter.DAPAdapterError("Usage: unlink <tag>")
-    return ConsoleResult(unlink_locked(adapter, parts[1]))
+    return ConsoleResult(unlink_locked(adapter, unquote_name(parts[1])))
 
 
 @register("restore", usage="restore <tag>", group="data", hint="(drop a bench change)")
 def _cmd_restore(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = name_words(expression)
     if len(parts) != 2:
         raise adapter.DAPAdapterError("Usage: restore <tag>")
-    return ConsoleResult(restore_locked(adapter, parts[1]))
+    return ConsoleResult(restore_locked(adapter, unquote_name(parts[1])))
 
 
 _LINKS_USAGE = "links [bench on|off | enable <tag> | disable <tag>]"
@@ -544,12 +569,13 @@ _LINKS_USAGE = "links [bench on|off | enable <tag> | disable <tag>]"
     ),
 )
 def _cmd_links(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = name_words(expression)
     if len(parts) == 1:
         adapter._require_runner_locked()
         return ConsoleResult(format_links_locked(adapter))
     if len(parts) == 3 and parts[1] == "bench" and parts[2] in ("on", "off"):
         return ConsoleResult(set_bench_locked(adapter, parts[2] == "on"))
     if len(parts) == 3 and parts[1] in ("enable", "disable"):
-        return ConsoleResult(set_enabled_locked(adapter, parts[2], parts[1] == "enable"))
+        enabled = parts[1] == "enable"
+        return ConsoleResult(set_enabled_locked(adapter, unquote_name(parts[2]), enabled))
     raise adapter.DAPAdapterError(f"Usage: {_LINKS_USAGE}")

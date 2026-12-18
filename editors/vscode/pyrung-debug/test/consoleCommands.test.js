@@ -54,8 +54,17 @@ test("one patch line holds every tag, so the next scan applies them together", (
   );
 });
 
+test("a tag name that holds a space or starts with a quote goes in quotes", () => {
+  assert.equal(forceCommand("Pump 1", true), 'force "Pump 1" true');
+  assert.equal(unforceCommand("Pump 1"), 'unforce "Pump 1"');
+  assert.equal(patchCommand({ "Pump 1": 5 }), 'patch "Pump 1" 5');
+  assert.equal(unforceCommand('"Quoted'), `unforce '"Quoted'`);
+  assert.equal(unforceCommand("'Quoted"), `unforce "'Quoted"`);
+  assert.equal(unforceCommand(`Bob's PB`), `unforce "Bob's PB"`);
+});
+
 test("a tag name the console cannot type is refused before anything is sent", () => {
-  for (const tag of ["Pump 1", "", '"Quoted', "'Quoted"]) {
+  for (const tag of ["", `Bob's "PB"`]) {
     assert.throws(() => forceCommand(tag, true), /The console cannot name the tag/);
     assert.throws(() => unforceCommand(tag), /The console cannot name the tag/);
     assert.throws(() => patchCommand({ [tag]: true }), /The console cannot name the tag/);

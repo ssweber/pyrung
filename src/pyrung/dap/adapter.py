@@ -23,7 +23,7 @@ from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.dap import execution_flow
 from pyrung.dap.args import parse_args
 from pyrung.dap.breakpoints import BreakpointManager, SourceBreakpoint
-from pyrung.dap.cancel import CancelToken
+from pyrung.dap.cancel import CancelToken, is_stop_request
 from pyrung.dap.errors import DAPAdapterError
 from pyrung.dap.formatter import DAPFormatter
 from pyrung.dap.handlers import (
@@ -287,6 +287,9 @@ class DAPAdapter:
             if kind == "request":
                 self.handle_request(item["message"])
                 continue
+            if kind == "stop_answer":
+                self._send_stop_answer(item["message"], item["text"])
+                continue
             if kind == "internal_event":
                 self._send_event(item["event"], item.get("body"))
                 continue
@@ -311,14 +314,26 @@ class DAPAdapter:
             if message is None:
                 self._queue.put({"kind": "eof"})
                 return
-            if message.get("type") == "request":
-                self._queue.put({"kind": "request", "message": message})
+            if message.get("type") != "request":
+                continue
+            if is_stop_request(message):
+                # The main thread may be running the very command that this stop ends, so
+                # the stop takes effect now.  Its answer waits its turn in the queue.
+                text = self._cancel.stop()
+                self._queue.put({"kind": "stop_answer", "message": message, "text": text})
+                continue
+            self._queue.put({"kind": "request", "message": message})
 
     def handle_request(self, request: dict[str, Any]) -> None:
         """Handle one already-parsed DAP request object."""
         command = request.get("command")
         if not isinstance(command, str):
             self._send_response(request, success=False, message="Invalid request command")
+            return
+        if is_stop_request(request):
+            # Answer a stop without the state lock, because a console command sent over
+            # ``pyrung live`` may hold it.
+            self._send_stop_answer(request, self._cancel.stop())
             return
 
         handler = getattr(self, f"_on_{command}", None)
@@ -374,6 +389,10 @@ class DAPAdapter:
             message=message,
         )
         write_message(self._out_stream, envelope)
+
+    def _send_stop_answer(self, request: dict[str, Any], text: str) -> None:
+        """Answer an ``evaluate`` of a console ``stop`` with the text that ``stop()`` returned."""
+        self._send_response(request, success=True, body={"result": text, "variablesReference": 0})
 
     def _send_event(self, event: str, body: dict[str, Any] | None = None) -> None:
         if event == "stopped":

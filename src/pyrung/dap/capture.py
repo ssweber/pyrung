@@ -383,7 +383,7 @@ def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
     name that the console's ``patch`` accepts, or by its address.  A replay applies the
     line at the scan that applied the write.
     """
-    from pyrung.dap.console import format_literal
+    from pyrung.dap.console import format_literal, quote_name
 
     capture: CaptureBuffer | None = getattr(adapter, "_capture", None)
     runner = getattr(adapter, "_runner", None)
@@ -395,7 +395,7 @@ def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
             continue
         target = _console_target_locked(adapter, name)
         if target is not None:
-            words += [target, format_literal(value)]
+            words += [quote_name(target), format_literal(value)]
     if not words:
         return
     state = runner.current_state
@@ -681,7 +681,13 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     ``DAPAdapterError`` with ``replay_line`` and ``replay_reason`` set. With no
     *harness_mode*, a recording made with the harness off replays with no harness.
     """
-    from pyrung.dap.console import dispatch, queue_stop_for_error, scan_mark, scans_ran_since
+    from pyrung.dap.console import (
+        _stop_requested,
+        dispatch,
+        queue_stop_for_error,
+        scan_mark,
+        scans_ran_since,
+    )
 
     lines = filepath.read_text(encoding="utf-8").splitlines()
     try:
@@ -701,6 +707,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
 
     executed = 0
     hit_bp = False
+    stopped = False
     last_stop: dict[str, Any] | None = None
     start = scan_mark(adapter)
     try:
@@ -730,6 +737,11 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
             if result.hit_breakpoint:
                 hit_bp = True
                 break
+            # A stop ends the line that it reached and the replay with it.  Each later
+            # line would otherwise see the flag and end after one scan.
+            if _stop_requested(adapter):
+                stopped = True
+                break
     finally:
         # Scan times that the replay never used must not time the scans after it.  The scan
         # in progress has taken the first of them, so it restarts.
@@ -745,6 +757,8 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     if hit_bp:
         suffix = f". A breakpoint stopped the replay with {remaining} command(s) left"
         last_stop = adapter._stopped_body("breakpoint")
+    elif stopped:
+        suffix = f". A stop ended the replay with {remaining} command(s) left (stopped)"
     # One stop at the end tells the client where the replay left the scan.
     events: list[tuple[str, dict[str, Any] | None]] = (
         [("stopped", last_stop)] if last_stop is not None else []
@@ -765,13 +779,13 @@ def _replay_modbus_write(adapter: Any, command: str) -> ConsoleResult:
     tag, so the replay patches the tags itself.
     """
     from pyrung.dap import execution_flow
-    from pyrung.dap.console import _split_words, dispatch
+    from pyrung.dap.console import _split_words, dispatch, unquote_name
 
     words = _split_words(command)
     if not words or words[0].lower() != "patch" or len(words) % 2 == 0:
         return dispatch(adapter, command)
     values = {
-        adapter._resolve_target_locked(target): adapter._parse_literal(raw)
+        adapter._resolve_target_locked(unquote_name(target)): adapter._parse_literal(raw)
         for target, raw in zip(words[1::2], words[2::2], strict=True)
     }
     adapter._require_runner_locked().patch(values)

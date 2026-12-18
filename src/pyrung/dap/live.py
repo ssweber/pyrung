@@ -26,16 +26,14 @@ from multiprocessing.connection import Client, Listener
 from pathlib import Path
 from typing import Any
 
+from pyrung.dap.cancel import is_stop_line
+
 _SESSION_DIR = Path(
     os.environ.get(
         "PYRUNG_SESSION_DIR",
         str(Path(os.environ.get("TEMP", os.environ.get("TMP", tempfile.gettempdir()))) / "pyrung"),
     )
 )
-
-
-#: Verbs answered by the server itself, ahead of the adapter's state lock.
-_CANCEL_VERBS = frozenset({"stop", "cancel"})
 
 
 def _port_file(session_name: str) -> Path:
@@ -57,8 +55,6 @@ class LiveServer:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._port: int | None = None
-        self._inflight_lock = threading.Lock()
-        self._inflight: str | None = None
 
     @property
     def session_name(self) -> str:
@@ -112,20 +108,6 @@ class LiveServer:
         finally:
             conn.close()
 
-    def _request_cancel(self) -> str:
-        """Flag the in-flight command for cancellation. Never takes the state lock."""
-        cancel = getattr(self._adapter, "_cancel", None)
-        # Set the flag under the same lock that clears it when the command ends, so a stop
-        # that arrives as a command finishes cannot outlive it and end a later run.
-        with self._inflight_lock:
-            inflight = self._inflight
-            if inflight is None:
-                return "Nothing running."
-            if cancel is None:
-                return "ERROR: this adapter does not support stop"
-            cancel.request()
-        return f"Stop requested ({inflight})."
-
     def _handle(self, conn: Any) -> None:
         raw = conn.recv_bytes()
         command = raw.decode("utf-8").strip()
@@ -133,10 +115,10 @@ class LiveServer:
             conn.send_bytes(b"ERROR: empty command")
             return
 
-        # Answered ahead of ``_state_lock`` -- the entire point of `stop` is to
-        # reach the adapter while a long command still holds that lock.
-        if command.split()[0].lower() in _CANCEL_VERBS:
-            conn.send_bytes(self._request_cancel().encode("utf-8"))
+        # Answer a stop ahead of ``_state_lock``, because the command that it ends holds
+        # that lock.  The command may have come in through DAP ``evaluate``.
+        if is_stop_line(command):
+            conn.send_bytes(self._adapter._cancel.stop().encode("utf-8"))
             return
 
         from pyrung.dap.console import dispatch
@@ -155,11 +137,6 @@ class LiveServer:
                 # Patch _send_event under the lock: two concurrent connections
                 # would otherwise capture each other's wrapper as "original"
                 # and leak progress onto the wrong socket.
-                cancel = getattr(self._adapter, "_cancel", None)
-                if cancel is not None:
-                    cancel.reset()
-                with self._inflight_lock:
-                    self._inflight = command
                 original_send = self._adapter._send_event
 
                 def _send_with_progress(event: str, body: dict[str, Any] | None = None) -> None:
@@ -170,13 +147,10 @@ class LiveServer:
 
                 self._adapter._send_event = _send_with_progress  # type: ignore[assignment]
                 try:
-                    result = dispatch(self._adapter, command, provenance="live")
+                    with adapter._cancel.running(command):
+                        result = dispatch(self._adapter, command, provenance="live")
                 finally:
                     self._adapter._send_event = original_send  # type: ignore[assignment]
-                    with self._inflight_lock:
-                        self._inflight = None
-                        if cancel is not None:
-                            cancel.reset()
                     changed = adapter._state_fingerprint_locked() != before
                     stale = adapter._take_stale_stack_locked()
                 trace_body = (

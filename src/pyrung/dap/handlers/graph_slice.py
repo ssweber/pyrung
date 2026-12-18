@@ -31,11 +31,15 @@ def _parse_query(query: str, view: DataView) -> DataView:
     - ``i:btn``              role + text → ``.inputs().contains("btn")``
     - ``upstream:Running``   slice → ``.upstream("Running")``
     - ``downstream:Tag``     slice → ``.downstream("Tag")``
+
+    A tag name or text that holds a space goes in quotes, as in ``upstream:"Motor Run"``.
     """
-    tokens = query.split()
-    for token in tokens:
-        if ":" in token:
+    from pyrung.dap.console import unquote_name
+
+    for token in _query_words(query):
+        if ":" in token and token[0] not in _QUOTES:
             prefix, _, arg = token.partition(":")
+            arg = unquote_name(arg)
             prefix_lower = prefix.lower()
 
             if prefix_lower in _ROLE_PREFIXES:
@@ -52,8 +56,37 @@ def _parse_query(query: str, view: DataView) -> DataView:
                 # Unknown prefix — treat whole token as contains text
                 view = view.contains(token)
         else:
-            view = view.contains(token)
+            view = view.contains(unquote_name(token))
     return view
+
+
+_QUOTES = "'\""
+
+
+def _query_words(query: str) -> list[str]:
+    """Split *query* at spaces, keeping text in quotes as part of one word.
+
+    A quote at the start of a word, or just after its first ``:``, runs to the matching
+    quote.  A quote with no matching quote is an ordinary character.
+    """
+    words: list[str] = []
+    i, n = 0, len(query)
+    while i < n:
+        if query[i].isspace():
+            i += 1
+            continue
+        end = i
+        while end < n and not query[end].isspace():
+            starts_text = end == i or (query[end - 1] == ":" and ":" not in query[i : end - 1])
+            if query[end] in _QUOTES and starts_text:
+                close = query.find(query[end], end + 1)
+                if close != -1:
+                    end = close + 1
+                    continue
+            end += 1
+        words.append(query[i:end])
+        i = end
+    return words
 
 
 @dataclass(frozen=True)

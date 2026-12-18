@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import threading
 import time
 from pathlib import Path
@@ -128,6 +129,45 @@ def test_cli_help_includes_capture_commands():
     help_text = _build_command_epilog()
     assert "capture:" in help_text
     assert "record <action> | record stop" in help_text
+
+
+@pytest.mark.parametrize(
+    ("arguments", "line"),
+    [
+        pytest.param(["how", "Running & ~Fault"], "how Running & ~Fault", id="how"),
+        pytest.param(
+            ["run", "until", "Light == 1", "within", "5"],
+            "run until Light == 1 within 5",
+            id="run until",
+        ),
+        pytest.param(["run", "500 ms"], "run 500 ms", id="run duration"),
+        pytest.param(
+            ["mode", "run", '{"forces": {"Button": true}}'],
+            'mode run {"forces": {"Button": true}}',
+            id="mode json",
+        ),
+        pytest.param(["reload", '{"plan": [1, 2]}'], 'reload {"plan": [1, 2]}', id="reload json"),
+        pytest.param(['force "Start PB" true'], 'force "Start PB" true', id="whole line"),
+    ],
+)
+def test_the_shell_arguments_reach_the_session_joined_by_spaces(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], line: str
+):
+    import pyrung.dap.live as live_mod
+
+    sent: list[str] = []
+
+    def _send(_session: str, command: str, **_kwargs: Any) -> tuple[bool, str]:
+        sent.append(command)
+        return True, ""
+
+    monkeypatch.setattr(live_mod, "send_command", _send)
+    monkeypatch.setattr("sys.argv", ["pyrung live", "-s", "any", *arguments])
+    try:
+        live_mod.main()
+    except SystemExit as exc:
+        assert exc.code in (None, 0)
+    assert sent == [line]
 
 
 class TestServerLifecycle:
@@ -369,6 +409,215 @@ class TestStopCommand:
         assert ok is True
         ok, text = send_command(session_name, "stop")
         assert text == "Nothing running."
+
+
+def _evaluate(expression: str, seq: int) -> dict[str, Any]:
+    return {
+        "seq": seq,
+        "type": "request",
+        "command": "evaluate",
+        "arguments": {"expression": expression, "context": "repl"},
+    }
+
+
+def _response(messages: list[dict[str, Any]], seq: int) -> dict[str, Any]:
+    return next(m for m in messages if m["type"] == "response" and m["request_seq"] == seq)
+
+
+def _wait_until_running(adapter: DAPAdapter) -> None:
+    deadline = time.monotonic() + 5.0
+    while adapter._cancel._command is None:
+        assert time.monotonic() < deadline, "the command never started"
+        time.sleep(0.005)
+
+
+class TestStopFromEitherChannel:
+    """A stop sent over `pyrung live` or DAP evaluate ends a command sent over either."""
+
+    def test_a_live_stop_ends_a_run_sent_by_evaluate(self, live_session: Any):
+        adapter, out_stream, session_name = live_session
+        start_scan = adapter._runner.current_state.scan_id
+        worker = threading.Thread(
+            target=lambda: adapter.handle_request(_evaluate("run 10m", seq=20)), daemon=True
+        )
+        worker.start()
+        _wait_until_running(adapter)
+
+        ok, text = send_command(session_name, "stop")
+        assert (ok, text) == (True, "Stop requested (run 10m).")
+
+        worker.join(10.0)
+        assert not worker.is_alive(), "run 10m kept running after stop"
+        response = _response(_drain_messages(out_stream), 20)
+        assert response["success"] is True
+        assert response["body"]["result"].endswith(" (stopped)")
+        assert adapter._runner.current_state.scan_id > start_scan
+        assert send_command(session_name, "stop") == (True, "Nothing running.")
+
+    def test_an_evaluate_stop_ends_a_run_sent_by_live(self, live_session: Any):
+        adapter, out_stream, session_name = live_session
+        result: dict[str, Any] = {}
+
+        def _run() -> None:
+            result["ok"], result["text"] = send_command(session_name, "run 10m")
+
+        worker = threading.Thread(target=_run, daemon=True)
+        worker.start()
+        _wait_until_running(adapter)
+
+        # The run holds the state lock, and the stop must not wait for it.
+        stop = threading.Thread(
+            target=lambda: adapter.handle_request(_evaluate("stop", seq=21)), daemon=True
+        )
+        stop.start()
+        stop.join(5.0)
+        assert not stop.is_alive(), "the stop waited for the run"
+        worker.join(10.0)
+        assert not worker.is_alive(), "run 10m kept running after stop"
+        assert result["ok"] is True, result["text"]
+        assert result["text"].endswith(" (stopped)")
+        response = _response(_drain_messages(out_stream), 21)
+        assert response["body"]["result"] == "Stop requested (run 10m)."
+
+    def test_a_live_stop_ends_a_step_sent_by_evaluate(self, live_session: Any):
+        adapter, out_stream, session_name = live_session
+        start_scan = adapter._runner.current_state.scan_id
+        worker = threading.Thread(
+            target=lambda: adapter.handle_request(_evaluate("step 1000000", seq=22)),
+            daemon=True,
+        )
+        worker.start()
+        _wait_until_running(adapter)
+
+        ok, text = send_command(session_name, "stop")
+        assert (ok, text) == (True, "Stop requested (step 1000000).")
+
+        worker.join(10.0)
+        assert not worker.is_alive(), "step 1000000 kept running after stop"
+        response = _response(_drain_messages(out_stream), 22)
+        assert response["success"] is True
+        assert response["body"]["result"].endswith(" (stopped)")
+        # The step ends between scans, with every scan that it ran committed.
+        assert adapter._current_scan_id is None
+        assert adapter._runner.current_state.scan_id > start_scan
+        assert send_command(session_name, "stop") == (True, "Nothing running.")
+
+    def test_a_live_stop_ends_a_step_sent_by_live(self, live_session: Any):
+        adapter, _out_stream, session_name = live_session
+        start_scan = adapter._runner.current_state.scan_id
+        result: dict[str, Any] = {}
+
+        def _step() -> None:
+            result["ok"], result["text"] = send_command(session_name, "step 1000000")
+
+        worker = threading.Thread(target=_step, daemon=True)
+        worker.start()
+        _wait_until_running(adapter)
+
+        ok, text = send_command(session_name, "stop")
+        assert (ok, text) == (True, "Stop requested (step 1000000).")
+
+        worker.join(10.0)
+        assert not worker.is_alive(), "step 1000000 kept running after stop"
+        assert result["ok"] is True, result["text"]
+        assert result["text"].endswith(" (stopped)")
+        assert adapter._current_scan_id is None
+        assert adapter._runner.current_state.scan_id > start_scan
+
+    def test_a_live_stop_ends_a_replay_sent_by_evaluate(self, live_session: Any, tmp_path: Path):
+        adapter, out_stream, session_name = live_session
+        recording = tmp_path / "long.rec"
+        recording.write_text("step 1000000\nstep 1000000\nstep 1000000\n", encoding="utf-8")
+        line = f"replay {recording}"
+        worker = threading.Thread(
+            target=lambda: adapter.handle_request(_evaluate(line, seq=23)), daemon=True
+        )
+        worker.start()
+        _wait_until_running(adapter)
+
+        assert send_command(session_name, "stop") == (True, f"Stop requested ({line}).")
+
+        worker.join(10.0)
+        assert not worker.is_alive(), "the replay kept running after stop"
+        response = _response(_drain_messages(out_stream), 23)
+        assert response["success"] is True
+        # The stop ends the first line, and the replay runs none of the rest.
+        result = response["body"]["result"]
+        assert result.startswith("Replayed 1/3 command(s)")
+        assert result.endswith("with 2 command(s) left (stopped)")
+        assert adapter._current_scan_id is None
+
+    def test_a_live_stop_ends_a_replay_sent_by_live(self, live_session: Any, tmp_path: Path):
+        adapter, _out_stream, session_name = live_session
+        recording = tmp_path / "long.rec"
+        recording.write_text("step 1000000\nstep 1000000\n", encoding="utf-8")
+        result: dict[str, Any] = {}
+
+        def _replay() -> None:
+            result["ok"], result["text"] = send_command(session_name, f"replay {recording}")
+
+        worker = threading.Thread(target=_replay, daemon=True)
+        worker.start()
+        _wait_until_running(adapter)
+
+        ok, text = send_command(session_name, "stop")
+        assert ok is True
+        assert text == f"Stop requested (replay {recording})."
+
+        worker.join(10.0)
+        assert not worker.is_alive(), "the replay kept running after stop"
+        assert result["ok"] is True, result["text"]
+        assert result["text"].startswith("Replayed 1/2 command(s)")
+        assert result["text"].endswith("with 1 command(s) left (stopped)")
+
+    def test_an_evaluate_stop_ends_a_run_sent_by_evaluate(self, live_session: Any):
+        from pyrung.dap.protocol import write_message
+
+        adapter, out_stream, _session_name = live_session
+        read_fd, write_fd = os.pipe()
+        adapter._in_stream = os.fdopen(read_fd, "rb")
+        writer = os.fdopen(write_fd, "wb")
+        loop = threading.Thread(target=adapter.run, daemon=True)
+        loop.start()
+        try:
+            write_message(writer, _evaluate("run 10m", seq=30))
+            writer.flush()
+            _wait_until_running(adapter)
+            # The main loop is busy with the run, so the reader thread must act on the stop.
+            write_message(writer, _evaluate("stop", seq=31))
+            writer.flush()
+        finally:
+            writer.close()
+        loop.join(10.0)
+        assert not loop.is_alive(), "run 10m kept running after stop"
+
+        messages = _drain_messages(out_stream)
+        assert _response(messages, 30)["body"]["result"].endswith(" (stopped)")
+        assert _response(messages, 31)["body"]["result"] == "Stop requested (run 10m)."
+
+    def test_an_evaluate_stop_with_nothing_running(self, live_session: Any):
+        adapter, out_stream, _session_name = live_session
+        adapter.handle_request(_evaluate("stop", seq=40))
+        response = _response(_drain_messages(out_stream), 40)
+        assert response["success"] is True
+        assert response["body"]["result"] == "Nothing running."
+
+    def test_a_live_stop_cancels_a_command_sent_by_evaluate(
+        self, live_session: Any, slow_verb: threading.Event
+    ):
+        adapter, out_stream, session_name = live_session
+        worker = threading.Thread(
+            target=lambda: adapter.handle_request(_evaluate("slowtest", seq=50)), daemon=True
+        )
+        worker.start()
+        assert slow_verb.wait(5.0)
+        assert send_command(session_name, "stop") == (True, "Stop requested (slowtest).")
+        worker.join(5.0)
+        assert not worker.is_alive()
+        response = _response(_drain_messages(out_stream), 50)
+        # The same text as `pyrung live` answers, which is "ERROR: slowtest cancelled".
+        assert (response["success"], response["message"]) == (False, "slowtest cancelled")
+        assert adapter._cancel.requested is False
 
 
 # ---------------------------------------------------------------------------

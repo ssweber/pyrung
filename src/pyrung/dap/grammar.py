@@ -24,7 +24,8 @@ from typing import Literal
 SlotKind = Literal["tag", "expression", "value", "choices", "flag", "text"]
 """What a slot accepts.
 
-``tag`` — a single tag name.  ``expression`` — tags mixed with operators
+``tag`` — a single tag name.  A name that holds a space goes in quotes, as in
+``force "Start PB" true``.  ``expression`` — tags mixed with operators
 (``Motor & ~Pump``, ``State == 3``); a completer should offer tag names here
 too.  ``value`` — a literal (``true``, ``42``).  ``choices`` — one of
 :attr:`Slot.choices`.  ``flag`` — a ``--flag``.  ``text`` — freeform (a filepath);

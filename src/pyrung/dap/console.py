@@ -169,13 +169,13 @@ def format_literal(value: bool | int | float | str) -> str:
 
 @register("get", usage="get <tag> [tag2 ...]", group="data")
 def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: get <tag> [tag2 ...]")
     runner = adapter._require_runner_locked()
     missing = object()
     lines: list[str] = []
-    for name in parts[1:]:
+    for name in names:
         value = runner.live_value(name, missing)
         if value is missing:
             raise adapter.DAPAdapterError(f"Unknown tag '{name}'.")
@@ -187,11 +187,14 @@ def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
 def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
     from pyrung.dap.handlers.force_patch import force_body_locked, force_locked, force_text
 
-    parts = expression.strip().split(None, 2)
-    if len(parts) < 3:
+    parts = expression.strip().split(None, 1)
+    words = name_words(parts[1]) if len(parts) > 1 else []
+    # The value is the rest of the line, so it may hold spaces without quotes.
+    rest = parts[1][len(words[0]) :].strip() if words else ""
+    if not rest:
         raise adapter.DAPAdapterError("Usage: force <tag> <value>")
-    tag = parts[1]
-    value = adapter._parse_literal(parts[2])
+    tag = unquote_name(words[0])
+    value = adapter._parse_literal(rest)
     outcome = force_locked(adapter, tag, value)
     return ConsoleResult(force_text(tag, outcome), body=force_body_locked(adapter, outcome))
 
@@ -200,10 +203,10 @@ def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
 def _cmd_unforce(adapter: Any, expression: str) -> ConsoleResult:
     from pyrung.dap.handlers.force_patch import unforce_body_locked, unforce_locked
 
-    parts = expression.strip().split()
-    if len(parts) != 2:
+    names = tag_arguments(expression)
+    if len(names) != 1:
         raise adapter.DAPAdapterError("Usage: unforce <tag>")
-    tag = parts[1]
+    tag = names[0]
     outcome = unforce_locked(adapter, tag)
     if not outcome.removed:
         text = f"{tag} was not forced"
@@ -227,7 +230,8 @@ def _cmd_clear_forces(adapter: Any, _expression: str) -> ConsoleResult:
 # ---------------------------------------------------------------------------
 
 _PATCH_USAGE = (
-    "Usage: patch <tag> <value> [<tag> <value> ...]. Put quotes around a value that holds a space."
+    "Usage: patch <tag> <value> [<tag> <value> ...]. "
+    "Put quotes around a tag name or a value that holds a space."
 )
 
 
@@ -258,6 +262,76 @@ def _split_words(text: str) -> list[str]:
     return words
 
 
+_QUOTES = "'\""
+
+
+def quoted_name(word: str) -> tuple[str, str, str] | None:
+    """Split *word* into a ``~``, the tag name between its quotes, and the text after them.
+
+    Return None when *word* has no name in quotes.  ``~"Start PB":1`` splits into ``~``,
+    ``Start PB`` and ``:1``.
+    """
+    prefix = "~" if word.startswith("~") else ""
+    body = word[len(prefix) :]
+    if not body or body[0] not in _QUOTES:
+        return None
+    close = body.find(body[0], 1)
+    if close == -1:
+        return None
+    return prefix, body[1:close], body[close + 1 :]
+
+
+def name_words(text: str) -> list[str]:
+    """Split *text* at spaces, keeping a tag name in quotes as part of one word.
+
+    A quote at the start of a word, or after a ``~``, runs to the matching quote, and the
+    word goes on to the next space.  So ``cause "Start PB"@5`` holds two words.  A quote
+    with no matching quote is an ordinary character, as it is in ``patch``.
+    """
+    words: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i].isspace():
+            i += 1
+            continue
+        end = i + 1 if text[i] == "~" else i
+        if end < n and text[end] in _QUOTES:
+            close = text.find(text[end], end + 1)
+            if close != -1:
+                end = close + 1
+        while end < n and not text[end].isspace():
+            end += 1
+        words.append(text[i:end])
+        i = end
+    return words
+
+
+def unquote_name(word: str) -> str:
+    """Return the tag name that the console *word* names, without its quotes."""
+    parts = quoted_name(word)
+    if parts is None or parts[0] or parts[2]:
+        return word
+    return parts[1]
+
+
+def quote_name(name: str) -> str:
+    """Return *name* as a console word that :func:`unquote_name` reads back as *name*.
+
+    A name that holds a space, or starts with a quote, gets quotes.  Any other name is
+    written as it is, so recordings of such names do not change.  No word can name a tag
+    that holds a space and both kinds of quote.
+    """
+    if not name or (name[0] not in _QUOTES and not any(ch.isspace() for ch in name)):
+        return name
+    quote = "'" if '"' in name else '"'
+    return f"{quote}{name}{quote}"
+
+
+def tag_arguments(expression: str) -> list[str]:
+    """Return the tag names that follow the verb of *expression*."""
+    return [unquote_name(word) for word in name_words(expression)[1:]]
+
+
 @register(
     "patch",
     usage="patch <tag> <value> [<tag> <value> ...]",
@@ -272,7 +346,8 @@ def _cmd_patch(adapter: Any, expression: str) -> ConsoleResult:
     if not words or len(words) % 2:
         raise adapter.DAPAdapterError(_PATCH_USAGE)
     values: dict[str, bool | int | float | str] = {}
-    for tag, raw_value in zip(words[::2], words[1::2], strict=True):
+    for word, raw_value in zip(words[::2], words[1::2], strict=True):
+        tag = unquote_name(word)
         if tag in values:
             raise adapter.DAPAdapterError(f"patch names {tag} twice.")
         values[tag] = adapter._parse_literal(raw_value)
@@ -407,12 +482,11 @@ def _cmd_speed(adapter: Any, expression: str) -> ConsoleResult:
     return ConsoleResult(f"Speed: {speed:g}x real time", body={"speed": speed})
 
 
-@register("stop", usage="stop", group="execution", hint="(ends a running run or how)")
+@register("stop", usage="stop", group="execution", hint="(ends a running run, step, how or replay)")
 def _cmd_stop(adapter: Any, _expression: str) -> ConsoleResult:
-    # Reaching this handler means we already hold ``_state_lock``, so by
-    # definition nothing long-running is in flight. ``pyrung live`` intercepts
-    # ``stop`` in LiveServer._handle, ahead of the lock, which is the path that
-    # can actually interrupt a command.
+    # The adapter and ``pyrung live`` answer a stop before it reaches dispatch, because
+    # the command that it ends holds the state lock.  A line that reaches dispatch, such
+    # as a replayed one, runs under that lock, so no other console command is running.
     return ConsoleResult("Nothing running.")
 
 
@@ -433,15 +507,19 @@ def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
     adapter._assert_can_step_locked()
     scans_completed = 0
     hit_bp = False
+    stopped = False
     with stop_if_scans_ran(adapter):
         for _ in range(n):
             hit_bp = _scan_hits_breakpoint(adapter)
             scans_completed += 1
             if hit_bp:
                 break
+            if _stop_requested(adapter):
+                stopped = True
+                break
 
     scan_id = _now_at_scan(adapter)
-    suffix = " (breakpoint)" if hit_bp else ""
+    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
     return ConsoleResult(
         f"Stepped {scans_completed} scan(s), now at scan {scan_id}{suffix}",
         events=[("stopped", adapter._stopped_body("step"))],
@@ -606,7 +684,7 @@ def stop_if_scans_ran(adapter: Any) -> Iterator[None]:
 
 def _stop_requested(adapter: Any) -> bool:
     # A run keeps the scans it already ran, so a stop ends it like a breakpoint does,
-    # not with an error. `pyrung live` sets the flag from outside the state lock.
+    # not with an error.  A stop sets the flag from outside the state lock.
     cancel = getattr(adapter, "_cancel", None)
     return cancel is not None and cancel.requested
 
@@ -701,10 +779,10 @@ def _now_at_scan(adapter: Any) -> int:
 
 @register("cause", usage="cause <tag>[@scan|:value]", group="analysis")
 def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    words = name_words(expression)
+    if len(words) < 2:
         raise adapter.DAPAdapterError("Usage: cause <tag>[@scan|:value]")
-    tag, scan, has_value, value = _parse_tag_spec(parts[1])
+    tag, scan, has_value, value = _parse_tag_spec(words[1])
     runner = adapter._require_runner_locked()
     try:
         if has_value:
@@ -720,10 +798,10 @@ def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("effect", usage="effect <tag>[@scan|:value]", group="analysis")
 def _cmd_effect(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    words = name_words(expression)
+    if len(words) < 2:
         raise adapter.DAPAdapterError("Usage: effect <tag>[@scan|:value]")
-    tag, scan, has_value, value = _parse_tag_spec(parts[1])
+    tag, scan, has_value, value = _parse_tag_spec(words[1])
     runner = adapter._require_runner_locked()
     try:
         if has_value:
@@ -739,14 +817,14 @@ def _cmd_effect(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("recovers", usage="recovers <tag>", group="analysis")
 def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: recovers <tag>")
-    tag_name = parts[1]
+    name = names[0]
     runner = adapter._require_runner_locked()
-    ok = runner.recovers(tag_name)
-    resting = runner._resolve_resting_value(tag_name)
-    witness = runner.cause(tag_name, to=resting)
+    ok = runner.recovers(name)
+    resting = runner._resolve_resting_value(name)
+    witness = runner.cause(name, to=resting)
     text = f"recovers: {ok}"
     if witness is not None:
         text += f"\n{witness}"
@@ -755,10 +833,9 @@ def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("why", usage="why <tag> [tag2 ...]", group="analysis")
 def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    tags = tag_arguments(expression)
+    if not tags:
         raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...]")
-    tags = parts[1:]
     runner = adapter._require_runner_locked()
     chain = runner.why(*tags)
     return ConsoleResult(str(chain))
@@ -1283,18 +1360,27 @@ def _resolve_tags(runner: Any, names: list[str], *, verb: str) -> list[Any]:
 
 
 def _parse_tag_spec(spec: str) -> tuple[str, int | None, bool, Any]:
-    """Parse ``Tag``, ``Tag@5``, or ``Tag:value`` into (tag, scan, has_value, value)."""
-    if "@" in spec:
-        tag, _, scan_s = spec.partition("@")
+    """Parse ``Tag``, ``Tag@5``, or ``Tag:value`` into (tag, scan, has_value, value).
+
+    The tag may be in quotes, as in ``"Start PB"@5``.
+    """
+    quoted = quoted_name(spec)
+    if quoted is not None and not quoted[0] and quoted[2][:1] in ("", "@", ":"):
+        tag, rest = quoted[1], quoted[2]
+    else:
+        cut = spec.find("@") if "@" in spec else spec.find(":")
+        tag, rest = (spec, "") if cut == -1 else (spec[:cut], spec[cut:])
+        tag = tag.strip()
+    if rest.startswith("@"):
+        scan_s = rest[1:]
         try:
             scan = int(scan_s.strip())
         except ValueError as exc:
             raise ValueError(f"scan after '@' must be an integer, got '{scan_s}'") from exc
-        return (tag.strip(), scan, False, None)
-    if ":" in spec:
-        tag, _, value_s = spec.partition(":")
-        return (tag.strip(), None, True, _parse_value(value_s))
-    return (spec.strip(), None, False, None)
+        return (tag, scan, False, None)
+    if rest.startswith(":"):
+        return (tag, None, True, _parse_value(rest[1:]))
+    return (tag, None, False, None)
 
 
 def _parse_value(raw: str) -> Any:
@@ -1357,23 +1443,21 @@ def _cmd_dataview(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("upstream", usage="upstream <tag>", group="analysis")
 def _cmd_upstream(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: upstream <tag>")
-    tag_name = parts[1]
     runner = adapter._require_runner_locked()
-    view = runner.program.dataview().upstream(tag_name)
+    view = runner.program.dataview().upstream(names[0])
     return _format_dataview(view)
 
 
 @register("downstream", usage="downstream <tag>", group="analysis")
 def _cmd_downstream(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: downstream <tag>")
-    tag_name = parts[1]
     runner = adapter._require_runner_locked()
-    view = runner.program.dataview().downstream(tag_name)
+    view = runner.program.dataview().downstream(names[0])
     return _format_dataview(view)
 
 
@@ -1523,12 +1607,12 @@ def _format_simplified_form(form: Any) -> str:
 
 @register("simplified", usage="simplified [tag]", group="analysis")
 def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    names = tag_arguments(expression)
     runner = adapter._require_runner_locked()
     forms = runner.program.simplified()
 
-    if len(parts) >= 2:
-        tag_name = parts[1]
+    if names:
+        tag_name = names[0]
         form = forms.get(tag_name)
         if form is None:
             if tag_name not in {n for n in runner.program.dataview().tags}:
@@ -1552,10 +1636,10 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("monitor", usage="monitor <tag>", group="data")
 def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: monitor <tag>")
-    tag_name = parts[1].strip()
+    tag_name = names[0]
     runner = adapter._require_runner_locked()
     monitor_id_ref: dict[str, int] = {"id": 0}
     handle = runner.monitor(
@@ -1578,10 +1662,10 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
 def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) < 2:
+    names = tag_arguments(expression)
+    if not names:
         raise adapter.DAPAdapterError("Usage: unmonitor <tag>")
-    tag_name = parts[1].strip()
+    tag_name = names[0]
     target_id = None
     for mid, meta in adapter._monitor_meta.items():
         if meta.tag == tag_name:

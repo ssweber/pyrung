@@ -29,24 +29,31 @@ function valueWord(value) {
   throw new Error("The value must be a bool, a number or text.");
 }
 
-function checkTag(tag) {
-  if (typeof tag !== "string" || tag === "" || /\s/.test(tag) || QUOTES.includes(tag[0])) {
+// Return the console word for the tag *tag*. A name that holds a space, or starts with a
+// quote, goes in quotes, as quote_name in pyrung/dap/console.py writes it.
+function tagWord(tag) {
+  if (typeof tag !== "string" || tag === "") {
+    throw new Error(`The console cannot name the tag '${tag}'.`);
+  }
+  if (!/\s/.test(tag) && !QUOTES.includes(tag[0])) return tag;
+  const quote = tag.includes('"') ? "'" : '"';
+  if (tag.includes(quote)) {
     throw new Error(
       `The console cannot name the tag '${tag}'. ` +
-        "A tag name that holds a space or starts with a quote cannot be typed there."
+        "The name needs quotes and holds both kinds of quote, so no quotes can hold it."
     );
   }
-  return tag;
+  return quote + tag + quote;
 }
 
 function forceCommand(tag, value) {
   // `force` reads the rest of its line as the value, so double quotes hold any text.
   const word = typeof value === "string" ? '"' + value + '"' : valueWord(value);
-  return `force ${checkTag(tag)} ${word}`;
+  return `force ${tagWord(tag)} ${word}`;
 }
 
 function unforceCommand(tag) {
-  return `unforce ${checkTag(tag)}`;
+  return `unforce ${tagWord(tag)}`;
 }
 
 // Return one `patch` line for every tag in *patches*, so the next scan applies them together.
@@ -60,7 +67,7 @@ function patchCommand(patches) {
           "so the console cannot read it. Remove one kind of quote."
       );
     }
-    words.push(checkTag(tag), word);
+    words.push(tagWord(tag), word);
   }
   return words.join(" ");
 }
