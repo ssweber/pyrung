@@ -34,6 +34,7 @@
 - For DAP client authors, `pyrungSeek` now also returns `forces`, the forces that the scan held.
 - For DAP client authors, `pyrungForce`, `pyrungUnforce` and `pyrungClearForces` now return the fields that the console verbs return (0.26.0 returned `{}`). Each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. A refused force, patch or mode change returns a `code` and its `targets` in the response body.
 - For DAP client authors, `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops. A CLICK does the same.
+- For DAP client authors, `pyrungLink`, `pyrungUnlink`, `pyrungListLinks` and each `pyrungScanFrame` say which bench links wait for a rung, and which end they wait on. A refused link returns a `code` and its `targets` in the response body.
 
 ### Behaviour changes
 
@@ -45,6 +46,10 @@
   Read `waiting` in the response, or the Forces scope, to see which forces wait.
 - A force whose tag a reload removes now waits at the tag's old address (0.26.0 dropped it).
   Run `unforce` on the address if you don't want the force back.
+- In the debugger, a bench `link` or `unlink` on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 refused it).
+  Run `links` to see which bench links wait, and `restore` on the address to remove one.
+- A bench link whose tag a reload removes now waits at the tag's old address (0.26.0 dropped it). If the new program gives that address another tag, the link runs on that tag.
+  Run `restore` on the address if you don't want the link back.
 - `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
   Patch the tag instead, in code and in the recording.
 - `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).

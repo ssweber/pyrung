@@ -1,10 +1,10 @@
-"""Decide whether a rung reaches a force target, and hold the forces that wait for one.
+"""Decide whether a rung reaches a target, and hold the forces and links that wait for one.
 
-A client can force a CLICK address that no rung of the program uses yet.  The force
-holds nothing until a reload brings a rung that uses the address.  :func:`locate` is
-the one place that decides whether a rung reaches a target.  :class:`WaitingTable`
-holds every force that waits, keyed by address.  The session replaces the whole table
-on each change, so a frame that holds a table sees one state of it.
+A client can force a CLICK address that no rung of the program uses yet, or link one on
+the bench.  The force or link does nothing until a reload brings a rung that uses the
+address.  :func:`locate` is the one place that decides whether a rung reaches a target.
+:class:`WaitingTable` holds every force and link that waits.  The session replaces the
+whole table on each change, so a frame that holds a table sees one state of it.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any
 
 from pyclickplc.addresses import format_address_display, parse_address
 
+from pyrung.core.harness import NC_TRIGGER
 from pyrung.dap.errors import DAPAdapterError
 
 #: The banks whose words mirror the X and Y bits.  A force goes to the bits.
@@ -39,6 +40,23 @@ class ProgramView:
     provider: Any
     #: Whether the program has a TagMap.  Without one, an address names nothing.
     mapped: bool
+    #: The program's TagMap, or None.  It gives the tags that no rung uses.
+    tag_map: Any = None
+
+    def tag_named(self, name: str | None) -> Any:
+        """Return the tag called *name*, from the program or else its TagMap, or None.
+
+        A link checks the type of an end that no rung uses yet with this.
+        """
+        if name is None:
+            return None
+        tag = self.runner._tag_known_or_reached(name)
+        if tag is not None or self.tag_map is None:
+            return tag
+        for entry in self.tag_map.tags():
+            if entry.logical.name == name:
+                return entry.logical
+        return None
 
     def address_of(self, name: str | None) -> str | None:
         """Return the CLICK address that serves *name*, or None."""
@@ -60,7 +78,10 @@ class ProgramView:
 def view_locked(adapter: Any) -> ProgramView:
     """Return the session's runner and provider."""
     return ProgramView(
-        adapter._require_runner_locked(), adapter._click_provider, adapter._has_tag_map
+        adapter._require_runner_locked(),
+        adapter._click_provider,
+        adapter._has_tag_map,
+        adapter._tag_map,
     )
 
 
@@ -239,51 +260,159 @@ class WaitingForce:
         }
 
 
-class WaitingTable:
-    """Every force that waits for a rung, keyed by address.
+#: The values of :attr:`WaitingLink.end`, by which ends no rung reaches.
+_ENDS = {(True, False): "feedback", (False, True): "enable", (True, True): "both"}
 
-    A table never changes.  Each change returns a new table, or this one when nothing
-    changes, so a state frame goes out only after a real change.
+
+def unreached_end(feedback: Located, enable: Located | None) -> str | None:
+    """Return the end of a link that no rung reaches: feedback, enable or both.
+
+    Return None when a rung reaches every end.  A cut has no enable.
+    """
+    return _ENDS.get((not feedback.reached, enable is not None and not enable.reached))
+
+
+@dataclass(frozen=True)
+class WaitingLink:
+    """A bench link or cut with an end that no rung reaches yet.
+
+    The ends are kept as typed targets, so each reload locates them again in its own
+    program.  A target is a CLICK address, or a tag name when the tag has no address.
     """
 
-    __slots__ = ("forces",)
+    #: The feedback's address, or its tag name when it has no address.
+    key: str
+    #: The tag that the program names at the feedback, or None.
+    name: str | None
+    address: str | None
+    #: The enable as a ``link=`` value (``Tag``, ``Tag:trigger`` or ``~Tag``), or None
+    #: for a cut.
+    enable: str | None
+    #: The link's ``key=value`` words, with a bare flag as True.
+    keys: tuple[tuple[str, str | bool], ...]
+    #: The end that no rung reaches: ``feedback``, ``enable`` or ``both``.
+    end: str
+    enabled: bool = True
 
-    def __init__(self, forces: Mapping[str, WaitingForce] | None = None) -> None:
+    @property
+    def cut(self) -> bool:
+        return self.enable is None
+
+    @property
+    def feedback(self) -> str:
+        """Return the feedback as a client names it: its tag, or its address."""
+        return self.name or self.key
+
+    def command(self) -> str:
+        """Return the console command that makes this entry again."""
+        from pyrung.dap.console import quote_name
+
+        if self.enable is None:
+            return f"unlink {quote_name(self.key)}"
+        prefix, en, trigger = split_enable(self.enable)
+        words = [f"{key}={value}" if value is not True else key for key, value in self.keys]
+        return " ".join(
+            ["link", quote_name(self.key), f"{prefix}{quote_name(en)}{trigger}", *words]
+        )
+
+    def body(self) -> dict[str, Any]:
+        """Return the link as a frame lists it: ``{feedback, address, end}``."""
+        return {"feedback": self.feedback, "address": self.address, "end": self.end}
+
+
+def split_enable(enable: str) -> tuple[str, str, str]:
+    """Split a ``link=`` value into its ``~``, its tag and its ``:trigger``."""
+    if enable.startswith(NC_TRIGGER):
+        return NC_TRIGGER, enable[len(NC_TRIGGER) :], ""
+    name, colon, trigger = enable.partition(":")
+    return "", name, f"{colon}{trigger}"
+
+
+def display_address(typed: str) -> str | None:
+    """Return *typed* as CLICK writes the address (``X001``), or None if it is no address."""
+    try:
+        return format_address_display(*parse_address(typed))
+    except ValueError:
+        return None
+
+
+class WaitingTable:
+    """Every force and bench link that waits for a rung.
+
+    Forces are keyed by address, and links by their feedback's address.  A table never
+    changes.  Each change returns a new table, or this one when nothing changes, so a
+    state frame goes out only after a real change.
+    """
+
+    __slots__ = ("forces", "links")
+
+    def __init__(
+        self,
+        forces: Mapping[str, WaitingForce] | None = None,
+        links: Mapping[str, WaitingLink] | None = None,
+    ) -> None:
         self.forces: Mapping[str, WaitingForce] = MappingProxyType(dict(forces or {}))
+        self.links: Mapping[str, WaitingLink] = MappingProxyType(dict(links or {}))
 
     def with_force(self, entry: WaitingForce) -> WaitingTable:
         if self.forces.get(entry.key) == entry:
             return self
-        return WaitingTable({**self.forces, entry.key: entry})
+        return WaitingTable({**self.forces, entry.key: entry}, self.links)
 
     def without(self, key: str) -> WaitingTable:
         if key not in self.forces:
             return self
-        return WaitingTable({k: v for k, v in self.forces.items() if k != key})
+        return WaitingTable({k: v for k, v in self.forces.items() if k != key}, self.links)
 
     def without_forces(self) -> WaitingTable:
-        return self if not self.forces else WaitingTable()
+        return self if not self.forces else WaitingTable(None, self.links)
+
+    def with_link(self, entry: WaitingLink) -> WaitingTable:
+        if self.links.get(entry.key) == entry:
+            return self
+        return WaitingTable(self.forces, {**self.links, entry.key: entry})
+
+    def without_link(self, key: str) -> WaitingTable:
+        if key not in self.links:
+            return self
+        return WaitingTable(self.forces, {k: v for k, v in self.links.items() if k != key})
+
+    def with_links(self, links: Mapping[str, WaitingLink]) -> WaitingTable:
+        """Return this table with *links* in place of its links."""
+        if dict(self.links) == dict(links):
+            return self
+        return WaitingTable(self.forces, links)
 
     def find(self, typed: str) -> WaitingForce | None:
-        """Return the entry that *typed* names by its key, its address or its tag name."""
-        entry = self.forces.get(typed)
-        if entry is not None:
-            return entry
-        try:
-            display = format_address_display(*parse_address(typed))
-        except ValueError:
-            display = None
-        for entry in self.forces.values():
-            if entry.address is not None and entry.address == display:
-                return entry
-            if entry.name == typed:
-                return entry
-        return None
+        """Return the force that *typed* names by its key, its address or its tag name."""
+        return _find(self.forces, typed)
+
+    def find_link(self, typed: str) -> WaitingLink | None:
+        """Return the link that *typed* names by its feedback's key, address or tag name."""
+        return _find(self.links, typed)
 
     def forces_body(self) -> list[dict[str, Any]]:
         """Return each waiting force as ``{address, tag, value}``, in the order they came."""
         return [entry.body() for entry in self.forces.values()]
 
+    def links_body(self) -> list[dict[str, Any]]:
+        """Return each waiting link as ``{feedback, address, end}``, in the order they came."""
+        return [entry.body() for entry in self.links.values()]
+
     def body(self) -> dict[str, list[dict[str, Any]]]:
         """Return the frame's ``waiting`` object: ``{forces, links}``."""
-        return {"forces": self.forces_body(), "links": []}
+        return {"forces": self.forces_body(), "links": self.links_body()}
+
+
+def _find(entries: Mapping[str, Any], typed: str) -> Any | None:
+    """Return the entry of *entries* that *typed* names by its key, address or tag name."""
+    entry = entries.get(typed)
+    if entry is not None:
+        return entry
+    display = display_address(typed)
+    for entry in entries.values():
+        if entry.address is not None and entry.address == display:
+            return entry
+        if entry.name == typed:
+            return entry
+    return None

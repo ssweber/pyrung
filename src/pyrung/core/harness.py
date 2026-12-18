@@ -28,6 +28,7 @@ from pyrung.core.tag import TagType
 
 if TYPE_CHECKING:
     from pyrung.core.runner import PLC
+    from pyrung.core.tag import Tag
 
 
 @dataclass(frozen=True)
@@ -141,32 +142,41 @@ def _resolve_trigger_value(trigger_raw: str, en_tag: Any) -> int | str:
 def link_problem(plc: PLC, coupling: Coupling) -> str | None:
     """Return why *coupling* cannot run as an override on *plc*, or ``None`` if it can.
 
-    Both ends must be known tags, the feedback must suit the response (bool
+    Both ends must be tags of the program, the feedback must suit the response (bool
     for on/off delay and flasher, numeric for ramp and approach), and nothing
     in the program may write the feedback: plant rungs and logic would fight
-    over it every scan.
+    over it every scan.  A slot that a rung reaches only through a range or a
+    pointer is a tag of the program.
     """
-    known = plc._known_tags_by_name
-    fb_tag = known.get(coupling.fb_name)
+    fb_tag = plc._tag_known_or_reached(coupling.fb_name)
     if fb_tag is None:
         return f"unknown tag: {coupling.fb_name}"
-    if coupling.en_name not in known:
+    if plc._tag_known_or_reached(coupling.en_name) is None:
         return f"unknown tag: {coupling.en_name}"
     if coupling.en_name == coupling.fb_name:
         return f"{coupling.fb_name} cannot drive itself"
+    return feedback_problem(plc, fb_tag, coupling.physical)
+
+
+def feedback_problem(plc: PLC, fb_tag: Tag, physical: Physical) -> str | None:
+    """Return why *fb_tag* cannot be the feedback of a link with *physical*, or ``None``.
+
+    The debugger checks a bench link's feedback with this while an end of the link is not
+    yet in the program.  :func:`link_problem` makes the same checks on a whole link.
+    """
     if fb_tag.readonly:
-        return f"{coupling.fb_name} is readonly"
-    if coupling.physical.feedback_type == "bool":
+        return f"{fb_tag.name} is readonly"
+    if physical.feedback_type == "bool":
         if fb_tag.type != TagType.BOOL:
             return (
-                f"{coupling.fb_name} is {fb_tag.type.value}; "
+                f"{fb_tag.name} is {fb_tag.type.value}; "
                 "on_delay/off_delay, flasher, timed and toggle drive a bool feedback"
             )
     elif fb_tag.type in (TagType.BOOL, TagType.CHAR):
-        return f"{coupling.fb_name} is {fb_tag.type.value}; ramp and approach drive a number"
-    writer = _program_writer(plc, coupling.fb_name)
+        return f"{fb_tag.name} is {fb_tag.type.value}; ramp and approach drive a number"
+    writer = _program_writer(plc, fb_tag.name)
     if writer is not None:
-        return f"{coupling.fb_name} is written by the program at {writer}"
+        return f"{fb_tag.name} is written by the program at {writer}"
     return None
 
 
@@ -1004,7 +1014,8 @@ class Harness:
         coils: list[tuple[_BoolCoupling, Any]] = []
         rung_coils: list[tuple[_ProfileCoupling, Any, str]] = []
         for c in self._bool_couplings:
-            en_tag = self._plc._known_tags_by_name.get(c.en_name)
+            # A bench link may read a slot that a rung reaches only through a range.
+            en_tag = self._tag_rungs_know(c.en_name)
             if en_tag is None:
                 continue
             enable = (
@@ -1035,7 +1046,7 @@ class Harness:
 
         for c in self._profile_couplings:
             spec = c.physical
-            en_tag = self._plc._known_tags_by_name.get(c.en_name)
+            en_tag = self._tag_rungs_know(c.en_name)
             if en_tag is None:
                 continue
             fb_tag = self._tag_rungs_know(c.fb_name)

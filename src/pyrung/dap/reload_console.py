@@ -48,7 +48,15 @@ from pyrung.dap.handlers.lifecycle_launch import (
 )
 from pyrung.dap.harness_console import StagedHarness, commit_harness, stage_harness
 from pyrung.dap.links import BenchDrop, BenchLink, active_overrides, bench_active, in_program
-from pyrung.dap.waiting import ProgramView, WaitingForce, WaitingTable, knows, waits
+from pyrung.dap.waiting import (
+    ProgramView,
+    WaitingForce,
+    WaitingLink,
+    WaitingTable,
+    knows,
+    split_enable,
+    waits,
+)
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -103,6 +111,11 @@ class _Carry:
     before: WaitingForce | None = None
     #: The waiting force that this force is after the reload, if it waits.
     after: WaitingForce | None = None
+    #: The waiting link that this bench change was before the reload, if it waited.
+    link_before: WaitingLink | None = None
+    #: The waiting link that this bench change is after the reload, if it waits.  Before
+    #: the settle, a link that waited holds here the link to settle.
+    link_after: WaitingLink | None = None
 
     @property
     def dropped(self) -> bool:
@@ -255,42 +268,78 @@ def _one_wins(group: list[_Carry], where: str) -> list[_Carry]:
 _PLAN_LINK_KEYS = frozenset({"en", "fb", "cut"})
 
 
-def _planned_bench(fb: str, entry: BenchLink, raw: Any) -> tuple[str, BenchLink] | str:
-    """Return the new feedback and bench entry that *raw* plans for *fb*, or why it is wrong."""
+def _planned_ends(fb: str, cut: bool, raw: Any) -> tuple[str, str | None] | str:
+    """Return the feedback and enable that *raw* plans for the bench change on *fb*.
+
+    A cut has no enable.  Return why the plan is wrong instead, if it is.
+    """
     if not isinstance(raw, Mapping):
         return "its plan is not an object or null"
     unknown = sorted(str(key) for key in raw if key not in _PLAN_LINK_KEYS)
     if unknown:
         return f"its plan has unknown key(s) {', '.join(unknown)}"
-    target, en, cut = raw.get("fb"), raw.get("en"), raw.get("cut", False)
+    target, en, plan_cut = raw.get("fb"), raw.get("en"), raw.get("cut", False)
     if not isinstance(target, str) or not target.strip():
         return "its plan names no feedback (fb)"
-    if not isinstance(cut, bool):
+    if not isinstance(plan_cut, bool):
         return "its plan's cut is not true or false"
     target = target.strip()
-    if cut:
+    if plan_cut:
         if en is not None:
             return "its plan sets both en and cut"
-        if entry.coupling is not None:
+        if not cut:
             return f"its plan is a cut, but {fb} is a bench link"
-        return target, BenchLink(None, enabled=entry.enabled)
+        return target, None
     if not isinstance(en, str) or not en.strip():
         return "its plan names no enable (en) and is not a cut"
-    coupling = entry.coupling
-    if coupling is None:
+    if cut:
         return f'its plan names an enable, but {fb} is a bench cut (plan it as "cut": true)'
+    return target, en.strip()
+
+
+def _planned_bench(fb: str, entry: BenchLink, raw: Any) -> tuple[str, BenchLink] | str:
+    """Return the new feedback and bench entry that *raw* plans for *fb*, or why it is wrong."""
+    coupling = entry.coupling
+    ends = _planned_ends(fb, coupling is None, raw)
+    if isinstance(ends, str):
+        return ends
+    target, en = ends
+    if coupling is None or en is None:
+        return target, BenchLink(None, enabled=entry.enabled)
     physical = coupling.physical
     # A link made without physical= is named after its feedback, so it keeps that.
     if physical.name == fb:
         physical = replace(physical, name=target)
-    moved = Coupling(en.strip(), target, physical, coupling.trigger_value)
+    moved = Coupling(en, target, physical, coupling.trigger_value)
     return target, BenchLink(moved, enabled=entry.enabled)
 
 
+def _planned_waiting(name: str, entry: WaitingLink, raw: Any) -> WaitingLink | str:
+    """Return the waiting link that *raw* plans for *entry*, or why the plan is wrong.
+
+    The ends are located again when the link settles, so only the typed ends change.
+    """
+    ends = _planned_ends(name, entry.cut, raw)
+    if isinstance(ends, str):
+        return ends
+    target, en = ends
+    enable = entry.enable
+    if en is not None and enable is not None:
+        prefix, _old, trigger = split_enable(enable)
+        enable = f"{prefix}{en}{trigger}"
+    return replace(entry, key=target, name=None, address=None, enable=enable)
+
+
 def _plan_links(
-    old_bench: Mapping[str, BenchLink], plan: Mapping[str, Any]
+    old_bench: Mapping[str, BenchLink], plan: Mapping[str, Any], waiting: WaitingTable
 ) -> tuple[list[_Carry], dict[_Carry, tuple[str, Any]]]:
-    """Return one entry for each bench change and plan item, and the feedback each goes to."""
+    """Return one entry for each bench change, waiting link and plan item, and the feedback
+    each bench change goes to.
+
+    A plan entry can name a waiting link by its feedback's tag, address or key.  The
+    waiting link then gets the ends that the plan gives it.  Each waiting link's entry
+    holds the link to settle in ``after``.
+    """
     carries: list[_Carry] = []
     targets: dict[_Carry, tuple[str, Any]] = {}
     for fb, entry in old_bench.items():
@@ -308,11 +357,33 @@ def _plan_links(
             carry.drop("bad plan", fb, planned)
         else:
             targets[carry] = planned
+    planned_waiting: dict[str, str] = {}
     for fb in plan:
-        if fb not in old_bench:
+        if fb in old_bench:
+            continue
+        entry = waiting.find_link(fb)
+        if entry is None or entry.key in planned_waiting:
             carry = _Carry(fb, "link", planned=True)
             carry.drop("no bench change", fb, f"{fb} has no bench change")
             carries.append(carry)
+        else:
+            planned_waiting[entry.key] = fb
+    for key, entry in waiting.links.items():
+        kind = "cut" if entry.cut else "link"
+        name = planned_waiting.get(key)
+        carry = _Carry(name or entry.feedback, kind, planned=name is not None, link_before=entry)
+        carries.append(carry)
+        if name is None:
+            carry.link_after = entry
+            continue
+        if plan[name] is None:
+            carry.released = True
+            continue
+        planned = _planned_waiting(name, entry, plan[name])
+        if isinstance(planned, str):
+            carry.drop("bad plan", carry.tag, planned)
+        else:
+            carry.link_after = planned
     return carries, targets
 
 
@@ -346,8 +417,8 @@ def _plan_declared(
 def _taken(carry: _Carry, bench_on: bool) -> str | None:
     """Return the feedback whose program link a kept bench change replaces after the reload.
 
-    Return ``None`` when the change was dropped or released, or when it waits disabled
-    or with bench off.
+    Return ``None`` when the change was dropped or released, or when it is disabled or
+    bench wiring is off.
     """
     if carry.dropped or carry.to is None or carry.new_entry is None:
         return None
@@ -373,6 +444,57 @@ def _bench_wins(
         else:
             kept[carry] = (name, new_entry)
     return kept
+
+
+def _unknown_end(carry: _Carry, view: ProgramView) -> str | None:
+    """Return an end that the plan gives *carry* and that *view*'s program lacks, or None.
+
+    Only an end that the plan changes is checked.  An end that keeps its name follows
+    the name, and waits if the program lacks it.
+    """
+    if not carry.planned:
+        return None
+    if carry.link_before is not None:
+        before, after = carry.link_before, carry.link_after
+        if after is None:
+            return None
+        ends = [(before.key, after.key)]
+        if before.enable is not None and after.enable is not None:
+            ends.append((split_enable(before.enable)[1], split_enable(after.enable)[1]))
+    else:
+        entry, moved = carry.entry, carry.new_entry
+        if entry is None or moved is None or carry.to is None:
+            return None
+        ends = [(carry.tag, carry.to)]
+        if entry.coupling is not None and moved.coupling is not None:
+            ends.append((entry.coupling.en_name, moved.coupling.en_name))
+    for old, new in ends:
+        if new != old and not knows(view, new):
+            return new
+    return None
+
+
+def _take_link_fates(
+    staged: StagedHarness, placed: Mapping[str, _Carry], waited: list[_Carry]
+) -> dict[str, _Carry]:
+    """Record on each bench change what the settle did with it.
+
+    Return the bench changes that run after the settle, by feedback, so the harness
+    fit's drops can find theirs.
+    """
+    settled = staged.settled
+    running: dict[str, _Carry] = {}
+    fates = [(carry, settled.bench_fates[fb]) for fb, carry in placed.items()]
+    fates += [(carry, settled.waiting_fates[carry]) for carry in waited]
+    for carry, fate in fates:
+        carry.link_after = fate.waits
+        if fate.runs_on is not None:
+            carry.to = fate.runs_on
+            carry.new_entry = settled.bench[fate.runs_on]
+            running[fate.runs_on] = carry
+        elif fate.reason is not None:
+            carry.drop(fate.reason, carry.tag, fate.detail)
+    return running
 
 
 def _declared_couplings(runner: PLC) -> dict[str, Coupling]:
@@ -542,6 +664,117 @@ def _force_fields(
     }
 
 
+def _link_fields(
+    carry: _Carry, old_addr: dict[str, str] | None, new_addr: dict[str, str] | None
+) -> dict[str, Any]:
+    """Return a bench change's feedback addresses before and after the reload, and whether
+    it waits.
+
+    ``to`` is the feedback that the change runs on after the reload.  For a change that
+    waits, it is the tag that the feedback's address has, or the address.  ``end`` names
+    the end that no rung reaches.
+    """
+    before = carry.link_before
+    after = None if carry.dropped else carry.link_after
+    old = before.address if before is not None else _addr(old_addr, carry.tag)
+    if carry.dropped or carry.released:
+        to, new = None, None
+    elif after is not None:
+        to, new = after.feedback, after.address
+    else:
+        to = carry.to
+        new = _addr(new_addr, to)
+    fields: dict[str, Any] = {
+        "old": old,
+        "new": new,
+        "to": to,
+        "dropped": carry.dropped,
+        "waited": before is not None,
+        "waiting": after is not None,
+    }
+    if after is not None:
+        fields["end"] = after.end
+    return fields
+
+
+def _link_entry(carry: _Carry, tag: str, old_addr: dict[str, str] | None) -> dict[str, Any]:
+    """Return a plain reload's report entry for a bench change, about *tag*."""
+    before = carry.link_before
+    entry = carry.entry
+    if before is not None and tag == carry.tag:
+        old = before.address
+    else:
+        old = _addr(old_addr, tag)
+    return {
+        "tag": tag,
+        "kind": carry.kind,
+        "feedback": carry.tag,
+        "old": old,
+        "enabled": entry.enabled if entry is not None else before.enabled if before else None,
+    }
+
+
+def _renamed_ends(
+    carry: _Carry, old_addr: dict[str, str] | None, new_addr: dict[str, str] | None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Return the report entries and sentences for a bench link whose ends a reload renamed.
+
+    A tag that the new program names at an end's old address takes that end, as it takes
+    a force.  The function returns nothing for a bench change that it did not rename.
+    """
+    entry, moved, to = carry.entry, carry.new_entry, carry.to
+    if carry.dropped or entry is None or moved is None or to is None:
+        return [], []
+    ends = [(carry.tag, to)]
+    if entry.coupling is not None and moved.coupling is not None:
+        ends.append((entry.coupling.en_name, moved.coupling.en_name))
+    what = _WHAT[carry.kind]
+    entries: list[dict[str, Any]] = []
+    lines: list[str] = []
+    for index, (old, new) in enumerate(ends):
+        if old == new:
+            continue
+        address = _addr(new_addr, new)
+        entries.append(
+            {
+                "tag": old,
+                "kind": carry.kind,
+                "feedback": carry.tag,
+                "old": _addr(old_addr, old),
+                "new": address,
+                "dropped": False,
+                "enabled": entry.enabled,
+                "to": to,
+                "waited": False,
+                "waiting": False,
+            }
+        )
+        if index == 0:
+            at = f" at {address}" if address else ""
+            lines.append(f"Moved the {what} on {old} to {new}{at}.")
+        else:
+            lines.append(f"The {what} on {to} reads {new} (it read {old}).")
+    return entries, lines
+
+
+def _link_waiting_line(carry: _Carry) -> str | None:
+    """Return the plan report's sentence for a bench change that waited or waits.
+
+    Return None for another, or for one that was dropped or removed.
+    """
+    if carry.dropped or carry.released:
+        return None
+    what = _WHAT[carry.kind]
+    before, after = carry.link_before, carry.link_after
+    if before is not None:
+        if after is not None:
+            return f"The {what} on {after.feedback} still waits for a rung."
+        return f"The waiting {what} on {before.feedback} now runs on {carry.to}."
+    if after is not None:
+        return f"No rung uses an end of the {what} on {carry.tag} now, so it waits."
+    return None
+
+
 def _waiting_line(carry: _Carry, to: str | None) -> str | None:
     """Return the report's sentence for a force that waited or waits, or None for another."""
     before, after = carry.before, None if carry.dropped else carry.after
@@ -585,6 +818,9 @@ def _carry_report(
             "new": _addr(new_addr, tag),
             "dropped": False,
             "enabled": entry.enabled,
+            "to": fb,
+            "waited": False,
+            "waiting": False,
             **fields,
         }
 
@@ -622,17 +858,29 @@ def _carry_report(
             lines.append(f"The force on {tag} moved from {old} to {new}.")
         entries.append(entry)
 
+    applied: set[str] = set()
     for carry in bench:
-        if carry.dropped and carry.entry is not None:
+        fields = _link_fields(carry, old_addr, new_addr)
+        before = carry.link_before
+        if before is not None and fields["to"] is not None and not fields["waiting"]:
+            # A link that waited and now runs is listed here, not as a move.
+            applied.add(fields["to"])
+        if carry.dropped and (carry.entry is not None or before is not None):
             # The tag is the one the drop is about, the enable when the enable left.
             tag = carry.about or carry.tag
-            entries.append(
-                bench_entry(
-                    carry.tag, carry.entry, tag, new=None, dropped=True, reason=carry.reason
-                )
-            )
+            entries.append({**fields, **_link_entry(carry, tag, old_addr), "reason": carry.reason})
+        elif fields["waited"] or fields["waiting"]:
+            entries.append({**fields, **_link_entry(carry, carry.tag, old_addr)})
+        else:
+            renamed, renamed_lines = _renamed_ends(carry, old_addr, new_addr)
+            if renamed:
+                applied.add(fields["to"])
+                entries.extend(renamed)
+                lines.extend(renamed_lines)
 
     for fb, kept in kept_bench.items():
+        if fb in applied:
+            continue
         label = "bench cut" if kept.coupling is None else "bench link"
         tags = [fb] if kept.coupling is None else [fb, kept.coupling.en_name]
         for tag in tags:
@@ -692,19 +940,32 @@ def _plan_report(
                 carry.coupling.en_name if to is not None and carry.coupling is not None else None
             )
         else:
-            kept = carry.new_entry if to is not None else None
-            entry["feedback"] = carry.tag
-            entry["enable"] = (
-                kept.coupling.en_name if kept is not None and kept.coupling is not None else None
-            )
-            entry["enabled"] = carry.entry.enabled if carry.entry is not None else None
+            fields = _link_fields(carry, old_addr, new_addr)
+            after = None if carry.dropped else carry.link_after
+            kept = carry.new_entry if to is not None and after is None else None
+            entry.update(fields, feedback=carry.tag)
+            if after is not None and after.enable is not None:
+                entry["enable"] = split_enable(after.enable)[1]
+            else:
+                entry["enable"] = (
+                    kept.coupling.en_name
+                    if kept is not None and kept.coupling is not None
+                    else None
+                )
+            before = carry.entry or carry.link_before
+            entry["enabled"] = before.enabled if before is not None else None
         if carry.dropped:
             entry["reason"] = carry.reason
             entry["detail"] = _why(carry)
         entries.append(entry)
 
         tag = carry.tag
-        line = _waiting_line(carry, entry["to"]) if carry.kind == "force" else None
+        if carry.kind == "force":
+            line = _waiting_line(carry, entry["to"])
+        elif carry.kind == "declared":
+            line = None
+        else:
+            line = _link_waiting_line(carry)
         if line is not None:
             lines.append(line)
         elif carry.reason == "not forced":
@@ -716,7 +977,7 @@ def _plan_report(
         elif carry.released:
             verb = "Released" if carry.kind == "force" else "Removed"
             lines.append(f"{verb} the {what} on {tag}.")
-        elif not carry.planned:
+        elif not carry.planned and to == tag:
             lines.append(f"The {what} on {tag} is not in the plan, so it stays on {tag}.")
         else:
             if to != tag:
@@ -793,11 +1054,13 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
     old_known_tags = dict(old_runner._known_tags_by_name)
     old_rtc = old_runner._system_runtime._rtc_now(old_state)
     old_addr = _addresses(adapter._tag_map)
-    old_view = ProgramView(old_runner, adapter._click_provider, adapter._has_tag_map)
+    old_view = ProgramView(
+        old_runner, adapter._click_provider, adapter._has_tag_map, adapter._tag_map
+    )
     old_harness: Harness | None = adapter._harness
     old_active = active_overrides(adapter)
     force_carries, planned_waiting = _plan_forces(old_forces, plan.forces, adapter._waiting)
-    bench_carries, bench_targets = _plan_links(adapter._bench_links, plan.links)
+    bench_carries, bench_targets = _plan_links(adapter._bench_links, plan.links, adapter._waiting)
     declared_carries, declared_targets = _plan_declared(old_harness, old_active, plan.declared)
     _place(bench_targets)
     _place(_bench_wins(bench_carries, declared_targets, adapter._bench_links_on))
@@ -933,7 +1196,9 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
     reloaded._set_rtc_internal(old_rtc, reloaded.current_state.timestamp)
 
     binding = stage_click_project(adapter, namespace, path.parent)
-    new_view = ProgramView(reloaded, binding.click_provider, binding.tag_map is not None)
+    new_view = ProgramView(
+        reloaded, binding.click_provider, binding.tag_map is not None, binding.tag_map
+    )
 
     # A force goes to the tag its plan names, or follows its tag name.  A force whose tag
     # no rung of the new program uses waits at the tag's address.
@@ -990,22 +1255,35 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
             carry_coils.add(wiring)
         else:
             carry_coils.add(rename_coil_wiring(wiring, moved.fb_name, moved.en_name))
+    for carry in bench_carries:
+        # A plan that names a tag the new program lacks is refused, as a typo is.
+        missing = None if carry.dropped else _unknown_end(carry, new_view)
+        if missing is not None:
+            carry.drop("unknown", missing)
     placed = {
         carry.to: carry
         for carry in bench_carries
         if carry.to is not None and carry.new_entry is not None and not carry.dropped
     }
+    waited_links = [
+        (carry, carry.link_after)
+        for carry in bench_carries
+        if carry.link_before is not None and carry.link_after is not None and not carry.dropped
+    ]
     bench_drops: list[BenchDrop] = []
     staged = stage_harness(
         adapter,
-        reloaded,
+        new_view,
         {fb: carry.new_entry for fb, carry in placed.items() if carry.new_entry is not None},
         carry_coils,
         bench_drops,
+        waiting=waited_links,
+        old_view=old_view,
     )
+    running = _take_link_fates(staged, placed, [carry for carry, _entry in waited_links])
     for fb, entry, reason, tag in bench_drops:
         problem = link_problem(reloaded, entry.coupling) if entry.coupling is not None else None
-        placed[fb].drop(reason, tag, problem)
+        running[fb].drop(reason, tag, problem)
     stale = _drop_coil_memory_no_coupling_owns(reloaded)
     if stale:
         warnings.append(
