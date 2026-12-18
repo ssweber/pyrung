@@ -330,7 +330,8 @@ exports.activate = function (context) {
                   trace.forces || {},
                   trace.tagTypes || {},
                   trace.tagGroups || {},
-                  trace.tagHints || {}
+                  trace.tagHints || {},
+                  (body.waiting || {}).forces || []
                 );
                 graphPanel.updateTrace(trace.tagValues, trace.forces || {});
               }

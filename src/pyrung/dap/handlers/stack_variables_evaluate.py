@@ -120,13 +120,16 @@ def on_variables(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         runner = adapter._require_runner_locked()
         state = effective_evaluate_state_locked(adapter)
         forces = adapter._shown_forces_locked()
+        waiting = adapter._waiting.forces
 
     if ref == adapter.TAGS_SCOPE_REF:
         values = dict(state.tags)
         return {"variables": adapter._as_dap_variables(visible_tags(values))}, []
 
     if ref == adapter.FORCES_SCOPE_REF:
-        return {"variables": adapter._as_dap_variables(forces)}, []
+        variables = adapter._as_dap_variables(forces)
+        waits = {f"{key} (waits for a rung)": entry.value for key, entry in waiting.items()}
+        return {"variables": variables + adapter._as_dap_variables(waits)}, []
 
     if ref == adapter.MEMORY_SCOPE_REF:
         values = dict(state.memory)

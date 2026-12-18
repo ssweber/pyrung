@@ -48,6 +48,7 @@ from pyrung.dap.handlers.lifecycle_launch import (
 )
 from pyrung.dap.harness_console import StagedHarness, commit_harness, stage_harness
 from pyrung.dap.links import BenchDrop, BenchLink, active_overrides, bench_active, in_program
+from pyrung.dap.waiting import ProgramView, WaitingForce, WaitingTable, knows, waits
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -98,6 +99,10 @@ class _Carry:
     #: The tag the reason is about.
     about: str | None = None
     detail: str | None = None
+    #: The waiting force that this force was before the reload, if it waited.
+    before: WaitingForce | None = None
+    #: The waiting force that this force is after the reload, if it waits.
+    after: WaitingForce | None = None
 
     @property
     def dropped(self) -> bool:
@@ -136,12 +141,20 @@ def _place(targets: dict[_Carry, tuple[str, Any]]) -> None:
         carry.to, carry.new_entry = name, new_entry
 
 
-def _plan_forces(old_forces: Mapping[str, Any], plan: Mapping[str, Any]) -> list[_Carry]:
+def _plan_forces(
+    old_forces: Mapping[str, Any], plan: Mapping[str, Any], waiting: WaitingTable
+) -> tuple[list[_Carry], set[str]]:
+    """Return a carry for each force and each plan entry, and the keys of the waiting
+    forces that the plan names.
+
+    A plan entry can name a waiting force by its tag, its address or its key.  That force
+    then goes where the plan says, as a force on the PLC does.
+    """
     carries: list[_Carry] = []
     targets: dict[_Carry, tuple[str, Any]] = {}
-    for tag, value in old_forces.items():
-        carry = _Carry(tag, "force", planned=tag in plan, value=value)
-        carries.append(carry)
+    planned_waiting: set[str] = set()
+
+    def place(carry: _Carry, tag: str) -> None:
         raw = plan.get(tag, tag)
         if raw is None:
             carry.released = True
@@ -149,13 +162,94 @@ def _plan_forces(old_forces: Mapping[str, Any], plan: Mapping[str, Any]) -> list
             targets[carry] = (raw.strip(), None)
         else:
             carry.drop("bad plan", tag, "its plan is not a tag name or null")
-    _place(targets)
+
+    for tag, value in old_forces.items():
+        carry = _Carry(tag, "force", planned=tag in plan, value=value)
+        carries.append(carry)
+        place(carry, tag)
     for tag in plan:
-        if tag not in old_forces:
+        if tag in old_forces:
+            continue
+        entry = waiting.find(tag)
+        if entry is None or entry.key in planned_waiting:
             carry = _Carry(tag, "force", planned=True)
             carry.drop("not forced", tag, f"{tag} is not forced")
-            carries.append(carry)
-    return carries
+        else:
+            planned_waiting.add(entry.key)
+            carry = _Carry(tag, "force", planned=True, value=entry.value, before=entry)
+            place(carry, tag)
+        carries.append(carry)
+    _place(targets)
+    return carries, planned_waiting
+
+
+def _wait_again(entry: WaitingForce, view: ProgramView) -> WaitingForce:
+    """Return *entry* as it waits in the program that *view* shows.
+
+    A force keyed by an address takes the tag that the program names there.  A force
+    keyed by a tag name takes the tag's address, if the program gives it one.
+    """
+    if entry.address is not None:
+        return replace(entry, name=view.name_at(entry.address))
+    address = view.address_of(entry.key)
+    return WaitingForce(address or entry.key, entry.key, address, entry.value)
+
+
+def _settle(runner: PLC, carries: list[_Carry]) -> WaitingTable:
+    """Apply each waiting force whose tag a rung of *runner* now reaches.
+
+    Return the table of the forces that still wait.  If a force that the reload carried
+    and a waiting force end on one tag, the carried force keeps the tag and the waiting
+    force is dropped.  Two waiting forces that end on one tag are both dropped.
+    """
+    by_name: dict[str, list[_Carry]] = {}
+    by_key: dict[str, list[_Carry]] = {}
+    for carry in carries:
+        after = carry.after
+        if after is None or carry.dropped:
+            continue
+        name = after.name
+        if name is not None and not waits(runner, name):
+            by_name.setdefault(name, []).append(carry)
+        else:
+            by_key.setdefault(after.key, []).append(carry)
+    for name, group in by_name.items():
+        if name in runner.forces:
+            for carry in group:
+                carry.drop("conflict", name, f"the force on {name} keeps {name}")
+            continue
+        for carry in _one_wins(group, name):
+            try:
+                runner.force(name, carry.value)
+            except Exception:
+                carry.drop("not forceable", name)
+                continue
+            carry.to, carry.after = name, None
+    kept: dict[str, WaitingForce] = {}
+    for key, group in by_key.items():
+        for carry in _one_wins(group, key):
+            assert carry.after is not None
+            kept[key] = carry.after
+    return WaitingTable(kept)
+
+
+def _one_wins(group: list[_Carry], where: str) -> list[_Carry]:
+    """Return the force of *group* that keeps *where*, and drop the rest.
+
+    A force that came through the reload wins over one that waited before it.  Two of
+    the same kind lose together, as :func:`_place` drops them.
+    """
+    if len(group) == 1:
+        return group
+    carried = [carry for carry in group if carry.before is None]
+    winners = carried if len(carried) == 1 else []
+    for carry in group:
+        if carry not in winners:
+            others = " and ".join(
+                f"the force on {other.tag}" for other in group if other is not carry
+            )
+            carry.drop("conflict", where, f"{others} also goes to {where}")
+    return winners
 
 
 _PLAN_LINK_KEYS = frozenset({"en", "fb", "cut"})
@@ -401,7 +495,7 @@ def _type_name(tag: Any) -> str:
 def _why(carry: _Carry) -> str:
     """Return why *carry* was dropped, worded to follow "Dropped the force on A because"."""
     about = carry.about or carry.tag
-    if carry.reason == "gone":
+    if carry.reason in ("gone", "unknown"):
         return f"{about} is not in the new program"
     if carry.reason == "not forceable":
         return f"the new program cannot force {about}"
@@ -414,6 +508,54 @@ def _why(carry: _Carry) -> str:
 
 def _addr(table: dict[str, str] | None, name: str | None) -> str | None:
     return None if table is None or name is None else table.get(name)
+
+
+def _force_fields(
+    carry: _Carry, old_addr: dict[str, str] | None, new_addr: dict[str, str] | None
+) -> dict[str, Any]:
+    """Return a force's tag and addresses before and after the reload, and whether it waits.
+
+    A waiting force has no tag when no tag names its address.  ``to`` is the tag that a
+    force holds after the reload.  For a force that still waits, it is the tag that the
+    force's address has, or the address.
+    """
+    before = carry.before
+    if before is not None:
+        tag, old = before.name, before.address
+    else:
+        tag, old = carry.tag, _addr(old_addr, carry.tag)
+    after = None if carry.dropped else carry.after
+    if carry.dropped or carry.released:
+        to, new = None, None
+    elif after is not None:
+        to, new = after.name or after.key, after.address
+    else:
+        to = carry.to
+        new = _addr(new_addr, to)
+    return {
+        "tag": tag,
+        "old": old,
+        "new": new,
+        "to": to,
+        "waited": before is not None,
+        "waiting": after is not None,
+    }
+
+
+def _waiting_line(carry: _Carry, to: str | None) -> str | None:
+    """Return the report's sentence for a force that waited or waits, or None for another."""
+    before, after = carry.before, None if carry.dropped else carry.after
+    if before is not None:
+        if carry.dropped:
+            return f"Dropped the waiting force on {before.key} because {_why(carry)}."
+        if carry.released:
+            return f"Released the waiting force on {before.key}."
+        if after is not None:
+            return f"The force on {before.key} still waits for a rung."
+        return f"The waiting force on {before.key} now holds {to}."
+    if after is not None:
+        return f"No rung uses {carry.tag} now, so its force waits at {after.key}."
+    return None
 
 
 def _carry_report(
@@ -447,21 +589,31 @@ def _carry_report(
         }
 
     for carry in forces:
-        tag = carry.tag
-        old, new = _addr(old_addr, tag), _addr(new_addr, tag)
-        if not carry.dropped and old == new:
+        fields = _force_fields(carry, old_addr, new_addr)
+        tag, old, new, to = fields["tag"], fields["old"], fields["new"], fields["to"]
+        waits = fields["waited"] or fields["waiting"]
+        if not carry.dropped and not waits and old == new and to == tag:
             continue
         entry: dict[str, Any] = {
             "tag": tag,
             "kind": "force",
             "old": old,
-            "new": None if carry.dropped else new,
+            "new": new,
             "dropped": carry.dropped,
             "value": carry.value,
+            "to": to,
+            "waited": fields["waited"],
+            "waiting": fields["waiting"],
         }
         if carry.dropped:
             entry["reason"] = carry.reason
+        line = _waiting_line(carry, to)
+        if line is not None:
+            lines.append(line)
+        elif carry.dropped:
             lines.append(f"Dropped the force on {tag} because {_why(carry)}.")
+        elif to != tag:
+            lines.append(f"Moved the force on {tag} to {to}" + (f" at {new}." if new else "."))
         elif old is None:
             lines.append(f"The force on {tag} is now at {new}.")
         elif new is None:
@@ -532,7 +684,8 @@ def _plan_report(
         }
         what = _WHAT[carry.kind]
         if carry.kind == "force":
-            entry["value"] = carry.value
+            fields = _force_fields(carry, old_addr, new_addr)
+            entry.update(fields, value=carry.value)
         elif carry.kind == "declared":
             entry["feedback"] = carry.tag
             entry["enable"] = (
@@ -551,7 +704,10 @@ def _plan_report(
         entries.append(entry)
 
         tag = carry.tag
-        if carry.reason == "not forced":
+        line = _waiting_line(carry, entry["to"]) if carry.kind == "force" else None
+        if line is not None:
+            lines.append(line)
+        elif carry.reason == "not forced":
             lines.append(f"The plan names a force on {tag}, but {tag} is not forced.")
         elif carry.reason == "no bench change":
             lines.append(f"The plan names a bench change on {tag}, but {tag} has none.")
@@ -586,6 +742,7 @@ class _StagedReload:
     harness: StagedHarness
     summary: str
     carried: list[dict[str, Any]]
+    waiting: WaitingTable
 
 
 def _reload_locked(
@@ -636,9 +793,10 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
     old_known_tags = dict(old_runner._known_tags_by_name)
     old_rtc = old_runner._system_runtime._rtc_now(old_state)
     old_addr = _addresses(adapter._tag_map)
+    old_view = ProgramView(old_runner, adapter._click_provider, adapter._has_tag_map)
     old_harness: Harness | None = adapter._harness
     old_active = active_overrides(adapter)
-    force_carries = _plan_forces(old_forces, plan.forces)
+    force_carries, planned_waiting = _plan_forces(old_forces, plan.forces, adapter._waiting)
     bench_carries, bench_targets = _plan_links(adapter._bench_links, plan.links)
     declared_carries, declared_targets = _plan_declared(old_harness, old_active, plan.declared)
     _place(bench_targets)
@@ -774,8 +932,11 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
     reloaded._set_time_mode(old_time_mode, dt=old_dt)
     reloaded._set_rtc_internal(old_rtc, reloaded.current_state.timestamp)
 
-    # A force goes to the tag its plan names, or follows its tag name.  One whose tag
-    # is not in the new program is dropped, since PLC.force would accept it and keep it.
+    binding = stage_click_project(adapter, namespace, path.parent)
+    new_view = ProgramView(reloaded, binding.click_provider, binding.tag_map is not None)
+
+    # A force goes to the tag its plan names, or follows its tag name.  A force whose tag
+    # no rung of the new program uses waits at the tag's address.
     for carry in force_carries:
         target = carry.to
         if target is None:
@@ -787,15 +948,34 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
             )
         elif reloaded._system_runtime.is_system_point(target):
             carry.drop("not forceable", target)
-        elif new_tag is None and reloaded._tag_known_or_reached(target) is None:
-            carry.drop("gone", target)
+        elif target != carry.tag and not knows(new_view, target):
+            # A plan that names a tag the new program lacks is refused, as a typo is.
+            carry.drop("unknown", target)
+        elif waits(reloaded, target):
+            old_address = (
+                carry.before.address if carry.before is not None else old_view.address_of(carry.tag)
+            )
+            address = new_view.address_of(target) or old_address
+            name = target if address is None else new_view.name_at(address)
+            carry.after = WaitingForce(address or target, name, address, carry.value)
         else:
             try:
                 reloaded.force(target, carry.value)
             except Exception:
                 carry.drop("not forceable", target)
-
-    binding = stage_click_project(adapter, namespace, path.parent)
+    waited = [
+        _Carry(
+            entry.name or entry.key,
+            "force",
+            planned=False,
+            value=entry.value,
+            before=entry,
+            after=_wait_again(entry, new_view),
+        )
+        for entry in adapter._waiting.forces.values()
+        if entry.key not in planned_waiting
+    ]
+    waiting = _settle(reloaded, [*force_carries, *waited])
     breakpoints = BreakpointManager()
     breakpoints.rebuild_index(reloaded)
 
@@ -838,7 +1018,7 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
     new_addr = _addresses(binding.tag_map)
     if plain:
         carried, carry_lines = _carry_report(
-            forces=force_carries,
+            forces=[*force_carries, *waited],
             bench=bench_carries,
             kept_bench=staged.bench_links,
             old_addr=old_addr,
@@ -846,7 +1026,7 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
         )
     else:
         carried, carry_lines = _plan_report(
-            carries=[*force_carries, *bench_carries, *declared_carries],
+            carries=[*force_carries, *waited, *bench_carries, *declared_carries],
             old_addr=old_addr,
             new_addr=new_addr,
         )
@@ -865,13 +1045,14 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
         parts.append(staged.banner)
 
     summary = "\n".join(parts)
-    return _StagedReload(reloaded, breakpoints, binding, staged, summary, carried)
+    return _StagedReload(reloaded, breakpoints, binding, staged, summary, carried, waiting)
 
 
 def _commit_reload(adapter: Any, staged: _StagedReload) -> None:
     """Give the adapter a staged reload.  Nothing here raises, so it takes all of it."""
     adapter._clear_debug_registrations_locked()
     adapter._runner = staged.runner
+    adapter._waiting = staged.waiting
     adapter._scan_gen = None
     adapter._current_scan_id = None
     adapter._current_step = None

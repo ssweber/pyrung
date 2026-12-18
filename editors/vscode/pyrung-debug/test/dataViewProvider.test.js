@@ -84,7 +84,7 @@ test("a refusal shows the adapter's message, as the requests did", async () => {
 });
 
 test("write all names the tags that the program does not have", async () => {
-  const session = createFakeSession({ reply: { unreached: ["Nope"] } });
+  const session = createFakeSession({ reply: { unreached: ["Nope"], unknown: ["Nope"] } });
   const view = openDataView(session);
 
   await view.emit({ type: "writeAll", patches: { Button: true, Nope: 1 } });
@@ -115,7 +115,7 @@ test("a change that works clears the message line, and one that skips a tag does
   }
 
   view.postedMessages.length = 0;
-  session.reply = { unreached: ["Nope"] };
+  session.reply = { unreached: ["Nope"], unknown: ["Nope"] };
   await view.emit({ type: "writeAll", patches: { Level: 6, Nope: 1 } });
   assert.deepEqual(shown(), [{ type: "error", text: "Skipped unknown tag: Nope" }]);
 });
@@ -162,4 +162,54 @@ test("the webview hides the Force button of a system tag", () => {
   assert.match(html, /function applySystemHint\(entry\)/);
   assert.match(html, /entry\.forceBtn\.style\.display = isSystem \? "none" : ""/);
   assert.match(html, /applyReadonlyHint\(entry\);\s*applySystemHint\(entry\);/);
+});
+
+test("write all names the tags that no rung uses apart from the unknown ones", async () => {
+  const session = createFakeSession({ reply: { unreached: ["Nope", "Spare"], unknown: ["Nope"] } });
+  const view = openDataView(session);
+
+  await view.emit({ type: "writeAll", patches: { Button: true, Nope: 1, Spare: true } });
+
+  assert.deepEqual(errors(view), [
+    "Skipped unknown tag: Nope\nSkipped Spare because no rung uses it.",
+  ]);
+});
+
+test("a force that waits for a rung shows the console's reply", async () => {
+  const result =
+    "No rung uses Spare (C2), so the force waits. It applies at the first reload where a rung uses C2.";
+  const view = openDataView(createFakeSession({ reply: { result, waiting: true } }));
+
+  await view.emit({ type: "force", tag: "Spare", value: true });
+
+  assert.deepEqual(errors(view), [result]);
+});
+
+test("a frame's waiting forces reach the webview and stay until the next frame", () => {
+  const provider = new PyrungDataViewProvider();
+  const view = createFakeWebviewView();
+  provider.resolveWebviewView(view);
+  provider.addTag("Spare");
+  provider.addTag("Start");
+  const updates = () => view.postedMessages.filter((m) => m.type === "update");
+
+  provider.updateTrace({ Spare: false, Start: false }, {}, {}, {}, {}, [
+    { address: "C2", tag: "Spare", value: true },
+    { address: "TD5", tag: null, value: 7 },
+  ]);
+  assert.deepEqual(updates().at(-1).waiting, { Spare: true });
+
+  // A trace event carries no waiting list, so the last one stays.
+  provider.updateTrace({ Spare: false, Start: false }, {}, {}, {}, {});
+  assert.deepEqual(updates().at(-1).waiting, { Spare: true });
+
+  provider.updateTrace({ Spare: false, Start: false }, {}, {}, {}, {}, []);
+  assert.deepEqual(updates().at(-1).waiting, {});
+});
+
+test("the webview shows a waiting force as forced, so Unforce removes it", () => {
+  const html = new PyrungDataViewProvider()._html();
+  assert.match(html, /const waits = Boolean\(msg\.waiting\) && tag in msg\.waiting;/);
+  assert.match(html, /updateForceState\(entry, tag in msg\.forces \|\| waits, waits\);/);
+  assert.match(html, /entry\.row\.classList\.toggle\("waiting", isWaiting\);/);
 });

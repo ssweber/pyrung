@@ -300,6 +300,8 @@ def load_program(
             )
         adapter._clear_debug_registrations_locked()
         adapter._runner = runner
+        # A launch starts a session, so the last session's waiting forces go.
+        adapter._waiting = adapter._waiting.without_forces()
         adapter._scan_gen = None
         adapter._current_scan_id = None
         adapter._current_step = None

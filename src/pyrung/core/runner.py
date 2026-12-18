@@ -1792,6 +1792,10 @@ class PLC:
         self._user_calls_running = 0
         self._battery_present = True
         self._keep_forces_on_run = bool(keep_forces_on_run)
+        # Called after STOP -> RUN or a reboot clears the forces.  A debug session sets it, so
+        # that it can drop the forces that it holds outside the runner.  A fork starts
+        # without it, so the fork's restarts never change the session.
+        self._on_forces_cleared: Callable[[], None] | None = None
         self._state = self._apply_runtime_memory_flags(
             self._state,
             mode_run=self._running,
@@ -4562,6 +4566,8 @@ class PLC:
         )
         self._running = True
         self._reset_recording()
+        if self._on_forces_cleared is not None:
+            self._on_forces_cleared()
         return self._state
 
     def _reset_recording(self) -> None:
@@ -4830,6 +4836,8 @@ class PLC:
         self._reset_recording()
         self._input_overrides.replace_forces(kept_forces)
         self._running = True
+        if not self._keep_forces_on_run and self._on_forces_cleared is not None:
+            self._on_forces_cleared()
 
     def _refuse_inside_a_call(self) -> None:
         if self._user_calls_running:

@@ -631,8 +631,9 @@ class TestModbusWrites:
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
         assert "modbus: patch Start true" in _commands(text)
         assert "modbus: patch Level 9" in _commands(text)
-        # Unused is a tag no rung uses, so its address stands in for its name.
-        assert "modbus: patch DS4 3" in _commands(text)
+        # No rung uses Unused.  The console's patch would skip it, but the replay of a
+        # Modbus write patches it as the write did.
+        assert "modbus: patch Unused 3" in _commands(text)
         _assert_same_scans(recorded, replayed)
         assert replayed.runner.current_state.tags["Latched"] == 9
 

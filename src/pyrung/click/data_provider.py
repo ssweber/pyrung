@@ -110,6 +110,9 @@ class ClickDataProvider:
             self._get_runner = runner
         self._fallback = fallback if fallback is not None else MemoryDataProvider()
         self._mapped_slots = self._build_reverse_index(tag_map)
+        self._addresses_by_name: dict[str, str] = {}
+        for address, slot in self._mapped_slots.items():
+            self._addresses_by_name.setdefault(slot.logical_name, address)
         self._banks: dict[str, Block] = {
             blk.name: blk
             for blk in (blocks if blocks is not None else ())
@@ -136,6 +139,28 @@ class ClickDataProvider:
             return None
         mapped = self._lookup_slot(normalized)
         return mapped.logical_name if mapped is not None else None
+
+    def address_of(self, name: str) -> str | None:
+        """Return the Click address that serves the tag *name*, or ``None``.
+
+        The TagMap answers first, then the bank slots that *blocks* name.  No block is
+        asked for a tag.
+        """
+        address = self._addresses_by_name.get(name)
+        if address is not None:
+            return address
+        for bank in self._banks.values():
+            for index in (*bank._slot_config, *bank._mapped_tags):
+                if bank._effective_slot_name(index) == name:
+                    return format_address_display(bank.name, index)
+        try:
+            normalized, bank_name, index = self._normalize(name)
+        except ValueError:
+            return None
+        bank = self._banks.get(bank_name)
+        if bank is not None and bank._effective_slot_name(index) == name:
+            return normalized
+        return None
 
     @staticmethod
     def _normalize(address: str) -> tuple[str, str, int]:

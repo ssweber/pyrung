@@ -17,7 +17,8 @@
 
 - `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
 - `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
-- The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag the program doesn't have and applies the rest.
+- The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag that the program doesn't have and applies the rest.
+- The Variables view's Forces scope lists each force that waits for a rung, as in `C2 (waits for a rung)`. The Data View shows the tag's row in italics.
 - The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
 - The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
 - `replay` now runs the same scans as the session it recorded, scan for scan. `record` writes the scans that ran between two commands as a `run N` line. Those scans can come from Continue or Step in VS Code, Step in ClickNick, or RUN mode (0.26.0 left them out, so the replay ran fewer scans).
@@ -29,12 +30,19 @@
 - For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
 - For DAP client authors, the console's `mode run` and `mode stop` now take forces and patches as one JSON argument, and `reload` takes a reload plan. Each line does what `pyrungSetMode` or `pyrungReload` does.
 - For DAP client authors, `pyrungSeek` now also returns `forces`, the forces that the scan held.
+- For DAP client authors, `pyrungForce`, `pyrungUnforce` and `pyrungClearForces` now return the fields that the console verbs return (0.26.0 returned `{}`). Each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. A refused force, patch or mode change returns a `code` and its `targets` in the response body.
 - For DAP client authors, `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops. A CLICK does the same.
 
 ### Behaviour changes
 
 - A `pyrungPatch` or `pyrungSetMode` patch now skips a tag that the program doesn't have and applies the rest (0.26.0 refused the whole request).
   Read `unreached` in the response to learn which tags the patch skipped.
+- In the debugger, a patch now skips a tag that no rung uses, and it refuses a patch that names only such tags (0.26.0 patched them).
+  To set such a tag, add a rung that uses it, or write the tag from a Modbus client.
+- In the debugger, a force on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 forced it at once).
+  Read `waiting` in the response, or the Forces scope, to see which forces wait.
+- A force whose tag a reload removes now waits at the tag's old address (0.26.0 dropped it).
+  Run `unforce` on the address if you don't want the force back.
 - `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
   Patch the tag instead, in code and in the recording.
 - `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).

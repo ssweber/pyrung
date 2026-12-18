@@ -84,9 +84,24 @@ bounds                     # review runtime min/max/choices violations
 bounds clear               # clear the accumulated violation log
 ```
 
-`patch` skips a tag that the program doesn't have and applies the rest. Its reply names each tag it skipped. If no tag in the line exists, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
+`patch` skips a tag that the program doesn't have, and a tag that no rung uses. It applies the rest, and its reply names each tag it skipped. If it would skip every tag in the line, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
 
 `unforce` on a tag that has no force does nothing, and it is not an error. Neither is `unmonitor` on a tag with no monitor.
+
+### Forces that wait for a rung
+
+```text
+force C2 true
+No rung uses Spare (C2), so the force waits. It applies at the first reload where a rung uses C2.
+```
+
+You can force an address or a tag that no rung uses yet. The force waits, and the PLC holds nothing there. When a `reload` brings in a rung that uses the address, the force applies. A slot that a rung reads through a range counts as used. For example, `pack_bits(x.select(3, 10), ds[1])` uses X005.
+
+The Variables view lists a waiting force in its Forces scope as `C2 (waits for a rung)`. `unforce` and `clear_forces` remove waiting forces too. A Modbus write to the address of a waiting force changes the value, because the PLC holds no force there.
+
+A name that is neither a tag nor a CLICK address is still an error, and nothing waits.
+
+Going from STOP to RUN clears the forces, and it drops the waiting forces too. With `keepForcesOnRun` set, the waiting forces keep waiting. Starting a debug session also drops them.
 
 ## Stepping and running
 
@@ -132,8 +147,9 @@ mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}
 - A force names a tag that the program doesn't have.
 - A force or a patch names a read-only tag.
 - A value doesn't fit its tag.
+- Every patch names a tag that the program doesn't have or that no rung uses.
 
-A patch on a tag that the program doesn't have is skipped and named in the reply. The other patches still apply. A line whose JSON doesn't parse shows the usage and changes nothing. A running `continue` keeps running.
+A force on a tag that no rung uses [waits](#forces-that-wait-for-a-rung). A patch on a tag that the program doesn't have, or that no rung uses, is skipped and named in the reply. The other patches still apply. A line whose JSON doesn't parse shows the usage and changes nothing. A running `continue` keeps running.
 
 ## Why, cause, effect, and how
 
@@ -248,6 +264,7 @@ scan_times 0.0102 0.0097   # how long the next scans take
 - A Modbus write to a forced tag changes nothing, and it changes nothing in the replay either.
 - A Force, a write, a mode change or a speed change from VS Code or ClickNick becomes the console command that makes the same change.
 - A mode change with forces or patches becomes one `mode` line with its JSON.
+- A `pyrungForce` request that waits for a rung is recorded with its CLICK address if it has one, such as `force C2 true`. A typed `force` stays as you typed it.
 - A `mode stop` line, with or without JSON, goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
 - A PLC with a realtime scan time takes each scan's time from the clock. The recording writes `scan_times` lines before the scans, with the seconds that each scan took. The replay gives each scan the same time, so timers and timestamps match scan for scan.
 - A scan at a fixed scan time can take another time too. Type `scan_times 0.5 0.25` and the next two scans take 0.5 s and 0.25 s. The recording writes `scan_times` lines for those scans as well.
@@ -372,8 +389,18 @@ Forces and bench links follow the tag name. A reload names each force and bench 
 
 ```text
 The force on A moved from C1 to C5.
-Dropped the force on B because B is not in the new program.
+Dropped the force on B because the new program cannot force B.
 ```
+
+A force whose tag no rung uses after the reload waits at the tag's old address. Without a TagMap, it waits under the tag's name. A reload also applies each waiting force that a rung now uses:
+
+```text
+No rung uses Start now, so its force waits at X001.
+The waiting force on C2 now holds Spare.
+The force on C5 still waits for a rung.
+```
+
+If a waiting force would hold a tag that another force already holds, the reload drops the waiting force.
 
 A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan is the body of the `pyrungReload` request:
 

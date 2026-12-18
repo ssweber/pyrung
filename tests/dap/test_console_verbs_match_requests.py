@@ -93,6 +93,9 @@ def _verb_body(response: dict[str, Any]) -> dict[str, Any]:
 def _same_outcome(console_response: dict[str, Any], request_response: dict[str, Any]) -> None:
     assert console_response["success"] is request_response["success"]
     assert console_response.get("message") == request_response.get("message")
+    if not console_response["success"]:
+        # A refusal carries the same code and targets both ways.
+        assert console_response.get("body") == request_response.get("body")
 
 
 # ---------------------------------------------------------------------------
@@ -130,10 +133,18 @@ def test_a_force_on_a_system_tag_says_to_patch_it(console: _Session):
 def test_force_reports_the_value_held_and_every_force(console: _Session, requests: _Session):
     console.say("force Button true")
     body = _verb_body(console.say("force Level 9"))
-    assert body == {"tag": "Level", "value": 9, "forces": {"Button": True, "Level": 9}}
+    assert body == {
+        "tag": "Level",
+        "address": None,
+        "value": 9,
+        "waiting": False,
+        "forces": {"Button": True, "Level": 9},
+        "waitingForces": [],
+    }
 
     requests.request("pyrungForce", {"tag": "Button", "value": True})
-    requests.request("pyrungForce", {"tag": "Level", "value": 9})
+    sent = requests.request("pyrungForce", {"tag": "Level", "value": 9})
+    assert sent["body"] == body
     assert requests.request("pyrungListForces")["body"]["forces"] == body["forces"]
 
 
@@ -142,7 +153,16 @@ def test_unforce_of_a_tag_with_no_force_does_nothing(console: _Session, requests
     sent = requests.request("pyrungUnforce", {"tag": "Button"})
     _same_outcome(said, sent)
     assert said["body"]["result"] == "Button was not forced"
-    assert _verb_body(said) == {"tag": "Button", "removed": False, "forces": {}}
+    body = _verb_body(said)
+    assert body == {
+        "tag": "Button",
+        "address": None,
+        "removed": False,
+        "waiting": False,
+        "forces": {},
+        "waitingForces": [],
+    }
+    assert sent["body"] == body
 
 
 def test_unforce_reports_the_force_it_removed(console: _Session):
@@ -150,7 +170,14 @@ def test_unforce_reports_the_force_it_removed(console: _Session):
     console.say("force Level 3")
     said = console.say("unforce Button")
     assert said["body"]["result"] == "Removed force Button"
-    assert _verb_body(said) == {"tag": "Button", "removed": True, "forces": {"Level": 3}}
+    assert _verb_body(said) == {
+        "tag": "Button",
+        "address": None,
+        "removed": True,
+        "waiting": False,
+        "forces": {"Level": 3},
+        "waitingForces": [],
+    }
 
 
 def test_unforce_refuses_an_unknown_tag_as_the_request_does(console: _Session, requests: _Session):
@@ -159,7 +186,7 @@ def test_unforce_refuses_an_unknown_tag_as_the_request_does(console: _Session, r
 
 def test_clear_forces_reports_no_forces(console: _Session):
     console.say("force Button true")
-    assert _verb_body(console.say("clear_forces")) == {"forces": {}}
+    assert _verb_body(console.say("clear_forces")) == {"forces": {}, "waitingForces": []}
     assert dict(console.runner.forces) == {}
 
 
@@ -218,6 +245,7 @@ def test_a_patch_of_several_tags_reaches_one_scan(console: _Session, requests: _
     assert body == {
         "patched": {"Button": True, "Level": 7},
         "unreached": [],
+        "unknown": [],
         "pendingPatches": {"Button": True, "Level": 7},
     }
     sent = requests.request("pyrungPatch", {"patches": {"Button": True, "Level": 7}})
@@ -237,6 +265,7 @@ def test_a_patch_skips_an_unknown_tag_and_applies_the_rest(console: _Session, re
     assert body == {
         "patched": {"Button": True, "Level": 3},
         "unreached": ["Nope"],
+        "unknown": ["Nope"],
         "pendingPatches": {"Button": True, "Level": 3},
     }
     sent = requests.request("pyrungPatch", {"patches": {"Button": True, "Nope": 1, "Level": 3}})
@@ -314,6 +343,7 @@ def test_a_patch_that_names_one_tag_by_two_names_is_refused(tmp_path: Path):
             )
         )
         assert said["message"] == "Start_PB and X001 both name the tag Start_PB. Patch it once."
+        assert said["body"] == {"code": "duplicate", "targets": ["Start_PB", "X001"]}
         _same_outcome(said, sent)
         for adapter, _out in adapters:
             assert adapter._runner is not None
@@ -356,18 +386,21 @@ def test_set_mode_skips_an_unknown_patch_and_enters_run(requests: _Session):
     assert sent["body"] == {
         "mode": "run",
         "forces": {},
+        "waitingForces": [],
         "pendingPatches": {"Level": 4},
         "unreached": ["Nope"],
+        "unknown": ["Nope"],
     }
     assert requests.runner.mode == "run"
 
 
-def test_set_mode_enters_run_when_every_patch_is_unknown(requests: _Session):
+def test_set_mode_refuses_when_no_rung_uses_any_patch(requests: _Session):
+    # A patch that reaches nothing is refused, so the mode change is refused with it.
     requests.request("pyrungSetMode", {"mode": "stop"})
     sent = requests.request("pyrungSetMode", {"mode": "run", "patches": {"Nope": 1}})
-    assert sent["success"] is True, sent.get("message")
-    assert sent["body"]["unreached"] == ["Nope"]
-    assert requests.runner.mode == "run"
+    assert sent["success"] is False
+    assert sent["body"] == {"code": "unknown", "targets": ["Nope"]}
+    assert requests.runner.mode == "stop"
 
 
 def test_set_mode_still_refuses_an_unknown_force(requests: _Session):
