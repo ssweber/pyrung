@@ -9,7 +9,7 @@ The Console takes typed commands to run the PLC, force tags, ask why something h
 Type `help` to print the list below. All three take these commands, with these differences:
 
 - ClickNick and `pyrung live` chain commands with `;` and stop at the first error. VS Code sends the whole line as one command.
-- ClickNick doesn't support `autoreload`, `record` or `replay` yet.
+- ClickNick doesn't support `autoreload` or `replay` yet.
 - In ClickNick, send `reload` on its own. ClickNick writes the program to the Simulator (a RUN Time Edit in RUN) and carries forces and links to the new program.
 - ClickNick refuses commands while it writes a program.
 
@@ -215,7 +215,7 @@ unmonitor Button           # stop watching
 
 ## Session capture
 
-Record console commands into a file that `replay` and [pytest](testing.md#recordings-as-tests) can run. ClickNick doesn't support `record` or `replay` yet.
+Record console commands into a file that `replay` and [pytest](testing.md#recordings-as-tests) can run.
 
 ```text
 record start_machine       # begin recording action "start_machine"
@@ -294,27 +294,11 @@ A PLC that hasn't run a scan yet takes the recording's scan time. A PLC that has
 
 ### Where a replay starts
 
-`record` writes the session's state as the recording's first lines, so the replay starts where the recording started. In the example above, the first four commands are these lines:
+`record` writes the session's state as the recording's first lines. They set the mode, the forces and the bench links, and one `start: patch` line holds every tag that differs from its power-on value. Replay writes those values into memory before the first scan.
 
-- `mode run` or `mode stop`, then `clear_forces`.
-- One `start: patch` line with every tag that holds a value other than its power-on value. A tag with no nickname appears as its address.
-- A plain `patch` line with the patches that waited for the next scan.
-- A `force` line for each force, including each force that waits for a rung.
-- A `link`, `unlink` or `links disable` line for each bench link, and `links bench off` if bench wiring is off. Replay skips every link line unless it runs with `--harness current`.
+Some state can't be restored, such as edge detection and timer remainders. `record save` names it in the last line of its answer.
 
-Replay writes the values of the `start: patch` line straight into the PLC's memory before the first scan. A launch does the same with a data file. A later `mode stop` and `mode run` then resets the same tags in the replay that it reset in the session. A plain `patch` line waits for the next scan.
-
-A switch that you held on stays on in the replay. The `start: patch` line sets the input, and no rung writes an input.
-
-`record save` names the state that the replay can't restore, in the last line of its answer:
-
-- Edge detection (`rise()` and `fall()`) and counter inputs start fresh.
-- Timer remainders start at 0. A remainder is the time that a timer has counted toward its next whole unit.
-- A link delay that had started starts again.
-- `sys.first_scan`, `sys.scan_counter` and the clock bits restart, because the replay starts at scan 0. The answer names them only if a rung reads them.
-- A waiting patch to a tag that no rung uses is lost, because `patch` skips that tag.
-
-`replay` in the Console runs on the session you have. The first lines set the mode, the forces and the tags in the `start: patch` line. With `--harness current`, the replay drops the session's bench links, and the recording's link lines set them again. Every other tag keeps the value it has. Replay right after a launch when you need the recording's exact start.
+A `replay` in the Console runs on the session you have, and a tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
 
 ### Checks
 
