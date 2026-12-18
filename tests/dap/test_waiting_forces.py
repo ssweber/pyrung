@@ -122,10 +122,10 @@ def session(tmp_path: Path) -> _Session:
 
 
 def test_a_force_on_an_address_no_rung_uses_waits(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "C2", "value": True})
+    sent = session.say("force C2 true")
 
     assert sent["success"] is True
-    assert sent["body"] == {
+    assert _console_body(sent) == {
         "tag": "Spare",
         "address": "C2",
         "value": True,
@@ -141,7 +141,7 @@ def test_a_force_that_the_program_sets_before_launch_stays_on_the_plc(tmp_path: 
     source = _source(_START_RUNG) + 'runner.force("Spare", True)\n'
     session = _Session(tmp_path, source)
 
-    frame = session.frame_after("pyrungStepScan")
+    frame = session.frame_after("evaluate", {"expression": "step"})
 
     assert frame["trace"]["forces"] == {"Spare": True}
     assert frame["waiting"]["forces"] == []
@@ -151,18 +151,18 @@ def test_a_force_on_a_tag_the_plc_already_forces_changes_that_force(tmp_path: Pa
     source = _source(_START_RUNG) + 'runner.force("Spare", True)\n'
     session = _Session(tmp_path, source)
 
-    sent = session.request("pyrungForce", {"tag": "Spare", "value": False})
-    frame = session.frame_after("pyrungStepScan")
+    sent = session.say("force Spare false")
+    frame = session.frame_after("evaluate", {"expression": "step"})
 
     assert (sent["body"]["waiting"], sent["body"]["waitingForces"]) == (False, [])
     assert "code" not in sent["body"]
     assert frame["trace"]["forces"] == {"Spare": False}
     assert frame["waiting"]["forces"] == []
 
-    moded = session.request("pyrungSetMode", {"mode": "stop", "forces": {"C2": True}})
+    moded = session.say('mode stop {"forces": {"C2": true}}')
     assert (moded["body"]["forces"], moded["body"]["waitingForces"]) == ({"Spare": True}, [])
 
-    unforced = session.request("pyrungUnforce", {"tag": "Spare"})
+    unforced = session.say("unforce Spare")
     assert (unforced["body"]["removed"], unforced["body"]["waiting"]) == (True, False)
     assert unforced["body"]["forces"] == {}
 
@@ -172,45 +172,47 @@ def test_a_force_in_a_change_to_run_waits_when_the_change_clears_the_plcs_force(
 ):
     # STOP -> RUN drops the program's force on Spare, so the new force on Spare must wait.
     session = _Session(tmp_path, _source(_START_RUNG) + 'runner.force("Spare", True)\n')
-    session.request("pyrungSetMode", {"mode": "stop"})
+    session.say("mode stop")
 
-    moded = session.request("pyrungSetMode", {"mode": "run", "forces": {"Spare": False}})
+    moded = session.say('mode run {"forces": {"Spare": false}}')
 
     assert moded["body"]["forces"] == {}
     assert moded["body"]["waitingForces"] == [{"address": "C2", "tag": "Spare", "value": False}]
 
 
-def test_the_console_force_reports_what_the_request_reports(tmp_path: Path):
-    (tmp_path / "console").mkdir()
-    (tmp_path / "requests").mkdir()
-    console = _Session(tmp_path / "console", _source(_START_RUNG))
-    requests = _Session(tmp_path / "requests", _source(_START_RUNG))
-
-    said = console.say("force Spare true")
-    sent = requests.request("pyrungForce", {"tag": "Spare", "value": True})
+def test_the_console_force_names_the_tag_and_its_address(session: _Session):
+    said = session.say("force Spare true")
 
     assert said["body"]["result"] == (
         "No rung uses Spare (C2), so the force waits. "
         "It applies at the first reload where a rung uses C2."
     )
-    assert _console_body(said) == sent["body"]
+    assert _console_body(said) == {
+        "tag": "Spare",
+        "address": "C2",
+        "value": True,
+        "waiting": True,
+        "code": "unreached",
+        "forces": {},
+        "waitingForces": [_SPARE_WAITS],
+    }
 
 
 def test_every_frame_lists_the_waiting_forces(session: _Session):
-    frame = session.frame_after("pyrungStepScan")
+    frame = session.frame_after("evaluate", {"expression": "step"})
     assert frame["waiting"] == {"forces": [], "links": []}
 
-    frame = session.frame_after("pyrungForce", {"tag": "C2", "value": True})
+    frame = session.frame_after("evaluate", {"expression": "force C2 true"})
     assert frame["waiting"] == {"forces": [_SPARE_WAITS], "links": []}
     assert frame["trace"]["forces"] == {}
 
-    frame = session.frame_after("pyrungStepScan")
+    frame = session.frame_after("evaluate", {"expression": "step"})
     assert frame["waiting"]["forces"] == [_SPARE_WAITS]
 
 
 def test_the_force_list_and_the_forces_scope_show_a_waiting_force(session: _Session):
-    session.request("pyrungForce", {"tag": "Start", "value": True})
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force Start true")
+    session.say("force C2 true")
 
     listed = session.request("pyrungListForces")["body"]
     assert listed == {"forces": {"Start": True}, "waiting": [_SPARE_WAITS]}
@@ -222,20 +224,20 @@ def test_the_force_list_and_the_forces_scope_show_a_waiting_force(session: _Sess
 
 def test_an_address_that_names_no_tag_waits_with_no_tag(session: _Session):
     # No TagMap entry and no bank slot names TD5.
-    sent = session.request("pyrungForce", {"tag": "td5", "value": 7})
+    sent = session.say("force td5 7")
 
     assert sent["body"]["tag"] is None
     assert sent["body"]["waitingForces"] == [{"address": "TD5", "tag": None, "value": 7}]
 
 
 def test_a_bank_slot_no_rung_uses_waits_under_its_slot_name(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "c5", "value": True})
+    sent = session.say("force c5 true")
 
     assert sent["body"]["waitingForces"] == [{"address": "C5", "tag": "C5", "value": True}]
 
 
 def test_a_slot_a_range_reaches_takes_the_force_at_once(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "X005", "value": True})
+    sent = session.say("force X005 true")
 
     assert (sent["body"]["waiting"], sent["body"]["tag"]) == (False, "X005")
     assert dict(session.runner.forces) == {"X005": True}
@@ -243,31 +245,30 @@ def test_a_slot_a_range_reaches_takes_the_force_at_once(session: _Session):
 
 
 def test_a_typo_is_refused_and_never_waits(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "Nope", "value": True})
     said = session.say("force Nope true")
 
-    assert sent["success"] is said["success"] is False
-    assert sent["body"] == said["body"] == {"code": "unknown", "targets": ["Nope"]}
+    assert said["success"] is False
+    assert said["body"] == {"code": "unknown", "targets": ["Nope"]}
     assert session.adapter._waiting.forces == {}
 
 
 def test_a_value_the_address_cannot_hold_is_refused(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "C2", "value": "hello"})
+    sent = session.say('force C2 "hello"')
 
     assert sent["body"] == {"code": "bad value", "targets": ["C2"]}
     assert session.adapter._waiting.forces == {}
 
 
 def test_an_xd_word_is_refused_with_its_code(session: _Session):
-    sent = session.request("pyrungForce", {"tag": "XD0", "value": 1})
+    sent = session.say("force XD0 1")
 
     assert sent["body"] == {"code": "word image", "targets": ["XD0"]}
 
 
 def test_unforce_and_clear_forces_remove_a_waiting_force(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
-    sent = session.request("pyrungUnforce", {"tag": "Spare"})
-    assert sent["body"] == {
+    session.say("force C2 true")
+    sent = session.say("unforce Spare")
+    assert _console_body(sent) == {
         "tag": "Spare",
         "address": "C2",
         "removed": True,
@@ -276,14 +277,14 @@ def test_unforce_and_clear_forces_remove_a_waiting_force(session: _Session):
         "waitingForces": [],
     }
 
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force C2 true")
     said = session.say("clear_forces")
     assert _console_body(said) == {"forces": {}, "waitingForces": []}
     assert session.adapter._waiting.forces == {}
 
 
 def test_a_modbus_write_to_a_waiting_address_goes_through(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force C2 true")
 
     SessionDataProvider(session.adapter).write("C2", False)
 
@@ -297,11 +298,9 @@ def test_a_modbus_write_to_a_waiting_address_goes_through(session: _Session):
 
 
 def test_a_patch_applies_the_points_a_rung_uses_and_lists_the_rest(session: _Session):
-    sent = session.request(
-        "pyrungPatch", {"patches": {"Start": True, "C2": True, "Nope": 1, "X005": True}}
-    )
+    sent = session.say("patch Start true C2 true Nope 1 X005 true")
 
-    assert sent["body"] == {
+    assert _console_body(sent) == {
         "patched": {"Start": True, "X005": True},
         "unreached": ["C2", "Nope"],
         "unknown": ["Nope"],
@@ -328,21 +327,16 @@ def test_the_console_mode_names_why_it_skipped_each_patch(session: _Session):
 
 
 def test_a_patch_no_rung_uses_is_refused(session: _Session):
-    sent = session.request("pyrungPatch", {"patches": {"C2": True, "Nope": 1}})
     said = session.say("patch C2 true Nope 1")
 
-    assert (
-        sent["message"]
-        == said["message"]
-        == ("No rung uses C2. Unknown tag: Nope. Nothing was patched.")
-    )
-    assert sent["body"] == said["body"] == {"code": "unreached", "targets": ["C2", "Nope"]}
+    assert said["message"] == "No rung uses C2. Unknown tag: Nope. Nothing was patched."
+    assert said["body"] == {"code": "unreached", "targets": ["C2", "Nope"]}
     assert session.runner.pending_patches == {}
 
 
 def test_a_mode_change_holds_a_force_no_rung_uses_as_waiting(session: _Session):
-    session.request("pyrungSetMode", {"mode": "stop"})
-    sent = session.request("pyrungSetMode", {"mode": "run", "forces": {"Start": True, "C2": True}})
+    session.say("mode stop")
+    sent = session.say('mode run {"forces": {"Start": true, "C2": true}}')
 
     assert sent["body"]["forces"] == {"Start": True}
     assert sent["body"]["waitingForces"] == [_SPARE_WAITS]
@@ -350,8 +344,8 @@ def test_a_mode_change_holds_a_force_no_rung_uses_as_waiting(session: _Session):
 
 
 def test_a_mode_change_whose_patches_no_rung_uses_is_refused(session: _Session):
-    session.request("pyrungSetMode", {"mode": "stop"})
-    sent = session.request("pyrungSetMode", {"mode": "run", "patches": {"C2": True}})
+    session.say("mode stop")
+    sent = session.say('mode run {"patches": {"C2": true}}')
 
     assert sent["body"] == {"code": "unreached", "targets": ["C2"]}
     assert session.runner.mode == "stop"
@@ -363,26 +357,26 @@ def test_a_mode_change_whose_patches_no_rung_uses_is_refused(session: _Session):
 
 
 def test_stop_to_run_drops_waiting_forces_without_keep_forces_on_run(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
-    session.request("pyrungSetMode", {"mode": "stop"})
+    session.say("force C2 true")
+    session.say("mode stop")
 
-    frame = session.frame_after("pyrungSetMode", {"mode": "run"})
+    frame = session.frame_after("evaluate", {"expression": "mode run"})
 
     assert frame["waiting"]["forces"] == []
 
 
 def test_stop_to_run_keeps_waiting_forces_with_keep_forces_on_run(tmp_path: Path):
     session = _Session(tmp_path, _source(_START_RUNG), keepForcesOnRun=True)
-    session.request("pyrungForce", {"tag": "C2", "value": True})
-    session.request("pyrungSetMode", {"mode": "stop"})
+    session.say("force C2 true")
+    session.say("mode stop")
 
-    frame = session.frame_after("pyrungSetMode", {"mode": "run"})
+    frame = session.frame_after("evaluate", {"expression": "mode run"})
 
     assert frame["waiting"]["forces"] == [_SPARE_WAITS]
 
 
 def test_a_fork_never_drops_the_sessions_waiting_forces(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force C2 true")
     fork = session.runner.fork()
 
     fork.stop()
@@ -395,8 +389,8 @@ def test_a_fork_never_drops_the_sessions_waiting_forces(session: _Session):
 
 def test_fork_at_keeps_the_waiting_forces_and_hands_the_runner_the_drop(session: _Session):
     for _ in range(3):
-        session.request("pyrungStepScan")
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+        session.say("step")
+    session.say("force C2 true")
     old_runner = session.runner
 
     assert session.request("pyrungForkAt", {"scanId": 1})["success"] is True
@@ -414,7 +408,7 @@ def test_fork_at_keeps_the_waiting_forces_and_hands_the_runner_the_drop(session:
 
 
 def test_a_reload_that_reaches_the_address_applies_the_waiting_force(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force C2 true")
     session.script.write_text(_source(_START_RUNG, _SPARE_RUNG), encoding="utf-8")
 
     messages = session.send("evaluate", {"expression": "reload", "context": "repl"})
@@ -442,7 +436,7 @@ def test_a_reload_that_reaches_the_address_applies_the_waiting_force(session: _S
 
 
 def test_a_reload_that_still_misses_the_address_reports_the_force_waiting(session: _Session):
-    session.request("pyrungForce", {"tag": "C2", "value": True})
+    session.say("force C2 true")
 
     response = session.say("reload")
 
@@ -453,7 +447,7 @@ def test_a_reload_that_still_misses_the_address_reports_the_force_waiting(sessio
 
 
 def test_a_reload_that_removes_a_forced_tags_rung_holds_the_force_waiting(session: _Session):
-    session.request("pyrungForce", {"tag": "Start", "value": True})
+    session.say("force Start true")
     # A range into X reaches every tag that the TagMap puts in X, so the range goes too.
     no_rung_uses_x = _source().replace("pack_bits(x.select(3, 10), ds[1])", "out(c[9])")
     session.script.write_text(no_rung_uses_x, encoding="utf-8")
@@ -465,8 +459,8 @@ def test_a_reload_that_removes_a_forced_tags_rung_holds_the_force_waiting(sessio
 
 
 def test_a_waiting_force_loses_to_a_carried_force_on_the_same_tag(session: _Session):
-    session.request("pyrungForce", {"tag": "Start", "value": True})
-    session.request("pyrungForce", {"tag": "C2", "value": False})
+    session.say("force Start true")
+    session.say("force C2 false")
     # Start moves to C2, so the waiting force on C2 would hold Start.
     swapped = _source(_START_RUNG).replace("start: x[1], spare: c[2]", "start: c[2], spare: x[1]")
     session.script.write_text(swapped, encoding="utf-8")
@@ -496,28 +490,19 @@ def test_a_waiting_force_loses_to_a_carried_force_on_the_same_tag(session: _Sess
     assert session.adapter._waiting.forces == {}
 
 
-def test_a_recording_names_a_waiting_force_by_its_address(session: _Session):
-    session.say("record waits")
-    session.request("pyrungForce", {"tag": "Spare", "value": True})
-
-    stopped = session.say("record stop")
-
-    assert "force C2 true" in stopped["body"]["result"].splitlines()
-
-
 def test_a_recorded_waiting_force_replays_to_the_same_state(tmp_path: Path):
     for folder in ("recorded", "replayed"):
         (tmp_path / folder).mkdir()
     recorded = _Session(tmp_path / "recorded", _source(_START_RUNG))
     recorded.say("record waits")
-    recorded.request("pyrungForce", {"tag": "Spare", "value": True})
+    recorded.say("force Spare true")
     recorded.say("force C3 true")
     recorded.say("force Start true")
     recorded.say("step")
     recorded.say("record save")
     path = recorded.script.parent / "waits.rec"
     lines = set(path.read_text(encoding="utf-8").splitlines())
-    assert {"force C2 true", "force C3 true", "force Start true"} <= lines
+    assert {"force Spare true", "force C3 true", "force Start true"} <= lines
 
     replayed = _Session(tmp_path / "replayed", _source(_START_RUNG))
     result = replayed.say(f"replay {path}")
@@ -539,7 +524,7 @@ def test_a_recorded_waiting_force_replays_to_the_same_state(tmp_path: Path):
 
 
 def test_a_planned_reload_moves_a_waiting_force_to_a_tag_a_rung_uses(session: _Session):
-    session.request("pyrungForce", {"tag": "Spare", "value": True})
+    session.say("force Spare true")
     session.script.write_text(
         _source(_START_RUNG, "    with rung(spare2):\n        out(c[1])\n")
         .replace('spare = Bool("Spare")', 'spare = Bool("Spare")\nspare2 = Bool("Spare2")')
@@ -547,7 +532,7 @@ def test_a_planned_reload_moves_a_waiting_force_to_a_tag_a_rung_uses(session: _S
         encoding="utf-8",
     )
 
-    sent = session.request("pyrungReload", {"forces": {"Spare": "Spare2"}})
+    sent = session.say('reload {"forces": {"Spare": "Spare2"}}')
 
     assert sent["success"] is True, sent.get("message")
     assert "The waiting force on C2 now holds Spare2." in sent["body"]["result"]
@@ -564,9 +549,9 @@ def test_a_planned_reload_moves_a_waiting_force_to_a_tag_a_rung_uses(session: _S
 
 
 def test_a_planned_reload_releases_a_waiting_force_named_by_its_address(session: _Session):
-    session.request("pyrungForce", {"tag": "Spare", "value": True})
+    session.say("force Spare true")
 
-    sent = session.request("pyrungReload", {"forces": {"C2": None}})
+    sent = session.say('reload {"forces": {"C2": null}}')
 
     assert sent["success"] is True, sent.get("message")
     assert "Released the waiting force on C2." in sent["body"]["result"]
@@ -582,7 +567,7 @@ def test_a_planned_reload_releases_a_waiting_force_named_by_its_address(session:
 
 
 def test_a_plan_that_names_no_force_reports_it_not_forced(session: _Session):
-    sent = session.request("pyrungReload", {"forces": {"Spare": "Spare"}})
+    sent = session.say('reload {"forces": {"Spare": "Spare"}}')
 
     assert "The plan names a force on Spare, but Spare is not forced." in sent["body"]["result"]
 
@@ -593,7 +578,7 @@ def test_a_plan_that_names_no_force_reports_it_not_forced(session: _Session):
 
 
 def test_a_reload_to_a_program_with_a_bad_link_is_refused_with_its_code(session: _Session):
-    session.request("pyrungForce", {"tag": "Spare", "value": True})
+    session.say("force Spare true")
     bad_link = (
         _source(_START_RUNG, "    with rung(cmd == 1):\n        out(aux)\n")
         .replace("Bool, PLC", "Bool, Int, PLC")

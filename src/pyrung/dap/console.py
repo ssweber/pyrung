@@ -431,9 +431,7 @@ def parse_mode_line(adapter: Any, expression: str) -> tuple[str | None, Any, Any
     if len(parts) == 2:
         return mode, None, None
     raw = json_argument(adapter, parts[2], ("forces", "patches"), _MODE_USAGE)
-    forces, patches = parse_mode_overrides(
-        adapter, raw.get("forces"), raw.get("patches"), prefix="mode"
-    )
+    forces, patches = parse_mode_overrides(adapter, raw.get("forces"), raw.get("patches"))
     return mode, forces, patches
 
 

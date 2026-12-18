@@ -170,53 +170,54 @@ def test_patch_reads_each_quoted_word_back_as_the_typed_value(
 
 
 @pytest.mark.parametrize(
-    ("line", "request_value"),
+    ("line", "value"),
     [
         ('patch Sep " "', " "),
         ("patch Sep '\"'", '"'),
         ('patch Sep "\'"', "'"),
         ('patch Sep "5"', "5"),
-        ('patch Sep "a b"', "a b"),
+        ('patch Sep "a b"', None),
         ("patch Level 7", 7),
     ],
 )
-def test_a_quoted_patch_does_what_the_request_did(
-    tmp_path: Path, session: _Session, line: str, request_value: Any
-):
+def test_a_quoted_patch_writes_the_quoted_text(session: _Session, line: str, value: Any):
     target = line.split()[1]
-    requests = _Session(tmp_path / "requests")
-    try:
-        said = session.say(line)
-        sent = _response(requests.send("pyrungPatch", {"tag": target, "value": request_value}))
-        assert said["success"] is sent["success"]
-        assert said.get("message") == sent.get("message")
-        assert dict(session.runner.pending_patches) == dict(requests.runner.pending_patches)
-    finally:
-        requests.close()
+    said = session.say(line)
+    if value is None:
+        assert said["success"] is False
+        assert said["message"] == (
+            "cannot patch: patch() of Sep: a CHAR holds one Windows-1252 character, not 'a b'"
+        )
+        assert dict(session.runner.pending_patches) == {}
+    else:
+        assert said["success"] is True, said.get("message")
+        assert dict(session.runner.pending_patches) == {target: value}
 
 
 @pytest.mark.parametrize(
-    ("line", "request_value"),
+    ("line", "value"),
     [
         ('force Sep "\'"', "'"),
-        ('force Sep "it\'s "a""', 'it\'s "a"'),
+        ('force Sep "it\'s "a""', None),
         ('force Sep "5"', "5"),
         ("force Level 9", 9),
     ],
 )
 def test_force_reads_the_rest_of_its_line_inside_double_quotes(
-    tmp_path: Path, session: _Session, line: str, request_value: Any
+    session: _Session, line: str, value: Any
 ):
     target = line.split()[1]
-    requests = _Session(tmp_path / "requests")
-    try:
-        said = session.say(line)
-        sent = _response(requests.send("pyrungForce", {"tag": target, "value": request_value}))
-        assert said["success"] is sent["success"]
-        assert said.get("message") == sent.get("message")
-        assert dict(session.runner.forces) == dict(requests.runner.forces)
-    finally:
-        requests.close()
+    said = session.say(line)
+    if value is None:
+        assert said["success"] is False
+        assert said["message"] == (
+            "cannot force: force() of Sep: a CHAR holds one Windows-1252 character, "
+            "not 'it\\'s \"a\"'"
+        )
+        assert dict(session.runner.forces) == {}
+    else:
+        assert said["success"] is True, said.get("message")
+        assert dict(session.runner.forces) == {target: value}
 
 
 # ---------------------------------------------------------------------------
@@ -283,13 +284,6 @@ def test_a_change_that_drops_the_paused_scan_sends_one_invalidated_and_no_stop(
     assert session.top_frame() == "Rung 1"
     # The event goes out once, not again with the next command.
     assert _events(session.send("evaluate", {"expression": "get Light"}), "invalidated") == []
-
-
-def test_a_force_request_that_drops_the_paused_scan_sends_invalidated_too(session: _Session):
-    session.pause_mid_scan()
-    messages = session.send("pyrungForce", {"tag": "Light", "value": True})
-    assert _events(messages, "invalidated") == [{"areas": ["stacks"], "threadId": 1}]
-    assert _events(messages, "stopped") == []
 
 
 def test_a_change_that_keeps_the_paused_scan_sends_no_invalidated(session: _Session):

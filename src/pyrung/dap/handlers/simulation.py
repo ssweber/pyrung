@@ -1,17 +1,15 @@
-"""Handle the DAP requests that control the simulator.
+"""Control the simulator for the DAP server.
 
-These cover RUN/STOP mode, pacing speed, state frames and Modbus.  This module
-handles the pyrungSetMode, pyrungSetSpeed and pyrungModbusInfo custom requests.
-It also resolves Click addresses for force and patch targets.  It builds the
-``pyrungScanFrame`` bodies that go out after state changes outside continue.
+The console's ``mode`` and ``speed`` verbs call the functions here.  This module also
+answers the pyrungModbusInfo request, resolves Click addresses for force and patch
+targets, and builds the ``pyrungScanFrame`` bodies that go out after state changes
+outside continue.
 """
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from pyrung.dap import execution_flow, waiting
@@ -25,22 +23,8 @@ from pyrung.dap.waiting import WaitingForce, held_value, is_reached, locate, vie
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
-_MODES = ("run", "stop")
-
 #: How long a mode change waits for a running continue worker to pause.
 _PAUSE_JOIN_TIMEOUT = 2.0
-
-
-@dataclass(frozen=True)
-class _SetModeRequestArgs:
-    mode: Any = None
-    patches: Any = None
-    forces: Any = None
-
-
-@dataclass(frozen=True)
-class _SetSpeedRequestArgs:
-    speed: Any = None
 
 
 #: Requests answered without the state lock.  They must not wait behind a
@@ -181,12 +165,11 @@ def pause_before_console_command(adapter: Any, expression: str) -> None:
 
     Call this without the state lock.  Anyone can drive, and the last command wins.  A
     ``step``, ``run`` or ``reload`` sent while continue runs pauses it and then executes.
-    ``mode run`` and ``mode stop``, with or without forces and patches, pause it too, as
-    the ``pyrungSetMode`` request does.  ``mode`` alone only reads the mode, so it leaves
-    the worker running.
+    ``mode run`` and ``mode stop``, with or without forces and patches, pause it too.
+    ``mode`` alone only reads the mode, so it leaves the worker running.
 
-    A ``mode`` or ``reload`` line is checked before the pause, as its request checks its
-    arguments.  A line that it refuses leaves the worker running.
+    A ``mode`` or ``reload`` line is checked before the pause.  A line that the check
+    refuses leaves the worker running.
     """
     parts = expression.strip().split()
     if not parts:
@@ -236,15 +219,15 @@ def _target_values(adapter: Any, raw: Any, *, field: str) -> Overrides | None:
 
 
 def parse_mode_overrides(
-    adapter: Any, forces: Any, patches: Any, *, prefix: str
+    adapter: Any, forces: Any, patches: Any
 ) -> tuple[Overrides | None, Overrides | None]:
     """Check the shape of a mode change's *forces* and *patches*, and return them.
 
-    The errors name each field as ``<prefix>.forces`` or ``<prefix>.patches``.
+    The errors name each field as ``mode.forces`` or ``mode.patches``.
     """
     return (
-        _target_values(adapter, forces, field=f"{prefix}.forces"),
-        _target_values(adapter, patches, field=f"{prefix}.patches"),
+        _target_values(adapter, forces, field="mode.forces"),
+        _target_values(adapter, patches, field="mode.patches"),
     )
 
 
@@ -254,25 +237,20 @@ def change_mode_locked(
     forces: Overrides | None,
     patches: Overrides | None,
     *,
-    typed: str | None = None,
+    typed: str,
 ) -> dict[str, Any]:
     """Set *mode*, apply *forces* and *patches*, and return the response body.
 
-    The ``pyrungSetMode`` request and the console's ``mode`` both call this, so they refuse
-    and change the same things.  The targets are tag names or CLICK addresses.  The forces
-    follow the ``force`` rule.  A force target that names nothing refuses the whole change,
-    and a force that no rung reaches waits.  The patches follow the ``patch`` rule.  A
-    patch target that no rung reaches is skipped and listed in ``unreached``.  If no rung
-    reaches any patch target, the whole change is refused.
+    The targets are tag names or CLICK addresses.  The forces follow the ``force`` rule.
+    A force target that names nothing refuses the whole change, and a force that no rung
+    reaches waits.  The patches follow the ``patch`` rule.  A patch target that no rung
+    reaches is skipped and listed in ``unreached``.  If no rung reaches any patch target,
+    the whole change is refused.
 
-    A recording gets one line for the change.  The console passes the line it ran as
-    *typed*.  For a request, the line is the console command that makes the same change.
-    A ``mode stop`` line is recorded at the scan where the PLC enters STOP, because a
-    running worker enters STOP later.  ``dispatch`` records a typed ``mode run`` line, and
-    this records a request's.
+    *typed* is the console line that asked for the change.  When the PLC enters STOP,
+    the recording gets *typed* at that scan, because a running worker enters STOP later.
+    ``dispatch`` records a ``mode run`` line.
     """
-    from pyrung.dap.capture import capture_command
-
     runner = adapter._require_runner_locked()
     clears_forces = mode == "run" and runner.mode == "stop" and not runner._keep_forces_on_run
     resolved_forces, held_back = _split_forces_locked(adapter, forces, clears_forces)
@@ -281,20 +259,12 @@ def change_mode_locked(
         raise refuse_unreached(adapter, targets)
     names = targets.names
     resolved_patches = {names[t]: value for t, value in (patches or {}).items() if t in names}
-    recorded_forces = {**(resolved_forces or {}), **{w.key: w.value for w in held_back}}
-    command = (
-        typed.strip()
-        if typed is not None
-        else mode_command(mode, recorded_forces, resolved_patches)
-    )
     set_mode_locked(
-        adapter, mode, forces=resolved_forces, patches=resolved_patches, stop_line=command
+        adapter, mode, forces=resolved_forces, patches=resolved_patches, stop_line=typed.strip()
     )
     # Added after the transition, so that a STOP -> RUN without keepForcesOnRun keeps them.
     for entry in held_back:
         adapter._waiting = adapter._waiting.with_force(entry)
-    if typed is None and mode == "run":
-        capture_command(adapter, command)
     return mode_body_locked(
         adapter, unreached=list(targets.unreached), unknown=list(targets.unknown)
     )
@@ -338,36 +308,10 @@ def _split_forces_locked(
     return acting, held_back
 
 
-def mode_command(mode: str, forces: Overrides | None, patches: Overrides | None) -> str:
-    """Return the console line for a mode change with *forces* and *patches*."""
-    overrides = {key: value for key, value in (("forces", forces), ("patches", patches)) if value}
-    if not overrides:
-        return f"mode {mode}"
-    return f"mode {mode} {json.dumps(overrides, ensure_ascii=False)}"
-
-
-def on_pyrung_set_mode(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    parsed = adapter._parse_request_args(_SetModeRequestArgs, args)
-    mode = parsed.mode
-    if mode not in _MODES:
-        raise adapter.DAPAdapterError('pyrungSetMode.mode must be "run" or "stop"')
-    forces, patches = parse_mode_overrides(
-        adapter, parsed.forces, parsed.patches, prefix="pyrungSetMode"
-    )
-
-    with adapter._state_lock:
-        adapter._require_runner_locked()
-    pause_executor(adapter)
-
-    with adapter._state_lock:
-        body = change_mode_locked(adapter, mode, forces, patches)
-    return body, []
-
-
 def mode_body_locked(
     adapter: Any, *, unreached: list[str] | None = None, unknown: list[str] | None = None
 ) -> dict[str, Any]:
-    """Return the response body of a mode change, the same for the request and the console."""
+    """Return the response body of ``mode``."""
     runner = adapter._require_runner_locked()
     return {
         "mode": runner.mode,
@@ -391,17 +335,6 @@ def parse_speed(adapter: Any, raw: Any, *, prefix: str) -> float:
     if not math.isfinite(speed) or speed < 0:
         raise adapter.DAPAdapterError(f"{prefix} must be >= 0 (0 = unpaced)")
     return speed
-
-
-def on_pyrung_set_speed(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    parsed = adapter._parse_request_args(_SetSpeedRequestArgs, args)
-    from pyrung.dap.capture import capture_command
-
-    speed = parse_speed(adapter, parsed.speed, prefix="pyrungSetSpeed.speed")
-    with adapter._state_lock:
-        adapter._speed = speed
-        capture_command(adapter, f"speed {speed!r}")
-    return {"speed": speed}, []
 
 
 # ---------------------------------------------------------------------------

@@ -314,16 +314,20 @@ runner = PLC(prog, dt=0.010)
     _shutdown(adapter, out_stream)
 
 
-def test_set_speed_request_and_console_verb(tmp_path: Path):
+def test_speed_console_verb(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path)
     assert adapter._speed == 0.0
 
-    messages = _request(adapter, out_stream, "pyrungSetSpeed", {"speed": 1.5})
-    assert _response(messages)["body"] == {"speed": 1.5}
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "speed 1.5"})
+    assert _response(messages)["body"] == {
+        "result": "Speed: 1.5x real time",
+        "variablesReference": 0,
+        "speed": 1.5,
+    }
     frames = _events(messages, "pyrungScanFrame")
     assert frames[-1]["speed"] == 1.5
 
-    bad = _request(adapter, out_stream, "pyrungSetSpeed", {"speed": -1})
+    bad = _request(adapter, out_stream, "evaluate", {"expression": "speed -1"})
     assert _response(bad)["success"] is False
 
     messages = _request(adapter, out_stream, "evaluate", {"expression": "speed max"})
@@ -357,13 +361,13 @@ def test_start_mode_stop_and_default(tmp_path: Path):
     assert _response(messages)["success"] is False
 
 
-def test_set_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Path):
+def test_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path)
     runner = adapter._runner
     assert runner is not None
-    _request(adapter, out_stream, "pyrungForce", {"tag": "Latched", "value": 9})
+    _request(adapter, out_stream, "evaluate", {"expression": "force Latched 9"})
 
-    messages = _request(adapter, out_stream, "pyrungSetMode", {"mode": "stop"})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "mode stop"})
     assert _response(messages)["body"]["mode"] == "stop"
     assert _events(messages, "pyrungScanFrame")[-1]["mode"] == "stop"
     assert runner.mode == "stop"
@@ -371,12 +375,14 @@ def test_set_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Pat
     messages = _request(
         adapter,
         out_stream,
-        "pyrungSetMode",
-        {"mode": "run", "forces": {"Button": True}, "patches": {"Level": 42}},
+        "evaluate",
+        {"expression": 'mode run {"forces": {"Button": true}, "patches": {"Level": 42}}'},
     )
     body = _response(messages)["body"]
     # STOP -> RUN cleared the old force before it applied the new ones.
     assert body == {
+        "result": "Mode: RUN",
+        "variablesReference": 0,
         "mode": "run",
         "forces": {"Button": True},
         "waitingForces": [],
@@ -393,7 +399,7 @@ def test_set_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Pat
     assert runner.current_state.scan_id == 0
     assert runner.current_state.tags.get("Light", False) is False
 
-    _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "step"})
     tags = runner.current_state.tags
     assert runner.current_state.scan_id == 1
     assert tags["Light"] is True
@@ -405,10 +411,10 @@ def test_keep_forces_on_run_launch_argument(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path, keepForcesOnRun=True)
     runner = adapter._runner
     assert runner is not None and runner.keep_forces_on_run is True
-    _request(adapter, out_stream, "pyrungForce", {"tag": "Button", "value": True})
-    _request(adapter, out_stream, "pyrungSetMode", {"mode": "stop"})
+    _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    _request(adapter, out_stream, "evaluate", {"expression": "mode stop"})
     messages = _request(
-        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"Level": 2}}
+        adapter, out_stream, "evaluate", {"expression": 'mode run {"forces": {"Level": 2}}'}
     )
     assert _response(messages)["body"]["forces"] == {"Button": True, "Level": 2}
 
@@ -422,12 +428,12 @@ def test_keep_forces_on_run_launch_argument(tmp_path: Path):
     _shutdown(adapter, out_stream)
 
 
-def test_set_mode_pauses_running_executor(tmp_path: Path):
+def test_mode_pauses_running_executor(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path)
     _request(adapter, out_stream, "continue")
     _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
 
-    messages = _request(adapter, out_stream, "pyrungSetMode", {"mode": "stop"})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "mode stop"})
     assert _response(messages)["success"] is True
     assert adapter._continue_thread is None
     assert adapter._runner is not None and adapter._runner.mode == "stop"
@@ -445,14 +451,14 @@ def test_stop_from_free_running_run_ends_on_a_stop_frame(tmp_path: Path):
 
     # handle_request returns after the worker has paused and queued its last frame,
     # so this order is the same on every run.
-    seen = _request(adapter, out_stream, "pyrungSetMode", {"mode": "stop"})
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "mode stop"})
     seen += _flush(adapter, out_stream)
 
     frames = _state_frames(seen)
     assert frames, seen
     assert frames[-1]["mode"] == "stop"
     assert frames[-1]["running"] is False
-    assert frames[-1]["source"] == {"origin": "dap", "command": "pyrungSetMode"}
+    assert frames[-1]["source"] == {"origin": "dap", "command": "mode stop"}
     _shutdown(adapter, out_stream)
 
 
@@ -475,21 +481,21 @@ def _launch_and_pause(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO]:
 
 
 @pytest.mark.parametrize(
-    ("command", "arguments", "stops"),
+    ("line", "stops"),
     [
-        ("pyrungSetMode", {"mode": "stop"}, ["pause"]),
-        ("pyrungStepScan", {}, ["pause", "step"]),
+        ("mode stop", ["pause"]),
+        ("step", ["pause", "step"]),
     ],
 )
-def test_request_after_the_worker_exited_ends_on_the_request_frame(
-    tmp_path: Path, command: str, arguments: dict[str, Any], stops: list[str]
+def test_command_after_the_worker_exited_ends_on_the_command_frame(
+    tmp_path: Path, line: str, stops: list[str]
 ):
     adapter, out_stream = _launch_and_pause(tmp_path)
-    seen = _request(adapter, out_stream, command, arguments)
+    seen = _request(adapter, out_stream, "evaluate", {"expression": line})
     seen += _flush(adapter, out_stream)
 
     frames = _state_frames(seen)
-    assert frames[-1]["source"] == {"origin": "dap", "command": command}
+    assert frames[-1]["source"] == {"origin": "dap", "command": line}
     assert [m["body"]["reason"] for m in seen if m.get("event") == "stopped"] == stops
     _shutdown(adapter, out_stream)
 
@@ -498,11 +504,11 @@ def test_force_after_a_pause_ends_on_the_force_frame(tmp_path: Path):
     # A force does not pause the worker. handle_request must send the worker's queued last
     # frame before the force's frame.
     adapter, out_stream = _launch_and_pause(tmp_path)
-    seen = _request(adapter, out_stream, "pyrungForce", {"tag": "Button", "value": True})
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
     seen += _flush(adapter, out_stream)
 
     frames = _state_frames(seen)
-    assert frames[-1]["source"] == {"origin": "dap", "command": "pyrungForce"}
+    assert frames[-1]["source"] == {"origin": "dap", "command": "force Button true"}
     assert frames[-1]["trace"]["forces"] == {"Button": True}
     _shutdown(adapter, out_stream)
 
@@ -512,21 +518,22 @@ def test_step_from_free_running_run_ends_on_the_step_frame(tmp_path: Path):
     _request(adapter, out_stream, "continue")
     _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
 
-    seen = _request(adapter, out_stream, "pyrungStepScan")
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "step"})
     seen += _flush(adapter, out_stream)
 
     frames = _state_frames(seen)
     assert frames[-1]["running"] is False
-    assert frames[-1]["source"] == {"origin": "dap", "command": "pyrungStepScan"}
+    assert frames[-1]["source"] == {"origin": "dap", "command": "step"}
     # The worker's own last frame is still sent, ahead of the request's frame.
     assert any((f["source"] or {}).get("origin") == "worker" for f in frames[:-1])
     _shutdown(adapter, out_stream)
 
 
-def test_set_mode_rejects_bad_mode(tmp_path: Path):
+def test_mode_rejects_bad_mode(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path)
-    messages = _request(adapter, out_stream, "pyrungSetMode", {"mode": "program"})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "mode program"})
     assert _response(messages)["success"] is False
+    assert adapter._runner is not None and adapter._runner.mode == "run"
     _shutdown(adapter, out_stream)
 
 
@@ -556,7 +563,7 @@ def test_step_while_continuing_pauses_then_steps(tmp_path: Path):
 
     _request(adapter, out_stream, "continue")
     _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
-    messages = _request(adapter, out_stream, "pyrungStepScan")
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert _response(messages)["success"] is True
     _shutdown(adapter, out_stream)
 
@@ -571,20 +578,20 @@ def test_address_targets_resolve_through_tag_map(tmp_path: Path):
     runner = adapter._runner
     assert runner is not None
 
-    _request(adapter, out_stream, "pyrungForce", {"tag": "X001", "value": True})
+    _request(adapter, out_stream, "evaluate", {"expression": "force X001 true"})
     # A slot named on the Click bank itself (blocks, not the TagMap).
-    _request(adapter, out_stream, "pyrungForce", {"tag": "x2", "value": False})
+    _request(adapter, out_stream, "evaluate", {"expression": "force x2 false"})
     assert dict(runner.forces) == {"Start_PB": True, "Stop_PB": False}
 
-    _request(adapter, out_stream, "pyrungPatch", {"patches": {"DS1": 7, "Motor": True}})
+    _request(adapter, out_stream, "evaluate", {"expression": "patch DS1 7 Motor true"})
     assert dict(runner.pending_patches) == {"Speed": 7, "Motor": True}
 
-    messages = _request(adapter, out_stream, "pyrungUnforce", {"tag": "X001"})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "unforce X001"})
     assert _response(messages)["success"] is True
     assert dict(runner.forces) == {"Stop_PB": False}
 
     # A tag name that looks like an address wins over the address.
-    messages = _request(adapter, out_stream, "pyrungPatch", {"tag": "DS10", "value": 3})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "patch DS10 3"})
     assert _response(messages)["success"] is True
     assert runner.pending_patches["DS10"] == 3
     _shutdown(adapter, out_stream)
@@ -595,13 +602,13 @@ def test_unknown_targets_are_errors(tmp_path: Path):
     runner = adapter._runner
     assert runner is not None
 
-    messages = _request(adapter, out_stream, "pyrungPatch", {"tag": "Nope", "value": 1})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "patch Nope 1"})
     response = _response(messages)
     assert response["message"] == "Unknown tag 'Nope'."
     assert response["body"] == {"code": "unknown", "targets": ["Nope"]}
 
     messages = _request(
-        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"Nope": 1}}
+        adapter, out_stream, "evaluate", {"expression": 'mode run {"forces": {"Nope": 1}}'}
     )
     assert _response(messages)["success"] is False
 
@@ -620,13 +627,13 @@ def test_addresses_no_rung_uses_wait(tmp_path: Path):
     assert runner is not None
 
     # No TagMap entry names TD5, CTD3 or C5, and no rung uses them, so each force waits.
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "td5", "value": 1})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force td5 1"})
     assert _response(messages)["body"]["waiting"] is True
     messages = _request(
-        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"CTD3": 1}}
+        adapter, out_stream, "evaluate", {"expression": 'mode run {"forces": {"CTD3": 1}}'}
     )
     assert _response(messages)["success"] is True
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "C5", "value": True})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force C5 true"})
     assert _response(messages)["body"]["code"] == "unreached"
     assert dict(runner.forces) == {}
     assert list(adapter._waiting.forces) == ["TD5", "CTD3", "C5"]
@@ -637,7 +644,7 @@ def test_addresses_without_tag_map_are_errors(tmp_path: Path, monkeypatch: pytes
     # Discovery also accepts a top-level ``tags`` module; other tests may leave one.
     monkeypatch.delitem(sys.modules, "tags", raising=False)
     adapter, out_stream = _launch(tmp_path)
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "C5", "value": True})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force C5 true"})
     assert _response(messages)["message"] == (
         "Unknown tag 'C5' (address C5 is not mapped to a tag; the project has no TagMap)"
     )
@@ -657,8 +664,8 @@ def test_patch_after_console_step_lands_in_the_next_step_scan(tmp_path: Path):
     assert runner is not None
     _request(adapter, out_stream, "evaluate", {"expression": "step 5"})
 
-    _request(adapter, out_stream, "pyrungPatch", {"tag": "Level", "value": 7})
-    messages = _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "patch Level 7"})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "step"})
 
     frame = _events(messages, "pyrungScanFrame")[-1]
     assert frame["pendingPatches"] == {}
@@ -671,7 +678,7 @@ def test_patch_drained_by_an_abandoned_scan_is_queued_again(tmp_path: Path):
     adapter, out_stream = _launch(tmp_path)
     runner = adapter._runner
     assert runner is not None
-    _request(adapter, out_stream, "pyrungPatch", {"tag": "Level", "value": 4})
+    _request(adapter, out_stream, "evaluate", {"expression": "patch Level 4"})
 
     # One rung into the scan, the patch is taken but not yet committed.
     messages = _request(adapter, out_stream, "next")
@@ -682,7 +689,7 @@ def test_patch_drained_by_an_abandoned_scan_is_queued_again(tmp_path: Path):
     _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
     assert dict(runner.pending_patches) == {"Level": 4}
 
-    messages = _request(adapter, out_stream, "pyrungStepScan")
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert runner.current_state.tags["Latched"] == 4
     assert runner.current_state.tags["Light"] is True
     assert _events(messages, "pyrungScanFrame")[-1]["pendingPatches"] == {}
@@ -697,7 +704,7 @@ def test_modbus_write_while_paused_lands_in_the_next_step_scan(tmp_path: Path):
     _request(adapter, out_stream, "evaluate", {"expression": "step 5"})
 
     provider.write("DS1", 13)
-    _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert runner.current_state.tags["Speed"] == 13
     assert provider.read("DS10") == 13
     _shutdown(adapter, out_stream)
@@ -741,20 +748,20 @@ def test_frames_follow_dap_state_changes(tmp_path: Path):
     assert frame["pendingPatches"] == {}
     assert frame["trace"]["forces"] == {}
 
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "Button", "value": True})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
     frame = _events(messages, "pyrungScanFrame")[-1]
     assert frame["trace"]["forces"] == {"Button": True}
-    assert frame["source"] == {"origin": "dap", "command": "pyrungForce"}
+    assert frame["source"] == {"origin": "dap", "command": "force Button true"}
 
-    messages = _request(adapter, out_stream, "pyrungPatch", {"tag": "Level", "value": 5})
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "patch Level 5"})
     assert _events(messages, "pyrungScanFrame")[-1]["pendingPatches"] == {"Level": 5}
 
-    messages = _request(adapter, out_stream, "pyrungStepScan")
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "step"})
     frame = _events(messages, "pyrungScanFrame")[-1]
     assert frame["pendingPatches"] == {}
     assert frame["trace"]["tagValues"]["Latched"] == "5"
 
-    messages = _request(adapter, out_stream, "pyrungClearForces")
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "clear_forces"})
     assert _events(messages, "pyrungScanFrame")[-1]["trace"]["forces"] == {}
 
     # Queries do not emit frames.
@@ -871,8 +878,8 @@ def test_modbus_server_round_trip_and_stop(tmp_path: Path):
 
     runner = adapter._runner
     assert runner is not None
-    _request(adapter, out_stream, "pyrungPatch", {"tag": "Speed", "value": 11})
-    _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "patch Speed 11"})
+    _request(adapter, out_stream, "evaluate", {"expression": "step"})
 
     async def exchange() -> Any:
         async with ClickClient("127.0.0.1", port) as plc:
@@ -1042,7 +1049,7 @@ def test_a_scan_that_raises_in_a_free_run_ends_on_a_stopped_event(tmp_path: Path
 def test_a_session_steps_and_continues_after_a_scan_raised_in_a_free_run(tmp_path: Path):
     adapter, out_stream, _ = _free_run_until_raise(tmp_path)
 
-    messages = _request(adapter, out_stream, "pyrungStepScan")
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert _response(messages)["success"] is True
     assert _events(messages, "stopped")[-1]["reason"] == "step"
 
@@ -1065,7 +1072,7 @@ def test_a_patch_pending_when_a_scan_raises_is_applied_by_the_next_step(tmp_path
     if thread is not None:
         thread.join(timeout=5.0)
 
-    _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert adapter._runner.current_state.tags["Light"] is True
     _shutdown(adapter, out_stream)
 
@@ -1107,7 +1114,7 @@ def test_a_raise_in_a_scan_with_no_rungs_ends_on_its_own_error(
     assert stopped["reason"] == "exception"
     assert stopped["text"] == "the scan raised"
     assert runner.current_state.scan_id == 0
-    _request(adapter, out_stream, "pyrungStepScan")
+    _request(adapter, out_stream, "evaluate", {"expression": "step"})
     assert runner.current_state.tags["Flag"] is True
     _shutdown(adapter, out_stream)
 

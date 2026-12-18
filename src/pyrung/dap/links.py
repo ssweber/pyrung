@@ -651,8 +651,7 @@ def link_locked(
 ) -> tuple[LinkOutcome, str]:
     """Add or replace the bench link on *feedback*, or hold it until a rung reaches its ends.
 
-    Return the outcome and the console command that makes the same link.  The ``link``
-    verb and the ``pyrungLink`` request both call this.
+    Return the outcome and the console command that makes the same link.
     """
     built = build_link(view_locked(adapter), feedback, enable, keys)
     if isinstance(built, WaitingLink):
@@ -777,13 +776,6 @@ def restore_locked(adapter: Any, feedback: str) -> str:
     return f"Removed the bench link on {fb}"
 
 
-def has_bench_change(adapter: Any, feedback: str) -> bool:
-    """Return True if *feedback* has a bench change, applied or waiting."""
-    if adapter._waiting.find_link(feedback) is not None:
-        return True
-    return adapter._resolve_target_locked(feedback) in adapter._bench_links
-
-
 def set_bench_locked(adapter: Any, on: bool) -> str:
     adapter._bench_links_on = bool(on)
     sync_harness_locked(adapter)
@@ -893,6 +885,18 @@ def link_rows_locked(adapter: Any) -> list[dict[str, Any]]:
         )
     rows.extend(_waiting_row(entry) for entry in adapter._waiting.links.values())
     return rows
+
+
+def links_body_locked(adapter: Any) -> dict[str, Any]:
+    """Return the bench wiring switch, the links revision and every link row.
+
+    The ``pyrungListLinks`` request and every form of the ``links`` verb return this body.
+    """
+    return {
+        "bench": adapter._bench_links_on,
+        "revision": adapter._links_revision,
+        "links": link_rows_locked(adapter),
+    }
 
 
 def _waiting_row(entry: WaitingLink) -> dict[str, Any]:
@@ -1042,7 +1046,8 @@ def _cmd_restore(adapter: Any, expression: str) -> ConsoleResult:
     parts = name_words(expression)
     if len(parts) != 2:
         raise adapter.DAPAdapterError("Usage: restore <tag>")
-    return ConsoleResult(restore_locked(adapter, unquote_name(parts[1])))
+    text = restore_locked(adapter, unquote_name(parts[1]))
+    return ConsoleResult(text, body={"text": text})
 
 
 _LINKS_USAGE = "links [bench on|off | enable <tag> | disable <tag>]"
@@ -1066,10 +1071,12 @@ def _cmd_links(adapter: Any, expression: str) -> ConsoleResult:
     parts = name_words(expression)
     if len(parts) == 1:
         adapter._require_runner_locked()
-        return ConsoleResult(format_links_locked(adapter))
-    if len(parts) == 3 and parts[1] == "bench" and parts[2] in ("on", "off"):
-        return ConsoleResult(set_bench_locked(adapter, parts[2] == "on"))
-    if len(parts) == 3 and parts[1] in ("enable", "disable"):
+        text = format_links_locked(adapter)
+    elif len(parts) == 3 and parts[1] == "bench" and parts[2] in ("on", "off"):
+        text = set_bench_locked(adapter, parts[2] == "on")
+    elif len(parts) == 3 and parts[1] in ("enable", "disable"):
         enabled = parts[1] == "enable"
-        return ConsoleResult(set_enabled_locked(adapter, unquote_name(parts[2]), enabled))
-    raise adapter.DAPAdapterError(f"Usage: {_LINKS_USAGE}")
+        text = set_enabled_locked(adapter, unquote_name(parts[2]), enabled)
+    else:
+        raise adapter.DAPAdapterError(f"Usage: {_LINKS_USAGE}")
+    return ConsoleResult(text, body=links_body_locked(adapter))

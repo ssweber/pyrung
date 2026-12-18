@@ -1387,14 +1387,13 @@ def _plan_table(adapter: Any, raw: Any, field: str) -> dict[str, Any]:
     return {key.strip(): value for key, value in raw.items()}
 
 
-def reload_plan(adapter: Any, raw: Mapping[str, Any], *, prefix: str) -> ReloadPlan:
-    """Return the plan in *raw*, the body of a ``pyrungReload`` request.
+def reload_plan(adapter: Any, raw: Mapping[str, Any]) -> ReloadPlan:
+    """Return the plan in *raw*, the JSON argument of a ``reload`` line.
 
-    The ``pyrungReload`` request and the console's ``reload`` both read their plan here.
-    The errors name each field as ``<prefix>.forces``, ``<prefix>.links`` or
-    ``<prefix>.declared``.
+    The errors name each field as ``reload.forces``, ``reload.links`` or
+    ``reload.declared``.
     """
-    tables = {key: _plan_table(adapter, raw.get(key), f"{prefix}.{key}") for key in _PLAN_KEYS}
+    tables = {key: _plan_table(adapter, raw.get(key), f"reload.{key}") for key in _PLAN_KEYS}
     return ReloadPlan(**tables)
 
 
@@ -1407,7 +1406,7 @@ def parse_reload_line(adapter: Any, expression: str) -> ReloadPlan | None:
     if len(parts) == 1:
         return None
     raw = json_argument(adapter, parts[1], _PLAN_KEYS, _RELOAD_USAGE)
-    return reload_plan(adapter, raw, prefix="reload")
+    return reload_plan(adapter, raw)
 
 
 @register("reload", usage="reload [<json>]", group="execution")

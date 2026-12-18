@@ -207,7 +207,9 @@ def _write_console_patch(world: _Session, value: int) -> None:
 
 
 def _write_panel_patch(world: _Session, value: int) -> None:
-    assert world.request("pyrungPatch", {"tag": "Speed", "value": value})["success"]
+    """Write as the Data View does, with a ``patch`` line sent as an ``evaluate`` request."""
+    response = world.request("evaluate", {"expression": f"patch Speed {value}"})
+    assert response["success"], response.get("message")
 
 
 WRITERS: dict[str, Callable[[_Session, int], None]] = {
@@ -215,7 +217,7 @@ WRITERS: dict[str, Callable[[_Session, int], None]] = {
     "plc.patch": _write_with_patch,
     "Tag.value": _write_tag_value,
     "console patch": _write_console_patch,
-    "pyrungPatch": _write_panel_patch,
+    "evaluate patch": _write_panel_patch,
 }
 
 # A debugger write drops a paused scan.  A Modbus write drops it too, unless the debugger

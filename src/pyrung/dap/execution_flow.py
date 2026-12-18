@@ -62,14 +62,6 @@ def on_step_out(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
     return {}, [("stopped", adapter._stopped_body("step"))]
 
 
-def on_pyrung_step_scan(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
-    adapter._pause_executor()
-    with adapter._state_lock:
-        adapter._assert_can_step_locked()
-        step_scan_locked(adapter)
-    return {}, [("stopped", adapter._stopped_body("step"))]
-
-
 def step_scan_locked(adapter: Any) -> None:
     """Run one whole scan, or the rest of the paused one, and stop with no scan open.
 

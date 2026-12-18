@@ -95,6 +95,10 @@ class _Session:
     def say(self, line: str) -> dict[str, Any]:
         return self.request("evaluate", {"expression": line, "context": "repl"})
 
+    def run(self, line: str) -> dict[str, Any]:
+        """Send a console line that must succeed, and return the fields that its verb adds."""
+        return _console_body(self.say(line))
+
     def frame_after(self, command: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         """Send a request and return the last state frame that it sent."""
         messages = self.send(command, arguments)
@@ -133,7 +137,7 @@ def _assert_waiting_is_unreached(adapter: DAPAdapter, frame: dict[str, Any]) -> 
 
 
 _SPARE_WAITS = {"feedback": "Spare", "address": "C2", "end": "feedback"}
-_LINK_SPARE = {"feedback": "C2", "enable": "Motor", "onDelay": "0ms"}
+_LINK_SPARE = "link C2 Motor on_delay=0ms"
 _SPARE_WAITS_TEXT = (
     "No rung uses Spare (C2), so the bench link on Spare waits for a rung. "
     "It applies at the first reload where rungs use both of its ends."
@@ -151,7 +155,7 @@ def session(tmp_path: Path) -> _Session:
 
 
 def test_a_link_whose_feedback_no_rung_uses_waits(session: _Session):
-    body = session.ok("pyrungLink", _LINK_SPARE)
+    body = _console_body(session.say(_LINK_SPARE))
 
     assert body == {
         "text": _SPARE_WAITS_TEXT,
@@ -166,7 +170,7 @@ def test_a_link_whose_feedback_no_rung_uses_waits(session: _Session):
 
 
 def test_a_link_whose_enable_no_rung_uses_waits(session: _Session):
-    body = session.ok("pyrungLink", {"feedback": "X005", "enable": "C2", "onDelay": "0ms"})
+    body = session.run("link X005 C2 on_delay=0ms")
 
     assert (body["waiting"], body["end"], body["address"]) == (True, "enable", "X005")
     assert body["command"] == "link X005 C2 on_delay=0ms"
@@ -176,7 +180,7 @@ def test_a_link_whose_enable_no_rung_uses_waits(session: _Session):
 
 
 def test_a_link_with_both_ends_unused_waits_on_both(session: _Session):
-    body = session.ok("pyrungLink", {"feedback": "C3", "enable": "C2", "onDelay": "0ms"})
+    body = session.run("link C3 C2 on_delay=0ms")
 
     assert (body["waiting"], body["end"], body["address"]) == (True, "both", "C3")
     assert session.adapter._waiting.links_body() == [
@@ -185,7 +189,7 @@ def test_a_link_with_both_ends_unused_waits_on_both(session: _Session):
 
 
 def test_a_typo_is_refused_and_never_waits(session: _Session):
-    sent = session.request("pyrungLink", {"feedback": "Spare", "enable": "Motr", "onDelay": "0ms"})
+    sent = session.say("link Spare Motr on_delay=0ms")
 
     assert sent["success"] is False
     assert sent["body"] == {"code": "unknown", "targets": ["Motr"]}
@@ -194,7 +198,7 @@ def test_a_typo_is_refused_and_never_waits(session: _Session):
 
 def test_a_link_that_could_never_run_is_refused_while_its_enable_waits(session: _Session):
     # A rung writes Motor, so no link may drive it.
-    sent = session.request("pyrungLink", {"feedback": "Motor", "enable": "C2", "onDelay": "0ms"})
+    sent = session.say("link Motor C2 on_delay=0ms")
 
     assert sent["success"] is False
     assert sent["message"].startswith("cannot link Motor: Motor is written by the program")
@@ -204,9 +208,7 @@ def test_a_link_that_could_never_run_is_refused_while_its_enable_waits(session: 
 
 def test_a_trigger_the_enable_cannot_hold_has_the_code_bad_value(session: _Session):
     # Start has no choices, so it has no label "Open".
-    sent = session.request(
-        "pyrungLink", {"feedback": "X005", "enable": "Start:Open", "onDelay": "0ms"}
-    )
+    sent = session.say("link X005 Start:Open on_delay=0ms")
 
     assert sent["success"] is False
     assert sent["body"] == {"code": "bad value", "targets": ["X005"]}
@@ -218,7 +220,7 @@ def test_a_read_only_feedback_has_the_code_read_only(tmp_path: Path):
     )
     session = _Session(tmp_path, source)
 
-    sent = session.request("pyrungLink", {"feedback": "Lock", "enable": "Start", "onDelay": "0ms"})
+    sent = session.say("link Lock Start on_delay=0ms")
 
     assert sent["success"] is False
     assert sent["message"] == "cannot link Lock: Lock is readonly"
@@ -226,7 +228,7 @@ def test_a_read_only_feedback_has_the_code_read_only(tmp_path: Path):
 
 
 def test_a_slot_a_range_reaches_takes_the_link_at_once(session: _Session):
-    body = session.ok("pyrungLink", {"feedback": "X005", "enable": "Motor", "onDelay": "0ms"})
+    body = session.run("link X005 Motor on_delay=0ms")
 
     assert body == {
         "text": "Linked Motor -> X005 on the bench",
@@ -242,33 +244,27 @@ def test_a_slot_a_range_reaches_takes_the_link_at_once(session: _Session):
 
 
 def test_a_slot_a_range_reaches_can_enable_a_link(session: _Session):
-    body = session.ok("pyrungLink", {"feedback": "X006", "enable": "X005", "onDelay": "0ms"})
+    body = session.run("link X006 X005 on_delay=0ms")
 
     assert body["waiting"] is False
     assert list(session.adapter._bench_links) == ["X006"]
 
 
-def test_the_console_link_reports_what_the_request_reports(tmp_path: Path):
-    (tmp_path / "console").mkdir()
-    (tmp_path / "requests").mkdir()
-    console = _Session(tmp_path / "console", _source(_START_RUNG))
-    requests = _Session(tmp_path / "requests", _source(_START_RUNG))
-
-    said = console.say("link C2 Motor on_delay=0ms")
-    sent = requests.ok("pyrungLink", _LINK_SPARE)
+def test_the_console_link_says_why_the_link_waits(session: _Session):
+    said = session.say("link Spare Motor on_delay=0ms")
 
     assert said["body"]["result"] == _SPARE_WAITS_TEXT
-    assert _console_body(said) == sent
-    assert console.adapter._waiting.links_body() == requests.adapter._waiting.links_body()
+    assert said["body"]["command"] == "link C2 Y001 on_delay=0ms"
+    assert session.adapter._waiting.links_body() == [_SPARE_WAITS]
 
-    refused = console.say("link Spare Motr on_delay=0ms")
+    refused = session.say("link Spare Motr on_delay=0ms")
     assert refused["success"] is False
     assert refused["body"] == {"code": "unknown", "targets": ["Motr"]}
 
 
 def test_a_new_link_on_the_same_feedback_replaces_the_waiting_one(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
-    session.ok("pyrungLink", {"feedback": "Spare", "enable": "C3", "onDelay": "0ms"})
+    session.run(_LINK_SPARE)
+    session.run("link Spare C3 on_delay=0ms")
 
     assert session.adapter._waiting.links_body() == [
         {"feedback": "Spare", "address": "C2", "end": "both"}
@@ -281,20 +277,20 @@ def test_a_new_link_on_the_same_feedback_replaces_the_waiting_one(session: _Sess
 
 
 def test_every_frame_lists_the_waiting_links(session: _Session):
-    frame = session.frame_after("pyrungStepScan")
+    frame = session.frame_after("evaluate", {"expression": "step"})
     assert frame["waiting"]["links"] == []
 
-    session.ok("pyrungLink", _LINK_SPARE)
-    frame = session.frame_after("pyrungStepScan")
+    session.run(_LINK_SPARE)
+    frame = session.frame_after("evaluate", {"expression": "step"})
     assert frame["waiting"]["links"] == [_SPARE_WAITS]
 
-    session.ok("pyrungUnlink", {"feedback": "Spare"})
-    frame = session.frame_after("pyrungStepScan")
+    session.run("unlink Spare")
+    frame = session.frame_after("evaluate", {"expression": "step"})
     assert frame["waiting"]["links"] == []
 
 
 def test_the_link_list_shows_a_waiting_link_as_a_row(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
 
     assert session.waiting_rows() == [
         {
@@ -337,19 +333,19 @@ def test_the_link_list_shows_a_waiting_link_as_a_row(session: _Session):
 
 
 def test_unlink_and_restore_remove_a_waiting_link(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
-    body = session.ok("pyrungUnlink", {"feedback": "C2"})
+    session.run(_LINK_SPARE)
+    body = session.run("unlink C2")
     assert body == {"text": "Removed the waiting bench link on Spare", "waiting": False}
     assert session.adapter._waiting.links == {}
 
-    session.ok("pyrungLink", _LINK_SPARE)
-    body = session.ok("pyrungRestoreLink", {"feedback": "Spare"})
+    session.run(_LINK_SPARE)
+    body = session.run("restore Spare")
     assert body == {"text": "Removed the waiting bench link on Spare"}
     assert session.adapter._waiting.links == {}
 
 
 def test_unlink_on_a_feedback_no_rung_uses_waits_as_a_cut(session: _Session):
-    body = session.ok("pyrungUnlink", {"feedback": "Spare"})
+    body = session.run("unlink Spare")
 
     assert body == {
         "text": (
@@ -368,17 +364,17 @@ def test_unlink_on_a_feedback_no_rung_uses_waits_as_a_cut(session: _Session):
 
 
 def test_links_enable_and_disable_reach_a_waiting_link(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
 
     assert session.say("links disable Spare")["success"] is True
     assert session.waiting_rows()[0]["enabled"] is False
 
-    body = session.ok("pyrungSetLinks", {"enabled": {"C2": True}})
+    body = session.run("links enable C2")
     assert [row["enabled"] for row in body["links"] if row["waiting"]] == [True]
 
 
 def test_a_disabled_waiting_link_applies_disabled(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
     session.say("links disable Spare")
     session.script.write_text(_source(_START_RUNG, _SPARE_RUNG), encoding="utf-8")
 
@@ -394,18 +390,18 @@ def test_a_disabled_waiting_link_applies_disabled(session: _Session):
 
 
 def test_stop_to_run_keeps_waiting_links(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
-    session.request("pyrungSetMode", {"mode": "stop"})
+    session.run(_LINK_SPARE)
+    session.say("mode stop")
 
-    frame = session.frame_after("pyrungSetMode", {"mode": "run"})
+    frame = session.frame_after("evaluate", {"expression": "mode run"})
 
     assert frame["waiting"]["links"] == [_SPARE_WAITS]
 
 
 def test_fork_at_keeps_the_waiting_links(session: _Session):
     for _ in range(3):
-        session.request("pyrungStepScan")
-    session.ok("pyrungLink", _LINK_SPARE)
+        session.say("step")
+    session.run(_LINK_SPARE)
 
     assert session.request("pyrungForkAt", {"scanId": 1})["success"] is True
 
@@ -413,7 +409,7 @@ def test_fork_at_keeps_the_waiting_links(session: _Session):
 
 
 def test_a_launch_whose_program_reaches_the_ends_applies_the_waiting_link(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
 
     session.launch(_source(_START_RUNG, _SPARE_RUNG))
 
@@ -429,7 +425,7 @@ def test_a_launch_whose_program_reaches_the_ends_applies_the_waiting_link(sessio
 
 
 def test_a_reload_that_reaches_both_ends_applies_the_waiting_link(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
     session.script.write_text(_source(_START_RUNG, _SPARE_RUNG), encoding="utf-8")
 
     messages = session.send("evaluate", {"expression": "reload", "context": "repl"})
@@ -460,7 +456,7 @@ def test_a_reload_that_reaches_both_ends_applies_the_waiting_link(session: _Sess
 
 
 def test_a_reload_that_still_misses_an_end_keeps_the_link_waiting(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
 
     response = session.say("reload")
 
@@ -477,7 +473,7 @@ def test_a_reload_that_still_misses_an_end_keeps_the_link_waiting(session: _Sess
 
 def test_a_reload_that_removes_a_bench_links_rung_holds_the_link_waiting(tmp_path: Path):
     session = _Session(tmp_path, _source(_START_RUNG, _SPARE_RUNG))
-    assert session.ok("pyrungLink", _LINK_SPARE)["waiting"] is False
+    assert session.run(_LINK_SPARE)["waiting"] is False
     session.script.write_text(_source(_START_RUNG), encoding="utf-8")
 
     messages = session.send("evaluate", {"expression": "reload", "context": "repl"})
@@ -505,7 +501,7 @@ def test_a_reload_that_removes_a_bench_links_rung_holds_the_link_waiting(tmp_pat
 
 
 def test_a_waiting_cut_the_program_does_not_link_drops_as_unlinked(session: _Session):
-    session.ok("pyrungUnlink", {"feedback": "Spare"})
+    session.run("unlink Spare")
     session.script.write_text(_source(_START_RUNG, _SPARE_RUNG), encoding="utf-8")
 
     response = session.say("reload")
@@ -522,7 +518,7 @@ def test_a_waiting_cut_the_program_does_not_link_drops_as_unlinked(session: _Ses
 
 
 def test_a_waiting_cut_applies_to_a_link_the_program_declares(session: _Session):
-    session.ok("pyrungUnlink", {"feedback": "Spare"})
+    session.run("unlink Spare")
     session.script.write_text(_declared_source(_START_RUNG, _SPARE_RUNG), encoding="utf-8")
 
     assert session.say("reload")["success"] is True
@@ -532,10 +528,12 @@ def test_a_waiting_cut_applies_to_a_link_the_program_declares(session: _Session)
 
 
 def test_a_planned_reload_moves_a_waiting_link_to_ends_a_rung_uses(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
     session.script.write_text(_source(_START_RUNG), encoding="utf-8")
 
-    sent = session.request("pyrungReload", {"links": {"C2": {"fb": "X005", "en": "Motor"}}})
+    sent = session.request(
+        "evaluate", {"expression": 'reload {"links": {"C2": {"fb": "X005", "en": "Motor"}}}'}
+    )
 
     assert sent["success"] is True, sent.get("message")
     (entry,) = [e for e in sent["body"]["carried"] if e["kind"] == "link"]
@@ -552,9 +550,9 @@ def test_a_planned_reload_moves_a_waiting_link_to_ends_a_rung_uses(session: _Ses
 
 
 def test_a_planned_reload_removes_a_waiting_link(session: _Session):
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
 
-    sent = session.request("pyrungReload", {"links": {"Spare": None}})
+    sent = session.say('reload {"links": {"Spare": null}}')
 
     assert sent["success"] is True, sent.get("message")
     (entry,) = [e for e in sent["body"]["carried"] if e["kind"] == "link"]
@@ -597,7 +595,7 @@ def choices(tmp_path: Path) -> _Session:
 
 
 def test_a_label_on_an_enable_a_rung_uses_waits_as_its_value(choices: _Session):
-    body = choices.ok("pyrungLink", {"feedback": "Spare", "enable": "Mode:Run", "onDelay": "0ms"})
+    body = choices.run("link Spare Mode:Run on_delay=0ms")
 
     assert body["command"] == "link C2 DS5:1 on_delay=0ms"
     (row,) = choices.waiting_rows()
@@ -605,7 +603,7 @@ def test_a_label_on_an_enable_a_rung_uses_waits_as_its_value(choices: _Session):
 
 
 def test_a_label_on_an_enable_that_waits_stays_text(choices: _Session):
-    body = choices.ok("pyrungLink", {"feedback": "Spare", "enable": "Level:High", "onDelay": "0ms"})
+    body = choices.run("link Spare Level:High on_delay=0ms")
 
     assert body["command"] == "link C2 DS6:High on_delay=0ms"
     (row,) = choices.waiting_rows()
@@ -613,31 +611,24 @@ def test_a_label_on_an_enable_that_waits_stays_text(choices: _Session):
 
 
 @pytest.mark.parametrize(
-    ("feedback", "enable", "keys", "code", "message"),
+    ("line", "code", "message"),
     [
         (
-            "Spare",
-            "Start",
-            {"rampOn": "0.5"},
+            "link Spare Start ramp_on=0.5",
             "invalid",
             "cannot link Spare: Spare is bool; ramp and approach drive a number",
         ),
-        ("Spare", "Level:Bogus", {"onDelay": "0ms"}, "bad value", None),
-        ("Spare", "~Level", {"onDelay": "0ms"}, "bad value", None),
+        ("link Spare Level:Bogus on_delay=0ms", "bad value", None),
+        ("link Spare ~Level on_delay=0ms", "bad value", None),
     ],
 )
 def test_a_tag_no_rung_uses_is_still_checked_at_once(
-    choices: _Session,
-    feedback: str,
-    enable: str,
-    keys: dict[str, str],
-    code: str,
-    message: str | None,
+    choices: _Session, line: str, code: str, message: str | None
 ):
-    sent = choices.request("pyrungLink", {"feedback": feedback, "enable": enable, **keys})
+    sent = choices.say(line)
 
     assert sent["success"] is False
-    assert sent["body"] == {"code": code, "targets": [feedback]}
+    assert sent["body"] == {"code": code, "targets": ["Spare"]}
     if message is not None:
         assert sent["message"] == message
     assert choices.adapter._waiting.links == {}
@@ -798,14 +789,14 @@ def test_a_recorded_waiting_link_replays_to_the_same_state(tmp_path: Path):
         (tmp_path / folder).mkdir()
     recorded = _Session(tmp_path / "recorded", _source(_START_RUNG))
     recorded.say("record waits")
-    recorded.ok("pyrungLink", {"feedback": "Spare", "enable": "Motor", "onDelay": "0ms"})
-    recorded.ok("pyrungUnlink", {"feedback": "C3"})
+    recorded.run("link Spare Motor on_delay=0ms")
+    recorded.run("unlink C3")
     recorded.say("link X005 Motor on_delay=0ms")
     recorded.say("links disable Spare")
     recorded.say("record save")
     path = recorded.script.parent / "waits.rec"
     lines = set(path.read_text(encoding="utf-8").splitlines())
-    assert {"link C2 Y001 on_delay=0ms", "unlink C3", "link X005 Motor on_delay=0ms"} <= lines
+    assert {"link Spare Motor on_delay=0ms", "unlink C3", "link X005 Motor on_delay=0ms"} <= lines
 
     replayed = _Session(tmp_path / "replayed", _source(_START_RUNG))
     # The recording began with no harness, so the link lines replay only with this one.
@@ -826,7 +817,7 @@ def test_a_replay_starts_with_no_waiting_forces_or_links(session: _Session):
     session.say("record save")
     path = session.script.parent / "empty.rec"
     session.say("force C3 true")
-    session.ok("pyrungLink", _LINK_SPARE)
+    session.run(_LINK_SPARE)
     assert session.adapter._waiting.forces and session.adapter._waiting.links
 
     result = session.say(f"replay {path} --harness current")

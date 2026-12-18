@@ -197,20 +197,20 @@ def test_the_link_verbs_read_a_quoted_name(session: _Session):
 # ---------------------------------------------------------------------------
 
 
-def test_a_request_records_a_name_with_a_space_in_quotes(tmp_path: Path):
+def test_each_verb_records_a_quoted_name_that_replays(tmp_path: Path):
     def drive(session: _Session) -> None:
-        session.ok("pyrungForce", {"tag": "Start PB", "value": True})
+        session.ok("evaluate", {"expression": 'force "Start PB" true'})
         session.say("step 2")
-        session.ok("pyrungPatch", {"patches": {"Line Speed": 7, "Running": True}})
+        session.ok("evaluate", {"expression": 'patch "Line Speed" 7 Running true'})
         session.say("step")
-        session.ok("pyrungUnforce", {"tag": "Start PB"})
-        session.ok("pyrungLink", {"feedback": "Motor Aux", "enable": "Start PB", "onDelay": "10ms"})
-        session.ok("pyrungSetLinks", {"enabled": {"Motor Aux": False}})
-        session.ok("pyrungSetLinks", {"enabled": {"Motor Aux": True}})
+        session.ok("evaluate", {"expression": 'unforce "Start PB"'})
+        session.ok("evaluate", {"expression": 'link "Motor Aux" "Start PB" on_delay=10ms'})
+        session.ok("evaluate", {"expression": 'links disable "Motor Aux"'})
+        session.ok("evaluate", {"expression": 'links enable "Motor Aux"'})
         session.say("step 3")
-        session.ok("pyrungUnlink", {"feedback": "Motor Aux"})
+        session.ok("evaluate", {"expression": 'unlink "Motor Aux"'})
         session.say("step")
-        session.ok("pyrungRestoreLink", {"feedback": "Motor Aux"})
+        session.ok("evaluate", {"expression": 'restore "Motor Aux"'})
         session.say("step 3")
 
     text, recorded, replayed = _record_and_replay(tmp_path, drive, _PROGRAM)

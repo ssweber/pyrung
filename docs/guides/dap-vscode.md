@@ -138,7 +138,7 @@ Launch arguments (all optional):
 
 The Modbus server refuses a write to the STOP command bit (SC50) with exception code 2 (illegal data address). The mode does not change. A rung that turns SC50 on still stops the PLC.
 
-Wherever a request or console command takes a tag (`pyrungForce`, `pyrungUnforce`, `pyrungPatch`, `pyrungSetMode`, and the `force` / `unforce` / `patch` verbs), a CLICK address such as `X001` or `DS10` works too. Tag names are tried first, so a tag literally named `X003` keeps working. A target that is neither a tag nor a mapped address is an error. A force on a target that no rung uses [waits for a rung](console.md#forces-that-wait-for-a-rung). A patch of several targets skips each target that is unknown or that no rung uses. It applies the rest and lists the skipped ones in `unreached`.
+Wherever a console command takes a tag (`force`, `unforce`, `patch`, and the JSON of `mode`), a CLICK address such as `X001` or `DS10` works too. Tag names are tried first, so a tag literally named `X003` keeps working. A target that is neither a tag nor a mapped address is an error. A force on a target that no rung uses [waits for a rung](console.md#forces-that-wait-for-a-rung). A patch of several targets skips each target that is unknown or that no rung uses. It applies the rest and lists the skipped ones in `unreached`.
 
 Anyone can drive, and the last command wins. While Continue runs, a step, a `run` or a mode change from VS Code or `pyrung live` pauses Continue first and then executes.
 

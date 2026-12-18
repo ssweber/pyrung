@@ -1,8 +1,8 @@
-"""Each console verb that changes the PLC accepts, refuses and reports as its request does.
+"""What each console verb that changes the PLC accepts, refuses and reports.
 
-A client can drive the session with console commands in place of the structured
-requests.  So for each input, the verb must succeed or fail as the request does, with
-the same message, the same change to the PLC and a body the client can read.
+A client changes the PLC only through these verbs, sent as ``evaluate`` requests.  So each
+refusal must name its targets in the body, and each success must return a body that the
+client can read.
 """
 
 from __future__ import annotations
@@ -79,8 +79,8 @@ def console(tmp_path: Path) -> Any:
 
 
 @pytest.fixture
-def requests(tmp_path: Path) -> Any:
-    session = _Session(tmp_path / "requests")
+def monitors(tmp_path: Path) -> Any:
+    session = _Session(tmp_path / "monitors")
     yield session
     session.close()
 
@@ -90,12 +90,10 @@ def _verb_body(response: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in response["body"].items() if k not in _EVALUATE_FIELDS}
 
 
-def _same_outcome(console_response: dict[str, Any], request_response: dict[str, Any]) -> None:
-    assert console_response["success"] is request_response["success"]
-    assert console_response.get("message") == request_response.get("message")
-    if not console_response["success"]:
-        # A refusal carries the same code and targets both ways.
-        assert console_response.get("body") == request_response.get("body")
+def _refused(response: dict[str, Any], message: str, code: str, targets: list[str]) -> None:
+    assert response["success"] is False
+    assert response["message"] == message
+    assert response["body"] == {"code": code, "targets": targets}
 
 
 # ---------------------------------------------------------------------------
@@ -104,33 +102,38 @@ def _same_outcome(console_response: dict[str, Any], request_response: dict[str, 
 
 
 @pytest.mark.parametrize(
-    ("target", "typed", "value"),
+    ("line", "message", "code"),
     [
-        pytest.param("rtc.apply_date", "true", True, id="writable system tag"),
-        pytest.param("sys.always_on", "false", False, id="read-only system tag"),
-        pytest.param("Nope", "1", 1, id="unknown tag"),
-        pytest.param("Level", "hello", "hello", id="value the tag cannot hold"),
+        pytest.param(
+            "force rtc.apply_date true",
+            "cannot force: Tag 'rtc.apply_date' is a system tag. "
+            "You cannot force it. Patch it instead.",
+            "read only",
+            id="writable system tag",
+        ),
+        pytest.param(
+            "force sys.always_on false",
+            "cannot force: Tag 'sys.always_on' is a read-only system point. You cannot write it.",
+            "read only",
+            id="read-only system tag",
+        ),
+        pytest.param("force Nope 1", "Unknown tag 'Nope'.", "unknown", id="unknown tag"),
+        pytest.param(
+            "force Level hello",
+            "cannot force: force() of Level: INT holds a number, not 'hello'",
+            "bad value",
+            id="value the tag cannot hold",
+        ),
     ],
 )
-def test_force_refuses_what_the_request_refuses(
-    console: _Session, requests: _Session, target: str, typed: str, value: Any
+def test_force_refuses_a_tag_or_value_it_cannot_write(
+    console: _Session, line: str, message: str, code: str
 ):
-    said = console.say(f"force {target} {typed}")
-    sent = requests.request("pyrungForce", {"tag": target, "value": value})
-    assert said["success"] is False
-    assert "Internal adapter error" not in said["message"]
-    _same_outcome(said, sent)
-    assert dict(console.runner.forces) == dict(requests.runner.forces) == {}
+    _refused(console.say(line), message, code, [line.split()[1]])
+    assert dict(console.runner.forces) == {}
 
 
-def test_a_force_on_a_system_tag_says_to_patch_it(console: _Session):
-    said = console.say("force rtc.apply_date true")
-    assert said["message"] == (
-        "cannot force: Tag 'rtc.apply_date' is a system tag. You cannot force it. Patch it instead."
-    )
-
-
-def test_force_reports_the_value_held_and_every_force(console: _Session, requests: _Session):
+def test_force_reports_the_value_held_and_every_force(console: _Session):
     console.say("force Button true")
     body = _verb_body(console.say("force Level 9"))
     assert body == {
@@ -141,17 +144,11 @@ def test_force_reports_the_value_held_and_every_force(console: _Session, request
         "forces": {"Button": True, "Level": 9},
         "waitingForces": [],
     }
-
-    requests.request("pyrungForce", {"tag": "Button", "value": True})
-    sent = requests.request("pyrungForce", {"tag": "Level", "value": 9})
-    assert sent["body"] == body
-    assert requests.request("pyrungListForces")["body"]["forces"] == body["forces"]
+    assert console.request("pyrungListForces")["body"]["forces"] == body["forces"]
 
 
-def test_unforce_of_a_tag_with_no_force_does_nothing(console: _Session, requests: _Session):
+def test_unforce_of_a_tag_with_no_force_does_nothing(console: _Session):
     said = console.say("unforce Button")
-    sent = requests.request("pyrungUnforce", {"tag": "Button"})
-    _same_outcome(said, sent)
     assert said["body"]["result"] == "Button was not forced"
     body = _verb_body(said)
     assert body == {
@@ -162,7 +159,6 @@ def test_unforce_of_a_tag_with_no_force_does_nothing(console: _Session, requests
         "forces": {},
         "waitingForces": [],
     }
-    assert sent["body"] == body
 
 
 def test_unforce_reports_the_force_it_removed(console: _Session):
@@ -180,8 +176,8 @@ def test_unforce_reports_the_force_it_removed(console: _Session):
     }
 
 
-def test_unforce_refuses_an_unknown_tag_as_the_request_does(console: _Session, requests: _Session):
-    _same_outcome(console.say("unforce Nope"), requests.request("pyrungUnforce", {"tag": "Nope"}))
+def test_unforce_refuses_an_unknown_tag(console: _Session):
+    _refused(console.say("unforce Nope"), "Unknown tag 'Nope'.", "unknown", ["Nope"])
 
 
 def test_clear_forces_reports_no_forces(console: _Session):
@@ -195,61 +191,68 @@ def test_clear_forces_reports_no_forces(console: _Session):
 # ---------------------------------------------------------------------------
 
 
+_READ_ONLY = "Tag 'sys.always_on' is a read-only system point. You cannot write it."
+
+
 @pytest.mark.parametrize(
-    ("line", "patches"),
+    ("line", "message", "code", "targets"),
     [
-        pytest.param("patch sys.always_on false", {"sys.always_on": False}, id="read-only"),
-        pytest.param("patch Nope 1", {"Nope": 1}, id="one unknown tag"),
-        pytest.param("patch Level hello", {"Level": "hello"}, id="bad value"),
-        pytest.param("patch Nope 1 Gone 2", {"Nope": 1, "Gone": 2}, id="only unknown tags"),
+        pytest.param(
+            "patch sys.always_on false",
+            f"cannot patch: {_READ_ONLY}",
+            "read only",
+            ["sys.always_on"],
+            id="read-only",
+        ),
+        pytest.param(
+            "patch Nope 1", "Unknown tag 'Nope'.", "unknown", ["Nope"], id="one unknown tag"
+        ),
+        pytest.param(
+            "patch Level hello",
+            "cannot patch: patch() of Level: INT holds a number, not 'hello'",
+            "bad value",
+            ["Level"],
+            id="bad value",
+        ),
+        pytest.param(
+            "patch Nope 1 Gone 2",
+            "Unknown tags: Nope, Gone. Nothing was patched.",
+            "unknown",
+            ["Nope", "Gone"],
+            id="only unknown tags",
+        ),
         pytest.param(
             "patch Button true Level hello",
-            {"Button": True, "Level": "hello"},
+            "cannot patch: patch() of Level: INT holds a number, not 'hello'",
+            "bad value",
+            ["Button", "Level"],
             id="one bad value refuses every pair",
         ),
         pytest.param(
             "patch Button true Nope 1 sys.always_on false",
-            {"Button": True, "Nope": 1, "sys.always_on": False},
+            f"cannot patch: {_READ_ONLY}",
+            "read only",
+            ["Button", "sys.always_on"],
             id="a read-only tag refuses every pair",
         ),
     ],
 )
-def test_patch_refuses_what_the_request_refuses(
-    console: _Session, requests: _Session, line: str, patches: dict[str, Any]
+def test_patch_refuses_a_tag_or_value_it_cannot_write(
+    console: _Session, line: str, message: str, code: str, targets: list[str]
 ):
-    said = console.say(line)
-    sent = requests.request("pyrungPatch", {"patches": patches})
-    assert said["success"] is False
-    assert "Internal adapter error" not in said["message"]
-    _same_outcome(said, sent)
-    assert console.runner.pending_patches == requests.runner.pending_patches == {}
+    _refused(console.say(line), message, code, targets)
+    assert console.runner.pending_patches == {}
 
 
-def test_a_patch_of_one_unknown_tag_keeps_its_message(console: _Session, requests: _Session):
-    said = console.say("patch Nope 1")
-    assert said["message"] == "Unknown tag 'Nope'."
-    sent = requests.request("pyrungPatch", {"tag": "Nope", "value": 1})
-    _same_outcome(said, sent)
-
-
-def test_a_patch_of_only_unknown_tags_names_them(console: _Session):
-    assert console.say("patch Nope 1 Gone 2")["message"] == (
-        "Unknown tags: Nope, Gone. Nothing was patched."
-    )
-
-
-def test_a_patch_of_several_tags_reaches_one_scan(console: _Session, requests: _Session):
+def test_a_patch_of_several_tags_reaches_one_scan(console: _Session):
     said = console.say("patch Button true Level 7")
     assert said["body"]["result"] == "Patched Button=True, Level=7"
-    body = _verb_body(said)
-    assert body == {
+    assert _verb_body(said) == {
         "patched": {"Button": True, "Level": 7},
         "unreached": [],
         "unknown": [],
         "pendingPatches": {"Button": True, "Level": 7},
     }
-    sent = requests.request("pyrungPatch", {"patches": {"Button": True, "Level": 7}})
-    assert sent["body"] == body
 
     console.say("step")
     state = console.runner.current_state
@@ -258,19 +261,15 @@ def test_a_patch_of_several_tags_reaches_one_scan(console: _Session, requests: _
     assert state.tags["Latched"] == 7
 
 
-def test_a_patch_skips_an_unknown_tag_and_applies_the_rest(console: _Session, requests: _Session):
+def test_a_patch_skips_an_unknown_tag_and_applies_the_rest(console: _Session):
     said = console.say("patch Button true Nope 1 Level 3")
     assert said["body"]["result"] == "Patched Button=True, Level=3\nSkipped unknown tag: Nope"
-    body = _verb_body(said)
-    assert body == {
+    assert _verb_body(said) == {
         "patched": {"Button": True, "Level": 3},
         "unreached": ["Nope"],
         "unknown": ["Nope"],
         "pendingPatches": {"Button": True, "Level": 3},
     }
-    sent = requests.request("pyrungPatch", {"patches": {"Button": True, "Nope": 1, "Level": 3}})
-    assert sent["success"] is True
-    assert sent["body"] == body
 
 
 def test_a_patch_names_every_tag_it_skipped(console: _Session):
@@ -321,36 +320,26 @@ def test_a_patch_that_names_a_tag_twice_is_refused(console: _Session):
 
 
 def test_a_patch_that_names_one_tag_by_two_names_is_refused(tmp_path: Path):
-    for side in ("console", "request"):
-        (tmp_path / side).mkdir()
-    adapters = [_launch(tmp_path / side, _CLICK_PROGRAM) for side in ("console", "request")]
+    adapter, out = _launch(tmp_path, _CLICK_PROGRAM)
     try:
-        (console_adapter, console_out), (request_adapter, request_out) = adapters
         said = _response(
             _request(
-                console_adapter,
-                console_out,
+                adapter,
+                out,
                 "evaluate",
                 {"expression": "patch Start_PB true Motor true X001 false"},
             )
         )
-        sent = _response(
-            _request(
-                request_adapter,
-                request_out,
-                "pyrungPatch",
-                {"patches": {"Start_PB": True, "Motor": True, "X001": False}},
-            )
+        _refused(
+            said,
+            "Start_PB and X001 both name the tag Start_PB. Patch it once.",
+            "duplicate",
+            ["Start_PB", "X001"],
         )
-        assert said["message"] == "Start_PB and X001 both name the tag Start_PB. Patch it once."
-        assert said["body"] == {"code": "duplicate", "targets": ["Start_PB", "X001"]}
-        _same_outcome(said, sent)
-        for adapter, _out in adapters:
-            assert adapter._runner is not None
-            assert adapter._runner.pending_patches == {}
+        assert adapter._runner is not None
+        assert adapter._runner.pending_patches == {}
     finally:
-        for adapter, out in adapters:
-            _shutdown(adapter, out)
+        _shutdown(adapter, out)
 
 
 def test_a_recorded_patch_of_several_tags_replays_to_the_same_scans(tmp_path: Path):
@@ -375,92 +364,26 @@ def test_a_recorded_patch_of_several_tags_replays_to_the_same_scans(tmp_path: Pa
 
 
 # ---------------------------------------------------------------------------
-# mode and pyrungSetMode
+# mode
 # ---------------------------------------------------------------------------
 
 
-def test_set_mode_skips_an_unknown_patch_and_enters_run(requests: _Session):
-    requests.request("pyrungSetMode", {"mode": "stop"})
-    sent = requests.request("pyrungSetMode", {"mode": "run", "patches": {"Level": 4, "Nope": 1}})
-    assert sent["success"] is True, sent.get("message")
-    assert sent["body"] == {
-        "mode": "run",
+@pytest.mark.parametrize(("typed", "pending"), [("stop", {"Level": 2}), ("run", {})])
+def test_mode_reports_the_mode_forces_and_patches(
+    console: _Session, typed: str, pending: dict[str, Any]
+):
+    if typed == "run":
+        console.say("mode stop")
+    console.say("patch Level 2")
+    assert _verb_body(console.say(f"mode {typed}")) == {
+        "mode": typed,
         "forces": {},
         "waitingForces": [],
-        "pendingPatches": {"Level": 4},
-        "unreached": ["Nope"],
-        "unknown": ["Nope"],
+        "pendingPatches": pending,
+        "unreached": [],
+        "unknown": [],
     }
-    assert requests.runner.mode == "run"
-
-
-def test_set_mode_refuses_when_no_rung_uses_any_patch(requests: _Session):
-    # A patch that reaches nothing is refused, so the mode change is refused with it.
-    requests.request("pyrungSetMode", {"mode": "stop"})
-    sent = requests.request("pyrungSetMode", {"mode": "run", "patches": {"Nope": 1}})
-    assert sent["success"] is False
-    assert sent["body"] == {"code": "unknown", "targets": ["Nope"]}
-    assert requests.runner.mode == "stop"
-
-
-def test_set_mode_still_refuses_an_unknown_force(requests: _Session):
-    requests.request("pyrungSetMode", {"mode": "stop"})
-    sent = requests.request("pyrungSetMode", {"mode": "run", "forces": {"Nope": 1}})
-    assert sent["message"] == "Unknown tag 'Nope'."
-    assert requests.runner.mode == "stop"
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        pytest.param({"patches": {"Level": "hello", "Nope": 1}}, id="a bad patch value"),
-        pytest.param({"forces": {"Button": True, "Level": "hello"}}, id="a bad force value"),
-        pytest.param({"forces": {"sys.always_on": False}}, id="a read-only force"),
-        pytest.param({"forces": {"rtc.apply_date": True}}, id="a system tag force"),
-        pytest.param({"patches": {"Button": True, "sys.always_on": False}}, id="read-only patch"),
-    ],
-)
-@pytest.mark.parametrize("start", ["stop", "run"])
-def test_set_mode_that_refuses_a_value_changes_nothing(
-    requests: _Session, start: str, overrides: dict[str, Any]
-):
-    requests.request("pyrungStepScan")
-    requests.request("pyrungSetMode", {"mode": start})
-    assert requests.request("pyrungForce", {"tag": "Latched", "value": 9})["success"] is True
-    assert requests.request("pyrungPatch", {"tag": "Level", "value": 4})["success"] is True
-    scan_id = requests.runner.current_state.scan_id
-    target = "run" if start == "stop" else "stop"
-
-    sent = requests.request("pyrungSetMode", {"mode": target, **overrides})
-    assert sent["success"] is False
-    runner = requests.runner
-    assert runner.mode == start
-    assert dict(runner.forces) == {"Latched": 9}
-    assert runner.pending_patches == {"Level": 4}
-    assert runner.current_state.scan_id == scan_id
-    assert requests.adapter._pending_stop is None
-
-
-def test_set_mode_from_stop_that_refuses_a_value_stays_in_stop(requests: _Session):
-    requests.request("pyrungSetMode", {"mode": "stop"})
-    sent = requests.request(
-        "pyrungSetMode", {"mode": "run", "forces": {"Button": True, "Level": "hello"}}
-    )
-    assert (
-        sent["message"] == "cannot force Level: force() of Level: INT holds a number, not 'hello'"
-    )
-    assert requests.runner.mode == "stop"
-    assert dict(requests.runner.forces) == {}
-
-
-def test_mode_returns_the_body_that_the_request_returns(console: _Session, requests: _Session):
-    for typed in ("stop", "run"):
-        console.say("patch Level 2")
-        requests.request("pyrungPatch", {"tag": "Level", "value": 2})
-        said = console.say(f"mode {typed}")
-        sent = requests.request("pyrungSetMode", {"mode": typed})
-        assert _verb_body(said) == sent["body"]
-    assert _verb_body(console.say("mode"))["mode"] == "run"
+    assert _verb_body(console.say("mode"))["mode"] == typed
 
 
 def test_mode_pauses_a_running_continue_first(console: _Session):
@@ -511,7 +434,6 @@ def _plc_view(session: _Session) -> dict[str, Any]:
         "forces": dict(runner.forces),
         "pending": dict(runner.pending_patches),
         "scan": runner.current_state.scan_id,
-        # committed state: both sessions compare the scans that they committed
         "tags": dict(runner.current_state.tags),
     }
 
@@ -521,36 +443,84 @@ def _mode_line(mode: str, overrides: dict[str, Any]) -> str:
 
 
 @pytest.mark.parametrize(
-    ("start", "mode", "overrides"),
+    ("start", "mode", "overrides", "forces", "pending", "skipped", "next_scan"),
     [
         pytest.param(
             "stop",
             "run",
             {"forces": {"Button": True}, "patches": {"Level": 4, "Nope": 1}},
+            {"Button": True},
+            {"Level": 4},
+            ["Nope"],
+            {"Light": True, "Latched": 4},
             id="run with forces and patches",
         ),
-        pytest.param("stop", "run", {"forces": {"Level": 3}}, id="run with forces"),
-        pytest.param("run", "stop", {"patches": {"Sep": " "}}, id="stop with patches"),
-        pytest.param("run", "stop", {"forces": {"Button": True}}, id="stop with forces"),
-        pytest.param("stop", "run", {}, id="an empty object"),
+        pytest.param(
+            "stop",
+            "run",
+            {"forces": {"Level": 3}},
+            {"Level": 3},
+            {},
+            [],
+            {"Light": False, "Latched": 3},
+            id="run with forces",
+        ),
+        pytest.param(
+            "run",
+            "stop",
+            {"patches": {"Sep": " "}},
+            {},
+            {"Sep": " "},
+            [],
+            None,
+            id="stop with patches",
+        ),
+        pytest.param(
+            "run",
+            "stop",
+            {"forces": {"Button": True}},
+            {"Button": True},
+            {},
+            [],
+            None,
+            id="stop with forces",
+        ),
+        pytest.param("stop", "run", {}, {}, {}, [], {"Latched": 0}, id="an empty object"),
     ],
 )
-def test_mode_with_json_does_what_the_request_does(
-    console: _Session, requests: _Session, start: str, mode: str, overrides: dict[str, Any]
+def test_mode_with_json_applies_its_forces_and_patches(
+    console: _Session,
+    start: str,
+    mode: str,
+    overrides: dict[str, Any],
+    forces: dict[str, Any],
+    pending: dict[str, Any],
+    skipped: list[str],
+    next_scan: dict[str, Any] | None,
 ):
-    for session in (console, requests):
-        session.request("pyrungStepScan")
-        session.request("pyrungSetMode", {"mode": start})
+    console.say("step")
+    console.say(f"mode {start}")
 
     said = console.say(_mode_line(mode, overrides))
-    sent = requests.request("pyrungSetMode", {"mode": mode, **overrides})
 
-    assert sent["success"] is True, sent.get("message")
-    assert _verb_body(said) == sent["body"]
-    assert _plc_view(console) == _plc_view(requests)
-    for session in (console, requests):
-        session.request("pyrungStepScan")
-    assert _plc_view(console) == _plc_view(requests)
+    assert _verb_body(said) == {
+        "mode": mode,
+        "forces": forces,
+        "waitingForces": [],
+        "pendingPatches": pending,
+        "unreached": skipped,
+        "unknown": skipped,
+    }
+    runner = console.runner
+    assert (runner.mode, dict(runner.forces), dict(runner.pending_patches)) == (
+        mode,
+        forces,
+        pending,
+    )
+    if next_scan is not None:
+        console.say("step")
+        tags = runner.current_state.tags
+        assert {name: tags[name] for name in next_scan} == next_scan
 
 
 def test_mode_with_json_names_the_patches_it_skipped(console: _Session):
@@ -561,35 +531,80 @@ def test_mode_with_json_names_the_patches_it_skipped(console: _Session):
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "message", "code", "targets"),
     [
-        pytest.param({"forces": {"Nope": 1}}, id="an unknown force"),
-        pytest.param({"patches": {"Level": "hello", "Nope": 1}}, id="a bad patch value"),
-        pytest.param({"forces": {"Button": True, "Level": "hello"}}, id="a bad force value"),
-        pytest.param({"forces": {"sys.always_on": False}}, id="a read-only force"),
-        pytest.param({"forces": {"rtc.apply_date": True}}, id="a system tag force"),
-        pytest.param({"patches": {"Button": True, "sys.always_on": False}}, id="read-only patch"),
+        pytest.param(
+            {"forces": {"Nope": 1}},
+            "Unknown tag 'Nope'.",
+            "unknown",
+            ["Nope"],
+            id="an unknown force",
+        ),
+        # A patch that reaches nothing is refused, so the mode change is refused with it.
+        pytest.param(
+            {"patches": {"Nope": 1}},
+            "Unknown tag 'Nope'.",
+            "unknown",
+            ["Nope"],
+            id="only an unknown patch",
+        ),
+        pytest.param(
+            {"patches": {"Level": "hello", "Nope": 1}},
+            "cannot patch Level: patch() of Level: INT holds a number, not 'hello'",
+            "bad value",
+            ["Level"],
+            id="a bad patch value",
+        ),
+        pytest.param(
+            {"forces": {"Button": True, "Level": "hello"}},
+            "cannot force Level: force() of Level: INT holds a number, not 'hello'",
+            "bad value",
+            ["Level"],
+            id="a bad force value",
+        ),
+        pytest.param(
+            {"forces": {"sys.always_on": False}},
+            f"cannot force sys.always_on: {_READ_ONLY}",
+            "read only",
+            ["sys.always_on"],
+            id="a read-only force",
+        ),
+        pytest.param(
+            {"forces": {"rtc.apply_date": True}},
+            "cannot force rtc.apply_date: Tag 'rtc.apply_date' is a system tag. "
+            "You cannot force it. Patch it instead.",
+            "read only",
+            ["rtc.apply_date"],
+            id="a system tag force",
+        ),
+        pytest.param(
+            {"patches": {"Button": True, "sys.always_on": False}},
+            f"cannot patch Button, sys.always_on: {_READ_ONLY}",
+            "read only",
+            ["Button", "sys.always_on"],
+            id="read-only patch",
+        ),
     ],
 )
 @pytest.mark.parametrize("start", ["stop", "run"])
 def test_mode_with_a_bad_value_refuses_the_whole_line(
-    console: _Session, requests: _Session, start: str, overrides: dict[str, Any]
+    console: _Session,
+    start: str,
+    overrides: dict[str, Any],
+    message: str,
+    code: str,
+    targets: list[str],
 ):
-    for session in (console, requests):
-        session.request("pyrungStepScan")
-        session.request("pyrungSetMode", {"mode": start})
-        assert session.request("pyrungForce", {"tag": "Latched", "value": 9})["success"] is True
-        assert session.request("pyrungPatch", {"tag": "Level", "value": 4})["success"] is True
+    console.say("step")
+    console.say(f"mode {start}")
+    assert console.say("force Latched 9")["success"] is True
+    assert console.say("patch Level 4")["success"] is True
     before = _plc_view(console)
     target = "run" if start == "stop" else "stop"
 
-    said = console.say(_mode_line(target, overrides))
-    sent = requests.request("pyrungSetMode", {"mode": target, **overrides})
+    _refused(console.say(_mode_line(target, overrides)), message, code, targets)
 
-    assert said["success"] is False
-    assert "Internal adapter error" not in said["message"]
-    _same_outcome(said, sent)
-    assert _plc_view(console) == before == _plc_view(requests)
+    assert _plc_view(console) == before
     assert console.adapter._pending_stop is None
 
 
@@ -669,10 +684,10 @@ def test_a_stop_with_forces_that_waits_on_the_worker_records_one_line(tmp_path: 
         adapter = session.adapter
         session.request("continue")
         _wait_for(adapter, session.out, "pyrungScanFrame", lambda b: b["running"] is True)
-        # Another client's Continue can start between a request's pause and its lock.  The
+        # Another client's Continue can start between a command's pause and its lock.  The
         # STOP then waits on the worker, and the recording gets its line when STOP is entered.
         with adapter._state_lock:
-            change_mode_locked(adapter, "stop", {"Button": True}, None)
+            change_mode_locked(adapter, "stop", {"Button": True}, None, typed=line)
             assert adapter._pending_stop == line
         thread = adapter._continue_thread
         if thread is not None:
@@ -699,30 +714,17 @@ def _recorded_lines(tmp_path: Path, name: str, drive: Any) -> list[str]:
     return [line for line in saved.read_text(encoding="utf-8").splitlines() if line[:1] != "#"]
 
 
-def test_a_set_mode_with_forces_records_one_line_that_replays(tmp_path: Path):
-    def drive(session: _Session) -> None:
-        stop = {"mode": "stop", "forces": {"Button": True}}
-        assert session.request("pyrungSetMode", stop)["success"] is True
-        run = {"mode": "run", "forces": {"Level": 3}, "patches": {"Sep": " ", "Nope": 1}}
-        assert session.request("pyrungSetMode", run)["success"] is True
-        for line in ("step", "assert Latched == 3", "assert SepSeen == ' '"):
-            assert session.say(line)["success"] is True, line
-
-    lines = _recorded_lines(tmp_path, "set_mode", drive)
-    assert lines[:2] == [
+def test_a_mode_with_forces_and_a_skipped_patch_records_one_line_that_replays(tmp_path: Path):
+    typed = [
         'mode stop {"forces": {"Button": true}}',
-        'mode run {"forces": {"Level": 3}, "patches": {"Sep": " "}}',
+        'mode run {"forces": {"Level": 3}, "patches": {"Sep": " ", "Nope": 1}}',
     ]
 
-
-def test_a_typed_mode_stop_with_forces_records_one_line(tmp_path: Path):
-    line = _mode_line("stop", {"forces": {"Button": True}})
-
     def drive(session: _Session) -> None:
-        for command in (line, "assert Button == true"):
-            assert session.say(command)["success"] is True, command
+        for line in (*typed, "step", "assert Latched == 3", "assert SepSeen == ' '"):
+            assert session.say(line)["success"] is True, line
 
-    assert _recorded_lines(tmp_path, "typed_stop", drive)[:1] == [line]
+    assert _recorded_lines(tmp_path, "set_mode", drive)[:2] == typed
 
 
 # ---------------------------------------------------------------------------
@@ -730,30 +732,63 @@ def test_a_typed_mode_stop_with_forces_records_one_line(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 
+_KEPT = "The force on Button is not in the plan, so it stays on Button."
+
+
 @pytest.mark.parametrize(
-    "plan",
+    ("plan", "warnings", "carried", "forces"),
     [
-        pytest.param({"forces": {"Button": None}}, id="release a force"),
-        pytest.param({"forces": {"Button": "Light"}}, id="move a force"),
-        pytest.param({"forces": {"Nope": "Light"}, "links": {}, "declared": {}}, id="no match"),
-        pytest.param({}, id="an empty plan"),
+        pytest.param(
+            {"forces": {"Button": None}},
+            ["Released the force on Button."],
+            [("Button", None, True, True, False)],
+            {},
+            id="release a force",
+        ),
+        pytest.param(
+            {"forces": {"Button": "Light"}},
+            ["Moved the force on Button to Light."],
+            [("Button", "Light", True, False, False)],
+            {"Light": True},
+            id="move a force",
+        ),
+        pytest.param(
+            {"forces": {"Nope": "Light"}, "links": {}, "declared": {}},
+            [_KEPT, "The plan names a force on Nope, but Nope is not forced."],
+            [("Button", "Button", False, False, False), ("Nope", None, True, False, True)],
+            {"Button": True},
+            id="no match",
+        ),
+        pytest.param(
+            {},
+            [_KEPT],
+            [("Button", "Button", False, False, False)],
+            {"Button": True},
+            id="an empty plan",
+        ),
     ],
 )
-def test_reload_with_a_plan_does_what_the_request_does(
-    console: _Session, requests: _Session, plan: dict[str, Any]
+def test_reload_with_a_plan_moves_each_force_it_names(
+    console: _Session,
+    plan: dict[str, Any],
+    warnings: list[str],
+    carried: list[tuple[str, str | None, bool, bool, bool]],
+    forces: dict[str, Any],
 ):
-    for session in (console, requests):
-        session.say("force Button true")
-        session.say("step")
+    console.say("force Button true")
+    console.say("step")
 
     said = console.say(f"reload {json.dumps(plan)}")
-    sent = requests.request("pyrungReload", plan)
 
-    assert sent["success"] is True, sent.get("message")
     assert said["success"] is True, said.get("message")
-    assert said["body"]["result"] == sent["body"]["result"]
-    assert _verb_body(said) == {"carried": sent["body"]["carried"]}
-    assert _plc_view(console) == _plc_view(requests)
+    assert said["body"]["result"] == "\n".join(
+        ["Reloaded at scan 1 (6 tag(s))", "Warnings:", *(f"  {line}" for line in warnings)]
+    )
+    assert [
+        (entry["tag"], entry["to"], entry["planned"], entry["released"], entry["dropped"])
+        for entry in _verb_body(said)["carried"]
+    ] == carried
+    assert dict(console.runner.forces) == forces
 
 
 def test_reload_without_a_plan_reports_carried(console: _Session):
@@ -775,13 +810,10 @@ def test_reload_with_malformed_json_shows_the_usage(console: _Session, line: str
     assert console.adapter._runner is runner
 
 
-def test_reload_with_a_field_that_is_not_an_object_is_refused(
-    console: _Session, requests: _Session
-):
+def test_reload_with_a_field_that_is_not_an_object_is_refused(console: _Session):
     said = console.say('reload {"forces": ["Button"]}')
-    sent = requests.request("pyrungReload", {"forces": ["Button"]})
+    assert said["success"] is False
     assert said["message"] == "reload.forces must be an object"
-    assert sent["message"] == "pyrungReload.forces must be an object"
 
 
 def test_reload_with_a_plan_pauses_a_running_continue_first(console: _Session):
@@ -825,10 +857,8 @@ def test_a_force_between_scans_shows_in_the_next_frame(console: _Session, mode: 
 # ---------------------------------------------------------------------------
 
 
-def test_speed_returns_the_body_that_the_request_returns(console: _Session, requests: _Session):
-    said = console.say("speed 2")
-    sent = requests.request("pyrungSetSpeed", {"speed": 2})
-    assert _verb_body(said) == sent["body"] == {"speed": 2.0}
+def test_speed_reports_the_speed(console: _Session):
+    assert _verb_body(console.say("speed 2")) == {"speed": 2.0}
     assert _verb_body(console.say("speed max")) == {"speed": 0.0}
 
 
@@ -837,9 +867,9 @@ def test_speed_returns_the_body_that_the_request_returns(console: _Session, requ
 # ---------------------------------------------------------------------------
 
 
-def test_monitor_returns_the_body_that_the_request_returns(console: _Session, requests: _Session):
+def test_monitor_returns_the_body_that_the_request_returns(console: _Session, monitors: _Session):
     said = console.say("monitor Light")
-    sent = requests.request("pyrungAddMonitor", {"tag": "Light"})
+    sent = monitors.request("pyrungAddMonitor", {"tag": "Light"})
     assert (
         _verb_body(said)
         == sent["body"]
@@ -848,14 +878,14 @@ def test_monitor_returns_the_body_that_the_request_returns(console: _Session, re
 
     monitor_id = _verb_body(said)["id"]
     removed = _verb_body(console.say("unmonitor Light"))
-    assert removed == requests.request("pyrungRemoveMonitor", {"id": monitor_id})["body"]
+    assert removed == monitors.request("pyrungRemoveMonitor", {"id": monitor_id})["body"]
     assert removed == {"id": monitor_id, "removed": True}
 
 
-def test_unmonitor_of_a_tag_with_no_monitor_does_nothing(console: _Session, requests: _Session):
+def test_unmonitor_of_a_tag_with_no_monitor_does_nothing(console: _Session, monitors: _Session):
     said = console.say("unmonitor Light")
-    sent = requests.request("pyrungRemoveMonitor", {"id": 999})
-    _same_outcome(said, sent)
+    sent = monitors.request("pyrungRemoveMonitor", {"id": 999})
+    assert said["success"] is sent["success"] is True
     assert said["body"]["result"] == "No monitor on Light"
     assert _verb_body(said) == {"id": None, "removed": False}
     assert sent["body"]["removed"] is False

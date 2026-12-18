@@ -1453,7 +1453,7 @@ def test_stepout_from_top_level_advances_to_new_scan_context(tmp_path: Path):
     assert adapter._current_ctx is not origin_ctx
 
 
-def test_pyrung_step_scan_from_entry_commits_one_scan_and_opens_none(tmp_path: Path):
+def test_console_step_from_entry_commits_one_scan_and_opens_none(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "logic.py", _runner_script())
@@ -1462,7 +1462,9 @@ def test_pyrung_step_scan_from_entry_commits_one_scan_and_opens_none(tmp_path: P
     _drain_messages(out_stream)
     assert adapter._current_ctx is None
 
-    messages = _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    messages = _send_request(
+        adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"}
+    )
     response = _single_response(messages)
     assert response["success"] is True
     stopped = _stopped_events(messages)
@@ -1472,7 +1474,7 @@ def test_pyrung_step_scan_from_entry_commits_one_scan_and_opens_none(tmp_path: P
     assert adapter._runner.current_state.scan_id == 1
 
 
-def test_pyrung_step_scan_from_nested_step_finishes_that_scan(tmp_path: Path):
+def test_console_step_from_nested_step_finishes_that_scan(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "nested_logic.py", _nested_debug_script())
@@ -1489,7 +1491,9 @@ def test_pyrung_step_scan_from_nested_step_finishes_that_scan(tmp_path: Path):
     origin_ctx = adapter._current_ctx
     origin_scan_id = adapter._current_scan_id
 
-    messages = _send_request(adapter, out_stream, seq=4, command="pyrungStepScan")
+    messages = _send_request(
+        adapter, out_stream, seq=4, command="evaluate", arguments={"expression": "step"}
+    )
     response = _single_response(messages)
     assert response["success"] is True
     stopped = _stopped_events(messages)
@@ -1968,14 +1972,14 @@ def test_live_trace_has_no_region_for_a_rung_that_an_end_skipped(tmp_path: Path)
         assert body is not None
         return {region["line"] for region in body["regions"]}
 
-    _send_request(adapter, out_stream, seq=3, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=3, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     assert skipped_line not in region_lines()
 
     # The adapter has already begun the next scan, so the patch lands a scan later.
     _release_the_end(adapter)
-    _send_request(adapter, out_stream, seq=4, command="pyrungStepScan")
-    _send_request(adapter, out_stream, seq=5, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=4, command="evaluate", arguments={"expression": "step"})
+    _send_request(adapter, out_stream, seq=5, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     assert adapter._runner is not None
     assert adapter._runner.current_state.tags["Stop"] is False
@@ -2224,15 +2228,15 @@ def test_variables_overlay_pending_mid_scan_values(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    ("command", "arguments", "light"),
+    ("line", "light"),
     [
-        ("pyrungForce", {"tag": "Light", "value": False}, "False"),
-        ("pyrungUnforce", {"tag": "Light"}, "True"),
-        ("pyrungClearForces", {}, "True"),
+        ("force Light false", "False"),
+        ("unforce Light", "True"),
+        ("clear_forces", "True"),
     ],
 )
-def test_a_force_request_while_paused_mid_scan_starts_the_scan_again(
-    tmp_path: Path, command: str, arguments: dict[str, Any], light: str
+def test_a_force_command_while_paused_mid_scan_starts_the_scan_again(
+    tmp_path: Path, line: str, light: str
 ):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
@@ -2240,7 +2244,7 @@ def test_a_force_request_while_paused_mid_scan_starts_the_scan_again(
 
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
-    if command != "pyrungForce":
+    if not line.startswith("force"):
         assert adapter._runner is not None
         adapter._runner.force("Light", False)
     # Pause the scan after rung 0 has written Light.
@@ -2249,7 +2253,10 @@ def test_a_force_request_while_paused_mid_scan_starts_the_scan_again(
     _drain_messages(out_stream)
     assert adapter._scan_gen is not None
 
-    _send_request(adapter, out_stream, seq=7, command=command, arguments=arguments)
+    messages = _send_request(
+        adapter, out_stream, seq=7, command="evaluate", arguments={"expression": line}
+    )
+    assert _single_response(messages)["success"] is True
     assert adapter._scan_gen is None
 
     _send_request(adapter, out_stream, seq=5, command="next")
@@ -2288,31 +2295,27 @@ def _paused_in_a_later_scan(
 
 
 @pytest.mark.parametrize(
-    ("command", "arguments", "forces"),
+    ("line", "forces"),
     [
-        ("pyrungForce", {"tag": "Light", "value": True}, {"Light": True}),
-        ("pyrungUnforce", {"tag": "Light"}, {}),
-        ("pyrungClearForces", {}, {}),
-        ("evaluate", {"expression": "force Light True", "context": "repl"}, {"Light": True}),
-        ("evaluate", {"expression": "unforce Light", "context": "repl"}, {}),
-        ("evaluate", {"expression": "clear_forces", "context": "repl"}, {}),
+        ("force Light True", {"Light": True}),
+        ("unforce Light", {}),
+        ("clear_forces", {}),
     ],
-    ids=[
-        "force same",
-        "unforce",
-        "clear",
-        "console force same",
-        "console unforce",
-        "console clear",
-    ],
+    ids=["force same", "unforce", "clear"],
 )
-def test_a_force_request_that_changes_no_force_keeps_the_paused_scan(
-    tmp_path: Path, command: str, arguments: dict[str, Any], forces: dict[str, Any]
+def test_a_force_command_that_changes_no_force_keeps_the_paused_scan(
+    tmp_path: Path, line: str, forces: dict[str, Any]
 ):
     adapter, out_stream = _paused_in_a_later_scan(tmp_path, forces)
     step = adapter._current_step
 
-    _send_request(adapter, out_stream, seq=7, command=command, arguments=arguments)
+    _send_request(
+        adapter,
+        out_stream,
+        seq=7,
+        command="evaluate",
+        arguments={"expression": line, "context": "repl"},
+    )
 
     assert adapter._scan_gen is not None
     assert adapter._current_step is step
@@ -2325,8 +2328,8 @@ def test_a_dropped_paused_scan_leaves_the_editor_at_the_scan_boundary(tmp_path: 
         adapter,
         out_stream,
         seq=7,
-        command="pyrungForce",
-        arguments={"tag": "Light", "value": False},
+        command="evaluate",
+        arguments={"expression": "force Light false"},
     )
 
     assert adapter._scan_gen is None
@@ -2336,7 +2339,7 @@ def test_a_dropped_paused_scan_leaves_the_editor_at_the_scan_boundary(tmp_path: 
     assert frames[-1]["body"]["trace"]["step"] is None
     # A later request that sends a frame must not bring the dropped step back.
     messages = _send_request(
-        adapter, out_stream, seq=8, command="pyrungPatch", arguments={"tag": "Light", "value": True}
+        adapter, out_stream, seq=8, command="evaluate", arguments={"expression": "patch Light true"}
     )
     assert all(frame["body"]["trace"]["step"] is None for frame in _scan_frame_events(messages))
 
@@ -3342,9 +3345,9 @@ def test_pyrung_history_info_grows_after_stepping(tmp_path: Path):
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=3, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=3, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
 
     messages = _send_request(adapter, out_stream, seq=4, command="pyrungHistoryInfo")
@@ -3364,9 +3367,9 @@ def test_pyrung_seek_returns_tags_at_scan(tmp_path: Path):
     _drain_messages(out_stream)
 
     # Step a couple of scans so history accumulates.
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=3, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=3, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
 
     # Seek back to scan 0.
@@ -3419,7 +3422,7 @@ def test_pyrung_seek_updates_playhead(tmp_path: Path):
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
 
     # Playhead should be at the latest scan after stepping.
@@ -3479,7 +3482,9 @@ def test_pyrung_tag_changes_returns_only_matching_scans_and_supports_pagination(
     _drain_messages(out_stream)
 
     for seq in range(2, 7):
-        _send_request(adapter, out_stream, seq=seq, command="pyrungStepScan")
+        _send_request(
+            adapter, out_stream, seq=seq, command="evaluate", arguments={"expression": "step"}
+        )
         _drain_messages(out_stream)
 
     messages = _send_request(
@@ -3569,7 +3574,9 @@ def test_pyrung_fork_at_replaces_runner_and_can_step_from_branch(tmp_path: Path)
     _drain_messages(out_stream)
 
     for seq in range(2, 7):
-        _send_request(adapter, out_stream, seq=seq, command="pyrungStepScan")
+        _send_request(
+            adapter, out_stream, seq=seq, command="evaluate", arguments={"expression": "step"}
+        )
         _drain_messages(out_stream)
 
     _send_request(
@@ -3613,14 +3620,14 @@ def test_pyrung_fork_at_replaces_runner_and_can_step_from_branch(tmp_path: Path)
     assert adapter._scan_gen is None
     assert adapter._current_step is None
 
-    _send_request(adapter, out_stream, seq=10, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=10, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     assert adapter._runner.current_state.scan_id == 4
     assert adapter._runner.current_state.tags["StepCount"] == 4
     assert adapter._runner.current_state.tags["State"] == 2
     assert adapter._runner.current_state.tags["Running"] is True
 
-    _send_request(adapter, out_stream, seq=11, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=11, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     assert adapter._runner.current_state.scan_id == 5
     assert adapter._runner.current_state.tags["StepCount"] == 5
@@ -3740,7 +3747,7 @@ def test_step_frames_carry_the_step_trace(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# pyrungForce / pyrungUnforce / pyrungClearForces / pyrungPatch / pyrungListForces
+# force / unforce / clear_forces / patch, and pyrungListForces
 # ---------------------------------------------------------------------------
 
 
@@ -3757,13 +3764,13 @@ def test_pyrung_force_sets_force_and_appears_in_trace(tmp_path: Path):
     _send_request(adapter, out_stream, seq=3, command="next")
     _drain_messages(out_stream)
 
-    # Force a tag via structured request
+    # Force a tag from the console
     messages = _send_request(
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -3795,11 +3802,11 @@ def test_pyrung_unforce_removes_force(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
     messages = _send_request(
-        adapter, out_stream, seq=5, command="pyrungUnforce", arguments={"tag": "Button"}
+        adapter, out_stream, seq=5, command="evaluate", arguments={"expression": "unforce Button"}
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -3822,14 +3829,16 @@ def test_pyrung_clear_forces_removes_all(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
     _send_request(
-        adapter, out_stream, seq=5, command="pyrungForce", arguments={"tag": "Light", "value": True}
+        adapter, out_stream, seq=5, command="evaluate", arguments={"expression": "force Light true"}
     )
 
-    messages = _send_request(adapter, out_stream, seq=6, command="pyrungClearForces")
+    messages = _send_request(
+        adapter, out_stream, seq=6, command="evaluate", arguments={"expression": "clear_forces"}
+    )
     response = _single_response(messages)
     assert response["success"] is True
     assert dict(adapter._runner.forces) == {}
@@ -3851,8 +3860,8 @@ def test_pyrung_patch_sets_one_shot_value(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungPatch",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "patch Button true"},
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -3884,15 +3893,23 @@ def test_pyrung_list_forces_returns_current_map(tmp_path: Path):
         adapter,
         out_stream,
         seq=5,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
     messages = _send_request(adapter, out_stream, seq=6, command="pyrungListForces")
     response = _single_response(messages)
     assert response["body"]["forces"] == {"Button": True}
 
 
-def test_pyrung_force_requires_tag(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("line", "usage"),
+    [
+        ("force", "Usage: force <tag> <value>"),
+        ("force Button", "Usage: force <tag> <value>"),
+        ("unforce", "Usage: unforce <tag>"),
+    ],
+)
+def test_a_force_without_a_tag_shows_the_usage(tmp_path: Path, line: str, usage: str):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "logic.py", _runner_script())
@@ -3901,31 +3918,53 @@ def test_pyrung_force_requires_tag(tmp_path: Path):
     _drain_messages(out_stream)
 
     messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungForce", arguments={"tag": "", "value": True}
+        adapter, out_stream, seq=2, command="evaluate", arguments={"expression": line}
     )
     response = _single_response(messages)
     assert response["success"] is False
-    assert "tag is required" in response["message"]
+    assert response["message"] == usage
+    assert dict(adapter._runner.forces) == {}
 
 
-def test_pyrung_force_requires_bool_number_or_string_value(tmp_path: Path):
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pyrungForce",
+        "pyrungUnforce",
+        "pyrungClearForces",
+        "pyrungPatch",
+        "pyrungSetMode",
+        "pyrungSetSpeed",
+        "pyrungLink",
+        "pyrungUnlink",
+        "pyrungRestoreLink",
+        "pyrungSetLinks",
+        "pyrungReload",
+        "pyrungStepScan",
+    ],
+)
+def test_a_request_that_changed_state_is_unsupported(tmp_path: Path, command: str):
+    """A client changes state with a console line in an ``evaluate`` request."""
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "logic.py", _runner_script())
 
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
+    runner = adapter._runner
+    assert runner is not None
+    state = runner.current_state
 
     messages = _send_request(
-        adapter,
-        out_stream,
-        seq=2,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": ["true"]},
+        adapter, out_stream, seq=2, command=command, arguments={"tag": "Button", "value": True}
     )
     response = _single_response(messages)
     assert response["success"] is False
-    assert "must be a bool, number, or string" in response["message"]
+    assert response["message"] == f"Unsupported command: {command}"
+    assert adapter._runner is runner
+    assert runner.current_state is state
+    assert dict(runner.forces) == {}
+    assert runner.pending_patches == {}
 
 
 def test_pyrung_force_accepts_string_value(tmp_path: Path):
@@ -3940,8 +3979,8 @@ def test_pyrung_force_accepts_string_value(tmp_path: Path):
         adapter,
         out_stream,
         seq=2,
-        command="pyrungForce",
-        arguments={"tag": "Mode", "value": "Z"},
+        command="evaluate",
+        arguments={"expression": 'force Mode "Z"'},
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -3957,7 +3996,7 @@ def test_pyrung_unforce_unforced_tag_succeeds_idempotent(tmp_path: Path):
     _drain_messages(out_stream)
 
     messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungUnforce", arguments={"tag": "Button"}
+        adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "unforce Button"}
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -3972,59 +4011,15 @@ def test_pyrung_unforce_unknown_tag_returns_error(tmp_path: Path):
     _drain_messages(out_stream)
 
     messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungUnforce", arguments={"tag": "Nonexistent"}
+        adapter,
+        out_stream,
+        seq=2,
+        command="evaluate",
+        arguments={"expression": "unforce Nonexistent"},
     )
     response = _single_response(messages)
     assert response["success"] is False
     assert response["message"] == "Unknown tag 'Nonexistent'."
-
-
-def test_pyrung_unforce_requires_tag(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungUnforce", arguments={"tag": "  "}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "tag is required" in response["message"]
-
-
-def test_pyrung_patch_requires_tag(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungPatch", arguments={"tag": "", "value": 1}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "tag is required" in response["message"]
-
-
-def test_pyrung_patch_requires_bool_number_or_string_value(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungPatch", arguments={"tag": "Button", "value": {}}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "must be a bool, number, or string" in response["message"]
 
 
 def test_pyrung_patch_batch_applies_multiple_tags(tmp_path: Path):
@@ -4043,8 +4038,8 @@ def test_pyrung_patch_batch_applies_multiple_tags(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungPatch",
-        arguments={"patches": {"Button": True, "Light": True}},
+        command="evaluate",
+        arguments={"expression": "patch Button true Light true"},
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -4052,58 +4047,6 @@ def test_pyrung_patch_batch_applies_multiple_tags(tmp_path: Path):
     # Patches do NOT appear in forces
     assert "Button" not in adapter._runner.forces
     assert "Light" not in adapter._runner.forces
-
-
-def test_pyrung_patch_batch_empty_raises_error(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungPatch", arguments={"patches": {}}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "must not be empty" in response["message"]
-
-
-def test_pyrung_patch_batch_invalid_value_type_raises_error(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=2,
-        command="pyrungPatch",
-        arguments={"patches": {"Button": ["yes"]}},
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "must be a bool, number, or string" in response["message"]
-
-
-def test_pyrung_patch_batch_not_a_dict_raises_error(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic.py", _runner_script())
-
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-
-    messages = _send_request(
-        adapter, out_stream, seq=2, command="pyrungPatch", arguments={"patches": [1, 2]}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-    assert "must be an object" in response["message"]
 
 
 def test_trace_forces_field_empty_when_no_forces(tmp_path: Path):
@@ -4138,8 +4081,8 @@ def test_trace_forces_field_present_after_force_and_unforce(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
 
     messages = _send_request(adapter, out_stream, seq=5, command="next")
@@ -4148,7 +4091,9 @@ def test_trace_forces_field_present_after_force_and_unforce(tmp_path: Path):
     assert traces[0]["body"]["forces"] == {"Button": True}
 
     # Unforce Button
-    _send_request(adapter, out_stream, seq=6, command="pyrungUnforce", arguments={"tag": "Button"})
+    _send_request(
+        adapter, out_stream, seq=6, command="evaluate", arguments={"expression": "unforce Button"}
+    )
 
     messages = _send_request(adapter, out_stream, seq=7, command="next")
     traces = _trace_events(messages)
@@ -4193,8 +4138,8 @@ def test_trace_tag_values_reflect_forced_state(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "force Button true"},
     )
 
     # The force drops the paused scan.  The next step starts the scan again, and the step
@@ -4282,7 +4227,7 @@ def test_trace_and_seek_tag_values_leave_out_internal_tags(tmp_path: Path):
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _send_request(adapter, out_stream, seq=2, command="configurationDone")
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=3, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=3, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
 
     with adapter._state_lock:
@@ -4307,7 +4252,9 @@ def test_variables_and_changes_leave_out_internal_tags(tmp_path: Path):
     _send_request(adapter, out_stream, seq=2, command="configurationDone")
     _drain_messages(out_stream)
     for seq in (3, 4):
-        _send_request(adapter, out_stream, seq=seq, command="pyrungStepScan")
+        _send_request(
+            adapter, out_stream, seq=seq, command="evaluate", arguments={"expression": "step"}
+        )
         _drain_messages(out_stream)
 
     variables = _single_response(
@@ -4579,8 +4526,8 @@ def test_pyrung_force_read_only_tag_returns_error(tmp_path: Path):
         adapter,
         out_stream,
         seq=4,
-        command="pyrungForce",
-        arguments={"tag": "sys.always_on", "value": False},
+        command="evaluate",
+        arguments={"expression": "force sys.always_on false"},
     )
     response = _single_response(messages)
     assert response["success"] is False
@@ -4601,7 +4548,7 @@ def test_pyrung_force_numeric_value_types(tmp_path: Path):
 
     # Force with int
     messages = _send_request(
-        adapter, out_stream, seq=7, command="pyrungForce", arguments={"tag": "Counter", "value": 99}
+        adapter, out_stream, seq=7, command="evaluate", arguments={"expression": "force Counter 99"}
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -4612,8 +4559,8 @@ def test_pyrung_force_numeric_value_types(tmp_path: Path):
         adapter,
         out_stream,
         seq=5,
-        command="pyrungForce",
-        arguments={"tag": "Counter", "value": 3.14},
+        command="evaluate",
+        arguments={"expression": "force Counter 3.14"},
     )
     response = _single_response(messages)
     assert response["success"] is True
@@ -4621,20 +4568,20 @@ def test_pyrung_force_numeric_value_types(tmp_path: Path):
     assert type(adapter._runner.forces["Counter"]) is int
 
     # An Int cannot hold text, and the session says so
-    for seq, command in ((6, "pyrungForce"), (7, "pyrungPatch")):
+    for seq, verb in ((6, "force"), (7, "patch")):
         messages = _send_request(
             adapter,
             out_stream,
             seq=seq,
-            command=command,
-            arguments={"tag": "Counter", "value": "hello"},
+            command="evaluate",
+            arguments={"expression": f'{verb} Counter "hello"'},
         )
         response = _single_response(messages)
         assert response["success"] is False
         assert "INT holds a number" in response["message"]
     assert adapter._runner.forces["Counter"] == 3
 
-    # The console's patch and force follow the same path, including a zero of another type
+    # A zero of another type stores an Int too
     for seq, line in ((8, "patch Counter 0.0"), (9, "force Counter 0.0")):
         messages = _send_request(
             adapter, out_stream, seq=seq, command="evaluate", arguments={"expression": line}
@@ -4990,26 +4937,26 @@ def _causal_adapter(tmp_path: Path):
     """Launch the causal script, step a few scans so history accumulates.
 
     Uses the DAP-native step/patch path end-to-end so the test covers the
-    full stack — including that ``pyrungStepScan`` populates ``rung_firings``.
+    full stack — including that the console's ``step`` populates ``rung_firings``.
     """
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
     script = _write_script(tmp_path, "logic.py", _causal_script())
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     _send_request(
         adapter,
         out_stream,
         seq=3,
-        command="pyrungPatch",
-        arguments={"tag": "Button", "value": True},
+        command="evaluate",
+        arguments={"expression": "patch Button true"},
     )
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=4, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=4, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=5, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=5, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     return adapter, out_stream
 
@@ -5077,18 +5024,18 @@ def test_pyrung_causal_branch_reads_trunk_contact_on_trunk_row(tmp_path: Path):
     )
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     for seq, tag in ((3, "A"), (4, "B")):
         _send_request(
             adapter,
             out_stream,
             seq=seq,
-            command="pyrungPatch",
-            arguments={"tag": tag, "value": True},
+            command="evaluate",
+            arguments={"expression": f"patch {tag} true"},
         )
         _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=5, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=5, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
 
     messages = _send_request(
@@ -5309,7 +5256,7 @@ def _how_adapter(tmp_path: Path):
     script = _write_script(tmp_path, "logic_how.py", _how_script())
     _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
     _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=2, command="pyrungStepScan")
+    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
     _drain_messages(out_stream)
     return adapter, out_stream
 

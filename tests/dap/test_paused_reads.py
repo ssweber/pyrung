@@ -184,7 +184,8 @@ def test_each_pane_shows_the_paused_scan(
     session: _Session, forces: dict[str, Any], tag: str, draft: str, next_scan_reads: str
 ):
     for name, value in forces.items():
-        assert session.request("pyrungForce", {"tag": name, "value": value})[0]["success"]
+        line = f"force {name} {str(value).lower()}"
+        assert session.request("evaluate", {"expression": line})[0]["success"]
 
     events = session.next_to_rung(2)
 
@@ -430,7 +431,7 @@ def test_a_pause_that_finishes_the_scan_with_no_scan_open_stops_at_once(session:
 def test_a_scan_step_stops_between_scans(session: _Session):
     session.next_to_rung(2)
 
-    _, events = session.request("pyrungStepScan")
+    _, events = session.request("evaluate", {"expression": "step"})
 
     adapter = session.adapter
     assert adapter._current_ctx is None
@@ -579,14 +580,14 @@ def test_a_force_made_inside_a_paused_scan_shows_from_the_next_scan(session: _Se
 
 
 def test_seek_answers_with_the_forces_that_the_scan_held(session: _Session):
-    session.request("pyrungStepScan")  # commits scan 1, with no force
-    session.request("pyrungForce", {"tag": "Button", "value": True})
-    session.request("pyrungStepScan")  # scan 2
-    session.request("pyrungStepScan")  # scan 3
-    session.request("pyrungUnforce", {"tag": "Button"})
-    session.request("pyrungForce", {"tag": "Level", "value": 7})
-    session.request("pyrungStepScan")  # scan 4
-    session.request("pyrungForce", {"tag": "Light", "value": False})  # no scan held it yet
+    session.request("evaluate", {"expression": "step"})  # commits scan 1, with no force
+    session.request("evaluate", {"expression": "force Button true"})
+    session.request("evaluate", {"expression": "step"})  # scan 2
+    session.request("evaluate", {"expression": "step"})  # scan 3
+    session.request("evaluate", {"expression": "unforce Button"})
+    session.request("evaluate", {"expression": "force Level 7"})
+    session.request("evaluate", {"expression": "step"})  # scan 4
+    session.request("evaluate", {"expression": "force Light false"})  # no scan held it yet
 
     held = {}
     for scan_id in range(5):
@@ -608,16 +609,16 @@ def test_seek_answers_with_the_forces_that_the_scan_held(session: _Session):
 
 
 def test_seek_after_a_fork_reads_the_forces_from_the_parent_scans(session: _Session):
-    session.request("pyrungForce", {"tag": "Button", "value": True})
+    session.request("evaluate", {"expression": "force Button true"})
     for _ in range(3):
-        session.request("pyrungStepScan")  # scans 1..3 hold the force
-    session.request("pyrungClearForces")
-    session.request("pyrungStepScan")  # scan 4
+        session.request("evaluate", {"expression": "step"})  # scans 1..3 hold the force
+    session.request("evaluate", {"expression": "clear_forces"})
+    session.request("evaluate", {"expression": "step"})  # scan 4
 
     response, _ = session.request("pyrungForkAt", {"scanId": 3})
     assert response["success"], response
-    session.request("pyrungForce", {"tag": "Level", "value": 2})
-    session.request("pyrungStepScan")  # scan 4 of the fork
+    session.request("evaluate", {"expression": "force Level 2"})
+    session.request("evaluate", {"expression": "step"})  # scan 4 of the fork
 
     response, _ = session.request("pyrungSeek", {"scanId": 2})
     assert response["body"]["forces"] == {"Button": True}
@@ -626,15 +627,15 @@ def test_seek_after_a_fork_reads_the_forces_from_the_parent_scans(session: _Sess
 
 
 def test_seek_in_a_fork_that_changes_no_force(session: _Session):
-    session.request("pyrungForce", {"tag": "Level", "value": 9})
+    session.request("evaluate", {"expression": "force Level 9"})
     for _ in range(3):
-        session.request("pyrungStepScan")  # scans 1..3 hold the force
+        session.request("evaluate", {"expression": "step"})  # scans 1..3 hold the force
 
     # The fork starts with no force and sets none.
     response, _ = session.request("pyrungForkAt", {"scanId": 2})
     assert response["success"], response
-    session.request("pyrungStepScan")  # scan 3 of the fork
-    session.request("pyrungStepScan")  # scan 4 of the fork
+    session.request("evaluate", {"expression": "step"})  # scan 3 of the fork
+    session.request("evaluate", {"expression": "step"})  # scan 4 of the fork
 
     response, _ = session.request("pyrungSeek", {"scanId": 2})
     assert response["body"]["forces"] == {"Level": 9}

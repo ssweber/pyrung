@@ -206,6 +206,19 @@ class _Session:
     def say(self, expression: str) -> str:
         return self.ok("evaluate", {"expression": expression, "context": "repl"})["result"]
 
+    def step_scan(self) -> None:
+        """Press Step Over until one more scan commits.
+
+        Step Over records no console line, so a recording counts these scans as a wait.  The
+        last press leaves the next scan open at its first rung.
+        """
+        target = self.scan_id + 1
+        for _ in range(50):
+            if self.scan_id >= target:
+                return
+            self.ok("next")
+        raise AssertionError("Step Over never finished the scan")
+
     @property
     def runner(self) -> Any:
         runner = self.adapter._runner
@@ -328,13 +341,13 @@ class TestWaits:
             session.ok("next")
             session.say("patch Start true")
             session.ok("stepIn")
-            session.ok("pyrungStepScan")
+            session.step_scan()
             for _ in range(7):
                 session.ok("next")
             session.ok("stepOut")
             session.say("patch Start false Level 4")
-            session.ok("pyrungStepScan")
-            session.ok("pyrungStepScan")
+            session.step_scan()
+            session.step_scan()
             session.ok("next")
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
@@ -358,7 +371,7 @@ class TestWaits:
     def test_changes_made_while_continue_runs_replay_at_their_scan(self, tmp_path: Path):
         def drive(session: _Session) -> None:
             session.free_run_until(
-                lambda: session.ok("pyrungPatch", {"patches": {"Start": True}}), 60
+                lambda: session.ok("evaluate", {"expression": "patch Start true"}), 60
             )
             session.free_run_until(lambda: session.say("patch Level 12"), 40)
             session.free_run_until(lambda: session.say("force Stop true"), 30)
@@ -396,8 +409,8 @@ class TestWaits:
     def test_the_scans_after_the_last_command_replay(self, tmp_path: Path):
         def drive(session: _Session) -> None:
             session.say("patch Start true")
-            session.ok("pyrungStepScan")
-            session.ok("pyrungStepScan")
+            session.step_scan()
+            session.step_scan()
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
         assert _commands(text) == ["patch Start true", "run 2"]
@@ -407,15 +420,14 @@ class TestWaits:
         # Entering RUN restarts the scan number at 0, so the waits cannot come from it.
         def drive(session: _Session) -> None:
             session.say("patch Start true")
-            session.ok("pyrungStepScan")
-            session.ok("pyrungStepScan")
-            session.ok("pyrungSetMode", {"mode": "stop"})
-            for _ in range(5):
-                session.ok("pyrungStepScan")
-            session.ok("pyrungSetMode", {"mode": "stop"})
-            session.ok("pyrungSetMode", {"mode": "run", "patches": {"Start": True}})
+            session.step_scan()
+            session.step_scan()
+            session.ok("evaluate", {"expression": "mode stop"})
+            session.say("step 5")
+            session.ok("evaluate", {"expression": "mode stop"})
+            session.ok("evaluate", {"expression": 'mode run {"patches": {"Start": true}}'})
             for _ in range(9):
-                session.ok("pyrungStepScan")
+                session.step_scan()
             session.say("patch Start false")
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
@@ -423,7 +435,7 @@ class TestWaits:
             "patch Start true",
             "run 2",
             "mode stop",
-            "run 5",
+            "step 5",
             "mode stop",
             'mode run {"patches": {"Start": true}}',
             "run 9",
@@ -451,11 +463,11 @@ class TestWaits:
         def drive(session: _Session) -> None:
             provider = SessionDataProvider(session.adapter)
             # The first scan's time counts from the launch, so the timer starts after it.
-            session.ok("pyrungStepScan")
+            session.step_scan()
             session.say("patch Start true")
             for _ in range(3):
                 time.sleep(0.002)
-                session.ok("pyrungStepScan")
+                session.step_scan()
             result = session.say("run until Ton_Done within 5 s")
             assert "is true" in result
             assert not result.startswith("Ran 0 ")
@@ -555,11 +567,11 @@ class TestWaits:
             # Eight scans of at least 10 ms each take the clock past the minute.
             for _ in range(8):
                 time.sleep(0.012)
-                session.ok("pyrungStepScan")
+                session.step_scan()
 
         recorded = _Session(tmp_path / "recorded", program)
         # A realtime first scan counts its time from the launch, so it runs before the clock is set.
-        recorded.ok("pyrungStepScan")
+        recorded.step_scan()
         recorded.runner.set_rtc(started)
         recorded.say("record session")
         drive(recorded)
@@ -622,8 +634,8 @@ class TestModbusWrites:
             provider.write("C1", True)
             session.ok("next")
             provider.write("DS2", 9)
-            session.ok("pyrungStepScan")
-            session.ok("pyrungStepScan")
+            session.step_scan()
+            session.step_scan()
             provider.write("DS4", 3)
             provider.write("C1", False)
             session.say("step 2")
@@ -674,9 +686,9 @@ class TestModbusWrites:
             with monkeypatch.context() as patched:
                 patched.setattr(session.adapter, "_executor_running_locked", lambda: True)
                 provider.write("DS2", 6)
-            session.ok("pyrungStepScan")
+            session.step_scan()
             assert session.runner.current_state.tags["Latched"] == 0
-            session.ok("pyrungStepScan")
+            session.step_scan()
             assert session.runner.current_state.tags["Latched"] == 6
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
@@ -695,7 +707,7 @@ class TestModbusWrites:
                 patched.setattr(session.adapter, "_executor_running_locked", lambda: True)
                 provider.write("DS2", 6)
             session.say("patch Start true")
-            session.ok("pyrungStepScan")
+            session.step_scan()
             assert session.runner.current_state.tags["Latched"] == 6
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
@@ -750,7 +762,7 @@ class TestModbusWrites:
             session.adapter._drain_internal_events()
             _drain(session.out)
             assert session.runner.mode == "stop"
-            session.ok("pyrungStepScan")
+            session.say("step")
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
         commands = _commands(text)
@@ -776,68 +788,74 @@ class TestModbusWrites:
 
 
 # ---------------------------------------------------------------------------
-# Requests that change the PLC
+# Console commands that change the PLC
 # ---------------------------------------------------------------------------
 
 
-class TestRequests:
-    def test_force_patch_mode_and_speed_requests_replay(self, tmp_path: Path):
+class TestChanges:
+    def test_force_patch_mode_and_speed_replay_as_typed(self, tmp_path: Path):
+        mode_run = 'mode run {"forces": {"Level": 2}, "patches": {"C1": true, "Nope": 1}}'
+        typed = [
+            "speed 0",
+            "patch C1 true",
+            None,
+            "patch Start false Nope 1 Level 3",
+            "force Stop true",
+            None,
+            "unforce Stop",
+            "unforce Stop",
+            "force DS2 8",
+            "force Start true",
+            None,
+            "clear_forces",
+            None,
+            "mode stop",
+            mode_run,
+            None,
+            None,
+        ]
+
         def drive(session: _Session) -> None:
-            session.ok("pyrungSetSpeed", {"speed": 0})
-            session.ok("pyrungPatch", {"tag": "C1", "value": True})
-            session.ok("pyrungStepScan")
-            session.ok("pyrungPatch", {"patches": {"Start": False, "Nope": 1, "Level": 3}})
-            session.ok("pyrungForce", {"tag": "Stop", "value": True})
-            session.ok("pyrungStepScan")
-            session.ok("pyrungUnforce", {"tag": "Stop"})
-            session.ok("pyrungUnforce", {"tag": "Stop"})
-            session.ok("pyrungForce", {"tag": "DS2", "value": 8})
-            session.ok("pyrungForce", {"tag": "Start", "value": True})
-            session.ok("pyrungStepScan")
-            session.ok("pyrungClearForces")
-            session.ok("pyrungStepScan")
-            session.ok("pyrungSetMode", {"mode": "stop"})
-            session.ok(
-                "pyrungSetMode",
-                {"mode": "run", "forces": {"Level": 2}, "patches": {"C1": True, "Nope": 1}},
-            )
-            session.ok("pyrungStepScan")
-            session.ok("pyrungStepScan")
+            for line in typed:
+                if line is None:
+                    session.step_scan()
+                else:
+                    session.say(line)
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive)
         assert _commands(text) == [
-            "speed 0.0",
-            "patch Start true",
+            "speed 0",
+            "patch C1 true",
             "run 1",
-            "patch Start false Level 3",
+            "patch Start false Nope 1 Level 3",
             "force Stop true",
             "run 1",
             "unforce Stop",
             "unforce Stop",
-            "force Level 8",
+            "force DS2 8",
             "force Start true",
             "run 1",
             "clear_forces",
             "run 1",
             "mode stop",
-            'mode run {"forces": {"Level": 2}, "patches": {"Start": true}}',
+            mode_run,
             "run 2",
         ]
         _assert_same_scans(recorded, replayed)
 
-    def test_link_requests_replay_with_the_harness(self, tmp_path: Path):
+    def test_link_commands_replay_with_the_harness(self, tmp_path: Path):
         def drive(session: _Session) -> None:
-            session.ok("pyrungPatch", {"tag": "Cmd", "value": True})
-            session.ok("pyrungLink", {"feedback": "Spare", "enable": "Motor", "onDelay": "0ms"})
+            session.ok("evaluate", {"expression": "patch Cmd true"})
+            session.ok("evaluate", {"expression": "link Spare Motor on_delay=0ms"})
             for _ in range(4):
-                session.ok("pyrungStepScan")
-            session.ok("pyrungSetLinks", {"enabled": {"Spare": False}})
+                session.step_scan()
+            session.ok("evaluate", {"expression": "links disable Spare"})
             session.say("run 30ms")
-            session.ok("pyrungUnlink", {"feedback": "Aux"})
-            session.ok("pyrungStepScan")
-            session.ok("pyrungRestoreLink", {"feedback": "Aux"})
+            session.ok("evaluate", {"expression": "unlink Aux"})
+            session.step_scan()
+            session.ok("evaluate", {"expression": "restore Aux"})
             session.free_run(20)
-            session.ok("pyrungPatch", {"tag": "Cmd", "value": False})
+            session.ok("evaluate", {"expression": "patch Cmd false"})
             session.say("run 50ms")
 
         text, recorded, replayed = _record_and_replay(tmp_path, drive, _LINKS_PROGRAM)

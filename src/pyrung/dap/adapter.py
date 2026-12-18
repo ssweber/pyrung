@@ -35,7 +35,6 @@ from pyrung.dap.handlers import (
     lifecycle_launch,
     link_requests,
     monitor_data_breakpoints,
-    reload_request,
     simulation,
     stack_variables_evaluate,
 )
@@ -547,9 +546,6 @@ class DAPAdapter:
     def _on_stepOut(self, _args: dict[str, Any]) -> HandlerResult:
         return execution_flow.on_step_out(self, _args)
 
-    def _on_pyrungStepScan(self, _args: dict[str, Any]) -> HandlerResult:
-        return execution_flow.on_pyrung_step_scan(self, _args)
-
     def _on_continue(self, _args: dict[str, Any]) -> HandlerResult:
         return execution_flow.on_continue(self, _args)
 
@@ -610,44 +606,11 @@ class DAPAdapter:
     def _on_pyrungForkAt(self, args: dict[str, Any]) -> HandlerResult:
         return history_seek.on_pyrung_fork_at(self, args)
 
-    def _on_pyrungForce(self, args: dict[str, Any]) -> HandlerResult:
-        return force_patch.on_pyrung_force(self, args)
-
-    def _on_pyrungUnforce(self, args: dict[str, Any]) -> HandlerResult:
-        return force_patch.on_pyrung_unforce(self, args)
-
-    def _on_pyrungClearForces(self, _args: dict[str, Any]) -> HandlerResult:
-        return force_patch.on_pyrung_clear_forces(self, _args)
-
-    def _on_pyrungPatch(self, args: dict[str, Any]) -> HandlerResult:
-        return force_patch.on_pyrung_patch(self, args)
-
     def _on_pyrungListForces(self, _args: dict[str, Any]) -> HandlerResult:
         return force_patch.on_pyrung_list_forces(self, _args)
 
-    def _on_pyrungLink(self, args: dict[str, Any]) -> HandlerResult:
-        return link_requests.on_pyrung_link(self, args)
-
-    def _on_pyrungUnlink(self, args: dict[str, Any]) -> HandlerResult:
-        return link_requests.on_pyrung_unlink(self, args)
-
-    def _on_pyrungRestoreLink(self, args: dict[str, Any]) -> HandlerResult:
-        return link_requests.on_pyrung_restore_link(self, args)
-
-    def _on_pyrungSetLinks(self, args: dict[str, Any]) -> HandlerResult:
-        return link_requests.on_pyrung_set_links(self, args)
-
     def _on_pyrungListLinks(self, _args: dict[str, Any]) -> HandlerResult:
         return link_requests.on_pyrung_list_links(self, _args)
-
-    def _on_pyrungReload(self, args: dict[str, Any]) -> HandlerResult:
-        return reload_request.on_pyrung_reload(self, args)
-
-    def _on_pyrungSetMode(self, args: dict[str, Any]) -> HandlerResult:
-        return simulation.on_pyrung_set_mode(self, args)
-
-    def _on_pyrungSetSpeed(self, args: dict[str, Any]) -> HandlerResult:
-        return simulation.on_pyrung_set_speed(self, args)
 
     def _on_pyrungModbusInfo(self, _args: dict[str, Any]) -> HandlerResult:
         return simulation.on_pyrung_modbus_info(self, _args)
