@@ -13,58 +13,44 @@
 
 ## Unreleased
 
+This release makes a recording replay your session exactly. Every change you make to the PLC, in VS Code, ClickNick or `pyrung live`, is now a console command, and `record` writes each one at the scan in which it happened. `force()` now does what a CLICK override does. Every rung reads the forced value, and every write to the tag is discarded. Upgrade ClickNick and the VS Code extension together with pyrung, because the debugger no longer accepts the old requests that changed the PLC. If you force tags in tests or write a DAP client, read Behaviour changes first.
+
 ### What's new
 
-- `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
-- `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
+- `record` now records every change you make in VS Code, ClickNick or the console, and `replay` makes each one again at the same scan. That covers a write, a Force, a mode change, a speed change and each write from a Modbus client. A recording also holds the scans that ran between two commands as a `run N` line, how long each scan took when the PLC runs at a realtime scan time, and the PLC's clock at its start. The replay then runs the same scans, and its timers and `rtc.*` tags read the same (0.26.0's replay could run fewer scans).
+- The console's new `scan_times` sets how long each of the next scans takes, as in `scan_times 0.5 0.25`. A recording writes a `scan_times` line for each scan that took a time other than the PLC's scan time.
+- A `stop` typed in the VS Code Console, the ClickNick Console or `pyrung live` now ends a long `run`, `step`, `how` or `replay`, whichever of the three started it (0.26.0 ended only a `run` or `how` that `pyrung live` sent, and only from `pyrung live`).
+- Every console command that names a tag now accepts the name in quotes, as in `force "Start PB" true`. A recording writes a tag name that holds a space in quotes, so its replay runs the same commands.
 - The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag that the program doesn't have and applies the rest.
 - The Variables view's Forces scope lists each force that waits for a rung, as in `C2 (waits for a rung)`. The Data View shows the tag's row in italics.
-- Every console command that names a tag now accepts the name in quotes, as in `force "Start PB" true`. A recording writes a tag name that holds a space in quotes, so its replay runs the same commands.
-- A `stop` typed in the VS Code Console, the ClickNick Console or `pyrung live` now ends a long `run`, `step`, `how` or `replay`, whichever of the three started it (0.26.0 ended only a `run` or `how` that `pyrung live` sent, and only from `pyrung live`).
-- The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
-- The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
-- `replay` now runs the same scans as the session it recorded, scan for scan. `record` writes the scans that ran between two commands as a `run N` line. Those scans can come from Continue or Step in VS Code, Step in ClickNick, or RUN mode (0.26.0 left them out, so the replay ran fewer scans).
-- A recording at a realtime scan time now holds how long each scan took, so its timers replay the same.
-- A recording now holds the PLC's clock at its start. `replay` sets the clock to it, so `rtc.*` tags replay the same.
-- The console's new `scan_times` sets how long each of the next scans takes, as in `scan_times 0.5 0.25`. A recording writes it for each scan that took a time other than the PLC's scan time.
-- `record` now records every change you make in VS Code or ClickNick, and `replay` makes it again at the same scan. That covers a write or a Force, a mode change and a speed change. It also records each write from a Modbus client.
 - The VS Code Data View's Write Values now patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
-- For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `link`, `unlink`, `restore`, `links`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
-- For DAP client authors, the console's `mode run` and `mode stop` now take forces and patches as one JSON argument, and `reload` takes a reload plan.
-- For DAP client authors, `pyrungSeek` now also returns `forces`, the forces that the scan held.
-- For DAP client authors, each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. A refused force, patch or mode change returns a `code` and its `targets` in the response body.
-- For DAP client authors, `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops. A CLICK does the same.
-- For DAP client authors, the console's `link` and `unlink`, `pyrungListLinks` and each `pyrungScanFrame` say which bench links wait for a rung, and which end they wait on. A refused link returns a `code` and its `targets` in the response body.
+- `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung (0.26.0 raised `RuntimeError`). `ladder_to_pyrung()` and `ladder_to_pyrung_project()` now also open a project with a For loop that holds a rung that CLICK's Syntax Check refuses or that laddercodec cannot decode (0.26.0 refused the project). The scan stops at that rung, as it does outside a loop.
+- For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `link`, `unlink`, `restore`, `links`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response. A refused force, patch, mode change or link returns a `code` and its `targets`. `mode run` and `mode stop` take forces and patches as one JSON argument, and `reload` takes a reload plan.
+- For DAP client authors, each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. `pyrungScanFrame`, `pyrungListLinks` and the console's `link` and `unlink` say which bench links wait for a rung, and the end that each one waits on. `pyrungSeek` also returns `forces`, the forces that the scan held. `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops, as a CLICK does.
 
 ### Behaviour changes
 
 - The debugger no longer accepts the DAP requests that change the PLC: `pyrungForce`, `pyrungUnforce`, `pyrungClearForces`, `pyrungPatch`, `pyrungSetMode`, `pyrungSetSpeed`, `pyrungLink`, `pyrungUnlink`, `pyrungRestoreLink`, `pyrungSetLinks`, `pyrungReload` and `pyrungStepScan`. Each of them now fails as an unsupported command.
   Send the console command as the `expression` of an `evaluate` request instead, such as `force Start true`, `mode run {"forces": {"X001": true}}` or `step`. The `evaluate` response returns the request's fields beside `result`. In place of `pyrungSetLinks`, send `links bench on` or `links bench off`, and one `links enable` or `links disable` line for each tag. Each line is a separate change. A `step` stops at a breakpoint on the first rung of the next scan (`pyrungStepScan` ignored breakpoints).
-- A patch in the debugger now skips a tag that the program doesn't have and applies the rest (0.26.0's `pyrungPatch` refused the whole request).
-  Read `unreached` in the response to learn which tags the patch skipped.
-- In the debugger, a patch now skips a tag that no rung uses, and it refuses a patch that names only such tags (0.26.0 patched them).
-  To set such a tag, add a rung that uses it, or write the tag from a Modbus client.
-- In the debugger, a force on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 forced it at once).
-  Read `waiting` in the response, or the Forces scope, to see which forces wait.
-- A force whose tag a reload removes now waits at the tag's old address (0.26.0 dropped it).
-  Run `unforce` on the address if you don't want the force back.
-- In the debugger, a bench `link` or `unlink` on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 refused it).
-  Run `links` to see which bench links wait, and `restore` on the address to remove one.
-- A bench link whose tag a reload removes now waits at the tag's old address (0.26.0 dropped it). If the new program gives that address another tag, the link runs on that tag.
-  Run `restore` on the address if you don't want the link back.
-- `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
-  Patch the tag instead, in code and in the recording.
 - `force()` now does what a CLICK override does. Every rung reads the forced value for the whole scan, and every write to the tag is discarded (0.26.0 let a rung change a forced tag, and the rungs below it read the change).
   If a test or a recording needs a rung to change a tag, patch the tag instead of forcing it.
-- The VS Code history panel now refuses to fork while you record (0.26.0 forked, and the recording no longer matched the session).
-  Run `record stop` before you fork.
-- The console's `replay` now refuses to run while you record (0.26.0 ran it, and the recording missed the harness that the replay set).
-  Run `record stop` before you replay.
+- `force()` and `forced()` now refuse every system tag with `ValueError` (0.26.0 accepted the writable ones, such as `system.rtc.apply_date`). A recording that forces one stops at that line.
+  Patch the tag instead, in code and in the recording.
+- In the debugger, a force on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 forced it at once). A force whose tag a reload removes waits at the tag's old address (0.26.0 dropped it).
+  Read `waiting` in the response, or the Forces scope, to see which forces wait. Run `unforce` on the address if you don't want a force back.
+- In the debugger, a bench `link` or `unlink` on a tag or address that no rung uses now waits for the first reload that brings a rung that uses it (0.26.0 refused it). A bench link whose tag a reload removes waits at the tag's old address (0.26.0 dropped it). If the new program gives that address another tag, the link runs on that tag.
+  Run `links` to see which bench links wait, and `restore` on the address to remove one.
+- A patch in the debugger now skips each tag that the program doesn't have or that no rung uses, and applies the rest. It refuses a patch that would skip every tag it names. 0.26.0's `pyrungPatch` refused the whole request for a tag the program didn't have, and patched a tag that no rung uses.
+  Read `unreached` in the response to learn which tags the patch skipped. To set a tag that no rung uses, add a rung that uses it, or write the tag from a Modbus client.
+- While you record, the VS Code history panel now refuses to fork, and the console's `replay` refuses to run (0.26.0 did both, and the recording no longer matched the session).
+  Run `record stop` before you fork or replay.
 - The console's `step` and `run` now stop when the scan finishes, with no scan open (0.26.0 paused at the first rung of the next scan). The console's "now at scan N" names the finished scan, one lower than in 0.26.0.
   A DAP client reads the finished scan from the trace that follows the stop.
 
 ### Fixes
 
+- The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
+- The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
 - In VS Code, the call stack now moves to the first rung when a force or a patch restarts a paused scan (0.26.0 kept it on the rung of the dropped scan).
 - When VS Code pauses on a rung, the Data View, the graph and the values beside the code now show what the scan has written so far (0.26.0 showed the last finished scan).
 - In STOP, or while paused between scans, the Data View and the values beside the code now show a Force's value at once (0.26.0 showed the old value until the next scan). A CLICK shows an override the same way.
