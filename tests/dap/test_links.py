@@ -295,13 +295,13 @@ class TestReload:
         assert adapter._bench_links == {}
 
 
-class TestRequests:
+class TestBodies:
     def test_link_list_set_unlink_restore(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
-        body = _ok(
-            adapter, out, "pyrungLink", {"feedback": "X003", "enable": "Y001", "onDelay": "0ms"}
-        )
+        body = _ok(adapter, out, "evaluate", {"expression": "link X003 Y001 on_delay=0ms"})
         assert body == {
+            "result": "Linked Motor -> Spare on the bench",
+            "variablesReference": 0,
             "text": "Linked Motor -> Spare on the bench",
             "command": "link Spare Motor on_delay=0ms",
             "waiting": False,
@@ -342,43 +342,47 @@ class TestRequests:
             None,
         )
 
-        body = _ok(adapter, out, "pyrungSetLinks", {"bench": False})
+        body = _ok(adapter, out, "evaluate", {"expression": "links bench off"})
         assert body["bench"] is False
         assert all(not row["active"] for row in body["links"] if row["source"] == "bench")
-        _ok(adapter, out, "pyrungSetLinks", {"bench": True, "enabled": {"Spare": False}})
+        body = _ok(adapter, out, "evaluate", {"expression": "links bench on"})
+        assert body["bench"] is True
+        body = _ok(adapter, out, "evaluate", {"expression": "links disable Spare"})
+        assert body["revision"] == adapter._links_revision
+        (spare,) = [row for row in body["links"] if row["feedback"] == "Spare"]
+        assert (spare["enabled"], spare["active"]) == (False, False)
 
-        _ok(adapter, out, "pyrungUnlink", {"feedback": "Aux"})
+        _ok(adapter, out, "evaluate", {"expression": "unlink Aux"})
         rows = {(row["source"], row["feedback"]): row for row in _rows(adapter, out)}
         assert rows["project", "Aux"]["active"] is False
         assert rows["bench", "Aux"]["cut"] is True
         assert (rows["bench", "Aux"]["address"], rows["bench", "Aux"]["end"]) == ("X002", None)
 
-        _ok(adapter, out, "pyrungRestoreLink", {"feedback": "Aux"})
+        body = _ok(adapter, out, "evaluate", {"expression": "restore Aux"})
+        assert body["text"] == body["result"]
         assert {row["feedback"] for row in _rows(adapter, out) if row["source"] == "bench"} == {
             "Spare"
         }
 
-    def test_link_errors_are_request_failures(self, tmp_path: Path):
+    def test_link_errors_fail_the_evaluate(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
         response = _response(
-            _request(
-                adapter, out, "pyrungLink", {"feedback": "Lamp", "enable": "Cmd", "onDelay": "1s"}
-            )
+            _request(adapter, out, "evaluate", {"expression": "link Lamp Cmd on_delay=1s"})
         )
         assert response["success"] is False
         assert "written by the program" in response["message"]
 
-        response = _response(_request(adapter, out, "pyrungRestoreLink", {"feedback": "Spare"}))
+        response = _response(_request(adapter, out, "evaluate", {"expression": "restore Spare"}))
         assert response["success"] is False
         assert response["message"] == "Spare has no bench change"
 
-    def test_link_request_takes_each_kind_as_fields(self, tmp_path: Path):
+    def test_link_takes_each_kind_as_keys(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
         body = _ok(
             adapter,
             out,
-            "pyrungLink",
-            {"feedback": "Spare", "enable": "Motor", "flasherOn": "10ms", "flasherOff": "20ms"},
+            "evaluate",
+            {"expression": "link Spare Motor flasher_on=10ms flasher_off=20ms"},
         )
         assert body["command"] == "link Spare Motor flasher_on=10ms flasher_off=20ms"
         row = next(row for row in _rows(adapter, out) if row["feedback"] == "Spare")
@@ -387,41 +391,19 @@ class TestRequests:
         body = _ok(
             adapter,
             out,
-            "pyrungLink",
-            {"feedback": "State", "enable": "Motor", "approachTo": 50, "approachRate": 0.5},
+            "evaluate",
+            {"expression": "link State Motor approach_to=50 approach_rate=0.5"},
         )
         assert body["command"] == "link State Motor approach_to=50 approach_rate=0.5"
 
-    def test_link_request_refuses_the_old_profile_field(self, tmp_path: Path):
+    def test_links_enable_refuses_a_tag_with_no_bench_change(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
-        response = _response(
-            _request(
-                adapter,
-                out,
-                "pyrungLink",
-                {"feedback": "Spare", "enable": "Motor", "profile": "ramp:up=1"},
-            )
-        )
-        assert response["success"] is False
-        assert "pyrungLink.profile was removed" in response["message"]
-
-        response = _response(
-            _request(
-                adapter, out, "pyrungLink", {"feedback": "Spare", "enable": "Motor", "toggle": True}
-            )
-        )
-        assert response["success"] is True
-
-    def test_set_links_changes_nothing_when_an_entry_is_unknown(self, tmp_path: Path):
-        adapter, out = _launch(tmp_path)
-        response = _response(
-            _request(adapter, out, "pyrungSetLinks", {"bench": False, "enabled": {"Spare": True}})
-        )
+        response = _repl(adapter, out, "links enable Spare")
         assert response["success"] is False
         assert response["message"] == "Spare has no bench change"
         assert adapter._bench_links_on is True
 
-    def test_every_physical_key_field_reaches_the_link(self, tmp_path: Path, monkeypatch):
+    def test_every_physical_key_reaches_the_link(self, tmp_path: Path, monkeypatch):
         seen: dict[str, Any] = {}
 
         def record(_adapter: Any, _feedback: str, _enable: str, keys: dict[str, Any]) -> Any:
@@ -433,17 +415,17 @@ class TestRequests:
         for name, key in PHYSICAL_KEYS.items():
             seen.clear()
             value: Any = True if key.is_flag else "1"
-            args = {"feedback": "Spare", "enable": "Motor", key.dap_field: value}
-            _request(adapter, out, "pyrungLink", args)
+            word = name if key.is_flag else f"{name}=1"
+            _repl(adapter, out, f"link Spare Motor {word}")
             assert seen == {name: value}, name
 
-    def test_trigger_argument(self, tmp_path: Path):
+    def test_a_trigger_on_the_enable(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
         body = _ok(
             adapter,
             out,
-            "pyrungLink",
-            {"feedback": "Sorted", "enable": "State", "trigger": 2, "onDelay": "0ms"},
+            "evaluate",
+            {"expression": "link Sorted State:2 on_delay=0ms"},
         )
         assert body["command"] == "link Sorted State:2 on_delay=0ms"
 
@@ -451,7 +433,7 @@ class TestRequests:
         adapter, out = _launch(tmp_path)
         before = adapter._links_revision
         messages = _request(
-            adapter, out, "pyrungLink", {"feedback": "Spare", "enable": "Motor", "onDelay": "0ms"}
+            adapter, out, "evaluate", {"expression": "link Spare Motor on_delay=0ms"}
         )
         frames = [
             m["body"]
@@ -471,11 +453,11 @@ class TestRequests:
 
 
 class TestCapture:
-    def test_requests_are_recorded_as_console_commands(self, tmp_path: Path):
+    def test_link_commands_are_recorded(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
         _say(adapter, out, "record wiring")
-        _ok(adapter, out, "pyrungLink", {"feedback": "Spare", "enable": "Motor", "onDelay": "0ms"})
-        _ok(adapter, out, "pyrungUnlink", {"feedback": "Aux"})
+        _ok(adapter, out, "evaluate", {"expression": "link Spare Motor on_delay=0ms"})
+        _ok(adapter, out, "evaluate", {"expression": "unlink Aux"})
         transcript = _say(adapter, out, "record stop")
         assert "link Spare Motor on_delay=0ms" in transcript
         assert "unlink Aux" in transcript
@@ -528,9 +510,7 @@ class TestLinkRefusals:
     def test_a_link_that_cannot_run_has_the_code_invalid(self, tmp_path: Path):
         adapter, out = _launch(tmp_path)
         response = _response(
-            _request(
-                adapter, out, "pyrungLink", {"feedback": "Lamp", "enable": "Cmd", "onDelay": "1s"}
-            )
+            _request(adapter, out, "evaluate", {"expression": "link Lamp Cmd on_delay=1s"})
         )
         assert response["success"] is False
         assert response["body"] == {"code": "invalid", "targets": ["Lamp"]}

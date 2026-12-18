@@ -2196,7 +2196,7 @@ class PLC:
         timeline covering ``scan_id`` contribute nothing.
 
         Populated uniformly by both the non-debug (``step()`` /
-        ``run()``) and debug (DAP ``pyrungStepScan`` / continue) scan
+        ``run()``) and debug (DAP console ``step`` / continue) scan
         paths via ``ScanContext.capturing_rung``.
 
         Values are attempted writes, including a later writer reasserting the

@@ -28,7 +28,7 @@ After a `stopped` event, views that need historical data use DAP custom requests
 
 Step handlers (next/stepIn/stepOut) emit `pyrungTrace` events synchronously with `step` populated (per-rung, single step context), then a state frame carrying that same trace. A breakpoint or a plain `pause` during continue stops inside a scan too, and its last frame and trace show the paused step the same way.
 
-`pyrungStepScan` and `pause` with `"pyrungFinishScan": true` run the open scan to its end and stop between scans. Their trace is the whole committed scan, with `step` null. `pyrungStepScan` ignores breakpoints. The console's `pause` always finishes the scan. See `docs/internal/debug-spec.md`, Trace event.
+The console's `step` and `pause` with `"pyrungFinishScan": true` run the open scan to its end and stop between scans. Their trace is the whole committed scan, with `step` null. A breakpoint on the first rung of the next scan stops `step` on that rung. The console's `pause` always finishes the scan. See `docs/internal/debug-spec.md`, Trace event.
 
 ## Adding a New Live View
 

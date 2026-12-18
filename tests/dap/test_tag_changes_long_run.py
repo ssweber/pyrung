@@ -310,7 +310,7 @@ def test_stepping_on_after_a_long_run(tmp_path: Path, compiled: Session) -> None
     for session in (compiled, other):
         session.changes()
         for _ in range(3):
-            session._request("pyrungStepScan", {})
+            session._request("evaluate", {"expression": "step"})
     assert compiled.changes() == other.changes()
 
 

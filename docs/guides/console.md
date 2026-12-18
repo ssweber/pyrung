@@ -257,7 +257,7 @@ force Stop true            # a Force from VS Code or ClickNick
 scan_times 0.0102 0.0097   # how long the next scans take
 ```
 
-- Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or Step in ClickNick, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
+- Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
 - A `step` or `run` that you type stays as you typed it, unless its replay could run a different number of scans. Then the recording writes a `run N` in its place. These cases do that:
     - A breakpoint or `stop` ended the command early.
     - The harness changed an input during the command.
@@ -265,9 +265,7 @@ scan_times 0.0102 0.0097   # how long the next scans take
     - The command was a `run` for a time, and the PLC takes its scan time from the clock.
 - A write from a Modbus client becomes a `modbus: patch` line at the scan that read it. While Continue runs, the scan in progress has already read its inputs. So the write waits for the next scan, and the line goes there.
 - A Modbus write to a forced tag changes nothing, and it changes nothing in the replay either.
-- A Force, a write, a mode change or a speed change from VS Code or ClickNick becomes the console command that makes the same change.
-- A mode change with forces or patches becomes one `mode` line with its JSON.
-- A `pyrungForce` request that waits for a rung is recorded with its CLICK address if it has one, such as `force C2 true`. A typed `force` stays as you typed it.
+- VS Code and ClickNick make a Force, a write, a mode change or a speed change by sending a console command. The recording writes that command as they sent it.
 - A `mode stop` line, with or without JSON, goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
 - A PLC with a realtime scan time takes each scan's time from the clock. The recording writes `scan_times` lines before the scans, with the seconds that each scan took. The replay gives each scan the same time, so timers and timestamps match scan for scan.
 - A scan at a fixed scan time can take another time too. Type `scan_times 0.5 0.25` and the next two scans take 0.5 s and 0.25 s. The recording writes `scan_times` lines for those scans as well.
@@ -440,7 +438,7 @@ The waiting bench change on C2 now runs on Spare.
 
 A waiting link applies to the tag at its address. If a reload gives that address a new name, the link runs on the new tag.
 
-A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan is the body of the `pyrungReload` request:
+A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan says where each force and bench link goes:
 
 ```text
 reload {"forces": {"Fill": "FillValve"}}

@@ -1,11 +1,9 @@
-"""Force/patch custom-request handling for DAP.
+"""Forces and patches for the DAP server.
 
-Owns pyrungForce, pyrungUnforce, pyrungClearForces, pyrungPatch,
-and pyrungListForces custom requests.  These provide structured
-entry points parallel to the Debug Console text commands.  The requests and the
-console verbs call the same ``*_locked`` functions, so they accept and refuse the
-same inputs.  Targets are tag names or Click addresses ("X001", "DS10") resolved
-through the session TagMap.
+The console's ``force``, ``unforce``, ``clear_forces`` and ``patch`` verbs call the
+``*_locked`` functions here.  This module also answers the ``pyrungListForces`` request.
+Targets are tag names or Click addresses ("X001", "DS10") resolved through the session
+TagMap.
 """
 
 from __future__ import annotations
@@ -25,37 +23,6 @@ from pyrung.dap.waiting import (
 )
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
-
-
-@dataclass(frozen=True)
-class _ForceRequestArgs:
-    tag: Any = None
-    value: Any = None
-
-
-@dataclass(frozen=True)
-class _TagOnlyRequestArgs:
-    tag: Any = None
-
-
-@dataclass(frozen=True)
-class _PatchRequestArgs:
-    tag: Any = None
-    value: Any = None
-
-
-def _require_tag(parsed: Any, *, prefix: str, error: type[Exception]) -> str:
-    tag = parsed.tag
-    if not isinstance(tag, str) or not tag.strip():
-        raise error(f"{prefix}.tag is required")
-    return tag.strip()
-
-
-def _require_value(parsed: Any, *, prefix: str, error: type[Exception]) -> bool | int | float | str:
-    value = parsed.value
-    if not isinstance(value, (bool, int, float, str)):
-        raise error(f"{prefix}.value must be a bool, number, or string")
-    return value
 
 
 def refusal_code(runner: Any, verb: str, names: Iterable[str]) -> str:
@@ -83,9 +50,8 @@ class ForceOutcome:
 def force_locked(adapter: Any, target: str, value: bool | int | float | str) -> ForceOutcome:
     """Force *target* to *value*, or hold the force until a rung reaches *target*.
 
-    The ``pyrungForce`` request and the console's ``force`` both call this, so they refuse
-    the same inputs with the same messages.  A target that no rung reaches goes to the
-    session's table of waiting forces, and the runner holds nothing for it.  A target that
+    A target that no rung reaches goes to the session's table of waiting forces, and the
+    runner holds nothing for it.  A target that
     the runner already forces stays on the runner.
     """
     runner = adapter._require_runner_locked()
@@ -121,7 +87,7 @@ def force_locked(adapter: Any, target: str, value: bool | int | float | str) -> 
 
 
 def force_body_locked(adapter: Any, outcome: ForceOutcome) -> dict[str, Any]:
-    """Return the response body of a force, the same for the request and the console.
+    """Return the response body of a ``force``.
 
     ``tag`` is None for an address that names no tag.  A force that waits for a rung has
     ``waiting`` true and the code ``unreached``.
@@ -166,20 +132,12 @@ class UnforceOutcome:
     #: Whether the force that it removed was waiting for a rung.
     waiting: bool
 
-    @property
-    def target(self) -> str | None:
-        """Return the target that a recording names: the address of a waiting force."""
-        if self.waiting:
-            return self.address or self.name
-        return self.name or self.address
-
 
 def unforce_locked(adapter: Any, target: str) -> UnforceOutcome:
     """Remove the force on *target*, held or waiting, and say what it removed.
 
     A tag with no force is not an error.  A waiting force can name a tag that a reload
     removed, so a target that names no tag still finds the waiting force that it names.
-    The ``pyrungUnforce`` request and the console's ``unforce`` both call this.
     """
     runner = adapter._require_runner_locked()
     entry = adapter._waiting.find(target)
@@ -210,7 +168,7 @@ def unforce_locked(adapter: Any, target: str) -> UnforceOutcome:
 
 
 def unforce_body_locked(adapter: Any, outcome: UnforceOutcome) -> dict[str, Any]:
-    """Return the response body of an unforce, the same for the request and the console."""
+    """Return the response body of an ``unforce``."""
     return {
         "tag": outcome.name,
         "address": outcome.address,
@@ -236,7 +194,7 @@ def clear_forces_locked(adapter: Any) -> None:
 
 
 def clear_forces_body_locked(adapter: Any) -> dict[str, Any]:
-    """Return the response body of ``clear_forces``, the same for the request and the console."""
+    """Return the response body of ``clear_forces``."""
     return {
         "forces": json_safe_forces(adapter._require_runner_locked().forces),
         "waitingForces": adapter._waiting.forces_body(),
@@ -337,7 +295,7 @@ def patch_locked(adapter: Any, values: Mapping[str, bool | int | float | str]) -
     A target that no rung reaches, typos included, is skipped and listed in ``unreached``.
     If no rung reaches any target, the patch is refused.  Any other refusal, such as a
     value the tag cannot hold or a read-only tag, refuses the whole patch, and nothing is
-    queued.  The ``pyrungPatch`` request and the console's ``patch`` both call this.
+    queued.
     """
     runner = adapter._require_runner_locked()
     targets = resolve_patch_targets_locked(adapter, values)
@@ -369,7 +327,7 @@ def patch_locked(adapter: Any, values: Mapping[str, bool | int | float | str]) -
 
 
 def patch_body_locked(adapter: Any, outcome: PatchOutcome) -> dict[str, Any]:
-    """Return the response body of a patch, the same for the request and the console."""
+    """Return the response body of a ``patch``."""
     runner = adapter._require_runner_locked()
     return {
         "patched": json_safe_forces({outcome.names[t]: v for t, v in outcome.held.items()}),
@@ -377,112 +335,6 @@ def patch_body_locked(adapter: Any, outcome: PatchOutcome) -> dict[str, Any]:
         "unknown": list(outcome.unknown),
         "pendingPatches": json_safe_forces(runner.pending_patches),
     }
-
-
-def on_pyrung_force(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    parsed = adapter._parse_request_args(_ForceRequestArgs, args)
-    tag_name = _require_tag(parsed, prefix="pyrungForce", error=adapter.DAPAdapterError)
-    value = _require_value(parsed, prefix="pyrungForce", error=adapter.DAPAdapterError)
-
-    with adapter._state_lock:
-        outcome = force_locked(adapter, tag_name, value)
-        capture_force_locked(adapter, outcome, value)
-        body = force_body_locked(adapter, outcome)
-    return body, []
-
-
-def capture_force_locked(
-    adapter: Any, outcome: ForceOutcome, value: bool | int | float | str
-) -> None:
-    """Record a force that a request made, as the console command that makes it."""
-    from pyrung.dap.capture import capture_command
-    from pyrung.dap.console import format_literal, quote_name
-
-    located = outcome.located
-    # A waiting force is recorded by its address, so that its replay waits on the same one.
-    target = located.key if outcome.waiting else located.name
-    assert target is not None
-    capture_command(adapter, f"force {quote_name(target)} {format_literal(value)}")
-
-
-def capture_patch_locked(
-    adapter: Any, outcome: PatchOutcome, values: Mapping[str, bool | int | float | str]
-) -> None:
-    """Record a patch of *values* that a request made, as the console command that makes it.
-
-    The command names only the tags that the patch reached.
-    """
-    from pyrung.dap.capture import capture_command
-    from pyrung.dap.console import format_literal, quote_name
-
-    words = [
-        f"{quote_name(name)} {format_literal(values[target])}"
-        for target, name in outcome.names.items()
-    ]
-    capture_command(adapter, "patch " + " ".join(words))
-
-
-def on_pyrung_unforce(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    from pyrung.dap.capture import capture_command
-    from pyrung.dap.console import quote_name
-
-    parsed = adapter._parse_request_args(_TagOnlyRequestArgs, args)
-    tag_name = _require_tag(parsed, prefix="pyrungUnforce", error=adapter.DAPAdapterError)
-
-    with adapter._state_lock:
-        outcome = unforce_locked(adapter, tag_name)
-        capture_command(adapter, f"unforce {quote_name(outcome.target or tag_name)}")
-        body = unforce_body_locked(adapter, outcome)
-    return body, []
-
-
-def on_pyrung_clear_forces(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
-    from pyrung.dap.capture import capture_command
-
-    with adapter._state_lock:
-        clear_forces_locked(adapter)
-        capture_command(adapter, "clear_forces")
-        body = clear_forces_body_locked(adapter)
-    return body, []
-
-
-def on_pyrung_patch(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    # Batch form: {patches: {tag: value, ...}}
-    if isinstance(args, dict) and "patches" in args:
-        return _on_pyrung_patch_batch(adapter, args)
-
-    # Single-tag form: {tag, value}
-    parsed = adapter._parse_request_args(_PatchRequestArgs, args)
-    tag_name = _require_tag(parsed, prefix="pyrungPatch", error=adapter.DAPAdapterError)
-    value = _require_value(parsed, prefix="pyrungPatch", error=adapter.DAPAdapterError)
-
-    with adapter._state_lock:
-        outcome = patch_locked(adapter, {tag_name: value})
-        capture_patch_locked(adapter, outcome, {tag_name: value})
-        body = patch_body_locked(adapter, outcome)
-    return body, []
-
-
-def _on_pyrung_patch_batch(adapter: Any, args: dict[str, Any]) -> HandlerResult:
-    patches = args["patches"]
-    if not isinstance(patches, dict):
-        raise adapter.DAPAdapterError("pyrungPatch.patches must be an object")
-    if not patches:
-        raise adapter.DAPAdapterError("pyrungPatch.patches must not be empty")
-    for tag_name, value in patches.items():
-        if not isinstance(tag_name, str) or not tag_name.strip():
-            raise adapter.DAPAdapterError("pyrungPatch.patches keys must be non-empty strings")
-        if not isinstance(value, (bool, int, float, str)):
-            raise adapter.DAPAdapterError(
-                f"pyrungPatch.patches[{tag_name!r}] must be a bool, number, or string"
-            )
-    cleaned = {k.strip(): v for k, v in patches.items()}
-
-    with adapter._state_lock:
-        outcome = patch_locked(adapter, cleaned)
-        capture_patch_locked(adapter, outcome, cleaned)
-        body = patch_body_locked(adapter, outcome)
-    return body, []
 
 
 def on_pyrung_list_forces(adapter: Any, _args: dict[str, Any]) -> HandlerResult:

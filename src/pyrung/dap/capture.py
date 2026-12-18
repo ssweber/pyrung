@@ -6,10 +6,9 @@ and timestamp.  ``record ACTION`` / ``record stop`` bracket a
 named capture.  On stop the buffer yields a plain-text transcript
 that ``replay`` runs, and ``record save`` writes it to a file.
 
-A request that changes the PLC, and a Modbus write, are recorded as the console command
-that makes the same change.  The transcript writes the scans that passed between two
-commands as ``run N``.  A replay then runs the same scans as the session, whatever
-advanced them.
+A Modbus write is recorded as the console command that makes the same change.  The
+transcript writes the scans that passed between two commands as ``run N``.  A replay
+then runs the same scans as the session, whatever advanced them.
 """
 
 from __future__ import annotations
@@ -309,11 +308,6 @@ def capture_hook(
             return
         scans_at = mark.scans
     _append_locked(adapter, capture, expression.strip(), provenance=provenance, scans_at=scans_at)
-
-
-def capture_command(adapter: Any, command: str) -> None:
-    """Record *command* for a request that made the same change as the console command."""
-    capture_hook(adapter, command.split(maxsplit=1)[0].lower(), command)
 
 
 def capture_stop_entered(adapter: Any, line: str = "mode stop") -> None:

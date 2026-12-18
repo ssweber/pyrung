@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -1660,7 +1661,10 @@ def _plan_reload(
         arguments["links"] = links
     if declared is not None:
         arguments["declared"] = declared
-    messages = _send_request(adapter, out, seq=seq, command="pyrungReload", arguments=arguments)
+    line = f"reload {json.dumps(arguments)}"
+    messages = _send_request(
+        adapter, out, seq=seq, command="evaluate", arguments={"expression": line}
+    )
     return _single_response(messages)
 
 
@@ -1940,7 +1944,7 @@ class TestPlannedReload:
         resp = _plan_reload(adapter, out, forces=["A"])
 
         assert resp["success"] is False
-        assert "pyrungReload.forces must be an object" in resp["message"]
+        assert "reload.forces must be an object" in resp["message"]
         assert adapter._runner is old_runner
 
     def test_a_failed_reload_leaves_the_plan_unapplied(self, tmp_path: Path):
@@ -2307,19 +2311,17 @@ class TestPlannedDeclaredLinks:
     @pytest.mark.parametrize(
         "set_links",
         [
-            pytest.param({"enabled": {"B": False}}, id="disabled"),
-            pytest.param({"bench": False}, id="bench-off"),
+            pytest.param("links disable B", id="disabled"),
+            pytest.param("links bench off", id="bench-off"),
         ],
     )
     def test_a_bench_change_that_waits_lets_a_declared_link_move_onto_its_feedback(
-        self, tmp_path: Path, set_links: dict[str, Any]
+        self, tmp_path: Path, set_links: str
     ):
         adapter, out, script = _setup(tmp_path, _two(a=_timed("A")))
         _repl(adapter, out, "link B Go timed=1000ms", seq=10)
-        messages = _send_request(
-            adapter, out, seq=11, command="pyrungSetLinks", arguments=set_links
-        )
-        assert _single_response(messages)["success"] is True
+        resp, _stopped = _repl(adapter, out, set_links, seq=11)
+        assert resp["success"] is True
         _repl(adapter, out, "force Cmd true", seq=12)
         _repl(adapter, out, "step 3", seq=13)
         (count,) = _counts(adapter, "A")
@@ -2423,7 +2425,7 @@ def _adapter_view(adapter: DAPAdapter) -> dict[str, Any]:
 
 
 class TestAFailedReloadChangesNothing:
-    @pytest.mark.parametrize("planned", [False, True], ids=["reload", "pyrungReload"])
+    @pytest.mark.parametrize("planned", [False, True], ids=["reload", "reload with a plan"])
     @pytest.mark.parametrize(
         ("edit", "message"),
         [

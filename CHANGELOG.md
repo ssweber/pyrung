@@ -29,16 +29,18 @@
 - The console's new `scan_times` sets how long each of the next scans takes, as in `scan_times 0.5 0.25`. A recording writes it for each scan that took a time other than the PLC's scan time.
 - `record` now records every change you make in VS Code or ClickNick, and `replay` makes it again at the same scan. That covers a write or a Force, a mode change and a speed change. It also records each write from a Modbus client.
 - The VS Code Data View's Write Values now patches the tags the program has and names the ones it skipped (0.26.0 refused the whole write). The Data View shows no Force button on a system tag.
-- For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
-- For DAP client authors, the console's `mode run` and `mode stop` now take forces and patches as one JSON argument, and `reload` takes a reload plan. Each line does what `pyrungSetMode` or `pyrungReload` does.
+- For DAP client authors, the console's `force`, `unforce`, `clear_forces`, `patch`, `mode`, `speed`, `link`, `unlink`, `restore`, `links`, `monitor` and `unmonitor` return their outcome as fields of the `evaluate` response.
+- For DAP client authors, the console's `mode run` and `mode stop` now take forces and patches as one JSON argument, and `reload` takes a reload plan.
 - For DAP client authors, `pyrungSeek` now also returns `forces`, the forces that the scan held.
-- For DAP client authors, `pyrungForce`, `pyrungUnforce` and `pyrungClearForces` now return the fields that the console verbs return (0.26.0 returned `{}`). Each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. A refused force, patch or mode change returns a `code` and its `targets` in the response body.
+- For DAP client authors, each `pyrungScanFrame` lists the forces that wait for a rung in `waiting`. A refused force, patch or mode change returns a `code` and its `targets` in the response body.
 - For DAP client authors, `pause` takes `"pyrungFinishScan": true` and finishes the scan before it stops. A CLICK does the same.
-- For DAP client authors, `pyrungLink`, `pyrungUnlink`, `pyrungListLinks` and each `pyrungScanFrame` say which bench links wait for a rung, and which end they wait on. A refused link returns a `code` and its `targets` in the response body.
+- For DAP client authors, the console's `link` and `unlink`, `pyrungListLinks` and each `pyrungScanFrame` say which bench links wait for a rung, and which end they wait on. A refused link returns a `code` and its `targets` in the response body.
 
 ### Behaviour changes
 
-- A `pyrungPatch` or `pyrungSetMode` patch now skips a tag that the program doesn't have and applies the rest (0.26.0 refused the whole request).
+- The debugger no longer accepts the DAP requests that change the PLC: `pyrungForce`, `pyrungUnforce`, `pyrungClearForces`, `pyrungPatch`, `pyrungSetMode`, `pyrungSetSpeed`, `pyrungLink`, `pyrungUnlink`, `pyrungRestoreLink`, `pyrungSetLinks`, `pyrungReload` and `pyrungStepScan`. Each of them now fails as an unsupported command.
+  Send the console command as the `expression` of an `evaluate` request instead, such as `force Start true`, `mode run {"forces": {"X001": true}}` or `step`. The `evaluate` response returns the request's fields beside `result`. In place of `pyrungSetLinks`, send `links bench on` or `links bench off`, and one `links enable` or `links disable` line for each tag. Each line is a separate change. A `step` stops at a breakpoint on the first rung of the next scan (`pyrungStepScan` ignored breakpoints).
+- A patch in the debugger now skips a tag that the program doesn't have and applies the rest (0.26.0's `pyrungPatch` refused the whole request).
   Read `unreached` in the response to learn which tags the patch skipped.
 - In the debugger, a patch now skips a tag that no rung uses, and it refuses a patch that names only such tags (0.26.0 patched them).
   To set such a tag, add a rung that uses it, or write the tag from a Modbus client.
@@ -58,12 +60,11 @@
   Run `record stop` before you fork.
 - The console's `replay` now refuses to run while you record (0.26.0 ran it, and the recording missed the harness that the replay set).
   Run `record stop` before you replay.
-- `pyrungStepScan` and the console's `step` and `run` now stop when the scan finishes, with no scan open (0.26.0 paused at the first rung of the next scan). The console's "now at scan N" names the finished scan, one lower than in 0.26.0.
+- The console's `step` and `run` now stop when the scan finishes, with no scan open (0.26.0 paused at the first rung of the next scan). The console's "now at scan N" names the finished scan, one lower than in 0.26.0.
   A DAP client reads the finished scan from the trace that follows the stop.
 
 ### Fixes
 
-- A `pyrungSetMode` that refuses a force or a patch now leaves the mode, the forces and the patches as they were (0.26.0 could enter RUN and keep some of the forces).
 - In VS Code, the call stack now moves to the first rung when a force or a patch restarts a paused scan (0.26.0 kept it on the rung of the dropped scan).
 - When VS Code pauses on a rung, the Data View, the graph and the values beside the code now show what the scan has written so far (0.26.0 showed the last finished scan).
 - In STOP, or while paused between scans, the Data View and the values beside the code now show a Force's value at once (0.26.0 showed the old value until the next scan). A CLICK shows an override the same way.

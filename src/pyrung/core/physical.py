@@ -136,7 +136,7 @@ class PhysicalKey:
 
     @property
     def dap_field(self) -> str:
-        """Return the ``pyrungLink`` request field for this key: ``flasher_on`` -> ``flasherOn``."""
+        """Return this key's field in a DAP link row: ``flasher_on`` -> ``flasherOn``."""
         head, *rest = self.name.split("_")
         return head + "".join(part.title() for part in rest)
 

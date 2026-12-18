@@ -43,9 +43,6 @@ exports.activate = function (context) {
     "pyrungHistoryInfo",
     "pyrungSeek",
     "pyrungTagChanges",
-    "pyrungPatch",
-    "pyrungForce",
-    "pyrungUnforce",
   ]);
   const historyPanel = new PyrungHistoryPanelProvider({
     getExecutionState: (session) => sessionExecutionState.get(session.id) || "unknown",
