@@ -2,8 +2,9 @@
 
 A recording is a transcript of console commands. Its header is a block of ``# key: value``
 comment lines at the top, so ``replay`` and a paste into the console skip it like any comment.
-The header names the program, its scan time, whether its harness was on and the PLC's clock,
-so a replay runs the commands the way they ran.
+The header names the program, its scan time, whether its harness was on, the PLC's clock and
+whether the PLC keeps its forces when it enters RUN, so a replay runs the commands the way
+they ran.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ _SCAN_TIME = "scan time"
 _HARNESS = "harness"
 _REALTIME = "realtime"
 _RTC = "rtc"
+_KEEP_FORCES = "keep forces on run"
 
 
 class RecordingFormatError(ValueError):
@@ -56,7 +58,8 @@ class RecordingHeader:
 
     ``program`` is the path as the file writes it, relative to the recording's folder.
     ``scan_time`` is in seconds, and ``realtime`` means scans took their time from the clock.
-    ``rtc`` is the PLC's clock when the recording started.
+    ``rtc`` is the PLC's clock when the recording started.  ``keep_forces_on_run`` is
+    whether the PLC kept its forces when it entered RUN.
     """
 
     action: str | None = None
@@ -67,6 +70,7 @@ class RecordingHeader:
     realtime: bool = False
     harness: bool | None = None
     rtc: datetime | None = None
+    keep_forces_on_run: bool | None = None
 
     def lines(self) -> list[str]:
         out: list[str] = []
@@ -88,6 +92,8 @@ class RecordingHeader:
         if self.rtc is not None:
             # isoformat() keeps the microseconds, so the replay's clock reads the same.
             out.append(f"# {_RTC}: {self.rtc.isoformat()}")
+        if self.keep_forces_on_run is not None:
+            out.append(f"# {_KEEP_FORCES}: {'on' if self.keep_forces_on_run else 'off'}")
         return out
 
 
@@ -124,9 +130,9 @@ def parse_header(lines: list[str]) -> RecordingHeader:
             else:
                 values["scan_time"] = _parse_scan_time(lineno, value)
         elif key == _HARNESS:
-            if value.lower() not in {"on", "off"}:
-                raise RecordingFormatError(lineno, f"harness must be on or off, not '{value}'")
-            values["harness"] = value.lower() == "on"
+            values["harness"] = _parse_on_off(lineno, _HARNESS, value)
+        elif key == _KEEP_FORCES:
+            values["keep_forces_on_run"] = _parse_on_off(lineno, _KEEP_FORCES, value)
         elif key == _RTC:
             try:
                 values["rtc"] = datetime.fromisoformat(value)
@@ -136,6 +142,12 @@ def parse_header(lines: list[str]) -> RecordingHeader:
                     f"rtc must be a date and time such as 2026-12-17T09:30:00, not '{value}'",
                 ) from exc
     return RecordingHeader(**values)
+
+
+def _parse_on_off(lineno: int, key: str, value: str) -> bool:
+    if value.lower() not in {"on", "off"}:
+        raise RecordingFormatError(lineno, f"{key} must be on or off, not '{value}'")
+    return value.lower() == "on"
 
 
 def _parse_scan_time(lineno: int, value: str) -> float:
@@ -153,11 +165,15 @@ def _parse_scan_time(lineno: int, value: str) -> float:
 
 @dataclass(frozen=True)
 class FinishedRecording:
-    """A stopped recording, kept until ``record save`` writes it."""
+    """A stopped recording, kept until ``record save`` writes it.
+
+    ``notice`` names what a replay cannot restore, or is None when it restores everything.
+    """
 
     header: RecordingHeader
     program_path: Path | None
     commands: list[str] = field(default_factory=list)
+    notice: str | None = None
 
     def text(self, folder: Path | None) -> str:
         """The file's text, naming the program relative to *folder*."""

@@ -9,6 +9,9 @@ that ``replay`` runs, and ``record save`` writes it to a file.
 A Modbus write is recorded as the console command that makes the same change.  The
 transcript writes the scans that passed between two commands as ``run N``.  A replay
 then runs the same scans as the session, whatever advanced them.
+
+The transcript starts with the commands that set the session's mode, memory, forces and
+links as they were at ``record`` (``pyrung.dap.start_state``).
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from pyrung.dap.recording import (
     program_sha256,
     pyrung_version,
 )
+from pyrung.dap.start_state import START_PREFIX, StartState, apply_start_values_locked
 from pyrung.dap.waiting import WaitingTable
 
 #: A CLICK keeps a Real to about 7 significant digits.  So ``assert`` treats two Reals
@@ -97,6 +101,8 @@ class CaptureBuffer:
     scan_times: list[float | None] = field(default_factory=list)
     header: RecordingHeader = field(default_factory=RecordingHeader)
     program_path: Path | None = None
+    #: The console commands that set the session again as it was when the recording started.
+    start_state: StartState | None = None
     #: The last stopped recording, which ``record save`` writes.
     finished: FinishedRecording | None = None
 
@@ -113,6 +119,7 @@ class CaptureBuffer:
         header: RecordingHeader | None = None,
         program_path: Path | None = None,
         scans: int | None = None,
+        start_state: StartState | None = None,
     ) -> None:
         self.action = action
         self.entries = []
@@ -122,6 +129,7 @@ class CaptureBuffer:
         self.scan_times = []
         self.header = header if header is not None else RecordingHeader()
         self.program_path = program_path
+        self.start_state = start_state
 
     def scan_committed(self, scan_time: float | None) -> None:
         """Record the time in seconds of a scan that committed, or ``None`` if it is unknown."""
@@ -168,13 +176,16 @@ class CaptureBuffer:
         """Stop recording and return ``(transcript, raw_entries)``.
 
         The transcript names the program by its file name, as a recording saved beside it does.
-        It writes a ``run N`` for the scans that passed between two commands, and for the
-        scans between the last command and *end_scans*, so a replay runs the same scans.
-        *end_scans* is how many scans the session has committed.  Before the lines that run
-        scans, it writes ``scan_times`` lines with the time each scan took, unless every one
-        of those scans took the header's fixed scan time.
+        It starts with the commands that set the mode, the memory, the forces and the links
+        as they were when the recording started.  It writes a ``run N`` for the scans that
+        passed between two commands, and for the scans between the last command and
+        *end_scans*, so a replay runs the same scans.  *end_scans* is how many scans the
+        session has committed.  Before the lines that run scans, it writes ``scan_times``
+        lines with the time each scan took, unless every one of those scans took the
+        header's fixed scan time.
         """
-        lines: list[str] = []
+        start = self.start_state
+        lines: list[str] = list(start.lines) if start is not None else []
         cursor = self.start_scans
         for entry in self.entries:
             at = entry.scans_at if entry.scans_at is not None else entry.scans
@@ -199,10 +210,12 @@ class CaptureBuffer:
             header=replace(self.header, action=self.action),
             program_path=self.program_path,
             commands=lines,
+            notice=start.notice if start is not None else None,
         )
         raw = list(self.entries)
         self.action = None
         self.entries = []
+        self.start_state = None
         folder = self.program_path.parent if self.program_path is not None else None
         return self.finished.text(folder), raw
 
@@ -236,6 +249,7 @@ class CaptureBuffer:
         self.scan_times = []
         self.header = RecordingHeader()
         self.program_path = None
+        self.start_state = None
         self.finished = None
 
 
@@ -465,21 +479,12 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
             f"Already recording '{capture.action}'. Use 'record stop' first."
         )
 
+    from pyrung.dap.start_state import capture_start_locked
+
     action_name = sub
     runner = adapter._require_runner_locked()
     scan_id = runner.current_state.scan_id
     timestamp = runner.current_state.timestamp
-
-    warnings: list[str] = []
-    # A replay starts with no force, held or waiting.
-    held = [*sorted(runner.forces.keys()), *adapter._waiting.forces]
-    if held:
-        forced = ", ".join(held)
-        were = "was" if len(held) == 1 else "were"
-        warnings.append(
-            f"Warning: {forced} {were} already forced when the recording started. "
-            "The recording does not include those forces."
-        )
 
     program_text = getattr(adapter, "_program_path", None)
     program_path = Path(program_text) if program_text else None
@@ -491,6 +496,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         realtime=realtime,
         harness=adapter._harness is not None,
         rtc=runner._rtc_at_sim_time(runner.current_state.timestamp),
+        keep_forces_on_run=runner.keep_forces_on_run,
     )
     capture.start(
         action_name,
@@ -499,12 +505,9 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         header=header,
         program_path=program_path,
         scans=scans_committed(adapter),
+        start_state=capture_start_locked(adapter),
     )
-
-    text = f"Recording '{action_name}' from scan {scan_id}"
-    if warnings:
-        text += "\n" + "\n".join(warnings)
-    return ConsoleResult(text)
+    return ConsoleResult(f"Recording '{action_name}' from scan {scan_id}")
 
 
 def _default_file_name(finished: FinishedRecording | None) -> str:
@@ -530,10 +533,13 @@ def _save_recording(adapter: Any, capture: CaptureBuffer, file_text: str | None)
         target.write_text(finished.text(target.parent), encoding="utf-8")
     except OSError as exc:
         raise adapter.DAPAdapterError(f"Cannot write {target}: {exc}") from exc
-    return ConsoleResult(
+    text = (
         f"{stopped}Saved '{finished.header.action}' ({len(finished.commands)} command(s))"
         f" to {target}{replaced}"
     )
+    if finished.notice is not None:
+        text += f"\n{finished.notice}"
+    return ConsoleResult(text)
 
 
 def resolve_session_path(adapter: Any, text: str) -> Path:
@@ -698,10 +704,21 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
 
     scan_time_note = _apply_scan_time(adapter, header)
     _apply_rtc(adapter, header)
+    if header.keep_forces_on_run is not None:
+        adapter._require_runner_locked().keep_forces_on_run = header.keep_forces_on_run
     # The recording's lines make its waiting forces and links again, so none from this
     # session may stay.
     adapter._waiting = WaitingTable()
     _configure_replay_harness(adapter, harness_mode)
+    # A recording from 0.27.0 or earlier has no `keep forces on run` line and no start lines,
+    # so it keeps the session's bench links as it did.
+    if harness_mode == "current" and header.keep_forces_on_run is not None:
+        from pyrung.dap.links import sync_harness_locked
+
+        # The recording's link lines make its bench links again, from no bench link.
+        adapter._bench_links = {}
+        adapter._bench_links_on = True
+        sync_harness_locked(adapter)
 
     executed = 0
     hit_bp = False
@@ -711,7 +728,9 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     try:
         for lineno, cmd in commands:
             try:
-                if parse_provenance_line(lines[lineno - 1]).source == "modbus":
+                if lines[lineno - 1].strip().startswith(START_PREFIX):
+                    result = apply_start_values_locked(adapter, cmd)
+                elif parse_provenance_line(lines[lineno - 1]).source == "modbus":
                     result = _replay_modbus_write(adapter, cmd)
                 else:
                     result = dispatch(adapter, cmd)
@@ -858,6 +877,10 @@ def _replay_commands(lines: list[str], *, harness_mode: str) -> list[tuple[int, 
     for i, line in enumerate(lines):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith(START_PREFIX):
+            # Splitting on ": " would break a quoted tag name that holds it.
+            commands.append((i + 1, stripped.removeprefix(START_PREFIX).strip()))
             continue
         parsed = parse_provenance_line(stripped)
         if parsed.source is not None and parsed.source.startswith("harness:"):

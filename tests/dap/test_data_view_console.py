@@ -116,7 +116,7 @@ def test_a_recording_keeps_each_data_view_action_and_replays_the_same_scans(tmp_
             for line in recording.read_text(encoding="utf-8").splitlines()
             if line and not line.startswith("#")
         ]
-        assert commands == _DATA_VIEW_LINES
+        assert commands == ["mode run", "clear_forces", *_DATA_VIEW_LINES]
         recorded = [dict(first.runner.history.at(i).tags) for i in first.runner.history.scan_ids()]
     finally:
         first.close()

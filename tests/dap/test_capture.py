@@ -221,15 +221,20 @@ class TestRecordVerb:
         assert resp["success"] is False
         assert "Usage:" in resp["message"]
 
-    def test_record_warns_on_active_forces(self, tmp_path: Path):
+    def test_record_starts_with_the_forces_already_held(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         _repl(adapter, out, "force Button true", seq=10)
         resp, _ = _repl(adapter, out, "record with_forces", seq=11)
-        assert resp["success"] is True
-        assert (
-            "Warning: Button was already forced when the recording started."
-            in resp["body"]["result"]
-        )
+        assert resp["body"]["result"] == "Recording 'with_forces' from scan 0"
+        _repl(adapter, out, "step 1", seq=12)
+        resp, _ = _repl(adapter, out, "record stop", seq=13)
+        transcript = resp["body"]["result"].splitlines()[1:]
+        assert [line for line in transcript if not line.startswith("#")] == [
+            "mode run",
+            "clear_forces",
+            "force Button true",
+            "step 1",
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +305,7 @@ class TestTranscriptFormat:
         transcript = resp["body"]["result"].split("\n", 1)[1]  # skip "Recording stopped."
 
         lines = [line for line in transcript.strip().splitlines() if not line.startswith("#")]
-        assert lines == ["patch Button true", "step 2"]
+        assert lines == ["mode run", "clear_forces", "patch Button true", "step 2"]
 
     def test_provenance_keeps_every_colon_of_its_source(self):
         parsed = parse_provenance_line("harness:analog:thermal: patch Temp 1.5")
@@ -332,8 +337,10 @@ class TestTranscriptFormat:
         assert "step 1" not in t1
 
         assert "# action: second" in t2
-        assert "step 1" in t2
-        assert "patch Button true" not in t2
+        # The patch was still queued when the second recording started, so its first
+        # lines queue it again.
+        commands = [line for line in t2.splitlines()[1:] if not line.startswith("#")]
+        assert commands == ["mode run", "clear_forces", "patch Button true", "step 1"]
 
 
 # ---------------------------------------------------------------------------

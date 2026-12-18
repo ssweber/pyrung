@@ -724,7 +724,7 @@ def test_a_mode_with_forces_and_a_skipped_patch_records_one_line_that_replays(tm
         for line in (*typed, "step", "assert Latched == 3", "assert SepSeen == ' '"):
             assert session.say(line)["success"] is True, line
 
-    assert _recorded_lines(tmp_path, "set_mode", drive)[:2] == typed
+    assert _recorded_lines(tmp_path, "set_mode", drive)[:4] == ["mode run", "clear_forces", *typed]
 
 
 # ---------------------------------------------------------------------------
