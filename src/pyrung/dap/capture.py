@@ -417,10 +417,10 @@ def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
 
 
 def _console_target_locked(adapter: Any, name: str) -> str | None:
-    """Return the tag name or address that the console's ``patch`` reads as *name*.
+    """Return the tag name or address that a replay reads as *name*.
 
-    A tag that no rung uses has no name the console knows, so its address stands in.
-    Return ``None`` when the console has no way to patch the tag.
+    A tag that the program does not know by name has its address stand in.  Return
+    ``None`` when no target names the tag.
     """
     candidates = [name]
     tag_map = getattr(adapter, "_tag_map", None)
@@ -476,9 +476,11 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
     timestamp = runner.current_state.timestamp
 
     warnings: list[str] = []
-    if runner.forces:
-        forced = ", ".join(sorted(runner.forces.keys()))
-        were = "was" if len(runner.forces) == 1 else "were"
+    # A replay starts with no force, held or waiting.
+    held = [*sorted(runner.forces.keys()), *adapter._waiting.forces]
+    if held:
+        forced = ", ".join(held)
+        were = "was" if len(held) == 1 else "were"
         warnings.append(
             f"Warning: {forced} {were} already forced when the recording started. "
             "The recording does not include those forces."
@@ -704,7 +706,10 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     try:
         for lineno, cmd in commands:
             try:
-                result = dispatch(adapter, cmd)
+                if parse_provenance_line(lines[lineno - 1]).source == "modbus":
+                    result = _replay_modbus_write(adapter, cmd)
+                else:
+                    result = dispatch(adapter, cmd)
             except Exception as exc:
                 error = adapter.DAPAdapterError(
                     f"Replay error at line {lineno}: {exc}\n"
@@ -751,6 +756,27 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     if scan_time_note is not None:
         text = f"{scan_time_note}\n{text}"
     return ConsoleResult(text, events=events, hit_breakpoint=hit_bp)
+
+
+def _replay_modbus_write(adapter: Any, command: str) -> ConsoleResult:
+    """Replay a recorded Modbus write, which patches its tags as the write did.
+
+    A Modbus write patches a tag that no rung uses.  The console's ``patch`` skips such a
+    tag, so the replay patches the tags itself.
+    """
+    from pyrung.dap import execution_flow
+    from pyrung.dap.console import _split_words, dispatch
+
+    words = _split_words(command)
+    if not words or words[0].lower() != "patch" or len(words) % 2 == 0:
+        return dispatch(adapter, command)
+    values = {
+        adapter._resolve_target_locked(target): adapter._parse_literal(raw)
+        for target, raw in zip(words[1::2], words[2::2], strict=True)
+    }
+    adapter._require_runner_locked().patch(values)
+    execution_flow.invalidate_mid_scan(adapter)
+    return ConsoleResult(f"Modbus wrote {', '.join(values)}")
 
 
 def _apply_scan_time(adapter: Any, header: RecordingHeader) -> str | None:

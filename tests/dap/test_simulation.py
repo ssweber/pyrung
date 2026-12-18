@@ -379,8 +379,10 @@ def test_set_mode_run_applies_forces_and_patches_before_first_scan(tmp_path: Pat
     assert body == {
         "mode": "run",
         "forces": {"Button": True},
+        "waitingForces": [],
         "pendingPatches": {"Level": 42},
         "unreached": [],
+        "unknown": [],
     }
     frame = _events(messages, "pyrungScanFrame")[-1]
     assert frame["mode"] == "run"
@@ -593,17 +595,13 @@ def test_unknown_targets_are_errors(tmp_path: Path):
     runner = adapter._runner
     assert runner is not None
 
-    # Timer and counter accumulators are only reachable through TagMap entries.
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "td5", "value": 1})
-    response = _response(messages)
-    assert response["success"] is False
-    assert response["message"] == "Unknown tag 'td5' (address TD5 is not mapped to a tag)"
-
     messages = _request(adapter, out_stream, "pyrungPatch", {"tag": "Nope", "value": 1})
-    assert _response(messages)["message"] == "Unknown tag 'Nope'."
+    response = _response(messages)
+    assert response["message"] == "Unknown tag 'Nope'."
+    assert response["body"] == {"code": "unknown", "targets": ["Nope"]}
 
     messages = _request(
-        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"CTD3": 1}}
+        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"Nope": 1}}
     )
     assert _response(messages)["success"] is False
 
@@ -612,10 +610,26 @@ def test_unknown_targets_are_errors(tmp_path: Path):
     messages = _request(adapter, out_stream, "evaluate", {"expression": "force X001 1"})
     assert _response(messages)["success"] is True
     assert dict(runner.forces) == {"Start_PB": 1}
-    # A plain-bank address the program never uses is still PLC memory.
-    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "C5", "value": True})
+    assert adapter._waiting.forces == {}
+    _shutdown(adapter, out_stream)
+
+
+def test_addresses_no_rung_uses_wait(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path, _CLICK_PROGRAM)
+    runner = adapter._runner
+    assert runner is not None
+
+    # No TagMap entry names TD5, CTD3 or C5, and no rung uses them, so each force waits.
+    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "td5", "value": 1})
+    assert _response(messages)["body"]["waiting"] is True
+    messages = _request(
+        adapter, out_stream, "pyrungSetMode", {"mode": "run", "forces": {"CTD3": 1}}
+    )
     assert _response(messages)["success"] is True
-    assert runner.forces["C5"] is True
+    messages = _request(adapter, out_stream, "pyrungForce", {"tag": "C5", "value": True})
+    assert _response(messages)["body"]["code"] == "unreached"
+    assert dict(runner.forces) == {}
+    assert list(adapter._waiting.forces) == ["TD5", "CTD3", "C5"]
     _shutdown(adapter, out_stream)
 
 

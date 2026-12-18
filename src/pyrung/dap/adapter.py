@@ -24,6 +24,7 @@ from pyrung.dap import execution_flow
 from pyrung.dap.args import parse_args
 from pyrung.dap.breakpoints import BreakpointManager, SourceBreakpoint
 from pyrung.dap.cancel import CancelToken
+from pyrung.dap.errors import DAPAdapterError
 from pyrung.dap.formatter import DAPFormatter
 from pyrung.dap.handlers import (
     breakpoint_requests,
@@ -47,11 +48,7 @@ from pyrung.dap.protocol import (
     write_message,
 )
 from pyrung.dap.session import DebugSession
-
-
-class DAPAdapterError(Exception):
-    """Adapter-level protocol/usage error."""
-
+from pyrung.dap.waiting import WaitingTable
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -141,6 +138,9 @@ class DAPAdapter:
         self._bench_links: dict[str, Any] = {}
         self._bench_links_on = True
         self._links_revision = 0
+        # The forces on addresses that no rung uses yet (pyrung.dap.waiting).  Each change
+        # replaces the whole table.
+        self._waiting = WaitingTable()
         self._bounds_accumulator: dict[str, Any] = {}
 
         # Simulator controls: real-time pacing, STOP requests from Modbus,
@@ -185,7 +185,18 @@ class DAPAdapter:
 
     @_runner.setter
     def _runner(self, value: PLC | None) -> None:
+        # Only the session's own runner may drop the session's waiting forces.  A runner it
+        # let go of, or a fork, restarts without touching them.
+        old = self._session.runner
+        if old is not None and old is not value:
+            old._on_forces_cleared = None
+        if value is not None:
+            value._on_forces_cleared = self._drop_waiting_forces
         self._session.runner = value
+
+    def _drop_waiting_forces(self) -> None:
+        """Drop the waiting forces, as a STOP -> RUN or a reboot drops the runner's forces."""
+        self._waiting = self._waiting.without_forces()
 
     @property
     def _scan_gen(self) -> Generator[ScanStep, None, None] | None:
@@ -334,7 +345,7 @@ class DAPAdapter:
                 if event_name == "stopped":
                     self._emit_trace_event()
         except DAPAdapterError as exc:
-            self._send_response(request, success=False, message=str(exc))
+            self._send_response(request, success=False, body=exc.body(), message=str(exc))
         except Exception as exc:  # pragma: no cover - defensive fail-safe path
             self._send_response(request, success=False, message=f"Internal adapter error: {exc}")
         if not check_state:

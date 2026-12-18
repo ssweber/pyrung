@@ -185,47 +185,41 @@ def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("force", usage="force <tag> <value>", group="data")
 def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
-    from pyrung.dap.handlers.force_patch import force_locked, json_safe_forces
+    from pyrung.dap.handlers.force_patch import force_body_locked, force_locked, force_text
 
     parts = expression.strip().split(None, 2)
     if len(parts) < 3:
         raise adapter.DAPAdapterError("Usage: force <tag> <value>")
     tag = parts[1]
     value = adapter._parse_literal(parts[2])
-    name = force_locked(adapter, tag, value)
-    forces = adapter._require_runner_locked().forces
-    body = {
-        "tag": name,
-        "value": json_safe_forces({name: forces[name]})[name],
-        "forces": json_safe_forces(forces),
-    }
-    return ConsoleResult(f"Forced {tag}={forces[name]!r}", body=body)
+    outcome = force_locked(adapter, tag, value)
+    return ConsoleResult(force_text(tag, outcome), body=force_body_locked(adapter, outcome))
 
 
 @register("unforce", usage="unforce <tag>", group="data")
 def _cmd_unforce(adapter: Any, expression: str) -> ConsoleResult:
-    from pyrung.dap.handlers.force_patch import json_safe_forces, unforce_locked
+    from pyrung.dap.handlers.force_patch import unforce_body_locked, unforce_locked
 
     parts = expression.strip().split()
     if len(parts) != 2:
         raise adapter.DAPAdapterError("Usage: unforce <tag>")
     tag = parts[1]
-    name, removed = unforce_locked(adapter, tag)
-    body = {
-        "tag": name,
-        "removed": removed,
-        "forces": json_safe_forces(adapter._require_runner_locked().forces),
-    }
-    text = f"Removed force {tag}" if removed else f"{tag} was not forced"
-    return ConsoleResult(text, body=body)
+    outcome = unforce_locked(adapter, tag)
+    if not outcome.removed:
+        text = f"{tag} was not forced"
+    elif outcome.waiting:
+        text = f"Removed the waiting force on {tag}"
+    else:
+        text = f"Removed force {tag}"
+    return ConsoleResult(text, body=unforce_body_locked(adapter, outcome))
 
 
 @register("clear_forces", usage="clear_forces", group="data")
 def _cmd_clear_forces(adapter: Any, _expression: str) -> ConsoleResult:
-    from pyrung.dap.handlers.force_patch import clear_forces_locked
+    from pyrung.dap.handlers.force_patch import clear_forces_body_locked, clear_forces_locked
 
     clear_forces_locked(adapter)
-    return ConsoleResult("Cleared all forces", body={"forces": {}})
+    return ConsoleResult("Cleared all forces", body=clear_forces_body_locked(adapter))
 
 
 # ---------------------------------------------------------------------------
@@ -284,9 +278,8 @@ def _cmd_patch(adapter: Any, expression: str) -> ConsoleResult:
         values[tag] = adapter._parse_literal(raw_value)
     outcome = patch_locked(adapter, values)
     text = "Patched " + ", ".join(f"{tag}={held!r}" for tag, held in outcome.held.items())
-    if outcome.unreached:
-        text += _skipped_text(list(outcome.unreached))
-    return ConsoleResult(text, body=patch_body_locked(adapter, outcome))
+    body = patch_body_locked(adapter, outcome)
+    return ConsoleResult(text + _skipped_text(body), body=body)
 
 
 @register("continue", usage="continue", group="execution")
@@ -328,9 +321,22 @@ def json_argument(adapter: Any, text: str, keys: tuple[str, ...], usage: str) ->
     return value
 
 
-def _skipped_text(unreached: list[str]) -> str:
-    plural = "s" if len(unreached) > 1 else ""
-    return f"\nSkipped unknown tag{plural}: {', '.join(unreached)}"
+def _skipped_text(body: dict[str, Any]) -> str:
+    """Return the lines that name the patch targets that *body* skipped, typos first.
+
+    ``skippedTagsText`` in the VS Code extension writes the same lines, so keep the two
+    alike.
+    """
+    unknown: list[str] = body["unknown"]
+    no_rung = [target for target in body["unreached"] if target not in unknown]
+    text = ""
+    if unknown:
+        plural = "s" if len(unknown) > 1 else ""
+        text += f"\nSkipped unknown tag{plural}: {', '.join(unknown)}"
+    if no_rung:
+        them = "them" if len(no_rung) > 1 else "it"
+        text += f"\nSkipped {', '.join(no_rung)} because no rung uses {them}."
+    return text
 
 
 def parse_mode_line(adapter: Any, expression: str) -> tuple[str | None, Any, Any]:
@@ -365,7 +371,7 @@ def _cmd_mode(adapter: Any, expression: str) -> ConsoleResult:
     if mode is None:
         return ConsoleResult(f"Mode: {runner.mode.upper()}", body=mode_body_locked(adapter))
     body = change_mode_locked(adapter, mode, forces, patches, typed=expression)
-    skipped = _skipped_text(body["unreached"]) if body["unreached"] else ""
+    skipped = _skipped_text(body)
     # The console pauses the worker before this verb runs, but a replayed recording
     # dispatches without pausing, so the worker may still be running here.
     if mode == "stop" and adapter._pending_stop:

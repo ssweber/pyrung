@@ -138,7 +138,7 @@ Launch arguments (all optional):
 
 The Modbus server refuses a write to the STOP command bit (SC50) with exception code 2 (illegal data address). The mode does not change. A rung that turns SC50 on still stops the PLC.
 
-Wherever a request or console command takes a tag (`pyrungForce`, `pyrungUnforce`, `pyrungPatch`, `pyrungSetMode`, and the `force` / `unforce` / `patch` verbs), a CLICK address such as `X001` or `DS10` works too. Tag names are tried first, so a tag literally named `X003` keeps working. A target that is neither a tag nor a mapped address is an error. A patch of several targets skips such a target, applies the rest, and lists the skipped ones in `unreached`.
+Wherever a request or console command takes a tag (`pyrungForce`, `pyrungUnforce`, `pyrungPatch`, `pyrungSetMode`, and the `force` / `unforce` / `patch` verbs), a CLICK address such as `X001` or `DS10` works too. Tag names are tried first, so a tag literally named `X003` keeps working. A target that is neither a tag nor a mapped address is an error. A force on a target that no rung uses [waits for a rung](console.md#forces-that-wait-for-a-rung). A patch of several targets skips each target that is unknown or that no rung uses. It applies the rest and lists the skipped ones in `unreached`.
 
 Anyone can drive, and the last command wins. While Continue runs, a step, a `run` or a mode change from VS Code or `pyrung live` pauses Continue first and then executes.
 
@@ -158,8 +158,9 @@ Right-click a tag name in the editor and select **Add to Data View**. Structured
 
 - **Bool tags**: click True/False buttons to stage, double-click to write immediately.
 - **Choice tags**: selecting from the dropdown writes immediately, with no "Write Values" click needed.
-- **Other types**: type a value, then click **Write Values** to patch all pending values in one scan. If a row names a tag that the program no longer has, Write Values patches the other rows and names the skipped tag.
+- **Other types**: type a value, then click **Write Values** to patch all pending values in one scan. If a row names a tag that the program no longer has, or one that no rung uses, Write Values patches the other rows and names the skipped tag.
 - **Force**: click the Force button to lock a tag to its staged value across scans. Click again to unforce. A system tag has no Force button, because pyrung refuses a force on it. You can patch a writable one, such as `rtc.apply_date`.
+- **A force that waits**: a force on a tag that no rung uses [waits for a rung](console.md#forces-that-wait-for-a-rung). Its row shows in italics with an Unforce button, and the row's tooltip says that the force waits.
 
 Each write, Force and Unforce runs a Debug Console command: `patch`, `force` or `unforce`. So a [recording](console.md#session-capture) holds what you do in the Data View, and a refusal shows the same message as in the console.
 

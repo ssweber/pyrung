@@ -17,6 +17,7 @@ class PyrungDataViewProvider {
     this._watchedItems = [];
     this._latestTagGroups = {};
     this._latestTagHints = {};
+    this._latestWaiting = {};
     this._onWatchHistory =
       typeof options.onWatchHistory === "function" ? options.onWatchHistory : null;
     this._sortableScript = this._loadSortableScript();
@@ -184,6 +185,7 @@ class PyrungDataViewProvider {
     this._session = session;
     if (!session) {
       this._graphData = null;
+      this._latestWaiting = {};
       this._postMessage({ type: "reset" });
     }
   }
@@ -218,11 +220,20 @@ class PyrungDataViewProvider {
     this._postMessage({ type: "addGroup", group: groupName });
   }
 
-  updateTrace(tagValues, forces, tagTypes, tagGroups, tagHints) {
+  // *waitingForces* is the frame's `waiting.forces` list. A trace event carries none, so
+  // the view keeps the last list that a frame sent.
+  updateTrace(tagValues, forces, tagTypes, tagGroups, tagHints, waitingForces) {
     const latestTagGroups = tagGroups || {};
     const latestTagHints = tagHints || {};
     this._latestTagGroups = latestTagGroups;
     this._latestTagHints = latestTagHints;
+    if (Array.isArray(waitingForces)) {
+      this._latestWaiting = {};
+      for (const entry of waitingForces) {
+        if (entry && entry.tag) this._latestWaiting[entry.tag] = entry.value;
+      }
+    }
+    const waiting = this._latestWaiting || {};
     if (!this._view) return;
     // Collect all relevant tags: individually watched + group members
     const relevantTags = new Set(this._watchedTags);
@@ -236,11 +247,13 @@ class PyrungDataViewProvider {
     const filteredValues = {};
     const filteredTypes = {};
     const filteredForces = {};
+    const filteredWaiting = {};
     const filteredHints = {};
     for (const tag of relevantTags) {
       if (tag in tagValues) filteredValues[tag] = tagValues[tag];
       if (tag in tagTypes) filteredTypes[tag] = tagTypes[tag];
       if (tag in forces) filteredForces[tag] = forces[tag];
+      if (tag in waiting) filteredWaiting[tag] = waiting[tag];
       if (tag in latestTagHints) filteredHints[tag] = latestTagHints[tag];
     }
 
@@ -254,6 +267,7 @@ class PyrungDataViewProvider {
       tagValues: filteredValues,
       tagTypes: filteredTypes,
       forces: filteredForces,
+      waiting: filteredWaiting,
       tagHints: filteredHints,
       tagGroups: filteredGroups,
     });
@@ -269,11 +283,12 @@ class PyrungDataViewProvider {
     this._postMessage({ type: "error", text: String(text) });
   }
 
-  // Name the tags that a patch skipped. Otherwise clear the message line, so an old
-  // failure does not stay on show after the change worked.
+  // Name the tags that a patch skipped, or say that a force waits for a rung. Otherwise
+  // clear the message line, so an old failure does not stay on show after the change worked.
   _reportDone(body) {
     const skipped = skippedTagsText(body);
     if (skipped) this._postError(skipped);
+    else if (body && body.waiting === true && body.result) this._postError(body.result);
     else this._postMessage({ type: "clearError" });
   }
 
@@ -337,6 +352,9 @@ class PyrungDataViewProvider {
   }
   .tag-row.forced td {
     background: rgba(255, 200, 0, 0.08);
+  }
+  .tag-row.waiting td {
+    font-style: italic;
   }
   .group-header td {
     padding: 4px 4px 2px;
@@ -539,6 +557,10 @@ class PyrungDataViewProvider {
     color: var(--vscode-errorForeground);
     font-size: 0.9em;
     padding: 4px 0;
+  }
+  /* A skipped-tags message can hold two lines. */
+  #error {
+    white-space: pre-line;
   }
   /* Query search bar */
   .search-bar {
@@ -1333,7 +1355,7 @@ ${sortableScript}
       tagName: tag, row, valueEl: valueCell, typeEl: typeCell,
       _typeLabel: typeLabel, rangeEl: rangeSpan,
       newValueCell, forceBtn, tagHints: {},
-      tagType: null, pendingValue: undefined, forced: false, rawValue: "--",
+      tagType: null, pendingValue: undefined, forced: false, waiting: false, rawValue: "--",
       _trueBtn: null, _falseBtn: null, _input: null, _select: null,
       _readonlyBadge: readonlyBadge,
       _publicBadge: publicBadge,
@@ -1476,12 +1498,16 @@ ${sortableScript}
     refreshRowNumbers();
   }
 
-  function updateForceState(entry, isForced) {
-    if (entry.forced === isForced) return;
+  // A waiting force shows as forced, so Unforce removes it, and its row says that it waits.
+  function updateForceState(entry, isForced, isWaiting = false) {
+    if (entry.forced === isForced && entry.waiting === isWaiting) return;
     entry.forced = isForced;
+    entry.waiting = isWaiting;
     entry.forceBtn.textContent = isForced ? "Unforce" : "Force";
     entry.forceBtn.classList.toggle("active", isForced);
     entry.row.classList.toggle("forced", isForced);
+    entry.row.classList.toggle("waiting", isWaiting);
+    entry.row.title = isWaiting ? "No rung uses this tag, so its force waits for a rung." : "";
   }
 
   function checkEmpty() {
@@ -1565,7 +1591,8 @@ ${sortableScript}
           updateValueDisplay(entry, msg.tagValues[tag]);
           syncPendingControl(entry);
         }
-        updateForceState(entry, tag in msg.forces);
+        const waits = Boolean(msg.waiting) && tag in msg.waiting;
+        updateForceState(entry, tag in msg.forces || waits, waits);
       }
       if (publicFilterActive) applyPublicFilter();
     } else if (msg.type === "queryResults") {

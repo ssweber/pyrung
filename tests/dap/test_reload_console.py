@@ -1295,6 +1295,21 @@ def _declared_a_script() -> str:
     return _carry_script(a_decl=decl)
 
 
+def _moved_force_entry() -> dict[str, Any]:
+    """Return the report entry of the force on A after A moved from C1 to C5."""
+    return {
+        "tag": "A",
+        "kind": "force",
+        "old": "C1",
+        "new": "C5",
+        "dropped": False,
+        "value": True,
+        "to": "A",
+        "waited": False,
+        "waiting": False,
+    }
+
+
 class TestReloadReportsWhatMoved:
     def test_a_force_whose_tag_moved_is_reported_with_both_addresses(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
@@ -1304,58 +1319,57 @@ class TestReloadReportsWhatMoved:
         resp, _stopped = _repl(adapter, out, "reload", seq=11)
 
         assert "The force on A moved from C1 to C5." in resp["body"]["result"]
-        assert resp["body"]["carried"] == [
-            {"tag": "A", "kind": "force", "old": "C1", "new": "C5", "dropped": False, "value": True}
-        ]
+        assert resp["body"]["carried"] == [_moved_force_entry()]
         assert adapter._runner.forces == {"A": True}
 
-    def test_a_force_dropped_by_a_rename_is_unforced_and_reported(self, tmp_path: Path):
+    def test_a_force_whose_tag_a_rename_removed_holds_its_old_address(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
         _repl(adapter, out, "force A true", seq=10)
         _rewrite(script, a="B")
 
         resp, _stopped = _repl(adapter, out, "reload", seq=11)
 
-        assert (
-            "Dropped the force on A because A is not in the new program."
-            in (resp["body"]["result"])
-        )
+        # The force waits at C1, and B is at C1 now, so the force holds B.
+        assert "Moved the force on A to B at C1." in resp["body"]["result"]
         assert resp["body"]["carried"] == [
             {
                 "tag": "A",
                 "kind": "force",
                 "old": "C1",
-                "new": None,
-                "dropped": True,
+                "new": "C1",
+                "dropped": False,
                 "value": True,
-                "reason": "gone",
+                "to": "B",
+                "waited": False,
+                "waiting": False,
             }
         ]
-        assert adapter._runner.forces == {}
+        assert adapter._runner.forces == {"B": True}
+        assert adapter._waiting.forces == {}
 
-    def test_a_dropped_force_is_reported_with_no_tag_map(self, tmp_path: Path):
+    def test_a_force_whose_tag_is_gone_waits_with_no_tag_map(self, tmp_path: Path):
         adapter, out, script = _setup(tmp_path)
         _repl(adapter, out, "force Button true", seq=10)
         script.write_text(BASIC_SCRIPT.replace("Button", "Press"))
 
         resp, _stopped = _repl(adapter, out, "reload", seq=11)
 
-        assert (
-            "Dropped the force on Button because Button is not in the new program."
-            in (resp["body"]["result"])
-        )
+        assert "No rung uses Button now, so its force waits at Button." in resp["body"]["result"]
         assert resp["body"]["carried"] == [
             {
                 "tag": "Button",
                 "kind": "force",
                 "old": None,
                 "new": None,
-                "dropped": True,
+                "dropped": False,
                 "value": True,
-                "reason": "gone",
+                "to": "Button",
+                "waited": False,
+                "waiting": True,
             }
         ]
         assert adapter._runner.forces == {}
+        assert list(adapter._waiting.forces) == ["Button"]
 
     def test_a_force_on_a_tag_that_changed_type_is_dropped_with_that_reason(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
@@ -1606,9 +1620,7 @@ class TestAutoreloadReport:
 
         outputs = [body for name, body in events if name == "output"]
         assert outputs[0]["output"].startswith("[autoreload] Reloaded")
-        assert outputs[0]["data"]["carried"] == [
-            {"tag": "A", "kind": "force", "old": "C1", "new": "C5", "dropped": False, "value": True}
-        ]
+        assert outputs[0]["data"]["carried"] == [_moved_force_entry()]
 
 
 def _plan_reload(
@@ -1661,6 +1673,8 @@ class TestPlannedReload:
                 "released": False,
                 "dropped": False,
                 "value": True,
+                "waited": False,
+                "waiting": False,
             }
         ]
         assert adapter._runner.forces == {"B": True}
@@ -1820,7 +1834,8 @@ class TestPlannedReload:
 
         assert resp["success"] is True
         force = _carried(resp, "A", "force")
-        assert (force["dropped"], force["reason"], force["to"]) == (True, "gone", None)
+        # A plan that names a tag the new program lacks is a typo, so its force never waits.
+        assert (force["dropped"], force["reason"], force["to"]) == (True, "unknown", None)
         assert force["detail"] == "Nope is not in the new program"
         ghost = _carried(resp, "Ghost", "force")
         assert (ghost["dropped"], ghost["reason"]) == (True, "not forced")

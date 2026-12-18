@@ -65,12 +65,22 @@ function patchCommand(patches) {
   return words.join(" ");
 }
 
-// Return the line that tells the user which tags a patch skipped, or null if it skipped none.
+// Return the lines that tell the user which tags a patch skipped, or null if it skipped none.
+// The console's own patch reply writes the same lines (_skipped_text in pyrung/dap/console.py).
 function skippedTagsText(body) {
   const unreached = body && Array.isArray(body.unreached) ? body.unreached : [];
-  if (unreached.length === 0) return null;
-  const plural = unreached.length > 1 ? "s" : "";
-  return `Skipped unknown tag${plural}: ${unreached.join(", ")}`;
+  const unknown = body && Array.isArray(body.unknown) ? body.unknown : [];
+  const noRung = unreached.filter((tag) => !unknown.includes(tag));
+  const lines = [];
+  if (unknown.length > 0) {
+    const plural = unknown.length > 1 ? "s" : "";
+    lines.push(`Skipped unknown tag${plural}: ${unknown.join(", ")}`);
+  }
+  if (noRung.length > 0) {
+    const them = noRung.length > 1 ? "them" : "it";
+    lines.push(`Skipped ${noRung.join(", ")} because no rung uses ${them}.`);
+  }
+  return lines.length > 0 ? lines.join("\n") : null;
 }
 
 module.exports = {

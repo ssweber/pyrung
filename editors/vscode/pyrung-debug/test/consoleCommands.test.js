@@ -79,9 +79,20 @@ test("the skipped tags read as the console reports them", () => {
   assert.equal(skippedTagsText({ unreached: [] }), null);
   assert.equal(skippedTagsText({}), null);
   assert.equal(skippedTagsText(undefined), null);
-  assert.equal(skippedTagsText({ unreached: ["Nope"] }), "Skipped unknown tag: Nope");
   assert.equal(
-    skippedTagsText({ unreached: ["Nope", "Gone"] }),
+    skippedTagsText({ unreached: ["Nope"], unknown: ["Nope"] }),
+    "Skipped unknown tag: Nope"
+  );
+  assert.equal(
+    skippedTagsText({ unreached: ["Nope", "Gone"], unknown: ["Nope", "Gone"] }),
     "Skipped unknown tags: Nope, Gone"
+  );
+  assert.equal(
+    skippedTagsText({ unreached: ["Spare"], unknown: [] }),
+    "Skipped Spare because no rung uses it."
+  );
+  assert.equal(
+    skippedTagsText({ unreached: ["C2", "Nope", "Spare"], unknown: ["Nope"] }),
+    "Skipped unknown tag: Nope\nSkipped C2, Spare because no rung uses them."
   );
 });
