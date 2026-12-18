@@ -15,6 +15,7 @@ from typing import Any
 from pyrung.core.physical import PHYSICAL_KEYS
 from pyrung.dap import links
 from pyrung.dap.capture import capture_hook
+from pyrung.dap.console import quote_name
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -111,7 +112,7 @@ def on_pyrung_unlink(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         adapter._require_runner_locked()
         text = links.unlink_locked(adapter, feedback)
-        capture_hook(adapter, "unlink", f"unlink {feedback}")
+        capture_hook(adapter, "unlink", f"unlink {quote_name(feedback)}")
     return {"text": text}, []
 
 
@@ -121,7 +122,7 @@ def on_pyrung_restore_link(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     with adapter._state_lock:
         adapter._require_runner_locked()
         text = links.restore_locked(adapter, feedback)
-        capture_hook(adapter, "restore", f"restore {feedback}")
+        capture_hook(adapter, "restore", f"restore {quote_name(feedback)}")
     return {"text": text}, []
 
 
@@ -146,7 +147,7 @@ def on_pyrung_set_links(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         for feedback, on in enabled.items():
             links.set_enabled_locked(adapter, feedback.strip(), on)
             verb = "enable" if on else "disable"
-            capture_hook(adapter, "links", f"links {verb} {feedback.strip()}")
+            capture_hook(adapter, "links", f"links {verb} {quote_name(feedback.strip())}")
         body = _links_body_locked(adapter)
     return body, []
 

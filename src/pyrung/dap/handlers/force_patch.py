@@ -396,12 +396,13 @@ def capture_force_locked(
 ) -> None:
     """Record a force that a request made, as the console command that makes it."""
     from pyrung.dap.capture import capture_command
-    from pyrung.dap.console import format_literal
+    from pyrung.dap.console import format_literal, quote_name
 
     located = outcome.located
     # A waiting force is recorded by its address, so that its replay waits on the same one.
     target = located.key if outcome.waiting else located.name
-    capture_command(adapter, f"force {target} {format_literal(value)}")
+    assert target is not None
+    capture_command(adapter, f"force {quote_name(target)} {format_literal(value)}")
 
 
 def capture_patch_locked(
@@ -412,21 +413,25 @@ def capture_patch_locked(
     The command names only the tags that the patch reached.
     """
     from pyrung.dap.capture import capture_command
-    from pyrung.dap.console import format_literal
+    from pyrung.dap.console import format_literal, quote_name
 
-    words = [f"{name} {format_literal(values[target])}" for target, name in outcome.names.items()]
+    words = [
+        f"{quote_name(name)} {format_literal(values[target])}"
+        for target, name in outcome.names.items()
+    ]
     capture_command(adapter, "patch " + " ".join(words))
 
 
 def on_pyrung_unforce(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     from pyrung.dap.capture import capture_command
+    from pyrung.dap.console import quote_name
 
     parsed = adapter._parse_request_args(_TagOnlyRequestArgs, args)
     tag_name = _require_tag(parsed, prefix="pyrungUnforce", error=adapter.DAPAdapterError)
 
     with adapter._state_lock:
         outcome = unforce_locked(adapter, tag_name)
-        capture_command(adapter, f"unforce {outcome.target or tag_name}")
+        capture_command(adapter, f"unforce {quote_name(outcome.target or tag_name)}")
         body = unforce_body_locked(adapter, outcome)
     return body, []
 

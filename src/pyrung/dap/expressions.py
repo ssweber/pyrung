@@ -366,6 +366,16 @@ class _Parser:
         if self._eof():
             self._error("Expected tag reference")
         first = self._peek()
+        if first in {"'", '"'}:
+            # A tag name that holds a space, such as "Start PB", goes in quotes.  A ``\``
+            # in it is an ordinary character, as it is in the console's tag names.
+            close = self._source.find(first, start + 1)
+            if close == -1:
+                self._error("Unterminated quoted tag name")
+            if close == start + 1:
+                self._error("Expected tag reference")
+            self._pos = close + 1
+            return self._source[start + 1 : close]
         if not (first.isalpha() or first == "_"):
             self._error(f"Expected tag reference, got {self._peek_snippet()!r}")
 

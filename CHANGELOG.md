@@ -19,6 +19,8 @@
 - `branch()` now works in a `with rung()` inside a `forloop()`, as in any CLICK rung. An imported project with a branched rung in a For loop now builds (0.26.0 raised `RuntimeError`).
 - The console's `patch` now takes several tags, as in `patch Button true Speed 5`, and the next scan applies them together. It skips a tag that the program doesn't have and applies the rest.
 - The Variables view's Forces scope lists each force that waits for a rung, as in `C2 (waits for a rung)`. The Data View shows the tag's row in italics.
+- Every console command that names a tag now accepts the name in quotes, as in `force "Start PB" true`. A recording writes a tag name that holds a space in quotes, so its replay runs the same commands.
+- A `stop` typed in the VS Code Console, the ClickNick Console or `pyrung live` now ends a long `run`, `step`, `how` or `replay`, whichever of the three started it (0.26.0 ended only a `run` or `how` that `pyrung live` sent, and only from `pyrung live`).
 - The console's `unforce` on a tag with no force now does nothing (0.26.0 gave an internal error). So does `unmonitor` on a tag with no monitor (0.26.0 gave an error).
 - The console's `assert` now reads the value that `get` shows. That includes system tags, and a force or a patch made since the last scan.
 - `replay` now runs the same scans as the session it recorded, scan for scan. `record` writes the scans that ran between two commands as a `run N` line. Those scans can come from Continue or Step in VS Code, Step in ClickNick, or RUN mode (0.26.0 left them out, so the replay ran fewer scans).

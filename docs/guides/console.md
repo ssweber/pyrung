@@ -26,7 +26,7 @@ execution:
   run <N | duration> | run until <expression> within <N | duration>
   speed [N|max]                                         (1 = real time; 0 or max = unpaced)
   step [N]
-  stop                                                  (ends a running run or how)
+  stop                                                  (ends a running run, step, how or replay)
 
 data:
   bounds [clear]                                        (runtime constraint log)
@@ -80,9 +80,12 @@ clear_forces               # remove all forces
 patch Button true          # one-shot input, consumed after one scan
 patch Button true Speed 5  # both tags change in the same scan
 patch Sep " " Button true  # put quotes around a value that is or holds a space
+force "Start PB" true      # put quotes around a tag name that holds a space
 bounds                     # review runtime min/max/choices violations
 bounds clear               # clear the accumulated violation log
 ```
+
+Every command that names a tag accepts the name in double or single quotes. That includes `assert`, `how`, `run until` and breakpoint conditions. Put `@scan`, `:value` and `~` outside the quotes, as in `cause "Start PB"@5` and `link "Motor Aux" ~"Start PB"`. A recording writes a tag name that holds a space in quotes.
 
 `patch` skips a tag that the program doesn't have, and a tag that no rung uses. It applies the rest, and its reply names each tag it skipped. If it would skip every tag in the line, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
 
@@ -172,7 +175,7 @@ how Burner avoid ProdMode, MaintFault
 
 `how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
 
-`how` holds the Console's state lock while it runs. Cancel it from another terminal with `pyrung live stop`, since a `stop` typed in the same Console cannot preempt its own request. `cancel` works as well as `stop` from `pyrung live`.
+To end a long `how`, `run`, `step` or `replay`, type `stop` or `cancel` in the Console, or run `pyrung live stop` from another terminal. The stop ends the command whichever place sent it. A `replay` ends after the line that the stop reached. If nothing runs, `stop` answers `Nothing running.`
 
 ## Program inspection
 
@@ -357,6 +360,14 @@ pyrung live -h                             # show all available commands
 ```
 
 Commands chained with `;` run in order over one connection and halt on the first error. The exit code is 0 on success and 1 on error.
+
+Your shell removes the quotes around each argument. To name a tag that holds a space, pass the whole line as one argument, with single quotes around the name:
+
+```text
+pyrung live "force 'Start PB' true"
+```
+
+This form works in bash, PowerShell and `cmd.exe`.
 
 ### Python library
 

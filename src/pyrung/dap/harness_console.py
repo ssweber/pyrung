@@ -133,6 +133,7 @@ def _make_patch_listener(adapter: Any) -> Any:
         capture = getattr(adapter, "_capture", None)
         if capture is not None and capture.recording:
             from pyrung.dap.capture import scans_committed
+            from pyrung.dap.console import quote_name
 
             scans = scans_committed(adapter)
             runner = adapter._runner
@@ -144,7 +145,7 @@ def _make_patch_listener(adapter: Any) -> Any:
             )
             for tag, value, provenance in notifications:
                 capture.append(
-                    f"patch {tag} {value!r}",
+                    f"patch {quote_name(tag)} {value!r}",
                     scan_id,
                     timestamp,
                     provenance=provenance,
