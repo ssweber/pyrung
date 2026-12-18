@@ -300,8 +300,18 @@ def _assert_same_scans(recorded: _Session, replayed: _Session) -> None:
     assert dict(replayed.runner.pending_patches) == dict(recorded.runner.pending_patches)
 
 
-def _commands(text: str) -> list[str]:
+def _lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line and not line.startswith("#")]
+
+
+def _commands(text: str) -> list[str]:
+    """Return the recording's commands after the two lines that every recording starts with.
+
+    Each session here starts in RUN with no forces.
+    """
+    commands = _lines(text)
+    assert commands[:2] == ["mode run", "clear_forces"], commands
+    return commands[2:]
 
 
 # ---------------------------------------------------------------------------
@@ -910,7 +920,7 @@ class TestTranscript:
         buffer.append("patch A 0", 20, 0.0, scans=30)
         buffer.append("patch B 1", 1, 0.0, provenance="modbus", scans=31, scans_at=32)
         transcript, _entries = buffer.stop(40)
-        assert _commands(transcript) == [
+        assert _lines(transcript) == [
             "patch A 1",
             "step 5",
             "run 15",
@@ -928,7 +938,7 @@ class TestTranscript:
         buffer.scan_restarted(4)
         transcript, entries = buffer.stop(6)
         assert entries[0].scans_at == 4
-        assert _commands(transcript) == ["run 4", "modbus: patch A 1", "get A", "run 2"]
+        assert _lines(transcript) == ["run 4", "modbus: patch A 1", "get A", "run 2"]
 
     @pytest.mark.parametrize(
         "value", [True, False, 0, -5, 1.5, 1e-07, "5", "true", "a b", '"', "'", ""]

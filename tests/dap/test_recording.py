@@ -128,7 +128,7 @@ class TestRecordSave:
         adapter, out = _setup(tmp_path)
         _record(adapter, out, "step 1")
         result = _ok(_repl(adapter, out, "record save")[0])
-        assert result.startswith("Recording stopped. Saved 'start_machine' (1 command(s))")
+        assert result.startswith("Recording stopped. Saved 'start_machine' (3 command(s))")
         assert adapter._capture.recording is False
         assert (tmp_path / "start_machine.rec").is_file()
 
@@ -154,7 +154,7 @@ class TestRecordSave:
         _ok(_repl(adapter, out, 'record save "my tests/start.rec"')[0])
         assert (tmp_path / "my tests" / "start.rec").is_file()
         result = _ok(_repl(adapter, out, 'replay "my tests/start.rec"')[0])
-        assert result.startswith("Replayed 1/1")
+        assert result.startswith("Replayed 3/3")
 
     def test_save_over_a_file_says_it_replaced_it(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
@@ -290,7 +290,7 @@ class TestReplayWithNoDebugger:
         _ok(_repl(adapter, out, "record save")[0])
 
         result = replay_recording(tmp_path / "start_machine.rec")
-        assert result.startswith("Replayed 3/3 command(s)")
+        assert result.startswith("Replayed 5/5 command(s)")
         assert result.endswith("[harness=off]")
 
     def test_a_recording_made_with_the_harness_replays_with_it(self, tmp_path: Path):

@@ -239,14 +239,21 @@ A recording is a text file with one command per line, under a header of `#` line
 # scan time: 0.01 s
 # harness: on
 # rtc: 2026-12-17T09:30:00.250000
+# keep forces on run: off
+mode run
+clear_forces
+start: patch Speed 50 "Fill Level" 12.5
+force Stop false
 patch Start true
 run until Running within 2 s
 assert Running == true
 ```
 
-The `program` line names the program file, relative to the recording's folder. Replay reads the `scan time`, `harness` and `rtc` lines. The other lines are there for a person reading the file.
+The `program` line names the program file, relative to the recording's folder. Replay reads the `scan time`, `harness`, `rtc` and `keep forces on run` lines. The other lines are there for a person reading the file.
 
 The `rtc` line holds the PLC's clock when the recording started. Replay sets the clock to it before the first command, so `rtc.*` tags read the same values scan for scan. A recording without an `rtc` line leaves the clock alone.
+
+The `keep forces on run` line says whether the PLC kept its forces when it entered RUN. Replay sets the PLC the same way.
 
 A replay runs the same scans that the session ran, scan for scan. The recording writes these lines for you:
 
@@ -284,6 +291,30 @@ Replay runs each command in order. It stops at a breakpoint, or at the first com
 Replaying a recording made with the harness off removes the session's harness. The harness stays off after the replay. Add `--harness current` to keep it.
 
 A PLC that hasn't run a scan yet takes the recording's scan time. A PLC that has already scanned keeps its own scan time, and replay prints a note.
+
+### Where a replay starts
+
+`record` writes the session's state as the recording's first lines, so the replay starts where the recording started. In the example above, the first four commands are these lines:
+
+- `mode run` or `mode stop`, then `clear_forces`.
+- One `start: patch` line with every tag that holds a value other than its power-on value. A tag with no nickname appears as its address.
+- A plain `patch` line with the patches that waited for the next scan.
+- A `force` line for each force, including each force that waits for a rung.
+- A `link`, `unlink` or `links disable` line for each bench link, and `links bench off` if bench wiring is off. Replay skips every link line unless it runs with `--harness current`.
+
+Replay writes the values of the `start: patch` line straight into the PLC's memory before the first scan. A launch does the same with a data file. A later `mode stop` and `mode run` then resets the same tags in the replay that it reset in the session. A plain `patch` line waits for the next scan.
+
+A switch that you held on stays on in the replay. The `start: patch` line sets the input, and no rung writes an input.
+
+`record save` names the state that the replay can't restore, in the last line of its answer:
+
+- Edge detection (`rise()` and `fall()`) and counter inputs start fresh.
+- Timer remainders start at 0. A remainder is the time that a timer has counted toward its next whole unit.
+- A link delay that had started starts again.
+- `sys.first_scan`, `sys.scan_counter` and the clock bits restart, because the replay starts at scan 0. The answer names them only if a rung reads them.
+- A waiting patch to a tag that no rung uses is lost, because `patch` skips that tag.
+
+`replay` in the Console runs on the session you have. The first lines set the mode, the forces and the tags in the `start: patch` line. With `--harness current`, the replay drops the session's bench links, and the recording's link lines set them again. Every other tag keeps the value it has. Replay right after a launch when you need the recording's exact start.
 
 ### Checks
 

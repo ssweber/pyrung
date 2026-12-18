@@ -11,6 +11,12 @@
      instead of listing edge cases. Leave out fixes to anything no release shipped.
      Condense Unreleased into this shape before it gets a version heading. -->
 
+## Unreleased
+
+### Fixes
+
+- A replay now starts where its recording started (0.27.0 replayed from power-on values with no forces). `record` writes the mode, the tag values, the forces and the bench links as the recording's first lines, and no longer warns about forces. A switch that you held on before `record` now stays on in the replay. `record save` names the state that the replay can't restore, such as edge detection. See [Where a replay starts](https://pyrung.com/pyrung/guides/console/#where-a-replay-starts).
+
 ## v0.27.0 (2026-12-18)
 
 This release makes a recording replay your session exactly. Every change you make to the PLC, in VS Code, ClickNick or `pyrung live`, is now a console command, and `record` writes each one at the scan in which it happened. `force()` now does what a CLICK override does. Every rung reads the forced value, and every write to the tag is discarded. Upgrade ClickNick and the VS Code extension together with pyrung, because the debugger no longer accepts the old requests that changed the PLC. If you force tags in tests or write a DAP client, read Behaviour changes first.
