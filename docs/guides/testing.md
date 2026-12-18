@@ -416,7 +416,7 @@ FAILED tests/start_machine.rec::start_machine - start_machine.rec:9: assert fail
 
 Make a recording in the [Console](console.md#session-capture) with `record` and `record save`, or write one by hand. Use `assert` on the values you care about, and `run until ... within` to wait for each step of the sequence.
 
-The test starts from a fresh load of the program, before its first scan. The recording's first lines set the mode, the tag values, the forces and the bench links that the session had when you typed `record`. `record save` names any state that the replay can't restore. [Where a replay starts](console.md#where-a-replay-starts) lists it.
+The test starts from a fresh load of the program, before its first scan. The recording's first lines set the mode, the tag values, the forces and the bench links that the session had when you typed `record`. `record save` names any state that the replay can't restore. See [Where a replay starts](console.md#where-a-replay-starts).
 
 ## Running tests
 
