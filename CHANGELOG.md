@@ -13,7 +13,7 @@
 
 ## v0.27.1 (2026-12-18)
 
-A bug fix for recordings. Upgrade if you record sessions to replay as tests. A recording saved by 0.27.1 replays only on 0.27.1 or later.
+A bug fix for recordings. Upgrade if you record sessions to replay as tests.
 
 ### Fixes
 
