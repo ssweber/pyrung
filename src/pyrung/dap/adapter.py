@@ -148,7 +148,8 @@ class DAPAdapter:
         self._speed: float = 0.0
         self._clock: Callable[[], float] = time.monotonic
         self._pace_wait: Callable[[float], object] = self._pause_event.wait
-        self._pending_stop = False
+        # The line that a recording gets when a STOP that waits on the worker is entered.
+        self._pending_stop: str | None = None
         # What the continue worker is doing, one of the phases in execution_flow.
         self._worker_phase = execution_flow.IDLE
         # A pause that the worker has not taken yet.  A pause does not wait for the state lock.
@@ -831,6 +832,23 @@ class DAPAdapter:
             return runner.current_state.tags
         return runner.current_state.with_tags(runner._live_overlay(ctx)).tags
 
+    def _committed_tags_shown_locked(self, runner: PLC) -> Mapping[str, Any]:
+        """Return the tags that a trace between scans shows.
+
+        These are the last committed scan's tags, with every force laid over them.  Each
+        force shows its forced value at once, as a CLICK in STOP shows a written override.
+        The scans that held a force committed that value already, so only a force made
+        since the last commit changes what shows.  Queued patches stay
+        out, because a client shows them from ``pendingPatches``.  Inside a paused scan, a
+        force made after the scan started takes effect from the next scan, so it stays out.
+        """
+        # committed state: the trace shows the last committed scan, with the forces laid over it
+        tags = runner.current_state.tags
+        forces = runner.forces
+        if self._current_ctx is not None or not forces:
+            return tags
+        return runner.current_state.with_tags(dict(forces)).tags
+
     def _live_trace_body_locked(self, *, allow_empty: bool = False) -> dict[str, Any] | None:
         """Build a single merged trace body from the last committed scan.
 
@@ -868,8 +886,7 @@ class DAPAdapter:
             "step": None,
             "regions": all_regions,
             "forces": force_patch.json_safe_forces(runner.forces),
-            # committed state: a trace shows the values of the scan that it traced
-            "tagValues": self._tag_values_body(runner.current_state.tags),
+            "tagValues": self._tag_values_body(self._committed_tags_shown_locked(runner)),
             "tagTypes": self._tag_types_locked(runner),
             "tagHints": self._tag_hints_locked(runner),
             "tagGroups": self._tag_groups_locked(runner),

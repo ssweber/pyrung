@@ -237,7 +237,7 @@ The adapter emits `pyrungTrace` after each stop with the current step and region
 The debugger stops either inside a scan or between scans.
 
 - **Inside a scan.** `next`, `stepIn`, `stepOut`, a breakpoint, a data breakpoint and a plain `pause` stop at a rung. The trace after the stop shows the paused step, and so does every frame until the debugger runs again. The trace's `scanId` is the id of the paused scan. Its `tagValues` are the scan's draft. The paused rung reads the draft. The draft holds the forces and patches that the scan took and what the rungs above wrote. The Tags pane and the watches show the same draft.
-- **Between scans.** `pyrungStepScan`, the console's `step` and `run`, and `pause` with `"pyrungFinishScan": true` run the open scan to its end. A CLICK also finishes its scan before it stops. The console's `pause` always finishes the scan. An exception drops the open scan. After each of these stops, the trace and the frames show the whole last committed scan, and `scanId` is that scan's id. Their `tagValues` leave out a force or a patch made since that scan committed.
+- **Between scans.** `pyrungStepScan`, the console's `step` and `run`, and `pause` with `"pyrungFinishScan": true` run the open scan to its end. A CLICK also finishes its scan before it stops. The console's `pause` always finishes the scan. An exception drops the open scan. After each of these stops, the trace and the frames show the whole last committed scan, and `scanId` is that scan's id. Their `tagValues` show each force with its forced value, including a force made since that scan committed. A CLICK in STOP also shows a written override at once. Their `tagValues` leave out a patch that no scan has taken yet. A client shows those patches from `pendingPatches`.
 
 `pause` with `"pyrungFinishScan": true` stops at once when no scan is open. A breakpoint that the scan reaches before its end still stops the debugger at that rung. A console `step` or `run` checks the breakpoints on the first rung of the next scan after each scan. On a hit, the debugger pauses inside that scan, at that rung.
 
@@ -318,12 +318,13 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `unforce` | `{tag, removed, forces}`. `removed` is `false` when the tag had no force. | `pyrungUnforce` (returns `{}`) |
 | `clear_forces` | `{forces}` | `pyrungClearForces` (returns `{}`) |
 | `patch` | `{patched, unreached, pendingPatches}` | `pyrungPatch` (returns the same fields) |
-| `mode` | `{mode, forces, pendingPatches, unreached}` | `pyrungSetMode` without `forces` or `patches` (returns the same fields) |
+| `mode` | `{mode, forces, pendingPatches, unreached}` | `pyrungSetMode` (returns the same fields) |
+| `reload` | `{carried}` | `pyrungReload` (returns `{result, carried}`) |
 | `speed` | `{speed}` | `pyrungSetSpeed` (returns the same field) |
 | `monitor` | `{id, tag, enabled}` | `pyrungAddMonitor` (returns the same fields) |
 | `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. | `pyrungRemoveMonitor` (returns the same fields) |
 
-The console `mode` takes no forces or patches. Its `unreached` is always empty.
+`mode run` and `mode stop` take the request's `forces` and `patches` as one JSON object: `mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}`. `reload` takes the `pyrungReload` body as one JSON object: `reload {"forces": {...}, "links": {...}, "declared": {...}}`. Each key is optional. The console refuses a line whose argument is not a JSON object, or whose object has another key, with the verb's usage. That line changes nothing. An error about a field's shape names the field as `mode.forces` or `reload.links`, where the request names `pyrungSetMode.forces` or `pyrungReload.links`. A recording writes a `pyrungSetMode` with forces or patches as one `mode` line with its JSON.
 
 `tag` is the tag name that the target resolved to, so `force X001 true` gives the mapped tag's name. `patched` holds each patched tag with the value it holds. `unreached` lists the targets, as given, that name no tag.
 

@@ -413,7 +413,7 @@ def test_a_stop_asked_for_while_the_worker_runs_is_entered_at_a_breakpoint(
     assert stopped["reason"] == "breakpoint"
     assert adapter._runner is not None
     assert adapter._runner.mode == "stop"
-    assert adapter._pending_stop is False
+    assert adapter._pending_stop is None
 
 
 def test_a_pause_that_finishes_the_scan_with_no_scan_open_stops_at_once(session: _Session):

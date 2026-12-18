@@ -38,7 +38,7 @@ from pyrung.core.site_memory import (
 )
 from pyrung.core.state import SystemState
 from pyrung.dap.breakpoints import BreakpointManager
-from pyrung.dap.console import ConsoleResult, register
+from pyrung.dap.console import ConsoleResult, json_argument, register
 from pyrung.dap.handlers.lifecycle_launch import (
     ClickBinding,
     commit_click_project,
@@ -880,7 +880,7 @@ def _commit_reload(adapter: Any, staged: _StagedReload) -> None:
     adapter._current_ctx = None
     adapter._breakpoints = staged.breakpoints
     adapter._pending_predicate_pause = False
-    adapter._pending_stop = False
+    adapter._pending_stop = None
     commit_click_project(adapter, staged.binding)
     adapter._bounds_accumulator.clear()
     commit_harness(adapter, staged.harness)
@@ -911,9 +911,50 @@ def _drop_coil_memory_no_coupling_owns(runner: PLC) -> list[str]:
     return stale
 
 
-@register("reload", usage="reload", group="execution")
-def _cmd_reload(adapter: Any, _expression: str) -> ConsoleResult:
-    summary, events, carried = _reload_locked(adapter)
+_PLAN_KEYS = ("forces", "links", "declared")
+
+_RELOAD_USAGE = 'Usage: reload [{"forces": {...}, "links": {...}, "declared": {...}}]'
+
+
+def _plan_table(adapter: Any, raw: Any, field: str) -> dict[str, Any]:
+    """Return the plan's *field*, keyed by tag name.  A bad entry is reported, not refused."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise adapter.DAPAdapterError(f"{field} must be an object")
+    for key in raw:
+        if not isinstance(key, str) or not key.strip():
+            raise adapter.DAPAdapterError(f"{field} keys must be tag names")
+    return {key.strip(): value for key, value in raw.items()}
+
+
+def reload_plan(adapter: Any, raw: Mapping[str, Any], *, prefix: str) -> ReloadPlan:
+    """Return the plan in *raw*, the body of a ``pyrungReload`` request.
+
+    The ``pyrungReload`` request and the console's ``reload`` both read their plan here.
+    The errors name each field as ``<prefix>.forces``, ``<prefix>.links`` or
+    ``<prefix>.declared``.
+    """
+    tables = {key: _plan_table(adapter, raw.get(key), f"{prefix}.{key}") for key in _PLAN_KEYS}
+    return ReloadPlan(**tables)
+
+
+def parse_reload_line(adapter: Any, expression: str) -> ReloadPlan | None:
+    """Return the plan of a ``reload`` line, or None for ``reload`` alone.
+
+    The check needs no lock, so the console runs it before it pauses a running worker.
+    """
+    parts = expression.strip().split(None, 1)
+    if len(parts) == 1:
+        return None
+    raw = json_argument(adapter, parts[1], _PLAN_KEYS, _RELOAD_USAGE)
+    return reload_plan(adapter, raw, prefix="reload")
+
+
+@register("reload", usage="reload [<json>]", group="execution")
+def _cmd_reload(adapter: Any, expression: str) -> ConsoleResult:
+    plan = parse_reload_line(adapter, expression)
+    summary, events, carried = _reload_locked(adapter, plan)
     return ConsoleResult(summary, events=events, body={"carried": carried})
 
 

@@ -3,8 +3,9 @@
 A plain ``reload`` moves each force and bench change by its tag name.  A client
 that knows the new program's tag map (ClickNick) sends a plan instead.  The plan says
 where each force, bench change and declared link goes, keyed by the old tag name
-(see ``pyrung.dap.reload_console.ReloadPlan``).  The response body holds the console
-reload's ``result`` text and ``carried``.
+(see ``pyrung.dap.reload_console.ReloadPlan``).  The console's ``reload`` takes the
+same plan as one JSON argument.  The response body holds the console reload's
+``result`` text and ``carried``.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyrung.dap.handlers.simulation import pause_executor
-from pyrung.dap.reload_console import ReloadPlan, _reload_locked
+from pyrung.dap.reload_console import _reload_locked, reload_plan
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -25,24 +26,12 @@ class _ReloadRequestArgs:
     declared: Any = None
 
 
-def _plan_table(adapter: Any, raw: Any, field: str) -> dict[str, Any]:
-    """Return the plan's *field*, keyed by tag name.  A bad entry is reported, not refused."""
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise adapter.DAPAdapterError(f"pyrungReload.{field} must be an object")
-    for key in raw:
-        if not isinstance(key, str) or not key.strip():
-            raise adapter.DAPAdapterError(f"pyrungReload.{field} keys must be tag names")
-    return {key.strip(): value for key, value in raw.items()}
-
-
 def on_pyrung_reload(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     parsed = adapter._parse_request_args(_ReloadRequestArgs, args)
-    plan = ReloadPlan(
-        forces=_plan_table(adapter, parsed.forces, "forces"),
-        links=_plan_table(adapter, parsed.links, "links"),
-        declared=_plan_table(adapter, parsed.declared, "declared"),
+    plan = reload_plan(
+        adapter,
+        {"forces": parsed.forces, "links": parsed.links, "declared": parsed.declared},
+        prefix="pyrungReload",
     )
     with adapter._state_lock:
         adapter._require_runner_locked()

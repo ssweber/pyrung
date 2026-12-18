@@ -312,7 +312,7 @@ def load_program(
         adapter._pending_predicate_pause = False
         adapter._rebuild_breakpoint_index_locked()
         adapter._speed = speed
-        adapter._pending_stop = False
+        adapter._pending_stop = None
         adapter._keep_forces_on_run = keep_forces_on_run
         if keep_forces_on_run is not None:
             runner.keep_forces_on_run = keep_forces_on_run
@@ -459,7 +459,7 @@ def shutdown(adapter: Any) -> HandlerResult:
         adapter._current_ctx = None
         adapter._configuration_done = False
         adapter._click_provider = None
-        adapter._pending_stop = False
+        adapter._pending_stop = None
     adapter._stop_event.set()
     adapter._pause_event.set()
     return {}, [("terminated", {})]
