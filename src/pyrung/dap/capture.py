@@ -36,6 +36,7 @@ from pyrung.dap.recording import (
     program_sha256,
     pyrung_version,
 )
+from pyrung.dap.waiting import WaitingTable
 
 #: A CLICK keeps a Real to about 7 significant digits.  So ``assert`` treats two Reals
 #: as equal when they are within one part in a million (or 1e-6 near zero).
@@ -703,6 +704,9 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
 
     scan_time_note = _apply_scan_time(adapter, header)
     _apply_rtc(adapter, header)
+    # The recording's lines make its waiting forces and links again, so none from this
+    # session may stay.
+    adapter._waiting = WaitingTable()
     _configure_replay_harness(adapter, harness_mode)
 
     executed = 0

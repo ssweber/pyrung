@@ -1404,6 +1404,9 @@ class TestReloadReportsWhatMoved:
                 "new": "C5",
                 "dropped": False,
                 "enabled": True,
+                "to": "A",
+                "waited": False,
+                "waiting": False,
             }
         ]
         assert "A" in adapter._bench_links
@@ -1434,38 +1437,53 @@ class TestReloadReportsWhatMoved:
         entry = resp["body"]["carried"][0]
         assert (entry["kind"], entry["enabled"], entry["new"]) == ("link", False, "C5")
 
-    def test_a_link_dropped_by_a_rename_is_reported_gone(self, tmp_path: Path):
+    def test_a_link_whose_feedback_a_rename_removed_holds_its_old_address(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
         _repl(adapter, out, "link A Cmd on_delay=0ms", seq=10)
         _rewrite(script, a="B")
 
         resp, _stopped = _repl(adapter, out, "reload", seq=11)
 
-        entry = resp["body"]["carried"][0]
-        assert (entry["kind"], entry["feedback"], entry["dropped"], entry["reason"]) == (
-            "link",
-            "A",
-            True,
-            "gone",
-        )
-        assert entry["new"] is None
-        assert "A" not in adapter._bench_links
+        # The link waits at C1, and B is at C1 now, so the link runs on B.
+        assert "Moved the bench link on A to B at C1." in resp["body"]["result"]
+        assert resp["body"]["carried"] == [
+            {
+                "tag": "A",
+                "kind": "link",
+                "feedback": "A",
+                "old": "C1",
+                "new": "C1",
+                "dropped": False,
+                "enabled": True,
+                "to": "B",
+                "waited": False,
+                "waiting": False,
+            }
+        ]
+        coupling = adapter._bench_links["B"].coupling
+        assert coupling is not None
+        assert (coupling.fb_name, coupling.en_name) == ("B", "Cmd")
+        assert list(adapter._bench_links) == ["B"]
+        assert adapter._waiting.links == {}
 
-    def test_a_link_whose_enable_left_is_reported_under_the_enable(self, tmp_path: Path):
+    def test_a_link_whose_enable_a_rename_removed_reads_the_new_name(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
         _repl(adapter, out, "link A Cmd on_delay=0ms", seq=10)
         script.write_text(_carry_script().replace("'Cmd'", "'Go'"))
 
         resp, _stopped = _repl(adapter, out, "reload", seq=11)
 
+        assert "The bench link on A reads Go (it read Cmd)." in resp["body"]["result"]
         entry = resp["body"]["carried"][0]
-        assert (entry["tag"], entry["feedback"], entry["old"], entry["reason"]) == (
+        assert (entry["tag"], entry["feedback"], entry["old"], entry["new"]) == (
             "Cmd",
             "A",
             "X001",
-            "gone",
+            "X001",
         )
-        assert "A" not in adapter._bench_links
+        coupling = adapter._bench_links["A"].coupling
+        assert coupling is not None
+        assert coupling.en_name == "Go"
 
     def test_a_link_that_no_longer_validates_is_reported_invalid(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
@@ -1500,7 +1518,7 @@ class TestReloadReportsWhatMoved:
         entry = resp["body"]["carried"][0]
         assert (entry["kind"], entry["dropped"], entry["reason"]) == ("cut", True, "unlinked")
 
-    def test_a_cut_whose_feedback_left_is_reported_gone(self, tmp_path: Path):
+    def test_a_cut_whose_feedback_a_rename_removed_is_reported_unlinked(self, tmp_path: Path):
         adapter, out, script = _carry(tmp_path)
         script.write_text(_declared_a_script())
         _repl(adapter, out, "reload", seq=10)
@@ -1509,8 +1527,11 @@ class TestReloadReportsWhatMoved:
 
         resp, _stopped = _repl(adapter, out, "reload", seq=12)
 
+        # The cut follows C1 to B, and the new program does not link B.
         entry = resp["body"]["carried"][0]
-        assert (entry["kind"], entry["tag"], entry["reason"]) == ("cut", "A", "gone")
+        assert (entry["kind"], entry["tag"], entry["reason"]) == ("cut", "B", "unlinked")
+        assert adapter._bench_links == {}
+        assert adapter._waiting.links == {}
 
     def test_nothing_is_reported_when_nothing_moved(self, tmp_path: Path):
         adapter, out, _script = _carry(tmp_path)
@@ -1842,7 +1863,7 @@ class TestPlannedReload:
         link = _carried(resp, "A", "link")
         assert (link["dropped"], link["reason"], link["detail"]) == (
             True,
-            "gone",
+            "unknown",
             "Gone is not in the new program",
         )
         text = resp["body"]["result"]

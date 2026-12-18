@@ -481,7 +481,10 @@ def test_the_debugger_resolves_a_slot_a_range_reaches_before_it_is_written() -> 
     rc, sink = _blocks()
     plc = PLC(_through_a_range(rc, sink), dt=0.01)
     adapter = SimpleNamespace(
-        _require_runner_locked=lambda: plc, _click_provider=None, _has_tag_map=False
+        _require_runner_locked=lambda: plc,
+        _click_provider=None,
+        _has_tag_map=False,
+        _tag_map=None,
     )
     assert "Rc2" not in plc.current_state.tags
     assert resolve_target_locked(adapter, "Rc2") == "Rc2"

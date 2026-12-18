@@ -8,16 +8,17 @@ across reloads. Console verbs: ``harness status``, ``harness install``,
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.harness import CoilWiring, Harness
 from pyrung.dap import execution_flow
 from pyrung.dap.console import ConsoleResult, register
+from pyrung.dap.waiting import ProgramView, WaitingLink, view_locked
 
 if TYPE_CHECKING:
-    from pyrung.dap.links import BenchDrop, BenchLink
+    from pyrung.dap.links import BenchDrop, BenchLink, SettledLinks
 
 
 def install_harness(adapter: Any) -> Harness:
@@ -42,27 +43,41 @@ class StagedHarness:
     bench_links: dict[str, BenchLink]
     #: The banner for the debug console, or ``None`` when there is nothing to say.
     banner: str | None
+    #: The links that wait for a rung, by their feedback's key.
+    waiting_links: dict[str, WaitingLink]
+    #: What became of each bench link and waiting link.
+    settled: SettledLinks
 
 
 def stage_harness(
     adapter: Any,
-    runner: Any,
+    view: ProgramView,
     bench_links: Mapping[str, BenchLink],
     carry: Collection[CoilWiring] = (),
     drops: list[BenchDrop] | None = None,
+    *,
+    waiting: Sequence[tuple[Hashable, WaitingLink]] = (),
+    old_view: ProgramView | None = None,
 ) -> StagedHarness:
-    """Install the harness for *runner*'s couplings plus *bench_links*, and settle it.
+    """Install the harness for the couplings of *view*'s runner plus *bench_links*, and
+    settle it.
 
-    Only *runner* changes, so a reload can stage the harness on the new runner and
-    still keep the old one if a later step fails.  :func:`commit_harness` hands the
-    result to the adapter.
+    The bench links and the *waiting* links settle first (:func:`settle_links`), so a
+    link with an end that no rung reaches waits.  Only the runner changes, so a reload
+    can stage the harness on the new runner and still keep the old one if a later step
+    fails.  :func:`commit_harness` hands the result to the adapter.
     """
-    from pyrung.dap.links import fit_bench_links
+    from pyrung.dap.links import fit_bench_links, settle_links
 
+    runner = view.runner
     harness = Harness(runner)
+    # The install finds the program's links first, so a declared link that cannot run
+    # raises here.
     harness._install()
     harness.on_patches_applied = _make_patch_listener(adapter)
-    kept, notes = fit_bench_links(runner, harness, bench_links, adapter._bench_links_on, drops)
+    settled = settle_links(view, bench_links, waiting, old_view)
+    kept, notes = fit_bench_links(runner, harness, settled.bench, adapter._bench_links_on, drops)
+    notes = [*settled.notes, *notes]
     # The one settle, over the couplings that run with the bench links in.
     harness._settle(carry)
 
@@ -73,7 +88,7 @@ def stage_harness(
 
     if total == 0:
         harness.uninstall()
-        return StagedHarness(None, kept, "\n".join(notes) or None)
+        return StagedHarness(None, kept, "\n".join(notes) or None, settled.waiting, settled)
 
     kinds: dict[str, int] = {"delay": n_bool} if n_bool else {}
     for coupling in summary["profile_couplings"]:
@@ -82,15 +97,16 @@ def stage_harness(
     banner = f"Harness: {total} feedback loop(s) ({', '.join(parts)}); `harness status` for details"
     if kept:
         banner += f"\n{len(kept)} bench change(s) to the wiring; `links` for details"
-    return StagedHarness(harness, kept, "\n".join([banner, *notes]))
+    return StagedHarness(harness, kept, "\n".join([banner, *notes]), settled.waiting, settled)
 
 
 def commit_harness(adapter: Any, staged: StagedHarness) -> None:
-    """Give the adapter a staged harness and the bench links it kept."""
+    """Give the adapter a staged harness, the bench links it kept and the links that wait."""
     from pyrung.dap.links import links_changed
 
     adapter._harness = staged.harness
     adapter._bench_links = staged.bench_links
+    adapter._waiting = adapter._waiting.with_links(staged.waiting_links)
     links_changed(adapter)
 
 
@@ -101,12 +117,20 @@ def try_auto_install(
 ) -> str | None:
     """Install the harness for the program's couplings plus the bench links.
 
-    Returns a banner string for the debug console, or ``None`` if there are
-    no couplings and nothing to report.
+    The session's bench links and waiting links settle on the program first.  Returns a
+    banner string for the debug console, or ``None`` if there are no couplings and
+    nothing to report.
     """
     if adapter._runner is None:
         return None
-    staged = stage_harness(adapter, adapter._runner, adapter._bench_links, carry, drops)
+    staged = stage_harness(
+        adapter,
+        view_locked(adapter),
+        adapter._bench_links,
+        carry,
+        drops,
+        waiting=list(adapter._waiting.links.items()),
+    )
     commit_harness(adapter, staged)
     return staged.banner
 

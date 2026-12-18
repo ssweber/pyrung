@@ -99,11 +99,9 @@ def on_pyrung_link(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             keys[key] = text
 
     with adapter._state_lock:
-        coupling = links.build_coupling_locked(adapter, feedback, enable, keys)
-        text = links.set_link_locked(adapter, coupling)
-        command = links.link_command(adapter, coupling)
+        outcome, command = links.link_locked(adapter, feedback, enable, keys)
         capture_hook(adapter, "link", command)
-    return {"text": text, "command": command}, []
+    return outcome.body(command), []
 
 
 def on_pyrung_unlink(adapter: Any, args: dict[str, Any]) -> HandlerResult:
@@ -111,9 +109,11 @@ def on_pyrung_unlink(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     feedback = _require_text(adapter, parsed.feedback, "pyrungUnlink.feedback")
     with adapter._state_lock:
         adapter._require_runner_locked()
-        text = links.unlink_locked(adapter, feedback)
-        capture_hook(adapter, "unlink", f"unlink {quote_name(feedback)}")
-    return {"text": text}, []
+        outcome = links.unlink_locked(adapter, feedback)
+        waiting = outcome.waiting
+        command = waiting.command() if waiting else f"unlink {quote_name(feedback)}"
+        capture_hook(adapter, "unlink", command)
+    return outcome.body(), []
 
 
 def on_pyrung_restore_link(adapter: Any, args: dict[str, Any]) -> HandlerResult:
@@ -139,7 +139,7 @@ def on_pyrung_set_links(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         adapter._require_runner_locked()
         # Check every entry first, so a bad one changes nothing.
         for feedback in enabled:
-            if adapter._resolve_target_locked(feedback.strip()) not in adapter._bench_links:
+            if not links.has_bench_change(adapter, feedback.strip()):
                 raise adapter.DAPAdapterError(f"{feedback.strip()} has no bench change")
         if parsed.bench is not None:
             links.set_bench_locked(adapter, parsed.bench)

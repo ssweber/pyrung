@@ -304,6 +304,7 @@ class TestRequests:
         assert body == {
             "text": "Linked Motor -> Spare on the bench",
             "command": "link Spare Motor on_delay=0ms",
+            "waiting": False,
         }
 
         rows = {(row["source"], row["feedback"]): row for row in _rows(adapter, out)}
@@ -332,7 +333,14 @@ class TestRequests:
             "enabled": True,
             "active": True,
             "pending": False,
+            "waiting": False,
+            "end": None,
+            "address": "X003",
         }
+        assert (rows["project", "Aux"]["address"], rows["project", "Aux"]["end"]) == (
+            "X002",
+            None,
+        )
 
         body = _ok(adapter, out, "pyrungSetLinks", {"bench": False})
         assert body["bench"] is False
@@ -343,6 +351,7 @@ class TestRequests:
         rows = {(row["source"], row["feedback"]): row for row in _rows(adapter, out)}
         assert rows["project", "Aux"]["active"] is False
         assert rows["bench", "Aux"]["cut"] is True
+        assert (rows["bench", "Aux"]["address"], rows["bench", "Aux"]["end"]) == ("X002", None)
 
         _ok(adapter, out, "pyrungRestoreLink", {"feedback": "Aux"})
         assert {row["feedback"] for row in _rows(adapter, out) if row["source"] == "bench"} == {
@@ -419,7 +428,7 @@ class TestRequests:
             seen.update(keys)
             raise RuntimeError("stop")
 
-        monkeypatch.setattr(links, "build_coupling_locked", record)
+        monkeypatch.setattr(links, "link_locked", record)
         adapter, out = _launch(tmp_path)
         for name, key in PHYSICAL_KEYS.items():
             seen.clear()
@@ -503,54 +512,28 @@ runner = PLC(prog, dt=0.010)
 """
 
 
-_POINTER = """from pyrung.click import ClickBlocks, TagMap
-from pyrung.core import Int, PLC, Program, copy, rung
-
-blocks = ClickBlocks()
-x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = blocks
-state = Int("State")
-
-with Program(strict=False) as prog:
-    with rung():
-        copy(ds[state], ds[9])
-
-mapping = TagMap({state: ds[1]})
-runner = PLC(prog, dt=0.010)
-"""
-
-
-class TestAddressNoRungUses:
+class TestLinkRefusals:
     def _refusal(self, adapter: DAPAdapter, out: io.BytesIO, command: str) -> str:
         response = _repl(adapter, out, command)
         assert not response["success"], response
         return response["message"]
-
-    def test_feedback_on_a_program_with_no_rungs(self, tmp_path: Path):
-        adapter, out = _launch(tmp_path, _NO_RUNGS)
-        assert self._refusal(adapter, out, "link Y001 X001 on_delay=0ms") == (
-            "cannot link Y001: no rung uses Y001, so the program has no tag for it"
-        )
-
-    def test_the_refusal_names_a_nickname(self, tmp_path: Path):
-        adapter, out = _launch(tmp_path, _NO_RUNGS)
-        assert self._refusal(adapter, out, "link X002 X001 on_delay=0ms") == (
-            "cannot link Start: no rung uses Start (X002), so the program has no tag for it"
-        )
-
-    def test_with_other_rungs(self, tmp_path: Path):
-        adapter, out = _launch(tmp_path)
-        assert self._refusal(adapter, out, "link Y005 X001 on_delay=0ms") == (
-            "cannot link Y005: no rung uses Y005, so the program has no tag for it"
-        )
-        assert self._refusal(adapter, out, "link X003 X005 on_delay=0ms") == (
-            "cannot link Spare: no rung uses X005, so the program has no tag for it"
-        )
 
     def test_a_typo_on_either_end_is_an_unknown_tag(self, tmp_path: Path):
         adapter, out = _launch(tmp_path, _NO_RUNGS)
         assert self._refusal(adapter, out, "link Motr X001 on_delay=0ms") == "Unknown tag 'Motr'."
         assert self._refusal(adapter, out, "link Y001 Q1 on_delay=0ms") == "Unknown tag 'Q1'."
         assert self._refusal(adapter, out, "link Y001 X017 on_delay=0ms") == "Unknown tag 'X017'."
+        assert adapter._waiting.links == {}
+
+    def test_a_link_that_cannot_run_has_the_code_invalid(self, tmp_path: Path):
+        adapter, out = _launch(tmp_path)
+        response = _response(
+            _request(
+                adapter, out, "pyrungLink", {"feedback": "Lamp", "enable": "Cmd", "onDelay": "1s"}
+            )
+        )
+        assert response["success"] is False
+        assert response["body"] == {"code": "invalid", "targets": ["Lamp"]}
 
     def test_a_program_without_a_tag_map(self, tmp_path: Path, monkeypatch: Any):
         # The launch falls back to any top-level ``tags`` module, and another test may
@@ -559,12 +542,6 @@ class TestAddressNoRungUses:
         adapter, out = _launch(tmp_path, _NO_TAG_MAP)
         assert self._refusal(adapter, out, "link Y001 A on_delay=0ms") == (
             "Unknown tag 'Y001' (address Y001 is not mapped to a tag; the project has no TagMap)"
-        )
-
-    def test_a_slot_that_a_pointer_reaches_keeps_unknown_tag(self, tmp_path: Path):
-        adapter, out = _launch(tmp_path, _POINTER)
-        assert self._refusal(adapter, out, "link DS5 X001 approach_to=100 approach_rate=1") == (
-            "cannot link DS5: unknown tag: DS5"
         )
 
     def test_a_system_point_keeps_unknown_tag(self, tmp_path: Path):

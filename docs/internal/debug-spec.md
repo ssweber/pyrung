@@ -274,16 +274,25 @@ These requests drive the [simulator controls](../guides/dap-vscode.md#simulator-
 | `pyrungSetMode` | `{mode: "run" or "stop", patches?: {target: value}, forces?: {target: value}}` | `{mode, forces, waitingForces, pendingPatches, unreached, unknown}` |
 | `pyrungSetSpeed` | `{speed}` | `{speed}` |
 | `pyrungModbusInfo` | none | `{running, host, port, clients, error}` |
-| `pyrungLink` | `{feedback, enable, trigger?, onDelay?, offDelay?, flasherOn?, flasherOff?, timed?, maintained?, toggle?, rampOn?, rampOff?, approachTo?, approachRate?, physical?, system?}` | `{text, command}` |
-| `pyrungUnlink` | `{feedback}` | `{text}` |
+| `pyrungLink` | `{feedback, enable, trigger?, onDelay?, offDelay?, flasherOn?, flasherOff?, timed?, maintained?, toggle?, rampOn?, rampOff?, approachTo?, approachRate?, physical?, system?}` | `{text, command, waiting, code?, end?, address?}` |
+| `pyrungUnlink` | `{feedback}` | `{text, waiting, code?, end?, address?}` |
 | `pyrungRestoreLink` | `{feedback}` | `{text}` |
 | `pyrungSetLinks` | `{bench?: bool, enabled?: {feedback: bool}}` | same as `pyrungListLinks` |
-| `pyrungListLinks` | none | `{bench, revision, links: [{feedback, enable, trigger, kind, onDelay, offDelay, flasherOn, flasherOff, timed, maintained, toggle, rampOn, rampOff, approachTo, approachRate, keys, physical, system, source, active, pending, cut?, enabled?}]}` |
+| `pyrungListLinks` | none | `{bench, revision, links: [{feedback, enable, trigger, kind, onDelay, offDelay, flasherOn, flasherOff, timed, maintained, toggle, rampOn, rampOff, approachTo, approachRate, keys, physical, system, source, active, pending, waiting, end, address, cut?, enabled?}]}` |
 | `pyrungReload` | `{forces?: {old: new or null}, links?: {old feedback: {en, fb} or {cut: true, fb} or null}, declared?: {old feedback: new feedback}}` | `{result, carried}` (see [Planned reload](#planned-reload)) |
 
 `pyrungSetMode` pauses Continue first. `run` from STOP performs the STOP -> RUN transition without executing a scan. The transition resets non-retentive tags, clears patches, and clears forces unless `keepForcesOnRun` is set. `pyrungSetMode` then applies the given forces and patches, so the first scan sees them. A force on a target that no rung uses [waits](#waiting-forces). `pyrungSetMode` skips a patch target that names no tag or that no rung uses, and lists it in `unreached`. If it would skip every patch target, it refuses the request with the code `unknown` or `unreached`. `pyrungSetMode` checks every target and value before the mode changes. So an unknown force target, or a value that a tag cannot hold, refuses the request and changes nothing. Execution stays paused until the client continues or steps. `stop` enters STOP mode. The next step or Continue performs STOP -> RUN again.
 
 The link requests mirror the [bench link](../guides/console.md#bench-links) console verbs. Each response key is one camelCase field, such as `flasherOn` for `flasher_on`. `pyrungListLinks` returns each value as the text a comment would hold (`"0.8"`, `"500ms"`). It returns `maintained` and `toggle` as booleans. `source` is `"project"` for a link the program declares and `"bench"` for a session change. `active` says whether the link runs now.
+
+A link or cut with an end that no rung uses [waits](#waiting-links). Its `pyrungLink` or `pyrungUnlink` body has `waiting: true` and `code: "unreached"`. `end` names the end that no rung uses: `feedback`, `enable` or `both`. `address` is the feedback's CLICK address, or `null` when it has none.
+
+Every `pyrungListLinks` row has `address`, the feedback's CLICK address or `null`, and `end`. `end` is `null` unless the row waits. `pyrungListLinks` lists a waiting link as a bench row with `waiting: true` and `active: false`. The two kinds of row name the enable in different ways:
+
+- A row that runs, or could run, gives the enable's tag name.
+- A waiting row gives the enable's CLICK address, or its tag name when it has none.
+
+A client that keys links by address converts the tag name itself. A row's `trigger` is the value that the enable must hold, such as `1` for the label `Run`. `~` gives `0`. A waiting row keeps a choice label as text only while its enable waits, because no tag gives the label a value yet.
 
 Each `pyrungScanFrame` carries `linksRevision`. It changes whenever the wiring changes, so a client needs to fetch `pyrungListLinks` again only then. Each frame also carries `linksPending`. For every feedback whose on-delay or off-delay is counting, it gives the simulated milliseconds left before that bool feedback flips.
 
@@ -300,7 +309,7 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 | `speed` | Requested pacing, `0` = unpaced |
 | `actualSpeed` | Measured simulation time / wall time while running, else `null` |
 | `pendingPatches` | Patches not yet in the committed state (queued, or taken by a scan still being stepped) |
-| `waiting` | `{forces: [{address, tag, value}], links: []}`. `forces` lists the [waiting forces](#waiting-forces), which are never in `trace.forces`. Every frame carries both lists, even when they are empty. |
+| `waiting` | `{forces: [{address, tag, value}], links: [{feedback, address, end}]}`. `forces` lists the [waiting forces](#waiting-forces), which are never in `trace.forces`. `links` lists the [waiting links](#waiting-links) and cuts. Every frame carries both lists, even when they are empty. |
 | `source` | Who caused the frame: `{origin, command}`, origin one of `dap`, `live`, `worker`, `modbus`, `autoreload` |
 
 After a request, the last `pyrungScanFrame` describes the state that the request left.
@@ -320,6 +329,8 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `clear_forces` | `{forces, waitingForces}` | `pyrungClearForces` (returns the same fields) |
 | `patch` | `{patched, unreached, unknown, pendingPatches}` | `pyrungPatch` (returns the same fields) |
 | `mode` | `{mode, forces, waitingForces, pendingPatches, unreached, unknown}` | `pyrungSetMode` (returns the same fields) |
+| `link` | `{text, command, waiting, code?, end?, address?}` | `pyrungLink` (returns the same fields) |
+| `unlink` | `{text, waiting, code?, end?, address?}` | `pyrungUnlink` (returns the same fields) |
 | `reload` | `{carried}` | `pyrungReload` (returns `{result, carried}`) |
 | `speed` | `{speed}` | `pyrungSetSpeed` (returns the same field) |
 | `monitor` | `{id, tag, enabled}` | `pyrungAddMonitor` (returns the same fields) |
@@ -339,7 +350,7 @@ A patch skips each target in `unreached` and applies the rest. It is refused, an
 
 ### Failed responses
 
-A refused force, unforce, patch or mode change sends a failed response with `body: {code, targets}`. A client can act on `code` without reading the message. `targets` lists the targets, as given, that the refusal is about.
+A refused force, unforce, patch, mode change or link sends a failed response with `body: {code, targets}`. A client can act on `code` without reading the message. `targets` lists the targets, as given, that the refusal is about.
 
 | Code | Meaning |
 |---|---|
@@ -347,15 +358,16 @@ A refused force, unforce, patch or mode change sends a failed response with `bod
 | `unreached` | No rung uses any target of the patch. `targets` lists every skipped target, unknown ones included. |
 | `duplicate` | Two targets of the patch name one tag. `targets` lists the two. |
 | `word image` | The target is an XD or YD address. Force or patch the X or Y bits instead. |
-| `bad value` | A value is one that its tag cannot hold. |
-| `read only` | The tag is read-only, or the force is on a system point. |
+| `bad value` | A value is one that its tag cannot hold. For a link, the enable cannot hold the trigger. |
+| `read only` | The tag is read-only, or the force is on a system point. For a link, the feedback is read-only. |
+| `invalid` | The link cannot run, such as a feedback that a rung writes. `targets` holds the feedback. |
 | `bad link` | The program declares a link that pyrung cannot run, such as a trigger that its enable tag cannot hold. |
 
 A refusal that is not about a target, such as a request with a missing field, has no body.
 
 ### Reload report
 
-The `evaluate` response for the console `reload` carries a `carried` list next to `result`. Autoreload puts the same list in the `data` of its console output event. The list is empty when nothing moved, waited or dropped. Each entry is one force, bench link or bench cut that moved to another CLICK address or was dropped. Each force that waited before the reload, or waits after it, has an entry too:
+The `evaluate` response for the console `reload` carries a `carried` list next to `result`. Autoreload puts the same list in the `data` of its console output event. The list is empty when nothing moved, waited or dropped. Each entry is one force, bench link or bench cut that moved to another CLICK address or was dropped. Each force or bench change that waited before the reload, or waits after it, has an entry too:
 
 | Field | Meaning |
 |---|---|
@@ -366,25 +378,26 @@ The `evaluate` response for the console `reload` carries a `carried` list next t
 | `dropped` | `true` when the force or bench change no longer applies |
 | `reason` | Only when dropped. One of the reasons below. |
 | `value` | A force's value. Absent otherwise. |
-| `to` | The tag that a force holds after the reload. For a force that still waits, it is the tag that names its address, or the address. Absent for a link or cut. |
-| `waited`, `waiting` | Whether a force waited before the reload, and whether it waits after it. Absent for a link or cut. |
+| `to` | The tag that a force holds, or the feedback that a bench change runs on, after the reload. For one that still waits, it is the tag that names its address, or the address. |
+| `waited`, `waiting` | Whether the force or bench change waited before the reload, and whether it waits after it |
+| `end` | For a bench change that waits after the reload, the end that no rung uses: `feedback`, `enable` or `both` |
 | `enabled` | A link's or cut's enabled flag. Absent for a force. |
 
-A force or link follows the tag name, never the address. A force whose tag no rung uses after the reload waits at the tag's old address. Without a TagMap, it waits under the tag's name. A waiting force applies when a rung of the new program uses the tag at its address.
+A force or link follows the tag name. A force or bench change whose tag no rung uses after the reload waits at the tag's old address. Without a TagMap, it waits under the tag's name. It applies when a rung of the new program uses that address. If the new program gives the address another name, the force or bench change applies to that tag.
 
 Each `reason` means:
 
 | Reason | Meaning |
 |---|---|
-| `gone` | The new program has no tag of that name. The console reload names it in `tag`, and `pyrungReload` names it in `detail`. A force never drops for this reason. It waits instead. |
-| `unknown` | Only from `pyrungReload`. The plan moves a force to a name that is neither a tag nor a CLICK address in the new program. |
+| `gone` | Only from `pyrungReload`, for a `declared` entry. The new program has no tag of that name, and `detail` names it. A force or bench change never drops for this reason. It waits instead. |
+| `unknown` | Only from `pyrungReload`. The plan moves a force or bench change to a name that is neither a tag nor a CLICK address in the new program. |
 | `type changed` | The tag the force goes to has another type in the new program than the forced tag had. |
 | `not forceable` | The new program refuses the force. |
 | `unlinked` | The feedback is in the new program, but the program does not link it. This drops a cut, or a `declared` entry. |
 | `in program` | The new program declares the bench link the same way, so the program's link runs. A coil the plan moved there keeps its state. |
 | `invalid` | The bench link does not fit the new program, such as a feedback that is now an `Int`. |
 | `bad plan` | Only from `pyrungReload`. The plan entry is malformed (`detail` says how). |
-| `conflict` | Two or more forces would end on the same new tag, or two or more bench changes would end on the same new feedback. Two `declared` entries onto one feedback are a conflict too. None of them is applied. The console reload gives this reason only to a waiting force. A waiting force that would hold a tag that another force holds after the reload is dropped, and the other force stays. |
+| `conflict` | Two or more forces would end on the same new tag, or two or more bench changes would end on the same new feedback. Two `declared` entries onto one feedback are a conflict too. None of the forces or `declared` entries is applied. [Waiting links](#waiting-links) and [Planned reload](#planned-reload) say which bench change stays. A waiting force that would hold a tag that another force holds after the reload is dropped, and the other force stays. |
 | `in use` | Only from `pyrungReload`. A coil already runs on the new feedback, and it still runs there after the reload. Moving this coil there would overwrite the other coil's state, so the entry is dropped. |
 | `changed kind` | Only from `pyrungReload`. A `declared` entry's new link has another kind (`timed` and `delay`, say) or another trigger than the old one. The new coil starts fresh. |
 | `not declared` | Only from `pyrungReload`. A `declared` entry names a feedback the old program does not link, or one whose link a bench change replaced. A bench change that runs on the new feedback drops the entry too, and the bench change stays. A disabled bench change, or any with bench wiring off, does not. |
@@ -412,6 +425,8 @@ Each `reason` means:
 - A bench link moves to the feedback `fb` and reads the enable `en`, with the same delays and trigger. `null` removes it.
 - A bench cut is planned as `{"cut": true, "fb": ...}`. The cut is dropped when the new program does not link `fb`.
 - A plan entry without `en` and without `"cut": true` is a `bad plan`. It is never taken as a cut.
+- A plan can name a waiting link or cut by its feedback's tag or address. It moves as a bench change does. If no rung uses an end after the reload, it waits again.
+- A bench change whose ends a rung no longer uses waits, as a force does. It is never dropped for this.
 - A force or bench change the plan leaves out follows its tag name, as the console `reload` does.
 - A `declared` entry is for a link the program declares itself. The old program links the old feedback, and the new program links the new one. The coil's state moves to the new feedback, and the entry is reported as kind `declared`. An entry is dropped when either side has no declared link. It is also dropped when the new link has another kind or trigger.
 - When two forces or two bench changes would end on the same new tag, planned or following their names, neither is applied. Each is reported as a `conflict`.
@@ -429,14 +444,15 @@ The response body is `{result, carried}`, as for the console `reload`. Here `car
 |---|---|
 | `tag` | The old name of the forced tag, or of the link's feedback |
 | `kind` | `force`, `link`, `cut` or `declared` |
-| `to` | The tag it now sits on. `null` when released or dropped. For a force that waits, it is the tag that names its address, or the address. |
+| `to` | The tag it now sits on. `null` when released or dropped. For a force or bench change that waits, it is the tag that names its address, or the address. |
 | `old`, `new` | CLICK addresses of `tag` in the old program and of `to` in the new one, or `null` |
 | `planned` | `true` when the plan named it |
 | `released` | `true` when the plan takes the force off, with a `null` or a `conflict`. For a bench change, `true` when the plan removes it with a `null`. |
 | `dropped` | `true` when it could not be carried, and `reason` says why. A dropped force is not in the new program, and neither is a released one. |
 | `reason`, `detail` | Only when dropped. `detail` is a sentence such as `"Motor_Fb is not in the new program"`. |
 | `value` | A force's value |
-| `waited`, `waiting` | Whether a force waited before the reload, and whether it waits after it |
+| `waited`, `waiting` | Whether a force or bench change waited before the reload, and whether it waits after it. Absent for a declared link. |
+| `end` | For a bench change that waits after the reload, the end that no rung uses |
 | `feedback` | A link's, cut's or declared link's old feedback (the same as `tag`) |
 | `enable` | The enable a kept link or declared link now reads. `null` for a cut, and for a link that was dropped or removed. |
 | `enabled` | A bench link's or cut's enabled flag. Absent for a declared link. |
@@ -471,6 +487,29 @@ These change the table:
 - A Modbus write to the address of a waiting force goes through, because the PLC holds no force there.
 
 The recording writes a waiting force as a `force` line with its address. Like a force on the PLC, a waiting force that exists when `record` starts is not in the recording, and `record` warns about it. A force that the program's Python sets before launch stays on the PLC, whether a rung uses its tag or not.
+
+### Waiting links
+
+A bench link or cut with an end that no rung uses waits in the same table as waiting forces. An end counts as used by the rules that the [waiting forces](#waiting-forces) follow. The harness runs nothing for a waiting link. A name that is neither a tag nor a CLICK address is refused with the code `unknown`, and nothing waits. A link that could never run is refused, even while an end waits. pyrung checks each end that the program or its TagMap names, whether a rung uses it or not. These are refused:
+
+- a feedback that a rung writes
+- a feedback whose type does not suit the response, such as `ramp_on` on a `Bool`
+- a trigger that the enable cannot hold, such as `~` on an `Int`
+
+When two or more links would end on one feedback after a reload, at most one is kept. A bench link that still runs keeps its feedback. Otherwise a bench link that ran before the reload is kept, whether it applies or waits. Each other link is dropped as a `conflict`. If no single link ran before the reload, all of them are dropped.
+
+The table is keyed by the feedback's CLICK address. A feedback with no address, in a program without a TagMap, is keyed by its tag name. The table keeps each end as the CLICK address, so a rename does not lose it. A reload or launch applies each waiting link whose ends a rung of the new program uses. The rest keep waiting. A waiting cut whose feedback the new program does not link is dropped as `unlinked`.
+
+A bench link whose end a reload's new program no longer uses waits again, at its old addresses. It is never dropped for this.
+
+These change the table:
+
+- `link` adds a waiting link, and `unlink` on a feedback that no rung uses adds a waiting cut. A new `link` on the same feedback replaces the waiting entry.
+- `unlink` and `restore` remove a waiting link. `restore` removes a waiting cut.
+- `links enable` and `links disable` switch a waiting link. It applies in that state.
+- STOP -> RUN keeps the waiting links, and so does a fork from the history panel. A replay starts with none.
+
+The recording writes a waiting link as the `link` or `unlink` line that makes it, with each end's CLICK address.
 
 ### Persistence
 

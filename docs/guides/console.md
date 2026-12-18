@@ -332,6 +332,18 @@ links disable X002 # set one aside (`links enable X002` brings it back)
 
 A link added while its enable is already on starts its on-delay from zero, so the feedback follows only after the on-delay.
 
+A link or cut on a tag that no rung uses yet waits for a rung:
+
+```text
+> link C2 Y001 on_delay=0ms
+No rung uses Spare (C2), so the bench link on Spare waits for a rung. It applies at the first reload where rungs use both of its ends.
+> links
+Bench wiring: on
+  bench    Y001 -> Spare  on_delay=0ms (waits for a rung: feedback)
+```
+
+The first reload whose program has rungs that use both ends applies the link. `unlink` and `restore` remove a waiting link. A name that is neither a tag nor a CLICK address is refused, and nothing waits. A link that could never run is refused at once, even on a tag that no rung uses yet. One example is `ramp_on` on a `Bool` feedback.
+
 Bench links live in the debug session, not the runner, so `reload` keeps them. A recording captures the link verbs, and replay runs them only with `--harness current`.
 
 ## pyrung live
@@ -412,6 +424,21 @@ The force on C5 still waits for a rung.
 ```
 
 If a waiting force would hold a tag that another force already holds, the reload drops the waiting force.
+
+A bench link waits the same way when the new program has no rung that uses its feedback or its enable. A later reload that brings the rung back applies it:
+
+```text
+> reload
+Reloaded at scan 0 (3 tag(s))
+No rung uses Spare (C2), so the bench link on Spare waits for a rung.
+> reload
+Reloaded at scan 0 (5 tag(s))
+Harness: 1 feedback loop(s) (1 delay); `harness status` for details
+1 bench change(s) to the wiring; `links` for details
+The waiting bench change on C2 now runs on Spare.
+```
+
+A waiting link applies to the tag at its address. If a reload gives that address a new name, the link runs on the new tag.
 
 A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan is the body of the `pyrungReload` request:
 
