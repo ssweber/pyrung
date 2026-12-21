@@ -302,7 +302,7 @@ def condition_sites(program: Program, exporter: Any) -> ConditionSites:
             number = body_counts.get(site, 0)
             body_counts[site] = number + 1
             verb = "rung"
-            for row_path, _row, local in body_row_paths(body_rung, f"body_rung[{number}]"):
+            for row_path, local in body_row_paths(body_rung, f"body_rung[{number}]"):
                 paths = [(c, f"{row_path}.condition[{i}]") for i, c in enumerate(local)]
                 for leaf, path, line in _series(paths, f"with {verb}(", "):"):
                     add(leaf, replace(base, arg_path=path), line)

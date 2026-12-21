@@ -356,14 +356,14 @@ def _condition_children(cond: Condition) -> list[tuple[str, Any]]:
     return children
 
 
-def body_row_paths(body_rung: Rung, prefix: str) -> Iterator[tuple[str, Rung, list[Condition]]]:
-    """Yield the path, the row and its own contacts for a For body rung and each branch in it.
+def body_row_paths(body_rung: Rung, prefix: str) -> Iterator[tuple[str, list[Condition]]]:
+    """Yield the path and own contacts of a For body rung and of each branch inside it.
 
     The body rung's path is *prefix*.  A branch adds ``.branch[N]`` to the path of the row
     that it hangs from.  The validation walker and CLICK validation name a body contact by
     these paths, so both must build them here.
     """
-    yield prefix, body_rung, body_rung._conditions[body_rung._branch_condition_start :]
+    yield prefix, body_rung._conditions[body_rung._branch_condition_start :]
     for index, branch in enumerate(body_rung._branches):
         yield from body_row_paths(branch, f"{prefix}.branch[{index}]")
 
@@ -646,7 +646,7 @@ class _Walker:
             for body_rung in instr.body_rungs:
                 body_idx = self._body_rung_counts.get(site, 0)
                 self._body_rung_counts[site] = body_idx + 1
-                for path, _row, local in body_row_paths(body_rung, f"body_rung[{body_idx}]"):
+                for path, local in body_row_paths(body_rung, f"body_rung[{body_idx}]"):
                     for cond_idx, cond in enumerate(local):
                         self._walk_value(
                             cond,

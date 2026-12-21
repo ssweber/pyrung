@@ -214,10 +214,6 @@ class _ValueSets:
                     self._indirect.append((instr, target))
         self._values: dict[str, frozenset[Any] | None] | None = None
 
-    def named_writers(self, name: str) -> list[Any]:
-        """Return each instruction that writes *name* at an address known before the scan."""
-        return [instr for instr, _dest in self._static.get(name, ())]
-
     def slots(self, block: Block, name: str) -> frozenset[int] | None:
         """Return the addresses in *block* that name *name*, or None if the block is too large."""
         key = id(block)
@@ -604,12 +600,11 @@ def rung_guards(program: Any) -> dict[int, dict[str, _Bound]]:
     return out
 
 
-def loop_index_bounds(program: Any, *, pointer_writes: bool = True) -> dict[int, dict[str, _Bound]]:
-    """Return the bounds of the For loop indexes at each place in a loop body.
+def loop_index_bounds(program: Any) -> dict[int, dict[str, _Bound]]:
+    """Return the bounds of the For loop indexes at each instruction in a loop body.
 
-    Each key is the ``id`` of an instruction, a body rung or a branch.  It maps the index of
-    every loop around that place to the range 0..count-1, if the loop has a constant count.
-    Loops at the same depth share one index tag.  The tag's own value set therefore covers
+    Each key is the ``id`` of an instruction.  It maps the index of every loop around that
+    instruction to the range 0..count-1, if the loop has a constant count.  Loops at the same depth share one index tag.  The tag's own value set therefore covers
     all of those loops, and only these bounds tell them apart.
 
     A loop sets its index at the start of each iteration.  The bounds end at the first
@@ -618,7 +613,7 @@ def loop_index_bounds(program: Any, *, pointer_writes: bool = True) -> dict[int,
     loop starts, because its body repeats.
 
     An index that is mapped to a bank can also change when the body writes to that bank
-    through a pointer.  With *pointer_writes* False, the bounds ignore such a write.
+    through a pointer.
     """
     from pyrung.core.rung import Rung
 
@@ -646,18 +641,17 @@ def loop_index_bounds(program: Any, *, pointer_writes: bool = True) -> dict[int,
         names: set[str] = set()
         for target in _targets(instr):
             names |= static_write_target_names(target)
-            if pointer_writes and isinstance(target, _INDIRECT):
+            if isinstance(target, _INDIRECT):
                 names.update(tag.name for tag in target.block._mapped_tags.values())
         return names
 
     def visit(items: Iterable[Any], known: dict[str, _Bound]) -> None:
         for item in items:
-            if known:
-                out[id(item)] = dict(known)
             if isinstance(item, Rung):
                 visit(item._execution_items, known)
                 continue
             if known:
+                out[id(item)] = dict(known)
                 for instr in _in_run_order((item,)):
                     for name in written(instr):
                         known.pop(name, None)
