@@ -15,9 +15,14 @@ Repo-specific rules for the bob plugin (`/bob:bob`). The plugin reads this file 
 - `<jobs>` is `jobs_dir` in config.toml (`../pyrung-wt/buildbot/jobs`). It holds
   `<jobs>/<id>/{HANDOFF,REVIEW,LEDGER}.md`. The read-only agents hand their
   text back, and the orchestrator saves it there.
-- Plan: `scratchpad/roadmap.md`. An arc doc lives in `<jobs>/<arc>/` (out of git, so give
-  builders the absolute path). One arc doc per arc: fold rulings and leftovers into it, not side notes. When the
-  arc closes, its open items move into the roadmap.
+- Keep one working document per arc in `<jobs>/<arc>/` outside git. Give builders its
+  absolute path.
+- GitHub issues track open work. Read the issue before starting. Search for an existing issue
+  before opening one. End each new issue with a check under "Done when". The pull request
+  that finishes the work says `Closes #N`.
+- Treat `scratchpad/roadmap.md` as historical notes. Keep its rulings and examples. Check old
+  reports against current main before acting on them. Leave shelved cases on the shelf.
+- Sam approved the first issue for this workflow (#235) on 2026-12-21.
 - Builder's local gate: `make lint` before the final commit, plus targeted tests. The queue runs
   the rest.
 

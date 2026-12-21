@@ -2,6 +2,8 @@
 
 Python DSL for ladder logic. `with rung()` maps to a ladder rung — condition on the rail, instructions in the body. Targets CLICK PLCs and P1AM-200. pyrung is the engine under ClickNick's CLICK Simulator, checked against a real CLICK, case by case, by the conformance suite.
 
+GitHub issues track current work. Read the issue with `gh issue view N`. The pull request that finishes it says `Closes #N`. Treat `scratchpad/roadmap.md` as historical notes.
+
 ## Build & Development
 
 - `make install` — install deps (`uv sync --locked --all-extras --dev`)

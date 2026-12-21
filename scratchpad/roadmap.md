@@ -1,9 +1,13 @@
-# pyrung roadmap (2026-12-10)
+# pyrung roadmap archive
 
-This is pyrung's list of work still to do, in the order Sam agreed on 2026-11-15. Every item was checked against
-main f39e226 on 2026-12-10, and its file:line references were refreshed then. Work that crosses repos is written
-once in the cross-repo plan (`ssweber.github.io/plan/README.md`, "the plan" below). This file links to it and does not
-repeat it. When an item lands, delete its line.
+[GitHub issues](https://github.com/ssweber/pyrung/issues) track current work. Read the issue and
+check the current code before picking up an old report. Keep decisions, examples and shelved
+cases here for reference. The priorities, status reports and instructions below describe the
+earlier workflow. Follow `AGENTS.md` and `.claude/bob/profile.md` for new work.
+
+References to the plan use the [December snapshot](https://github.com/ssweber/ssweber.github.io/tree/6bc9539708bc930dd5705e2df980a7413eefeb7f/plan).
+
+## Reading the old entries
 
 Each item says what it needs:
 - **[nothing]** is a refactor or a fix a session can do alone.
