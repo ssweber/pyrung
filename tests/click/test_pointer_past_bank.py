@@ -12,8 +12,8 @@ import pytest
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.validation import CLK_PTR_PAST_BANK, validate_click_program
-from pyrung.core import Block, Int, Program, TagType, rung
-from pyrung.core.program import blockcopy, copy
+from pyrung.core import Block, Bool, Int, Program, TagType, forloop, rung
+from pyrung.core.program import blockcopy, branch, call, copy, fill, math, subroutine
 
 _blocks = ClickBlocks()
 ds, dd, c = _blocks.ds, _blocks.dd, _blocks.c
@@ -227,9 +227,6 @@ def test_a_pointer_read_in_a_rung_condition_warns():
 
 
 def test_a_pointer_read_in_a_for_body_branch_names_the_branch():
-    from pyrung.core import Bool, forloop
-    from pyrung.core.program import branch
-
     ptr = Int("Ptr", choices={1: "v1", 1500: "v1500"})
     out = Int("Out")
     gate = Bool("Gate")
@@ -245,8 +242,6 @@ def test_a_pointer_read_in_a_for_body_branch_names_the_branch():
 
 
 def test_a_for_loop_index_with_a_constant_count_is_bounded_by_the_count():
-    from pyrung.core import forloop
-
     out = Int("Out")
 
     def report(count, *after):
@@ -263,11 +258,199 @@ def test_a_for_loop_index_with_a_constant_count_is_bounded_by_the_count():
     assert report(1000) == []
     (finding,) = report(1100)
     assert "can reach DD1001" in finding.message
-    # A shorter loop after it writes the same index tag.
+    # Another loop after it writes the same index tag.
     assert "can reach DD1001" in report(1100, 3)[0].message
+    assert report(1000, 4000) == []
     # The index's values stop at 65535, so the largest count does not build 2 ** 31 of them.
     (finding,) = report(2**31 - 1)
     assert "can reach DD1001" in finding.message
+
+
+_OUT = Int("Out")
+_PTR = Int("Ptr")
+_COUNT = Int("Count")
+_GATE = Bool("Gate")
+
+
+def _loop(count, body):
+    """Return a rung that runs *body* in a loop."""
+
+    def build():
+        with rung():
+            with forloop(count) as loop:
+                body(loop)
+
+    return build
+
+
+def _nested(outer, inner, body):
+    def build():
+        with rung():
+            with forloop(outer) as row:
+                with forloop(inner) as col:
+                    body(row, col)
+
+    return build
+
+
+def _read_dd(loop):
+    copy(dd[loop.idx + 1], _OUT)
+
+
+def _read_ds(loop):
+    copy(ds[loop.idx + 1], _OUT)
+
+
+def _contact(loop):
+    with rung(dd[loop.idx + 1] > 0):
+        copy(1, _OUT)
+
+
+def _branch_contact(loop):
+    with rung(_GATE):
+        with branch(dd[loop.idx + 1] > 0):
+            copy(1, _OUT)
+
+
+def _read_then_loop(loop):
+    _read_dd(loop)
+    with forloop(4000) as inner:
+        _read_ds(inner)
+
+
+def _loop_then_read(loop):
+    with forloop(4000) as inner:
+        _read_ds(inner)
+    _read_dd(loop)
+
+
+def _read_then_call(loop):
+    _read_dd(loop)
+    call("Sub")
+
+
+def _call_then_read(loop):
+    call("Sub")
+    _read_dd(loop)
+
+
+def _write_the_index_then_read(loop):
+    copy(5, loop.idx)
+    _read_dd(loop)
+
+
+def _through_a_pointer(bank):
+    def body(loop):
+        math(loop.idx + 1, _PTR)
+        copy(bank[_PTR], _OUT)
+
+    return body
+
+
+def _grid(row, col):
+    copy(ds[row.idx * 100 + col.idx + 1], _OUT)
+
+
+#: Each row is a rung, and the address that a finding names or None for a correct rung.
+_LOOPS = {
+    "a read": (_loop(10, _read_dd), None),
+    "a read past the bank": (_loop(1100, _read_dd), "DD1001"),
+    "a write": (_loop(10, lambda loop: copy(0, dd[loop.idx + 1])), None),
+    "a write past the bank": (_loop(1100, lambda loop: copy(0, dd[loop.idx + 1])), "DD1001"),
+    "a loop longer than the value cap": (_loop(4500, _read_ds), None),
+    "a loop longer than the value cap, past the bank": (_loop(4501, _read_ds), "DS4501"),
+    "a range": (_loop(100, lambda n: fill(0, dd.select(n.idx * 10 + 1, n.idx * 10 + 10))), None),
+    "a range past the bank": (
+        _loop(101, lambda n: fill(0, dd.select(n.idx * 10 + 1, n.idx * 10 + 10))),
+        "DD1010",
+    ),
+    "a range longer than the value cap, past the bank": (
+        _loop(4600, lambda n: fill(0, ds.select(n.idx + 1, n.idx + 2))),
+        "DS4601",
+    ),
+    "a contact": (_loop(10, _contact), None),
+    "a contact past the bank": (_loop(1100, _contact), "DD1001"),
+    "a branch contact": (_loop(10, _branch_contact), None),
+    "a branch contact past the bank": (_loop(1100, _branch_contact), "DD1001"),
+    "an inner index": (_nested(4000, 10, lambda _row, col: _read_dd(col)), None),
+    "an inner index past the bank": (_nested(2, 1100, lambda _row, col: _read_dd(col)), "DD1001"),
+    "an outer index in the inner loop": (_nested(10, 4000, lambda row, _col: _read_dd(row)), None),
+    "an outer index in the inner loop, past the bank": (
+        _nested(1100, 2, lambda row, _col: _read_dd(row)),
+        "DD1001",
+    ),
+    "both indexes": (_nested(45, 100, _grid), None),
+    "both indexes past the bank": (_nested(46, 100, _grid), "DS4501"),
+    "a read above a nested loop": (_loop(10, _read_then_loop), None),
+    "a read below a nested loop": (_loop(10, _loop_then_read), None),
+    "a read below a nested loop, past the bank": (_loop(1100, _loop_then_read), "DD1001"),
+    "a tag count": (_loop(_COUNT, _read_dd), None),
+    # A call runs Sub's loop, and Sub's loop leaves its last value in the index.
+    "a read above a call": (_loop(10, _read_then_call), None),
+    "a read above a call, past the bank": (_loop(1100, _read_then_call), "DD1001"),
+    "a read below a call": (_loop(1100, _call_then_read), None),
+    "a read of an index that the body writes": (_loop(1100, _write_the_index_then_read), None),
+    "a pointer from the index": (_loop(10, _through_a_pointer(dd)), None),
+}
+
+
+@pytest.mark.parametrize("where", ["above", "below", "in a subroutine"])
+@pytest.mark.parametrize("name", _LOOPS)
+def test_each_loop_index_is_checked_against_its_own_loop(name, where):
+    """Check one loop beside a loop of 4000 and a loop of 3, which use the same index tag."""
+    build, past = _LOOPS[name]
+
+    def others():
+        _loop(4000, _through_a_pointer(ds))()
+        _loop(4000, _read_ds)()
+        _loop(3, _read_ds)()
+
+    with Program(strict=False) as prog:
+        if where == "in a subroutine":
+            others()
+            with rung():
+                call("Checked")
+            with subroutine("Checked"):
+                build()
+        elif where == "above":
+            build()
+            others()
+        else:
+            others()
+            build()
+        with subroutine("Sub"):
+            _loop(3, _read_ds)()
+    mapping = TagMap(
+        {_OUT: ds[1], _PTR: ds[2], _COUNT: ds[3], _GATE: c[1]},
+        include_system=False,
+    )
+    messages = [finding.message for finding in _found(prog, mapping)]
+    if past is None:
+        assert messages == []
+    else:
+        (message,) = messages
+        assert f" {past}. " in message
+
+
+@pytest.mark.parametrize(("counts", "found"), [((1100,), True), ((1100, 3), False)])
+def test_an_index_read_outside_its_loop_needs_a_single_loop(counts, found):
+    with Program(strict=False) as prog:
+        for count in counts:
+            with rung():
+                with forloop(count) as loop:
+                    copy(1, _OUT)
+        with rung():
+            _read_dd(loop)
+    assert bool(_found(prog, TagMap({_OUT: ds[1]}, include_system=False))) is found
+
+
+def test_a_loop_that_fills_a_table_does_not_write_a_pointer_outside_it():
+    with Program(strict=False) as prog:
+        _loop(10, lambda loop: copy(2000, ds[loop.idx + 1]))()
+        with rung():
+            copy(dd[_PTR], _OUT)
+    mapping = TagMap({_OUT: ds[101], _PTR: ds[100]}, include_system=False)
+    assert _found(prog, mapping) == []
 
 
 def test_a_program_with_no_pointer_builds_no_value_sets(monkeypatch):

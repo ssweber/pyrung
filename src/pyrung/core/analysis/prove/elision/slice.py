@@ -777,15 +777,13 @@ class _SliceElision:
     def _input_values(self, name: str) -> tuple[Any, ...]:
         """Return the values that the checks try for the input *name*.
 
-        A pointer also gets its power-on value.  Its ``choices`` can leave that value out,
-        and with it the pointer can sit outside its block and skip a write.
+        The result includes the input's power-on value, because the declared ``choices`` can
+        leave that value out.  At the power-on value a pointer can be outside its block, or
+        a loop can run no iterations.
         """
         domain = tuple(self.nondeterministic_dims[name])
-        if domain and name in self.graph.index_tags:
-            default = self.graph.tags[name].default
-            if default not in domain:
-                return (*domain, default)
-        return domain
+        default = self.graph.tags[name].default
+        return (*domain, default) if domain and default not in domain else domain
 
     def _entry_reads(self, candidate: str) -> Any:
         """Return :func:`_entry_reads` for the readers of *candidate*.

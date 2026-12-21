@@ -102,9 +102,14 @@ def _elide_stateful_dims(
 
 
 class TestScanLocalStateElision:
-    def test_elides_indirect_pointer_scratch_from_init_backed_table(self) -> None:
+    @pytest.mark.parametrize(("power_on", "kept"), [(1, {}), (0, {"Tmp": (10, 20)})])
+    def test_elides_indirect_pointer_scratch_from_init_backed_table(
+        self, power_on: int, kept: dict[str, tuple[int, ...]]
+    ) -> None:
+        # A Selector at 0 puts Idx below the table.  The copy then writes nothing, and Tmp
+        # keeps its value from the scan before.
         init_done = Bool("InitDone")
-        selector = Int("Selector", external=True, choices={1: "A", 2: "B"})
+        selector = Int("Selector", external=True, choices={1: "A", 2: "B"}, default=power_on)
         idx = Int("Idx")
         tmp = Int("Tmp")
         table = Block("Table", TagType.INT, 1, 2)
@@ -125,7 +130,7 @@ class TestScanLocalStateElision:
             {"Selector": (1, 2)},
         )
 
-        assert reduced == {}
+        assert reduced == kept
 
     def test_elides_reset_before_self_read_counter(self) -> None:
         idx = Int("Idx")

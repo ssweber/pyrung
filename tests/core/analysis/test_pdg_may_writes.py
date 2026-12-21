@@ -26,6 +26,7 @@ from pyrung import (
     Bool,
     Char,
     Counter,
+    Dint,
     Int,
     Program,
     TagType,
@@ -67,7 +68,7 @@ from pyrung import (
     unpack_to_bits,
     unpack_to_words,
 )
-from pyrung.click import ClickBlocks
+from pyrung.click import ClickBlocks, TagMap
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.prove.passes import (
     _pass_build_graph,
@@ -545,6 +546,18 @@ def _loops(*counts: Any, inside: Callable[[Any], object] = lambda _loop: None) -
                 copy(loop.idx, Int("FiveOther"))
 
 
+def _read_five_then(after: Callable[[Any], object], *, nested: bool = False) -> None:
+    """Read the table in a loop and then run *after*, both in an inner loop if *nested*."""
+    with forloop(5) as loop:
+        if nested:
+            with forloop(2):
+                copy(_FIVE[loop.idx + 1], _TAKEN)
+                after(loop)
+        else:
+            copy(_FIVE[loop.idx + 1], _TAKEN)
+            after(loop)
+
+
 def _in(**facts: Any) -> Int:
     return Int("FiveIn", external=True, **facts)
 
@@ -578,6 +591,14 @@ _TABLE_READS: dict[str, tuple[Callable[[], object], bool]] = {
         lambda: _loops(5, inside=lambda _loop: call("FiveSub")),
         False,
     ),
+    "the index of a loop that calls another loop below the read": (
+        lambda: _read_five_then(lambda _loop: call("FiveSub")),
+        True,
+    ),
+    "the index of a loop around a loop that writes the index below the read": (
+        lambda: _read_five_then(lambda loop: copy(50, loop.idx), nested=True),
+        False,
+    ),
 }
 
 
@@ -592,6 +613,25 @@ def test_what_a_pointer_can_hold_decides_whether_a_table_read_is_sure(name: str)
         _a_loop_in_a_subroutine()
     graph = build_program_graph(logic)
     assert ("FiveTaken" in graph.rung_nodes[0].sure_writes) is sure
+
+
+def test_a_pointer_write_can_reach_a_loop_index_that_is_mapped_to_its_bank() -> None:
+    dd = ClickBlocks().dd
+    at = Dint("FiveAim", external=True)
+    with Program(strict=False) as logic:
+        with rung():
+            with forloop(5) as loop:
+                copy(-5, dd[at])
+                copy(_FIVE[loop.idx + 1], _TAKEN)
+        with rung(_TAKEN > 5):
+            copy(1, Int("FiveSeen"))
+    TagMap({loop.idx: dd[1]}, include_system=False)
+    assert "FiveTaken" in build_program_graph(logic).rung_nodes[0].may_writes
+
+    plc = PLC(logic, dt=0.010)
+    plc.patch({"FiveAim": 1, "FiveTaken": 99})
+    plc.step()
+    assert plc.current_state.tags["FiveTaken"] == 99
 
 
 def test_an_input_that_the_ladder_also_writes_can_leave_the_table() -> None:
@@ -706,15 +746,42 @@ def test_slice_drops_a_table_read_unless_its_pointer_powers_on_below(
     assert ("SliceSpeed" in (_through_funcdep(logic)._elided_tags or {})) is elided
 
 
+def _read_through_a_step(formula: Callable[[Any], Any]) -> Callable[[Any, Any], None]:
+    def write(pick: Any, level: Any) -> None:
+        math(formula(pick), Int("PowerIndex"))
+        copy(_FIVE[Int("PowerIndex")], level)
+
+    return write
+
+
+def _write_in_a_loop(pick: Any, level: Any) -> None:
+    with forloop(pick):
+        copy(3, level)
+
+
 @pytest.mark.parametrize("in_subroutine", [False, True])
-def test_slice_tries_the_power_on_value_of_a_pointer(in_subroutine: bool) -> None:
-    """Check a pointer that powers on at 0, which is below the table and not in its choices."""
+@pytest.mark.parametrize(
+    "write",
+    [
+        pytest.param(lambda pick, level: copy(_FIVE[pick], level), id="pointer"),
+        pytest.param(_read_through_a_step(lambda pick: pick), id="copy of a pointer"),
+        pytest.param(_read_through_a_step(lambda pick: pick * 2 - 1), id="formula"),
+        pytest.param(_write_in_a_loop, id="loop count"),
+    ],
+)
+def test_slice_tries_the_power_on_value_of_an_input(
+    write: Callable[[Any, Any], None], in_subroutine: bool
+) -> None:
+    """Check an input that powers on at 0, which is not in its choices.
+
+    At 0 the first rung writes no level, so the level is what the last scan left.
+    """
     pick = Int("PowerPick", external=True, choices={1: "a", 2: "b"})
     level = Int("PowerLevel")
 
     def body() -> None:
         with rung():
-            copy(_FIVE[pick], level)
+            write(pick, level)
         with rung(level == 9):
             latch(Bool("PowerSeen"))
         with rung(Bool("PowerOver", external=True)):

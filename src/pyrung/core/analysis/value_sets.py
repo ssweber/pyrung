@@ -214,6 +214,10 @@ class _ValueSets:
                     self._indirect.append((instr, target))
         self._values: dict[str, frozenset[Any] | None] | None = None
 
+    def named_writers(self, name: str) -> list[Any]:
+        """Return each instruction that writes *name* at an address known before the scan."""
+        return [instr for instr, _dest in self._static.get(name, ())]
+
     def slots(self, block: Block, name: str) -> frozenset[int] | None:
         """Return the addresses in *block* that name *name*, or None if the block is too large."""
         key = id(block)
@@ -590,51 +594,96 @@ def rung_guards(program: Any) -> dict[int, dict[str, _Bound]]:
     rung drops the bound on the tag it writes.  A call, or a write through a pointer,
     drops every bound after it.  An Or bounds nothing, and neither does a For loop's rung.
 
-    The instructions in a For loop's body read its index as 0..count-1 (:func:`_index_bounds`).
+    The instructions in a For loop's body get the bounds of its index instead
+    (:func:`loop_index_bounds`).
     """
-    out: dict[int, dict[str, _Bound]] = {}
+    out = loop_index_bounds(program)
     for rungs in (program.rungs, *program.subroutines.values()):
         for rung in rungs:
             _visit_row(rung, out, set(), [False])
-    _index_bounds(program, out)
     return out
 
 
-def _index_bounds(program: Any, out: dict[int, dict[str, _Bound]]) -> None:
-    """Add to *out* the bounds of each For loop's index, for the instructions in its body.
+def loop_index_bounds(program: Any, *, pointer_writes: bool = True) -> dict[int, dict[str, _Bound]]:
+    """Return the bounds of the For loop indexes at each place in a loop body.
 
-    Loops at the same depth share one index tag, so the tag's own set covers the longest of
-    them.  A loop gets no bound if its body writes the index.  It gets none if the body calls
-    a subroutine either, because a loop in there can write the same tag.
+    Each key is the ``id`` of an instruction, a body rung or a branch.  It maps the index of
+    every loop around that place to the range 0..count-1, if the loop has a constant count.
+    Loops at the same depth share one index tag.  The tag's own value set therefore covers
+    all of those loops, and only these bounds tell them apart.
+
+    A loop sets its index at the start of each iteration.  The bounds end at the first
+    instruction in the body that may write the tag, such as a call to a subroutine that has
+    its own loop.  If that instruction is in a nested loop, the bounds end where the nested
+    loop starts, because its body repeats.
+
+    An index that is mapped to a bank can also change when the body writes to that bank
+    through a pointer.  With *pointer_writes* False, the bounds ignore such a write.
     """
-    from pyrung.core.validation._common import walk_instructions
+    from pyrung.core.rung import Rung
 
-    for loop in walk_instructions(program):
-        if not isinstance(loop, ForLoopInstruction):
-            continue
-        values = for_index_values(loop)
-        if not values:
-            continue
-        body = list(_loop_body(loop))
-        index = loop.idx_tag.name
-        if any(
-            isinstance(instr, CallInstruction)
-            or any(index in static_write_target_names(target) for target in _targets(instr))
-            for instr in body
-        ):
-            continue
-        bound: _Bound = (0, max(values))
-        for instr in body:
-            bounds = out.setdefault(id(instr), {})
-            bounds[index] = _meet(bounds.get(index), bound)
+    out: dict[int, dict[str, _Bound]] = {}
+    by_subroutine: dict[str, frozenset[str]] = {}
+
+    def written_by_call(name: str) -> frozenset[str]:
+        if name not in by_subroutine:
+            names: set[str] = set()
+            called = [name]
+            for sub in called:  # grows as the walk finds more calls
+                for instr in _in_run_order(program.subroutines.get(sub, ())):
+                    if isinstance(instr, CallInstruction):
+                        if instr.subroutine_name not in called:
+                            called.append(instr.subroutine_name)
+                    else:
+                        names |= written(instr)
+            by_subroutine[name] = frozenset(names)
+        return by_subroutine[name]
+
+    def written(instr: Any) -> set[str]:
+        """Return the tags that *instr* may write, without the body of a loop."""
+        if isinstance(instr, CallInstruction):
+            return set(written_by_call(instr.subroutine_name))
+        names: set[str] = set()
+        for target in _targets(instr):
+            names |= static_write_target_names(target)
+            if pointer_writes and isinstance(target, _INDIRECT):
+                names.update(tag.name for tag in target.block._mapped_tags.values())
+        return names
+
+    def visit(items: Iterable[Any], known: dict[str, _Bound]) -> None:
+        for item in items:
+            if known:
+                out[id(item)] = dict(known)
+            if isinstance(item, Rung):
+                visit(item._execution_items, known)
+                continue
+            if known:
+                for instr in _in_run_order((item,)):
+                    for name in written(instr):
+                        known.pop(name, None)
+            if isinstance(item, ForLoopInstruction):
+                inside = dict(known)
+                values = for_index_values(item)
+                if values:
+                    inside[item.idx_tag.name] = (0, max(values))
+                visit(item.body, inside)
+
+    for rungs in (program.rungs, *program.subroutines.values()):
+        visit(rungs, {})
+    return out
 
 
-def _loop_body(loop: ForLoopInstruction) -> Iterator[Any]:
-    """Yield each instruction in the body of *loop*, and in the bodies of the loops in it."""
-    for instr in loop.instructions:
-        yield instr
-        if isinstance(instr, ForLoopInstruction):
-            yield from _loop_body(instr)
+def _in_run_order(items: Iterable[Any]) -> Iterator[Any]:
+    """Yield each instruction in *items*, in the branches of its rungs and in its loop bodies."""
+    from pyrung.core.rung import Rung
+
+    for item in items:
+        if isinstance(item, Rung):
+            yield from _in_run_order(item._execution_items)
+            continue
+        yield item
+        if isinstance(item, ForLoopInstruction):
+            yield from _in_run_order(item.body)
 
 
 def _visit_row(
