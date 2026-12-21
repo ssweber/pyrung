@@ -340,6 +340,9 @@ class ForLoopInstruction(OneShotMixin, Instruction):
             fault_writes = (*fault_writes, "fault.address_error")
         if fault_writes:
             self._fault_writes = fault_writes
+        if not isinstance(self.count, ConstArg):
+            # A count of 0 runs no iteration, so nothing writes the index.
+            self._held_writes = ("idx_tag",)
         self.body: tuple[Instruction | Rung, ...] = tuple(
             body if body is not None else (instructions or ())
         )

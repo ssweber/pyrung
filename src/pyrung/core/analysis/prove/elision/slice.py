@@ -16,7 +16,9 @@ elision from reachability entirely.
 Pipeline per candidate:
 
 0. Fast path — def-use chains: if ``X``'s entry version has no readers and the
-   first write is unconditional, ``X`` is trivially write-before-read.
+   first write is unconditional, ``X`` is trivially write-before-read.  The
+   chains count a write that its instruction can skip as a read of the entry
+   version.
 1. Slice — the rungs that touch ``X`` (writers + readers, incl. subroutines).
 2. Closure — the transitive set of entry-state tags that can affect the
    conditions gating those rungs (``_upstream_closure``).
@@ -59,6 +61,10 @@ Soundness notes:
   read.  So each such instruction the check's scans run counts as reading
   every tag those fields name (``_EntryRead``).  A tag the scan wrote before
   the instruction ran is no entry read.
+* An instruction can skip a write because of the text that it reads.  The
+  scans here do not try every text, so they may never see that skip.  So the
+  instruction counts as reading each tag that it can leave alone this way
+  (``instruction_text_decided_targets``).
 * A continuous search reads its own result to resume after it.  That result
   goes to the full check, as a timer's accumulator does.
 * An unclassified tag (no inferrable domain) in the closure also bails.
@@ -83,7 +89,10 @@ from pyrung.core.analysis.pdg import (
     _extract_write_targets,
     continuous_search_results,
 )
-from pyrung.core.analysis.write_sites import instruction_write_targets
+from pyrung.core.analysis.write_sites import (
+    instruction_text_decided_targets,
+    instruction_write_targets,
+)
 from pyrung.core.condition import (
     AllCondition,
     AnyCondition,
@@ -436,6 +445,10 @@ def _collect_state_decided_reads(
         for field_name in _state_decided_read_fields(instr):
             value = getattr(instr, field_name, None)
             found |= _extract_tag_names(value, {})
+        # The text decides whether the instruction writes these.  When it skips the write, the
+        # old value stays.  So the check counts the instruction as a reader of that value.
+        for target in instruction_text_decided_targets(instr):
+            found |= _extract_write_targets(target, {})[0]
         if found and id(instr) not in names:
             names[id(instr)] = frozenset(found)
             for name in found:
@@ -538,8 +551,8 @@ class _SliceElision:
             program, tag_refs
         )
         # Tags written by a oneshot instruction.  A oneshot write does not fire every scan.
-        # Def-use chains (sequential SSA) assume that every write fires, so the fast path
-        # cannot trust them for these tags.
+        # Def-use chains record it as a write that always happens, so the fast path cannot
+        # trust them for these tags.
         self.oneshot_written_tags: frozenset[str] = frozenset(
             tag for _key, targets in self.oneshot_key_writes for tag in targets
         )

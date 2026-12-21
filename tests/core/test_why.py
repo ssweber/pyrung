@@ -12,6 +12,7 @@ from pyrung.core import (
     And,
     Block,
     Bool,
+    Char,
     Int,
     Or,
     Program,
@@ -25,6 +26,7 @@ from pyrung.core import (
     reset,
     rung,
     search,
+    to_value,
 )
 from pyrung.core.state import SystemState
 
@@ -468,6 +470,30 @@ class TestWriteBeforeRead:
             assert plc.state.tags[tag.name] == 0
             assert tag.name in [s.transition.tag_name for s in chain.steps]
             assert "Hold" in [r.tag_name for r in chain.conjunctive_roots]
+
+    def test_a_number_that_a_text_copy_left_alone_is_walked(self) -> None:
+        """Check that why() shows the rung that set a number when the key holds a letter."""
+        key = Char("KeyChar", external=True)
+        level = Int("KeyLevel")
+        override = Bool("Override", external=True)
+        lamp = Bool("Lamp")
+        with Program() as logic:
+            with rung():
+                copy(key, level, convert=to_value)
+            with rung(override):
+                copy(9, level)
+            with rung(level > 5):
+                out(lamp)
+        plc = PLC(logic=logic, dt=0.010)
+        plc.patch({"KeyChar": "x", "Override": True})
+        plc.step()
+        plc.patch({"Override": False})
+        plc.step()
+
+        chain = plc.why(lamp)
+        assert plc.state.tags["KeyLevel"] == 9
+        assert "KeyLevel" in [s.transition.tag_name for s in chain.steps]
+        assert "Override" in str(chain)
 
 
 # ---------------------------------------------------------------------------

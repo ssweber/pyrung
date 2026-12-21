@@ -71,7 +71,7 @@ def footprint(c: Case) -> tuple[frozenset[str], frozenset[str]]:
     """
     from pyrung.core.analysis.pdg import _extract_write_targets, build_program_graph
     from pyrung.core.analysis.write_sites import (
-        instruction_partial_write_targets,
+        instruction_text_tail_targets,
         instruction_write_targets,
     )
     from pyrung.core.validation._common import walk_instructions
@@ -85,7 +85,7 @@ def footprint(c: Case) -> tuple[frozenset[str], frozenset[str]]:
     may: set[str] = set()
     sure: set[str] = set(graph.readers_of)
     for instr in walk_instructions(program):
-        partial = instruction_partial_write_targets(instr)
+        partial = instruction_text_tail_targets(instr)
         for target in instruction_write_targets(instr):
             names = _extract_write_targets(target, {})[0]
             (may if any(target is p for p in partial) else sure).update(names)

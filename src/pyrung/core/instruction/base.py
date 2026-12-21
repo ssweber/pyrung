@@ -71,6 +71,10 @@ class Instruction(ABC):
     ENDS_SCOPE: bool = False
     _reads: tuple[str, ...] = ()
     _writes: tuple[str, ...] = ()
+    # The fields of ``_writes`` that the instruction leaves alone on some scans with its rung
+    # on, because its own memory, its count or an I/O reply decides. ``analysis.write_sites``
+    # finds the writes that a pointer or a text decides.
+    _held_writes: tuple[str, ...] = ()
     _conditions: tuple[str, ...] = ()
     _structural_fields: tuple[str, ...] = ()
     _exclusive_fields: tuple[str, ...] = ()

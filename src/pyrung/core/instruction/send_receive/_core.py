@@ -287,6 +287,7 @@ class ModbusSendInstruction(Instruction):
 
     _reads = ("source", "device_id")
     _writes = ("sending", "success", "error", "exception_response")
+    _held_writes = _writes  # a scan with no request or reply to handle writes nothing
     _conditions = ()
     _structural_fields = ("target_name", "bank", "start", "addresses")
 
@@ -455,6 +456,7 @@ class ModbusReceiveInstruction(Instruction):
 
     _reads = ("device_id",)
     _writes = ("dest", "receiving", "success", "error", "exception_response")
+    _held_writes = _writes  # a scan with no request or reply to handle writes nothing
     _conditions = ()
     _structural_fields = ("target_name", "bank", "start", "addresses")
 

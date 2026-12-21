@@ -87,6 +87,7 @@ class ToggleInstruction(Instruction):
     INERT_WHEN_DISABLED = False
     _reads = ()
     _writes = ("target",)
+    _held_writes = _writes  # only a rising edge writes
     _conditions = ("enable_condition",)
     _structural_fields = ()
     _exclusive_fields = ("target",)
@@ -143,6 +144,7 @@ class DebounceInstruction(Instruction):
     INERT_WHEN_DISABLED = False
     _reads = ("on_preset", "off_preset")
     _writes = ("target", "on_acc", "off_acc")
+    _held_writes = ("target",)  # the target holds until a side times out
     _conditions = ("enable_condition",)
     # The claimed Timers' Done bits: named, never written.
     _structural_fields = ("unit", "on_done", "off_done")
@@ -252,6 +254,7 @@ class FlasherInstruction(Instruction):
     INERT_WHEN_DISABLED = False
     _reads = ("on_preset", "off_preset")
     _writes = ("target", "on_acc", "off_acc")
+    _held_writes = ("on_acc", "off_acc")  # the phase that is not running holds its accumulator
     _conditions = ("enable_condition",)
     # The claimed Timers' Done bits: named, never written.
     _structural_fields = ("unit", "on_done", "off_done")
@@ -358,6 +361,7 @@ class TimedInstruction(Instruction):
     INERT_WHEN_DISABLED = False
     _reads = ("on_preset",)
     _writes = ("target", "timer_acc")
+    _held_writes = ("timer_acc",)  # it holds outside the on time
     _conditions = ("enable_condition",)
     # The claimed Timer's Done bit: named, never written.
     _structural_fields = ("unit", "maintained", "timer_done")

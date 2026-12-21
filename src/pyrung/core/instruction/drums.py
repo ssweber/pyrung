@@ -532,6 +532,7 @@ class _TimedDrumInstruction(_DrumBaseInstruction):
 class EventDrumInstruction(_DrumBaseInstruction):
     _reads = ("jump_step", "current_step", "completion_flag")
     _writes = ("outputs", "current_step", "completion_flag")
+    _held_writes = _writes  # a scan with no move, tick or reset writes nothing
     _conditions = ("events", "auto_condition", "reset_condition", "jump_condition", "jog_condition")
     _structural_fields = ("pattern",)
 
@@ -649,6 +650,7 @@ class EventDrumInstruction(_DrumBaseInstruction):
 class TimeDrumInstruction(_TimedDrumInstruction):
     _reads = ("presets", "jump_step", "current_step", "completion_flag")
     _writes = ("outputs", "current_step", "accumulator", "completion_flag")
+    _held_writes = _writes  # a scan with no move, tick or reset writes nothing
     _conditions = ("auto_condition", "reset_condition", "jump_condition", "jog_condition")
     presets: tuple[Preset, ...]  # each time step has a preset
     _structural_fields = ("pattern", "unit")
@@ -798,6 +800,7 @@ class TimeEventDrumInstruction(_TimedDrumInstruction):
 
     _reads = ("presets", "jump_step", "current_step", "completion_flag")
     _writes = ("outputs", "current_step", "accumulator", "completion_flag")
+    _held_writes = _writes  # a scan with no move, tick or reset writes nothing
     _conditions = ("events", "auto_condition", "reset_condition", "jump_condition", "jog_condition")
     _structural_fields = ("pattern", "unit")
     # The drum reads its accumulator every scan it times, like a timer does.

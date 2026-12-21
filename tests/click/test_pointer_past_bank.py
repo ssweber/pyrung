@@ -104,6 +104,29 @@ def test_a_pointer_bounded_inside_the_bank_by_its_writers_is_no_finding():
     assert _found(prog, mapping) == []
 
 
+@pytest.mark.parametrize(("picked", "found"), [(0, True), (1, False)])
+def test_a_power_on_value_counts_when_the_copy_skips_its_write(picked, found):
+    # With Pick at 0, copy(Table[Pick], Ptr) reads below the table and writes nothing. Ptr
+    # then keeps its power-on 1200.
+    table = Block("Table", TagType.INT, 1, 2)
+    pick = Int("Pick")
+    ptr = Int("Ptr", default=1200)
+    out = Int("Out")
+    with Program(strict=False) as prog:
+        with rung():
+            copy(10, table[1])
+            copy(20, table[2])
+            copy(picked, pick)
+            copy(table[pick], ptr)
+        with rung():
+            copy(dd[ptr], out)
+    mapping = TagMap(
+        [table.map_to(ds.select(11, 12)), pick.map_to(ds[1]), ptr.map_to(ds[2]), out.map_to(ds[3])],
+        include_system=False,
+    )
+    assert ["can reach DD1200" in f.message for f in _found(prog, mapping)] == [True] * found
+
+
 def test_a_mapped_block_range_counts_in_hardware_addresses():
     table = Block("Table", TagType.INT, 1, 100)
     out = Block("Out", TagType.INT, 1, 200)
