@@ -249,16 +249,22 @@ def test_a_for_loop_index_with_a_constant_count_is_bounded_by_the_count():
 
     out = Int("Out")
 
-    def report(count):
+    def report(count, *after):
         with Program(strict=False) as prog:
             with rung():
                 with forloop(count) as loop:
                     copy(dd[loop.idx], out)
+            for shorter in after:
+                with rung():
+                    with forloop(shorter):
+                        copy(1, out)
         return _found(prog, TagMap({out: ds[2]}, include_system=False))
 
     assert report(1000) == []
     (finding,) = report(1100)
     assert "can reach DD1001" in finding.message
+    # A shorter loop after it writes the same index tag.
+    assert "can reach DD1001" in report(1100, 3)[0].message
     # The index's values stop at 65535, so the largest count does not build 2 ** 31 of them.
     (finding,) = report(2**31 - 1)
     assert "can reach DD1001" in finding.message

@@ -31,6 +31,7 @@ from pyrung import (
     TagType,
     Timer,
     blockcopy,
+    break_loop,
     call,
     copy,
     count_down,
@@ -144,7 +145,7 @@ _REG = Block("SkipReg", TagType.INT, 1, 6)
 _WIDE = Block("SkipWide", TagType.DINT, 1, 4)
 _TEXT = Block("SkipText", TagType.CHAR, 1, 20)
 _BIT = Block("SkipBit", TagType.BOOL, 1, 32)
-_PTR = Int("SkipPtr", default=1)
+_PTR = Int("SkipPtr", external=True, default=1)
 _SRC = Int("SkipSource")
 _DEST = Int("SkipDest")
 _ON = Bool("SkipOn")
@@ -170,6 +171,12 @@ _NOTHING: tuple[dict[str, Any], ...] = ({}, {})
 def _loop(count: Any) -> None:
     with forloop(count):
         latch(_COIL)
+
+
+def _loop_with_a_break(count: Any) -> None:
+    with forloop(count):
+        with rung(_NEVER):
+            break_loop()
 
 
 #: Each row is an instruction alone on a rung with no contacts, the patches for its scans, and
@@ -310,7 +317,12 @@ _RUNS: dict[str, tuple[Callable[[], object], tuple[dict[str, Any], ...], Any]] =
         ...,
     ),
     # The count, the instruction's own memory or a reply decides these.
-    "forloop with a count of 0": (lambda: _loop(_SRC), ({"SkipSource": 2}, {"SkipSource": 0}), ...),
+    # This loop writes its index only.  A caller checks a loop's body for itself.
+    "forloop with a count of 0": (
+        lambda: _loop_with_a_break(_SRC),
+        ({"SkipSource": 2}, {"SkipSource": 0}),
+        ...,
+    ),
     "toggle": (lambda: toggle(_COIL), _NOTHING, ...),
     "debounce": (
         lambda: debounce(_COIL, on=(_TON, 25), off=(_TOFF, 25)),
@@ -513,6 +525,103 @@ def test_a_pointer_write_reaches_the_power_on_value_of_a_pointer_left_alone() ->
     assert plc.current_state.tags["AimBig1500"] == 7
 
 
+_FIVE = Block("Five", TagType.INT, 1, 5, default_factory=lambda addr: addr * 10)
+_BIG = Block("FiveBig", TagType.INT, 1, 2000, default_factory=lambda _addr: 2)
+_TAKEN = Int("FiveTaken")
+
+
+def _read_five(pointer: Any) -> Callable[[], None]:
+    return lambda: copy(_FIVE[pointer], _TAKEN)
+
+
+def _loops(*counts: Any, inside: Callable[[Any], object] = lambda _loop: None) -> None:
+    """Read the table in the first loop of *counts*, and add the other loops after it."""
+    for number, count in enumerate(counts):
+        with forloop(count) as loop:
+            if number == 0:
+                inside(loop)
+                copy(_FIVE[loop.idx + 1], _TAKEN)
+            else:
+                copy(loop.idx, Int("FiveOther"))
+
+
+def _in(**facts: Any) -> Int:
+    return Int("FiveIn", external=True, **facts)
+
+
+def _a_loop_in_a_subroutine() -> None:
+    with subroutine("FiveSub"):
+        with rung():
+            with forloop(9) as loop:
+                copy(loop.idx, Int("FiveOther"))
+
+
+#: Each row is the write of ``_TAKEN`` and whether it always happens.
+_TABLE_READS: dict[str, tuple[Callable[[], object], bool]] = {
+    "an input with a range": (_read_five(_in(min=1, max=5, default=1)), True),
+    "an input with choices": (_read_five(_in(choices={2: "a", 4: "b"}, default=2)), True),
+    "an input plus an offset": (_read_five(_in(min=0, max=3) + 1), True),
+    "an input that powers on below the table": (_read_five(_in(min=1, max=5)), False),
+    "an input with a range past the table": (_read_five(_in(min=1, max=6, default=1)), False),
+    "an input with no range": (_read_five(_in(default=1)), False),
+    "a tag that nothing writes": (_read_five(Int("FiveStill", default=3)), True),
+    "a tag that nothing writes, below the table": (_read_five(Int("FiveStill")), False),
+    "the index of a loop": (lambda: _loops(5), True),
+    "the index of a loop above a longer one": (lambda: _loops(5, 100), True),
+    "the index of a loop above one with a tag count": (lambda: _loops(5, _SRC), True),
+    "the index of a loop past the table": (lambda: _loops(6), False),
+    "the index of a loop that writes its index": (
+        lambda: _loops(5, inside=lambda loop: copy(50, loop.idx)),
+        False,
+    ),
+    "the index of a loop that calls another loop": (
+        lambda: _loops(5, inside=lambda _loop: call("FiveSub")),
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", _TABLE_READS)
+def test_what_a_pointer_can_hold_decides_whether_a_table_read_is_sure(name: str) -> None:
+    build, sure = _TABLE_READS[name]
+    with Program(strict=False) as logic:
+        with rung():
+            build()
+        with rung(_TAKEN > 5):
+            copy(1, Int("FiveSeen"))
+        _a_loop_in_a_subroutine()
+    graph = build_program_graph(logic)
+    assert ("FiveTaken" in graph.rung_nodes[0].sure_writes) is sure
+
+
+def test_an_input_that_the_ladder_also_writes_can_leave_the_table() -> None:
+    pointer = _in(min=1, max=5, default=1)
+    with Program(strict=False) as logic:
+        with rung():
+            copy(_SRC, pointer)
+            copy(_FIVE[pointer], _TAKEN)
+    assert "FiveTaken" in build_program_graph(logic).rung_nodes[0].may_writes
+
+
+def test_a_pointer_from_an_element_that_only_a_pointer_writes_can_leave_the_table() -> None:
+    """Check a pointer that is copied from Big7, where a write through a pointer stored 0."""
+    pick, index = Int("FivePick"), Int("FiveIndex", default=1)
+    with Program(strict=False) as logic:
+        with rung(Bool("FiveWrite", external=True)):
+            copy(0, _BIG[Int("FiveAt", external=True)])
+        with rung():
+            copy(7, pick)
+            copy(_BIG[pick], index)
+            copy(_FIVE[index], _TAKEN)
+    assert "FiveTaken" in build_program_graph(logic).rung_nodes[1].may_writes
+
+    plc = PLC(logic, dt=0.010)
+    plc.patch({"FiveAt": 7, "FiveWrite": True, "FiveTaken": 99})
+    plc.step()
+    assert plc.current_state.tags["FiveIndex"] == 0
+    assert plc.current_state.tags["FiveTaken"] == 99
+
+
 def test_a_copy_of_a_number_is_a_write_before_read() -> None:
     """Check that a copy that always writes is a write before a read, and a text copy is not."""
     number, digit = Int("SureNumber"), Int("SureDigit")
@@ -571,6 +680,55 @@ def test_slice_keeps_a_tag_decided_by_an_element_a_pointer_leaves() -> None:
     ctx = _through_funcdep(logic)
     assert "SliceX" not in (ctx._elided_tags or {})
     assert "SliceX" in (ctx.stateful_dims or {})
+
+
+@pytest.mark.parametrize(("power_on", "elided"), [(1, True), (0, False)])
+def test_slice_drops_a_table_read_unless_its_pointer_powers_on_below(
+    power_on: int, elided: bool
+) -> None:
+    """Check a table read whose value a latch reads beside six inputs.
+
+    The six inputs give the full check more combinations than it tries, so only a write that
+    is known to happen drops the tag.
+    """
+    recipe = Int("SliceRecipe", external=True, min=1, max=5, default=power_on)
+    mode = Int("SliceMode", external=True, min=0, max=20)
+    inputs = [Bool(f"SliceIn{n}", external=True) for n in range(5)]
+    speed, lamp = Int("SliceSpeed"), Bool("SliceLamp")
+    records = Block("SliceRec", TagType.INT, 1, 200, default_factory=lambda addr: addr)
+    with Program(strict=False) as logic:
+        with rung():
+            copy(records[recipe], speed)
+        with rung(speed > 5, mode == 3, *inputs):
+            latch(lamp)
+        with rung(speed == 7, Bool("SliceMan", external=True)):
+            reset(lamp)
+    assert ("SliceSpeed" in (_through_funcdep(logic)._elided_tags or {})) is elided
+
+
+@pytest.mark.parametrize("in_subroutine", [False, True])
+def test_slice_tries_the_power_on_value_of_a_pointer(in_subroutine: bool) -> None:
+    """Check a pointer that powers on at 0, which is below the table and not in its choices."""
+    pick = Int("PowerPick", external=True, choices={1: "a", 2: "b"})
+    level = Int("PowerLevel")
+
+    def body() -> None:
+        with rung():
+            copy(_FIVE[pick], level)
+        with rung(level == 9):
+            latch(Bool("PowerSeen"))
+        with rung(Bool("PowerOver", external=True)):
+            copy(9, level)
+
+    with Program(strict=False) as logic:
+        if in_subroutine:
+            with rung():
+                call("Power")
+            with subroutine("Power"):
+                body()
+        else:
+            body()
+    assert "PowerLevel" not in (_through_funcdep(logic)._elided_tags or {})
 
 
 @pytest.mark.parametrize("in_subroutine", [False, True])

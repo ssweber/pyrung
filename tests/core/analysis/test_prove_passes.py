@@ -194,8 +194,13 @@ class TestScanLocalStateElision:
 
         assert reduced == {}
 
-    def test_elides_indirect_scratch_with_unmapped_default_slot(self) -> None:
-        selector = Int("Selector", external=True, choices={10: "None", 11: "Go"})
+    @pytest.mark.parametrize(("power_on", "kept"), [(10, {}), (0, {"Tmp": (0, 7)})])
+    def test_elides_indirect_scratch_with_unmapped_default_slot(
+        self, power_on: int, kept: dict[str, tuple[int, ...]]
+    ) -> None:
+        # A Selector at 0 is below the table.  The copy then writes nothing, and the last rung
+        # reads the Tmp of the scan before.
+        selector = Int("Selector", external=True, choices={10: "None", 11: "Go"}, default=power_on)
         tmp = Int("Tmp", choices={0: "None", 7: "Go"})
         outv = Int("Out", choices={0: "None", 7: "Go"})
         table = Block("Table", TagType.INT, 10, 11)
@@ -217,7 +222,7 @@ class TestScanLocalStateElision:
             {"Selector": (10, 11)},
         )
 
-        assert reduced == {}
+        assert reduced == kept
 
     def test_keeps_prewrite_input_memory_when_next_scan_entry_matters(self) -> None:
         inp = Bool("Inp", external=True)

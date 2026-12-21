@@ -25,7 +25,8 @@ Pipeline per candidate:
 3. Free variables — the closure tags that classify already tracks
    (``stateful_dims`` ∪ ``nondeterministic_dims``); every other closure tag is
    provably scan-local already, so it is fixed at its default.  Plus oneshot
-   and rising/falling-edge memory keys.
+   and rising/falling-edge memory keys.  An input that is a pointer also gets
+   its power-on value, which can be outside its declared values.
 4. Enumerate — the cross product of the free variables' domains (capped).
 5. Check — for each combination, run one natural-mode scan of the full program
    and detect whether any read of ``X`` saw its scan-entry value.
@@ -723,7 +724,7 @@ class _SliceElision:
                 if PENDING in domain:
                     return False
             elif name in self.nondeterministic_dims:
-                domain = self.nondeterministic_dims[name]
+                domain = self._input_values(name)
             else:
                 # Not a tracked dimension.  A readonly tag is a constant — its
                 # default is its value, so fixing it there is exact.  Any other
@@ -772,6 +773,19 @@ class _SliceElision:
             return installed and self._each_scan_writes_first(
                 candidate, tag, var_kinds, var_names, domains
             )
+
+    def _input_values(self, name: str) -> tuple[Any, ...]:
+        """Return the values that the checks try for the input *name*.
+
+        A pointer also gets its power-on value.  Its ``choices`` can leave that value out,
+        and with it the pointer can sit outside its block and skip a write.
+        """
+        domain = tuple(self.nondeterministic_dims[name])
+        if domain and name in self.graph.index_tags:
+            default = self.graph.tags[name].default
+            if default not in domain:
+                return (*domain, default)
+        return domain
 
     def _entry_reads(self, candidate: str) -> Any:
         """Return :func:`_entry_reads` for the readers of *candidate*.
@@ -886,7 +900,7 @@ class _SliceElision:
                 if PENDING in domain:
                     return False
             elif name in self.nondeterministic_dims:
-                domain = self.nondeterministic_dims[name]
+                domain = self._input_values(name)
             else:
                 closure_tag = graph.tags.get(name)
                 if closure_tag is not None and closure_tag.readonly:

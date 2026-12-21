@@ -6,16 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from pyclickplc.banks import BANKS
 
-from pyrung.core.analysis.value_sets import _scan, _ValueSets
+from pyrung.core.analysis.value_sets import _scan, _ValueSets, for_index_values
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.expression import format_expr
-from pyrung.core.instruction.control import (
-    FOR_COUNT_MASK_16,
-    for_count_mask,
-    for_loop_iterations,
-    iter_loop_body_rungs,
-)
-from pyrung.core.instruction.operands import ConstArg
+from pyrung.core.instruction.control import iter_loop_body_rungs
 from pyrung.core.memory_block import IndirectBlockRange, IndirectRef
 from pyrung.core.validation.walker import ProgramLocation, _instruction_fields, body_row_paths
 
@@ -75,14 +69,11 @@ class _PointerBounds:
         for instruction in instructions:
             if not isinstance(instruction, ForLoopInstruction):
                 continue
-            count = instruction.count
-            if isinstance(count, ConstArg) and type(count.value) is int:
-                # forloop() refuses a constant count that runs no iteration.
-                runs = for_loop_iterations(count.value, for_count_mask(count))
-                # No bank holds 65536 addresses, so the first one past its end still shows.
-                self._lookup[instruction.idx_tag.name] = frozenset(
-                    range(min(runs, FOR_COUNT_MASK_16 + 1))
-                )
+            values = for_index_values(instruction)
+            if values is not None:
+                # Loops at the same depth share one index tag, so the longest one counts.
+                name = instruction.idx_tag.name
+                self._lookup[name] = values | (self._lookup.get(name) or frozenset())
         return sets
 
     def reach(self, ref: Any) -> frozenset[int] | None:

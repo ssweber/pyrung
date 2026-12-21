@@ -17,6 +17,7 @@
 
 - `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
+- The CLICK check for a pointer that can run past its bank now checks each `forloop()` index against the longest loop that uses it (0.27.1 used the last loop's count, so a short loop could hide a longer one above it).
 
 ## v0.27.1 (2026-12-18)
 

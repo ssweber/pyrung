@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from enum import Enum
@@ -41,6 +41,8 @@ from .write_sites import (
 if TYPE_CHECKING:
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
+
+    from .value_sets import _ValueSets
 
 GraphScope = Literal["main", "subroutine"]
 
@@ -134,6 +136,10 @@ class RungNode:
         leaves out the writes in ``may_writes`` and the fault flags.  Most instructions
         set a fault flag and never clear it.  So the node does not write the flag every
         time it runs.
+
+        The result does not look at two things that can skip a write.  They are a one-shot,
+        and a For loop whose count or body contacts skip the body.  A caller checks them
+        itself (``prove.passes._writes_run_when_powered``).
         """
         return self.writes - self.may_writes
 
@@ -1364,7 +1370,7 @@ def _extract_rung_node(
     for condition in rung._conditions:
         condition_reads.update(_extract_reads_from_condition(condition, tag_refs))
 
-    def walk_instruction(instr: Any, *, in_loop: bool = False, gated: bool = False) -> None:
+    def walk_instruction(instr: Any, *, in_loop: bool = False) -> None:
         if isinstance(instr, CallInstruction):
             calls.append(instr.subroutine_name)
 
@@ -1385,11 +1391,7 @@ def _extract_rung_node(
         writes.update(instruction_writes)
         implicit_writes.update(instr_implicit_writes)
         data_reads.update(target_reads)
-        instr_may = (
-            instruction_writes
-            if gated
-            else _instruction_may_writes(instr, tag_refs, reads_in_block)
-        )
+        instr_may = _instruction_may_writes(instr, tag_refs, reads_in_block)
         may_writes.update(instr_may)
         sure_writes.update(instruction_writes - instr_may)
         # An out() in a forloop body is not a level follower of this node's
@@ -1417,11 +1419,8 @@ def _extract_rung_node(
             # A count read from a tag gates the whole body too: one that
             # resolves to 0 runs no iteration.
             condition_reads.update(_extract_tag_names(instr.count, tag_refs))
-            # A count of 0 skips the whole body.  A body rung's contacts can skip its own
-            # writes.  A break_loop() in a body rung can skip the writes after it.
-            gated = gated or bool(instr._held_writes or instr.body_rungs)
             for child_instr, _local in instr.iter_body():
-                walk_instruction(child_instr, in_loop=True, gated=gated)
+                walk_instruction(child_instr, in_loop=True)
 
     for instruction in rung._instructions:
         walk_instruction(instruction)
@@ -2046,21 +2045,15 @@ def _reads_in_block(program: Program, graph: ProgramGraph) -> frozenset[int]:
     such as ``copy(Table[State + 150], Next)`` writes on every scan if the program's own
     writes keep the pointer inside the table.
 
-    The result leaves out two kinds of read.  A pointer can hold any value when something
-    outside the program writes it, or when nothing does.  A range with a pointer at an end
-    can be empty.
+    The result leaves out a pointer that something outside the program can set to any value.
+    It also leaves out a range with a pointer at an end, because that range can be empty.
 
     *graph* is the graph from the first build, where each write by such an instruction is one
     that it can skip.  The value sets then include the power-on value of a tag that only such
     a write sets, so they hold every value that the pointer can have.
     """
-    from pyrung.core.validation._common import walk_instructions
-
-    from .value_sets import _ValueSets, rung_guards
-
     reads: dict[int, tuple[Any, list[Any]]] = {}
-    instructions = list(walk_instructions(program))
-    for instr in instructions:
+    for instr in walk_instructions(program):
         if not reads_through_pointer(instr):
             continue
         refs: list[Any] = []
@@ -2070,21 +2063,7 @@ def _reads_in_block(program: Program, graph: ProgramGraph) -> frozenset[int]:
             reads[id(instr)] = (instr, refs)
     if not reads:
         return frozenset()
-    sets = _ValueSets(
-        instructions,
-        graph.tags,
-        frozenset(
-            name
-            for name, tag in graph.tags.items()
-            if name not in graph.writers_of and not tag.readonly
-        ),
-        None,
-        follow_indirect_reads=True,
-        written_first=frozenset(
-            name for name in graph.writers_of if graph.unconditional_write_before_read(name)
-        ),
-        guards=rung_guards(program),
-    )
+    sets = _program_value_sets(program, graph, follow_indirect_reads=True)
 
     def stays(instr: Any, ref: Any) -> bool:
         block = ref.block
@@ -2096,6 +2075,38 @@ def _reads_in_block(program: Program, graph: ProgramGraph) -> frozenset[int]:
 
     return frozenset(
         key for key, (instr, refs) in reads.items() if all(stays(instr, ref) for ref in refs)
+    )
+
+
+def _program_value_sets(
+    program: Program,
+    graph: ProgramGraph,
+    *,
+    follow_indirect_reads: bool = False,
+    listed_reach: Mapping[int, frozenset[int]] | None = None,
+) -> _ValueSets:
+    """Return the values that each tag can hold, from what *program* stores in it.
+
+    An input with declared ``choices`` or ``min``/``max`` holds those and its power-on
+    value, unless the ladder writes it too.  A ladder write past a declared bound stores, as
+    on a CLICK.  A tag that nothing writes holds its power-on value.  ``_ValueSets``
+    describes *follow_indirect_reads* and *listed_reach*.
+    """
+    from .value_sets import _ValueSets, rung_guards
+
+    return _ValueSets(
+        walk_instructions(program),
+        graph.tags,
+        (),
+        None,
+        follow_indirect_reads=follow_indirect_reads,
+        declared_inputs=True,
+        declared_if_unwritten=True,
+        written_first=frozenset(
+            name for name in graph.writers_of if graph.unconditional_write_before_read(name)
+        ),
+        guards=rung_guards(program),
+        listed_reach=listed_reach,
     )
 
 
@@ -2491,9 +2502,6 @@ class _UnlistedReach:
 
     def _build(self) -> Any:
         from pyrung.core.instruction.send_receive._core import ModbusReceiveInstruction
-        from pyrung.core.validation._common import walk_instructions
-
-        from .value_sets import _ValueSets, rung_guards
 
         instructions = list(walk_instructions(self._program))
         received: set[str] = set()
@@ -2510,17 +2518,9 @@ class _UnlistedReach:
         self._outside = frozenset(
             received | {name for name, tag in graph.tags.items() if tag_written_from_outside(tag)}
         )
-        return _ValueSets(
-            instructions,
-            graph.tags,
-            frozenset(received),
-            None,
-            declared_inputs=True,
-            written_first=frozenset(
-                name for name in graph.writers_of if graph.unconditional_write_before_read(name)
-            ),
-            guards=rung_guards(self._program),
-            declared_if_unwritten=True,
+        return _program_value_sets(
+            self._program,
+            graph,
             listed_reach={
                 id(ref): _declared_reach(ref)
                 for instr in instructions
