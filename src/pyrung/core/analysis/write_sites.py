@@ -13,9 +13,11 @@ Two shapes are derived.  A ``FillInstruction`` of a real into TXTs always writes
 text past the end of its range.  A ``CopyInstruction`` can write text over several
 elements.  A literal source fixes how many it writes.  A ``to_text()`` copy of a
 tag writes as many characters as its value has, so the list holds every element
-that the longest text of the source's type reaches.  The elements past the first
-that such a copy may leave alone are its partial writes
-(:func:`instruction_partial_write_targets`).
+that the longest text of the source's type reaches.
+
+This module also says which destinations an instruction may leave alone on a scan
+where its rung is on (:func:`write_targets_by_certainty`).  Every analysis that asks
+whether a write always happens reads that answer.
 """
 
 from __future__ import annotations
@@ -33,7 +35,11 @@ from pyrung.core.instruction.conversions import (
     _INT_MIN,
     _render_text_from_numeric,
 )
-from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
+from pyrung.core.instruction.data_transfer import (
+    BlockCopyInstruction,
+    CopyInstruction,
+    FillInstruction,
+)
 from pyrung.core.instruction.operands import (
     ConstArg,
     ExprArg,
@@ -42,7 +48,12 @@ from pyrung.core.instruction.operands import (
     Value,
     operand_object,
 )
-from pyrung.core.instruction.resolvers import _sequential_tags, _termination_char
+from pyrung.core.instruction.packing import PackTextInstruction
+from pyrung.core.instruction.resolvers import (
+    _sequential_tags,
+    _termination_char,
+    reads_indexed_element,
+)
 from pyrung.core.memory_block import (
     BlockRange,
     IndirectBlockRange,
@@ -258,6 +269,15 @@ def _copy_fanout(instr: Any) -> _Fanout:
             assert_never(instr.dest)
 
 
+def _declared_targets(instr: Any, *, status: bool = True) -> Iterator[tuple[str, Any]]:
+    """Yield each declared destination of *instr*, after the name of the field that holds it."""
+    cls = type(instr)
+    status_fields = getattr(cls, "_status_fields", ()) if status else ()
+    for field_name in dict.fromkeys((*getattr(cls, "_writes", ()), *status_fields)):
+        for target in _iter_target_leaves(getattr(instr, field_name, None)):
+            yield field_name, target
+
+
 def instruction_write_targets(instr: Any, *, status: bool = True) -> tuple[Any, ...]:
     """Return every declared or statically derived write destination.
 
@@ -267,25 +287,101 @@ def instruction_write_targets(instr: Any, *, status: bool = True) -> tuple[Any, 
     *status* false, the instruction's own status fields (a timer's EN and TT)
     are left out.
     """
-    cls = type(instr)
-    status_fields = getattr(cls, "_status_fields", ()) if status else ()
-    fields = tuple(dict.fromkeys((*getattr(cls, "_writes", ()), *status_fields)))
-    targets: list[Any] = []
-    for field_name in fields:
-        targets.extend(_iter_target_leaves(getattr(instr, field_name, None)))
+    declared = (target for _field, target in _declared_targets(instr, status=status))
     definite, partial = _copy_fanout(instr)
-    targets.extend(definite)
-    targets.extend(partial)
-    return tuple(targets)
+    return (*declared, *definite, *partial)
 
 
-def instruction_partial_write_targets(instr: Any) -> tuple[Any, ...]:
-    """Return the targets of :func:`instruction_write_targets` that *instr* may leave alone.
+_POINTED = (IndirectRef, IndirectExprRef, IndirectBlockRange)
 
-    A ``to_text()`` copy of a tag writes only as many characters as its value has.  A
-    write-before-read analysis must not count these as writes that always happen.
+
+def reads_through_pointer(instr: Any) -> bool:
+    """Return whether *instr* reads an element or a range that a pointer picks."""
+    return any(
+        isinstance(target, IndirectBlockRange) or reads_indexed_element(target)
+        for field_name in getattr(type(instr), "_reads", ())
+        for target in _iter_target_leaves(getattr(instr, field_name, None))
+    )
+
+
+def _text_decides_every_write(instr: Any) -> bool:
+    """Return whether *instr* writes nothing at all for some text that it reads or makes.
+
+    ``to_value`` and ``pack_text()`` write nothing for text that is not a number.  A Block
+    Copy skips only the elements whose character is not a digit, but its range is one target
+    here.  Text of several characters into a Char tag that has no next tag writes nothing
+    either.
     """
+    if isinstance(instr, PackTextInstruction):
+        return True
+    if isinstance(instr, BlockCopyInstruction):
+        return instr.convert is not None and instr.convert.mode == "value"
+    if not isinstance(instr, CopyInstruction):
+        return False
+    if instr.convert is not None and instr.convert.mode == "value":
+        return True
+    if not isinstance(instr.dest, TagArg):
+        return False
+    dest = instr.dest.tag
+    count, _always = _fanout_count(instr, dest.type)
+    if count == 1:
+        return False
+    try:
+        _sequential_tags(dest, 2)
+    except ValueError:
+        return True
+    return count == 0
+
+
+def write_targets_by_certainty(
+    instr: Any, *, reads_in_block: bool = False
+) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    """Return the write targets of *instr* that it always writes, then those it may leave alone.
+
+    "Always" means on every scan that runs *instr* with its rung on.  This function does not
+    look at one-shots, so the caller checks for them.  *instr* may leave a target alone for
+    one of these reasons:
+
+    - A pointer picks the target, so *instr* writes one element of several, or none.
+    - *instr* reads through a pointer.  With the pointer outside its block, *instr* can
+      set the address-error flag and write nothing.  A copy from past the end of some
+      blocks also writes nothing.
+    - The text decides (:func:`instruction_text_decided_targets`).
+    - The class lists the target's field in ``_held_writes``.
+
+    Pass *reads_in_block* when the program keeps every pointer that *instr* reads through
+    inside its block.  Those reads then skip no write.
+    """
+    faults = getattr(instr, "_fault_writes", ())
+    skips_all = _text_decides_every_write(instr) or (
+        not reads_in_block and "fault.address_error" in faults and reads_through_pointer(instr)
+    )
+    held = getattr(instr, "_held_writes", ())
+    sure: list[Any] = []
+    may: list[Any] = []
+    for field_name, target in _declared_targets(instr):
+        skipped = skips_all or field_name in held or isinstance(target, _POINTED)
+        (may if skipped else sure).append(target)
+    definite, partial = _copy_fanout(instr)
+    (may if skips_all else sure).extend(definite)
+    may.extend(partial)
+    return tuple(sure), tuple(may)
+
+
+def instruction_text_tail_targets(instr: Any) -> tuple[Any, ...]:
+    """Return the targets past the first that a ``to_text()`` copy writes only for longer text."""
     return _copy_fanout(instr)[1]
+
+
+def instruction_text_decided_targets(instr: Any) -> tuple[Any, ...]:
+    """Return the write targets that *instr* leaves alone for some text that it reads or makes.
+
+    No condition and no pointer decides these writes.  So a check that tries every value of
+    the conditions and pointers can still miss the scan that skips one.
+    """
+    if _text_decides_every_write(instr):
+        return instruction_write_targets(instr)
+    return instruction_text_tail_targets(instr)
 
 
 def instruction_fault_writes(instr: Any) -> tuple[str, ...]:
@@ -338,10 +434,13 @@ def instruction_writes_tag(instr: Any, tag_name: str) -> bool:
 
 __all__ = [
     "instruction_fault_writes",
-    "instruction_partial_write_targets",
+    "instruction_text_decided_targets",
+    "instruction_text_tail_targets",
     "instruction_write_targets",
     "instruction_writes_tag",
     "instruction_written_tags",
+    "reads_through_pointer",
     "static_write_target_names",
     "static_write_target_tags",
+    "write_targets_by_certainty",
 ]

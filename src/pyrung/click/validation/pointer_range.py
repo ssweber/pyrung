@@ -6,16 +6,10 @@ from typing import TYPE_CHECKING, Any
 
 from pyclickplc.banks import BANKS
 
-from pyrung.core.analysis.value_sets import _scan, _ValueSets
+from pyrung.core.analysis.value_sets import _scan, _ValueSets, for_index_values
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.expression import format_expr
-from pyrung.core.instruction.control import (
-    FOR_COUNT_MASK_16,
-    for_count_mask,
-    for_loop_iterations,
-    iter_loop_body_rungs,
-)
-from pyrung.core.instruction.operands import ConstArg
+from pyrung.core.instruction.control import iter_loop_body_rungs
 from pyrung.core.memory_block import IndirectBlockRange, IndirectRef
 from pyrung.core.validation.walker import ProgramLocation, _instruction_fields, body_row_paths
 
@@ -53,10 +47,13 @@ class _PointerBounds:
             if name not in graph.writers_of and not tag.readonly
         )
         instructions = list(walk_instructions(self._program))
+        loops = [i for i in instructions if isinstance(i, ForLoopInstruction)]
         sets = _ValueSets(
             instructions,
             graph.tags,
-            unwritten,
+            # Loops share an index tag.  A pointer that math() works out from it would mix
+            # their ranges and report a correct loop, so the sets leave the index unbounded.
+            unwritten | {loop.idx_tag.name for loop in loops},
             None,
             follow_indirect_reads=True,
             declared_inputs=True,
@@ -72,17 +69,10 @@ class _PointerBounds:
                 # Only the past-the-end side is reported, so a lone max is a bound.
                 known = frozenset({tag.max, tag.default})
             self._lookup[name] = known
-        for instruction in instructions:
-            if not isinstance(instruction, ForLoopInstruction):
-                continue
-            count = instruction.count
-            if isinstance(count, ConstArg) and type(count.value) is int:
-                # forloop() refuses a constant count that runs no iteration.
-                runs = for_loop_iterations(count.value, for_count_mask(count))
-                # No bank holds 65536 addresses, so the first one past its end still shows.
-                self._lookup[instruction.idx_tag.name] = frozenset(
-                    range(min(runs, FOR_COUNT_MASK_16 + 1))
-                )
+        for loop in loops:
+            values = for_index_values(loop)
+            if values is not None:
+                self._lookup[loop.idx_tag.name] = values
         return sets
 
     def reach(self, ref: Any) -> frozenset[int] | None:

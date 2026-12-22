@@ -12,12 +12,14 @@ from pyrung.core import (
     And,
     Block,
     Bool,
+    Char,
     Int,
     Or,
     Program,
     TagType,
     Timer,
     copy,
+    forloop,
     latch,
     math,
     on_delay,
@@ -25,6 +27,7 @@ from pyrung.core import (
     reset,
     rung,
     search,
+    to_value,
 )
 from pyrung.core.state import SystemState
 
@@ -468,6 +471,59 @@ class TestWriteBeforeRead:
             assert plc.state.tags[tag.name] == 0
             assert tag.name in [s.transition.tag_name for s in chain.steps]
             assert "Hold" in [r.tag_name for r in chain.conjunctive_roots]
+
+    def test_a_number_that_a_text_copy_left_alone_is_walked(self) -> None:
+        """Check that why() shows the rung that set a number when the key holds a letter."""
+        key = Char("KeyChar", external=True)
+        level = Int("KeyLevel")
+        override = Bool("Override", external=True)
+        lamp = Bool("Lamp")
+        with Program() as logic:
+            with rung():
+                copy(key, level, convert=to_value)
+            with rung(override):
+                copy(9, level)
+            with rung(level > 5):
+                out(lamp)
+        plc = PLC(logic=logic, dt=0.010)
+        plc.patch({"KeyChar": "x", "Override": True})
+        plc.step()
+        plc.patch({"Override": False})
+        plc.step()
+
+        chain = plc.why(lamp)
+        assert plc.state.tags["KeyLevel"] == 9
+        assert "KeyLevel" in [s.transition.tag_name for s in chain.steps]
+        assert "Override" in str(chain)
+
+    def test_a_table_read_that_always_writes_hides_a_later_rung(self) -> None:
+        """Check that why() leaves out a rung whose value the next table read replaced."""
+        table = Block("Table", TagType.INT, 1, 5, default_factory=lambda addr: addr * 10)
+        recipe = Int("Recipe", external=True, min=1, max=5, default=1)
+        level = Int("Level")
+        lamp = Bool("Lamp")
+
+        def read_by_recipe() -> None:
+            copy(table[recipe], level)
+
+        def read_by_loop() -> None:
+            with forloop(3) as loop:
+                copy(table[loop.idx + 1], level)
+
+        for read in (read_by_recipe, read_by_loop):
+            with Program() as logic:
+                with rung():
+                    read()
+                with rung(Bool("Man", external=True)):
+                    copy(9, level)
+                with rung(level > 5):
+                    out(lamp)
+            plc = PLC(logic=logic, dt=0.010)
+            plc.step()
+
+            chain = plc.why(lamp)
+            assert [s.transition.tag_name for s in chain.steps] == ["Lamp"]
+            assert "Man" not in str(chain)
 
 
 # ---------------------------------------------------------------------------

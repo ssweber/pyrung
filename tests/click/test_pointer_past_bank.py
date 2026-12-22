@@ -12,8 +12,8 @@ import pytest
 
 from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.validation import CLK_PTR_PAST_BANK, validate_click_program
-from pyrung.core import Block, Int, Program, TagType, rung
-from pyrung.core.program import blockcopy, copy
+from pyrung.core import Block, Int, Program, TagType, forloop, rung
+from pyrung.core.program import blockcopy, copy, math
 
 _blocks = ClickBlocks()
 ds, dd, c = _blocks.ds, _blocks.dd, _blocks.c
@@ -101,6 +101,47 @@ def test_a_pointer_bounded_inside_the_bank_by_its_writers_is_no_finding():
             copy(900, ptr)
             copy(dd[ptr], out)
     mapping = TagMap({ptr: ds[1], out: ds[2]}, include_system=False)
+    assert _found(prog, mapping) == []
+
+
+@pytest.mark.parametrize(("picked", "found"), [(0, True), (1, False)])
+def test_a_power_on_value_counts_when_the_copy_skips_its_write(picked, found):
+    # With Pick at 0, copy(Table[Pick], Ptr) reads below the table and writes nothing. Ptr
+    # then keeps its power-on 1200.
+    table = Block("Table", TagType.INT, 1, 2)
+    pick = Int("Pick")
+    ptr = Int("Ptr", default=1200)
+    out = Int("Out")
+    with Program(strict=False) as prog:
+        with rung():
+            copy(10, table[1])
+            copy(20, table[2])
+            copy(picked, pick)
+            copy(table[pick], ptr)
+        with rung():
+            copy(dd[ptr], out)
+    mapping = TagMap(
+        [table.map_to(ds.select(11, 12)), pick.map_to(ds[1]), ptr.map_to(ds[2]), out.map_to(ds[3])],
+        include_system=False,
+    )
+    assert ["can reach DD1200" in f.message for f in _found(prog, mapping)] == [True] * found
+
+
+def test_a_pointer_from_a_loop_index_is_no_finding():
+    # Both loops write Ptr and the same index tag. The first reads DS through Ptr, and the
+    # second reads DD.
+    ptr = Int("Ptr")
+    out = Int("Out")
+    with Program(strict=False) as prog:
+        with rung():
+            with forloop(4000) as loop:
+                math(loop.idx + 1, ptr)
+                copy(ds[ptr], out)
+        with rung():
+            with forloop(10) as loop:
+                math(loop.idx + 1, ptr)
+                copy(dd[ptr], out)
+    mapping = TagMap({ptr: ds[4101], out: ds[4102]}, include_system=False)
     assert _found(prog, mapping) == []
 
 

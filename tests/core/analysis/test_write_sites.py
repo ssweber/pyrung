@@ -32,10 +32,11 @@ from pyrung.core.analysis import build_program_graph
 from pyrung.core.analysis.sp_values import _writer_for_tag
 from pyrung.core.analysis.write_sites import (
     _to_text_length,
-    instruction_partial_write_targets,
+    instruction_text_tail_targets,
     instruction_write_targets,
     instruction_writes_tag,
     static_write_target_names,
+    write_targets_by_certainty,
 )
 from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.memory_block import IndirectBlockRange
@@ -296,7 +297,7 @@ def test_to_text_of_a_literal_writes_its_own_text_every_time() -> None:
         assert [target.name for target in instruction_write_targets(instr)] == [
             f"LiteralMsg{a}" for a in range(start, start + count)
         ]
-        assert instruction_partial_write_targets(instr) == ()
+        assert write_targets_by_certainty(instr)[1] == ()
 
 
 def test_the_characters_past_the_first_are_writes_the_copy_may_not_make() -> None:
@@ -311,7 +312,7 @@ def test_the_characters_past_the_first_are_writes_the_copy_may_not_make() -> Non
         with rung(msg[1] == "1", msg[5] == "5"):
             copy(1, Int("PartialSeen"))
     (instr,) = logic.rungs[0]._instructions
-    assert [target.name for target in instruction_partial_write_targets(instr)] == [
+    assert [target.name for target in write_targets_by_certainty(instr)[1]] == [
         f"PartialMsg{a}" for a in range(2, 7)
     ]
     graph = build_program_graph(logic)
@@ -330,7 +331,8 @@ def test_to_text_through_a_bounded_pointer_follows_the_pointer() -> None:
     # Every call returns the same targets, so an analysis that keys a pointer by id finds it again.
     targets = instruction_write_targets(instr)
     assert all(a is b for a, b in zip(targets, instruction_write_targets(instr), strict=True))
-    assert len(instruction_partial_write_targets(instr)) == 5
+    assert len(instruction_text_tail_targets(instr)) == 5
+    assert write_targets_by_certainty(instr) == ((), targets)
     graph = build_program_graph(logic)
     assert graph.rung_nodes[0].writes == {f"TXT{a}" for a in range(990, 1001)}
 

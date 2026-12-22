@@ -14,7 +14,10 @@ import math
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any, assert_never
 
-from pyrung.core.analysis.write_sites import instruction_write_targets
+from pyrung.core.analysis.write_sites import (
+    instruction_write_targets,
+    static_write_target_names,
+)
 from pyrung.core.condition import (
     AllCondition,
     CompareEq,
@@ -26,6 +29,13 @@ from pyrung.core.condition import (
 )
 from pyrung.core.expression import CALC_FAULTS, Expression
 from pyrung.core.instruction.calc import CalcInstruction
+from pyrung.core.instruction.control import (
+    FOR_COUNT_MASK_16,
+    CallInstruction,
+    ForLoopInstruction,
+    for_count_mask,
+    for_loop_iterations,
+)
 from pyrung.core.instruction.conversions import _truncate_to_tag_type
 from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.instruction.operands import (
@@ -117,6 +127,19 @@ def _is_plain_copy(instr: Any) -> bool:
     return isinstance(instr, CopyInstruction) and instr.convert is None
 
 
+def for_index_values(loop: ForLoopInstruction) -> frozenset[int] | None:
+    """Return the values that *loop* stores in its index, or None if a tag decides its count.
+
+    The values stop at 65535.  No bank holds 65536 addresses, so an index that runs past the
+    end of its bank still shows.
+    """
+    count = loop.count
+    if not isinstance(count, ConstArg) or type(count.value) is not int:
+        return None
+    runs = for_loop_iterations(count.value, for_count_mask(count))
+    return frozenset(range(min(runs, FOR_COUNT_MASK_16 + 1)))
+
+
 class _ValueSets:
     """Over-approximate value sets of the tags pointers are built from.
 
@@ -166,7 +189,9 @@ class _ValueSets:
         listed_reach: Mapping[int, frozenset[int]] | None = None,
     ) -> None:
         self._listed_reach = listed_reach or {}
-        self._tags = tags
+        self._tags = dict(tags)
+        # Elements found by an indexed read that *tags* does not name.  See _indexed_values.
+        self._found: dict[str, Tag] = {}
         self._guards = guards or {}
         self._declared_if_unwritten = declared_if_unwritten
         self._ladder_written: dict[str, bool] = {}
@@ -314,6 +339,13 @@ class _ValueSets:
                     domain = domain | self._initial_values(tag)
             elif tag_written_from_outside(tag):
                 domain = None
+            elif self._written_by_ladder(tag.name):
+                # Only a write through a pointer reaches this element, so *tags* does not
+                # name it.  The fixpoint works out its values from the next round on.
+                if self._values is not None:
+                    return None
+                self._found[tag.name] = tag
+                continue
             else:
                 domain = frozenset({tag.default})  # unwritten storage
             if domain is None:
@@ -352,6 +384,8 @@ class _ValueSets:
                     return None  # NaN equals nothing: no set holds it
                 out.add(stored)
             return frozenset(out)
+        if isinstance(instr, ForLoopInstruction):
+            return for_index_values(instr)
         if _is_plain_copy(instr):
             source: Value = instr.source
             match source:
@@ -418,8 +452,9 @@ class _ValueSets:
         values: dict[str, frozenset[Any] | None] = {name: frozenset() for name in names}
         growth = dict.fromkeys(names, 0)
         # Each tag grows at most _MAX_GROWTH times before it widens to unbounded (a
-        # self-feeding count).  So the number of rounds is bounded.
-        for _ in range((_MAX_GROWTH + 2) * (len(names) + 1)):
+        # self-feeding count), and a block has a fixed number of elements to find.  So the
+        # loop ends.
+        while True:
             changed = False
             # Work out each indirect write's addresses once a round.  The last round changes
             # nothing, so its addresses are the addresses of the result.
@@ -435,9 +470,14 @@ class _ValueSets:
                     growth[name] += 1
                     values[name] = None if growth[name] > _MAX_GROWTH else new
                     changed = True
-            if not changed:
+            if self._found:
+                self._tags.update(self._found)
+                names.extend(sorted(self._found))
+                values.update(dict.fromkeys(self._found, frozenset()))
+                growth.update(dict.fromkeys(self._found, 0))
+                self._found = {}
+            elif not changed:
                 return values
-        return {}
 
     def _round(self, name: str, values) -> frozenset[Any] | None:
         base = self._base(name)
@@ -548,13 +588,97 @@ def rung_guards(program: Any) -> dict[int, dict[str, _Bound]]:
     writes.  An instruction that writes on a false rung too, such as
     ``run_enabled_function()`` or a timer, gets no bound.  An earlier write in the same
     rung drops the bound on the tag it writes.  A call, or a write through a pointer,
-    drops every bound after it.  An Or bounds nothing, and neither does a For loop.
+    drops every bound after it.  An Or bounds nothing, and neither does a For loop's rung.
+
+    The instructions in a For loop's body get the bounds of its index instead
+    (:func:`loop_index_bounds`).
     """
-    out: dict[int, dict[str, _Bound]] = {}
+    out = loop_index_bounds(program)
     for rungs in (program.rungs, *program.subroutines.values()):
         for rung in rungs:
             _visit_row(rung, out, set(), [False])
     return out
+
+
+def loop_index_bounds(program: Any) -> dict[int, dict[str, _Bound]]:
+    """Return the bounds of the For loop indexes at each instruction in a loop body.
+
+    Each key is the ``id`` of an instruction.  It maps the index of every loop around that
+    instruction to the range 0..count-1, if the loop has a constant count.  Loops at the
+    same depth share one index tag.  The tag's own value set therefore covers all of those
+    loops, and only these bounds tell them apart.
+
+    A loop sets its index at the start of each iteration.  The bounds end at the first
+    instruction in the body that may write the tag, such as a call to a subroutine that has
+    its own loop.  If that instruction is in a nested loop, the bounds end where the nested
+    loop starts, because its body repeats.
+
+    An index that is mapped to a bank can also change when the body writes to that bank
+    through a pointer.
+    """
+    from pyrung.core.rung import Rung
+
+    out: dict[int, dict[str, _Bound]] = {}
+    by_subroutine: dict[str, frozenset[str]] = {}
+
+    def written_by_call(name: str) -> frozenset[str]:
+        if name not in by_subroutine:
+            names: set[str] = set()
+            called = [name]
+            for sub in called:  # grows as the walk finds more calls
+                for instr in _in_run_order(program.subroutines.get(sub, ())):
+                    if isinstance(instr, CallInstruction):
+                        if instr.subroutine_name not in called:
+                            called.append(instr.subroutine_name)
+                    else:
+                        names |= written(instr)
+            by_subroutine[name] = frozenset(names)
+        return by_subroutine[name]
+
+    def written(instr: Any) -> set[str]:
+        """Return the tags that *instr* may write, without the body of a loop."""
+        if isinstance(instr, CallInstruction):
+            return set(written_by_call(instr.subroutine_name))
+        names: set[str] = set()
+        for target in _targets(instr):
+            names |= static_write_target_names(target)
+            if isinstance(target, _INDIRECT):
+                names.update(tag.name for tag in target.block._mapped_tags.values())
+        return names
+
+    def visit(items: Iterable[Any], known: dict[str, _Bound]) -> None:
+        for item in items:
+            if isinstance(item, Rung):
+                visit(item._execution_items, known)
+                continue
+            if known:
+                out[id(item)] = dict(known)
+                for instr in _in_run_order((item,)):
+                    for name in written(instr):
+                        known.pop(name, None)
+            if isinstance(item, ForLoopInstruction):
+                inside = dict(known)
+                values = for_index_values(item)
+                if values:
+                    inside[item.idx_tag.name] = (0, max(values))
+                visit(item.body, inside)
+
+    for rungs in (program.rungs, *program.subroutines.values()):
+        visit(rungs, {})
+    return out
+
+
+def _in_run_order(items: Iterable[Any]) -> Iterator[Any]:
+    """Yield each instruction in *items*, in the branches of its rungs and in its loop bodies."""
+    from pyrung.core.rung import Rung
+
+    for item in items:
+        if isinstance(item, Rung):
+            yield from _in_run_order(item._execution_items)
+            continue
+        yield item
+        if isinstance(item, ForLoopInstruction):
+            yield from _in_run_order(item.body)
 
 
 def _visit_row(
@@ -587,8 +711,6 @@ def _visit_row(
 
 def _written_by(instr: Any) -> frozenset[str] | None:
     """Return the tags *instr* writes, or None if it may write any of them."""
-    from pyrung.core.analysis.write_sites import static_write_target_names
-
     if type(instr).__name__ in _CALLS:
         return None
     names: set[str] = set()

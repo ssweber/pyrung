@@ -404,6 +404,7 @@ class ShiftInstruction(Instruction):
     INERT_WHEN_DISABLED = False
     _reads = ("bit_range",)
     _writes = ("bit_range",)
+    _held_writes = _writes  # only a clock edge or a reset writes
     _conditions = ("data_condition", "clock_condition", "reset_condition")
     _structural_fields = ()
     _operands = {"bit_range": _BIT_RANGE}

@@ -73,13 +73,6 @@ KNOWN: dict[str, dict[tuple[str, str], str]] = {
             "  The count's domain ends at its preset, 3, so 5 is no value of it."
         ),
     },
-    "text_copy_skipped_on_a_bad_digit": {
-        ("scan-local", "KeyLevel"): (
-            "scan 10.  The copy writes nothing when KeyChar is not a digit, so KeyLevel keeps"
-            " the value of the scan before.  The facts take the copy for a write on every"
-            " scan."
-        ),
-    },
 }
 
 #: The facts that the runs cannot reach, by idiom. Each maps a kind of fact, or ``"<Done> on"``,

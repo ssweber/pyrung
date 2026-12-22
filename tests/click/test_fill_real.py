@@ -22,8 +22,8 @@ from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
 from pyrung.click.validation import CLK_FILL_REAL_PAST_RANGE, validate_click_program
 from pyrung.core import CompiledPLC
 from pyrung.core.analysis.write_sites import (
-    instruction_partial_write_targets,
     instruction_write_targets,
+    write_targets_by_certainty,
 )
 from pyrung.core.instruction.data_transfer import fill_real_text
 from tests.circuitpy.test_codegen import _on_every_backend
@@ -228,7 +228,7 @@ def test_the_txts_past_the_range_are_write_targets():
     (instruction,) = program.rungs[0]._instructions
     targets = instruction_write_targets(instruction)
     assert [getattr(t, "name", None) for t in targets[1:]] == [f"TXT{i}" for i in range(5, 13)]
-    assert instruction_partial_write_targets(instruction) == ()
+    assert write_targets_by_certainty(instruction) == (targets, ())
 
 
 def test_cause_and_how_follow_the_txts_past_the_range():

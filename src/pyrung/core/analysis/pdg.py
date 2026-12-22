@@ -33,13 +33,16 @@ from pyrung.core.validation.walker import _condition_children, _instruction_fiel
 from .affine import extract_affine_expression
 from .write_sites import (
     instruction_fault_writes,
-    instruction_partial_write_targets,
     instruction_write_targets,
+    reads_through_pointer,
+    write_targets_by_certainty,
 )
 
 if TYPE_CHECKING:
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
+
+    from .value_sets import _ValueSets
 
 GraphScope = Literal["main", "subroutine"]
 
@@ -133,6 +136,10 @@ class RungNode:
         leaves out the writes in ``may_writes`` and the fault flags.  Most instructions
         set a fault flag and never clear it.  So the node does not write the flag every
         time it runs.
+
+        The result does not look at two things that can skip a write.  They are a one-shot,
+        and a For loop whose count or body contacts skip the body.  A caller checks them
+        itself (``prove.passes._writes_run_when_powered``).
         """
         return self.writes - self.may_writes
 
@@ -615,10 +622,11 @@ class ProgramGraph:
 
         The entry version must have no readers (no read precedes the first
         write in program order) *and* the first write must be unconditional.
-        The unconditional requirement is essential: def-use chains are
-        sequential SSA and optimistically assume every write fires, so a
-        conditional first write could be skipped at runtime, leaving a later
-        read to observe the entry version.
+        The chains record a read of the entry version for a write that its
+        instruction can skip (``_AccessEvent.may_writes``).  They do not record
+        one for a write that a rung's contacts can skip.  A later read could
+        then see the entry version, so the rung of the first write must have
+        no contacts.
 
         A main-scope unconditional write always executes.  A subroutine-scope
         unconditional write is only guaranteed to precede every read when
@@ -1346,6 +1354,7 @@ def _extract_rung_node(
     branch_path: tuple[int, ...],
     tag_refs: dict[str, Tag],
     range_acc: dict[str, list[str]] | None = None,
+    reads_in_block: frozenset[int] = frozenset(),
 ) -> RungNode:
     """Extract one rung/branch rung into a static node summary."""
     condition_reads: set[str] = set()
@@ -1382,7 +1391,7 @@ def _extract_rung_node(
         writes.update(instruction_writes)
         implicit_writes.update(instr_implicit_writes)
         data_reads.update(target_reads)
-        instr_may = _instruction_may_writes(instr, tag_refs)
+        instr_may = _instruction_may_writes(instr, tag_refs, reads_in_block)
         may_writes.update(instr_may)
         sure_writes.update(instruction_writes - instr_may)
         # An out() in a forloop body is not a level follower of this node's
@@ -1440,6 +1449,7 @@ def _extract_instruction_event(
     node_index: int,
     tag_refs: dict[str, Tag],
     fault_writes: frozenset[str] = frozenset(),
+    reads_in_block: frozenset[int] = frozenset(),
 ) -> _AccessEvent:
     """Extract one instruction's ordered reads/writes."""
     condition_reads: set[str] = set()
@@ -1463,29 +1473,23 @@ def _extract_instruction_event(
         condition_reads=frozenset(condition_reads),
         data_reads=frozenset(data_reads),
         writes=frozenset(writes),
-        may_writes=frozenset(_instruction_may_writes(instr, tag_refs) & writes),
+        may_writes=frozenset(_instruction_may_writes(instr, tag_refs, reads_in_block) & writes),
     )
 
 
-def _instruction_may_writes(instr: Any, tag_refs: dict[str, Tag]) -> set[str]:
+def _instruction_may_writes(
+    instr: Any, tag_refs: dict[str, Tag], reads_in_block: frozenset[int]
+) -> set[str]:
     """Return the tags that *instr* may leave alone when it runs, though it can write them.
 
-    Two kinds of write reach a tag only for some values.  A pointer, or a range
-    with a pointer at an end, writes one of the elements it can reach.  A
-    ``to_text()`` copy of a tag writes as many characters as its value has
-    (``instruction_partial_write_targets``).  A tag that another target of
-    *instr* always writes is not in the set.
+    ``write_targets_by_certainty`` decides which targets those are.  A tag that another
+    target of *instr* always writes is not in the set.  *reads_in_block* holds the ``id`` of
+    each instruction whose pointers never leave their blocks (:func:`_reads_in_block`).
     """
-    partial = instruction_partial_write_targets(instr)
-    sure: set[str] = set()
-    may: set[str] = set()
-    for target in instruction_write_targets(instr):
-        names = _extract_write_targets(target, tag_refs)[0]
-        dynamic = isinstance(target, IndirectRef | IndirectExprRef | IndirectBlockRange)
-        if any(target is p for p in partial) or (dynamic and len(names) > 1):
-            may |= names
-        else:
-            sure |= names
+    sure, may = (
+        {name for target in targets for name in _extract_write_targets(target, tag_refs)[0]}
+        for targets in write_targets_by_certainty(instr, reads_in_block=id(instr) in reads_in_block)
+    )
     return may - sure
 
 
@@ -1557,6 +1561,7 @@ def _build_access_sequence(
     node_index_by_rung: dict[int, int],
     tag_refs: dict[str, Tag],
     fault_writes: frozenset[str] = frozenset(),
+    reads_in_block: frozenset[int] = frozenset(),
 ) -> tuple[_AccessEvent, ...]:
     """Build execution-ordered access events following runner semantics.
 
@@ -1593,7 +1598,9 @@ def _build_access_sequence(
         active_calls.discard(name)
 
     def walk_instruction(item: Any, node_index: int) -> None:
-        instruction_event = _extract_instruction_event(item, node_index, tag_refs, fault_writes)
+        instruction_event = _extract_instruction_event(
+            item, node_index, tag_refs, fault_writes, reads_in_block
+        )
         if (
             instruction_event.condition_reads
             or instruction_event.data_reads
@@ -2023,12 +2030,94 @@ def build_program_graph(program: Program) -> ProgramGraph:
     """
     cached_graph = getattr(program, "_cached_graph", None)
     if cached_graph is None:
-        cached_graph = _build_program_graph(program)
+        cached_graph = _build_program_graph(program, frozenset())
+        in_block = _reads_in_block(program, cached_graph)
+        if in_block:
+            cached_graph = _build_program_graph(program, in_block)
         program._cached_graph = cached_graph
     return cached_graph
 
 
-def _build_program_graph(program: Program) -> ProgramGraph:
+def _reads_in_block(program: Program, graph: ProgramGraph) -> frozenset[int]:
+    """Return the ``id`` of each instruction whose pointer reads always stay in their blocks.
+
+    An instruction can write nothing when its pointer is outside the block.  But a table read
+    such as ``copy(Table[State + 150], Next)`` writes on every scan if the program's own
+    writes keep the pointer inside the table.
+
+    The result leaves out a pointer that something outside the program can set to any value.
+    It also leaves out a range with a pointer at an end, because that range can be empty.
+
+    *graph* is the graph from the first build, where each write by such an instruction is one
+    that it can skip.  The value sets then include the power-on value of a tag that only such
+    a write sets, so they hold every value that the pointer can have.
+    """
+    reads: dict[int, tuple[Any, list[Any]]] = {}
+    for instr in walk_instructions(program):
+        if not reads_through_pointer(instr):
+            continue
+        refs: list[Any] = []
+        for field_name in type(instr)._reads:
+            _visit_indirect_refs(getattr(instr, field_name), refs.append, set(), refs.append)
+        if not any(isinstance(ref, IndirectBlockRange) for ref in refs):
+            reads[id(instr)] = (instr, refs)
+    if not reads:
+        return frozenset()
+    sets = _program_value_sets(program, graph, follow_indirect_reads=True)
+
+    def stays(instr: Any, ref: Any) -> bool:
+        block = ref.block
+        addresses = sets.write_addresses(instr, ref)
+        return bool(addresses) and all(
+            block.start <= addr <= block.end and block._is_sparse_address_valid(addr)
+            for addr in addresses
+        )
+
+    return frozenset(
+        key for key, (instr, refs) in reads.items() if all(stays(instr, ref) for ref in refs)
+    )
+
+
+def _program_value_sets(
+    program: Program,
+    graph: ProgramGraph,
+    *,
+    follow_indirect_reads: bool = False,
+) -> _ValueSets:
+    """Return the values that each tag can hold, from what *program* stores in it.
+
+    An input with declared ``choices`` or ``min``/``max`` holds those and its power-on
+    value, unless the ladder writes it too.  A ladder write past a declared bound stores, as
+    on a CLICK.  A tag that nothing writes holds its power-on value.  A write through a
+    pointer with declared bounds reaches the elements that they allow.  Otherwise one such
+    write into DS would leave every DS tag that the ladder writes unbounded.  ``_ValueSets``
+    describes *follow_indirect_reads*.
+    """
+    from .value_sets import _ValueSets, rung_guards
+
+    instructions = list(walk_instructions(program))
+    return _ValueSets(
+        instructions,
+        graph.tags,
+        (),
+        None,
+        follow_indirect_reads=follow_indirect_reads,
+        declared_inputs=True,
+        declared_if_unwritten=True,
+        written_first=frozenset(
+            name for name in graph.writers_of if graph.unconditional_write_before_read(name)
+        ),
+        guards=rung_guards(program),
+        listed_reach={
+            id(ref): _declared_reach(ref)
+            for instr in instructions
+            for ref in instruction_write_targets(instr)
+            if _listed_by_declared_bounds(ref)
+        },
+    )
+
+
+def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> ProgramGraph:
     tag_refs: dict[str, Tag] = {}
     rung_nodes: list[RungNode] = []
     node_index_by_rung: dict[int, int] = {}
@@ -2050,6 +2139,7 @@ def _build_program_graph(program: Program) -> ProgramGraph:
             branch_path=branch_path,
             tag_refs=tag_refs,
             range_acc=range_acc,
+            reads_in_block=reads_in_block,
         )
         node_index_by_rung[id(rung)] = len(rung_nodes)
         rung_nodes.append(node)
@@ -2106,7 +2196,9 @@ def _build_program_graph(program: Program) -> ProgramGraph:
         for node_index, node in enumerate(rung_nodes):
             for tag_name in node.implicit_writes & fault_writes:
                 writers_of_mut[tag_name].add(node_index)
-    access_events = _build_access_sequence(program, node_index_by_rung, tag_refs, fault_writes)
+    access_events = _build_access_sequence(
+        program, node_index_by_rung, tag_refs, fault_writes, reads_in_block
+    )
 
     _augment_return_early_guards(rung_nodes, program, tag_refs, node_index_by_rung)
     frozen_nodes = tuple(rung_nodes)
@@ -2417,9 +2509,6 @@ class _UnlistedReach:
 
     def _build(self) -> Any:
         from pyrung.core.instruction.send_receive._core import ModbusReceiveInstruction
-        from pyrung.core.validation._common import walk_instructions
-
-        from .value_sets import _ValueSets, rung_guards
 
         instructions = list(walk_instructions(self._program))
         received: set[str] = set()
@@ -2436,24 +2525,7 @@ class _UnlistedReach:
         self._outside = frozenset(
             received | {name for name, tag in graph.tags.items() if tag_written_from_outside(tag)}
         )
-        return _ValueSets(
-            instructions,
-            graph.tags,
-            frozenset(received),
-            None,
-            declared_inputs=True,
-            written_first=frozenset(
-                name for name in graph.writers_of if graph.unconditional_write_before_read(name)
-            ),
-            guards=rung_guards(self._program),
-            declared_if_unwritten=True,
-            listed_reach={
-                id(ref): _declared_reach(ref)
-                for instr in instructions
-                for ref in instruction_write_targets(instr)
-                if _listed_by_declared_bounds(ref)
-            },
-        )
+        return _program_value_sets(self._program, graph)
 
     def addresses(self, instr: Any, dest: Any) -> frozenset[int] | None:
         """Return the in-block addresses *instr* can write through *dest*, or None for all."""
