@@ -17,8 +17,8 @@
 
 - An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 named only the contacts). See [Copied and calculated values](https://pyrung.com/pyrung/guides/analysis-diagnosis/#copied-and-calculated-values).
-- `why()` now reads the scan history when there is some. It shows the rung that stored each value and what that rung read then, as in `r1: latch(Motor) at scan 1, off now -- Start`. 0.27.1 answered from the present values.
-- From a tag dump, `why()` now shows which rungs hold the value now. If no input holds it, the line `could have turned it on: Start` names the inputs that can have started it. See [From a tag dump](https://pyrung.com/pyrung/guides/analysis-diagnosis/#from-a-tag-dump).
+- `why()` now reads the scan history when there is some. It shows the last rung that stored each value and what that rung read then, as in `r1: latch(Motor) at scan 1, off now -- Start`. 0.27.1 answered from the present values.
+- From a tag dump, `why()` now shows which rungs hold the present value. If no input holds it, the line `could have turned it on: Start` names the inputs that can have started it. With more than four such inputs, `can be set by` names the rungs that can store the value and what each one needs. See [From a tag dump](https://pyrung.com/pyrung/guides/analysis-diagnosis/#from-a-tag-dump).
 - `why()` now prints the inputs to check first, then the rung that stores the tag. A long answer prints only the rungs that lead to those inputs.
 
 ### Behaviour changes
@@ -34,6 +34,8 @@
   Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.
 - A tag with both a default and `retentive=True` now starts at its type's zero, as on a CLICK (0.27.1 started it at the default). The CLICK check warns about it with `CLK_RETENTIVE_INITIAL_VALUE`.
   Remove `retentive=True` if the tag must start at its default.
+- The object that `why()` returns has new contents. `ambiguous_roots` holds the inputs that could have set the value, each one once. `confidence` is 1.0 only when every path in the answer ends at an input, a constant or a power-on value. From a tag dump, a latch whose set rung is off has no `trigger_cleared` step.
+  If a script reads these fields, read `setters` for the rungs that can store the value. Read `complete` to see whether the answer is certain.
 
 ### Fixes
 

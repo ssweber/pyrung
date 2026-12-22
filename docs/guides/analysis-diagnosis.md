@@ -123,7 +123,7 @@ A list shows its first eight names and counts the rest. An answer of more than 1
 
 ### With scan history
 
-`why()` finds the scan in which each value was stored, and shows what the rung read in that scan. Turn `Go` off and set `A` to 7. `C` keeps its 6:
+`why()` finds the last rung that stored each value, and shows what it read in that scan. That rung counts even when the tag already had the value. Turn `Go` off and set `A` to 7. `C` keeps its 6:
 
 ```
 C = 6  [why]
@@ -136,9 +136,18 @@ C = 6  [why]
 
 `cause()` and `why()` answer different questions. [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) explains the last change of a tag. `why()` explains its present value, and also shows what blocks a change now.
 
+A line under the roots says what the answer leaves out:
+
+- `earlier counts are not shown: Box_Acc`: the counter had counted before. The answer shows only the last count, and other inputs can have made the ones before it. The same line stands for a total such as `math(Total + A, Total)`.
+- `not followed further back: State`: a sequence went round more often than the answer shows.
+
+A patch or a force can set a tag that rungs also write. The root then reads `Step(2) set by a patch or a force at scan 3`.
+
 The trail can reach the start of the history. A PLC that started from a dump, or a tag that kept its value over a restart, has a past that no scan shows. The answer then says `unchanged since before the recorded scans: B(5)`.
 
 A long run is recorded as a few saved states, and `why()` must step the scans between them again. When that takes too many scans, `why()` answers as it does from a tag dump. The last line then tells you that `cause()` looks back further.
+
+`why()` runs the program's rungs again for the scans that it shows. A function that your program calls with `run_function()` runs again too.
 
 ### From a tag dump
 
@@ -171,7 +180,7 @@ Motor = True  [why]
   r2: out(Aux) -- Motor
 ```
 
-The two rungs hold each other on, and `Stop` would break the loop. No input holds the motor on by itself. The `could have` line therefore names the inputs that can have started it. It lists the nearest input first. An input on this line may have done nothing.
+The two rungs hold each other on, and `Stop` would break the loop. No input holds the motor on by itself. The `could have` line therefore names the inputs that can have started it. It lists the nearest input first. An input on this line may have done nothing. `Level (as it was then)` on this line means that another value of `Level` can have started it. The roots show its present value.
 
 A latch whose set rung is off gets the same line. No rung is storing it, so it keeps its value:
 
@@ -183,11 +192,24 @@ Motor = True  [why]
  *r2: reset(Motor) -- blocked Stop(False)
 ```
 
+More than four inputs would not tell you where to look. The answer then names the rungs that can store the value, with what each of them needs. This is the state of a machine that can be aborted, stopped or reset by many commands:
+
+```
+StateCurrent = ABORTED  [why]
+  no rung is storing it now, so it keeps its value
+  can be set by:
+    sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent) -- needs StateEnableYes == 1, StateRequested == ABORTED
+```
+
+A rung under `can be set by` may not be the one that did it. The answer shows up to four such rungs and counts the rest. It also names rungs when the program does not say which inputs matter, as with a value read through a pointer or received from another PLC.
+
 When the inputs hold the value by themselves, there is no `could have` line. Another input may still have stored the same value first.
 
 An input can change just before the dump. The rungs have then not caught up, and the first line says what the next scan stores, as in `the next scan stores Lamp = False`.
 
-`why()` steps the copy up to four times, so a function that your program calls with `run_function()` runs again.
+A dump does not hold the clocks, the scan counter or the date. A contact on one of them reads `sys.clock_1s (not in the dump)`, and the answer does not say whether it was on.
+
+`why()` steps the copy up to four times. A function that your program calls with `run_function()` runs each time.
 
 ### Multiple tags
 
@@ -201,7 +223,7 @@ When tags share upstream structure (common in fault cascades), the walk merges a
 
 ### Confidence
 
-The object that `why()` returns has a `confidence`. It is 1.0 when every path in the answer ends at an input, a constant or a value that the tag has had since power-on. Otherwise it is 1 divided by the number of inputs on the `could have` line, and at most 0.5. From a dump, 1.0 means that the roots hold the value now.
+The object that `why()` returns has a `confidence`. It is 1.0 when every path in the answer ends at an input, a constant or a value that the tag has had since power-on. Otherwise it is 1 divided by the number of inputs that could have set the value, and at most 0.5. `ambiguous_roots` holds those inputs, also when the answer names rungs instead. From a dump, 1.0 means that the roots hold the value now.
 
 `why()` doesn't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) shows which contact changed.
 
