@@ -2769,13 +2769,15 @@ class PLC:
         Active forces on tags in the chain are named in it.
 
         When this PLC has scan history, the answer comes from the recorded scans. It
-        shows the rung that stored each value and what that rung read at the time.
+        shows the last rung that stored each value and what that rung read at the time.
 
         No history is required. A PLC that starts from a tag dump, or whose run is too
-        long to step again, shows which rungs store the value again on each scan. It
-        steps a throwaway copy to see them, so a function that the program calls runs
-        a few more times. ``ambiguous_roots`` then names the inputs that could have
-        started what no input holds.
+        long to step again, shows which rungs store the value again on each scan.
+        ``ambiguous_roots`` then names the inputs that could have started what no input
+        holds, and ``setters`` the rungs that can store it.
+
+        Both ways step scans again on a throwaway copy, so a function that the program
+        calls runs again.
 
         Several tags produce one tree. It is a single explanation that is
         consistent with all observations.
@@ -2816,12 +2818,16 @@ class PLC:
         last = self._state.scan_id
         if state is None and not self._runs_too_long_for_why():
             self._settle_compiled_ranges(None, last)
+            pdg, consumed = self._ensure_pdg(), self._consumed_tags_for_capture()
             scans = RecordedScans(
                 last,
-                self._ensure_pdg().tags,
                 journal_of=self._replay_rung_write_projection_at,
                 last_change=self._causal_last_committed_transition_before,
-                last_run_of=self._node_latest_firing_at_or_before,
+                last_write=self._last_rung_write,
+                last_firing=lambda name, at, rungs=None: self._node_latest_firing_at_or_before(
+                    rungs or pdg.rungs_that_may_write(name), at
+                ),
+                records=lambda name: consumed is None or name in consumed,
                 last_outside_write=self._last_outside_write,
                 is_power_on_value=self._is_power_on_value,
             )
@@ -2831,11 +2837,21 @@ class PLC:
         journal = self._projection_from_capture(start.scan_id, self._trial_scan(start))
         if journal is None:
             return None
-        ran = (
-            state is not None or last > self._initial_scan_id or self._causal_lineage.sealed_epochs
-        )
+        ran = last > self._initial_scan_id or bool(self._causal_lineage.sealed_epochs)
         return TrialScan(
-            start.scan_id, journal, lambda name: not ran and self._is_power_on_value(name)
+            start.scan_id,
+            journal,
+            start.tags,
+            calls=lambda name: (
+                tag
+                for node in self._ensure_pdg().rung_nodes
+                if node.subroutine == name
+                for tag in node.writes
+            ),
+            has_clocks=state is None and (ran or self._carried_tags is not None),
+            is_power_on_value=lambda name: (
+                state is None and not ran and self._is_power_on_value(name)
+            ),
         )
 
     def _runs_too_long_for_why(self) -> bool:
@@ -2848,6 +2864,44 @@ class PLC:
         carried = epochs[0].carried_tags if epochs else self._carried_tags
         whole = not epochs or epochs[0].first_scan == epochs[0].initial_scan_id
         return whole and carried is not None and tag_name not in carried
+
+    def _last_rung_write(
+        self,
+        tag_name: str,
+        at_or_before: int,
+        rungs: frozenset[RungId] | None = None,
+        *,
+        began: bool = False,
+    ) -> int | None:
+        """Return the last scan up to *at_or_before* in which a rung wrote the tag.
+
+        *rungs* limits it to those.  A rung also counts for what a subroutine that it calls
+        writes.  With *began*, it is the last scan in which a rung began to store the value
+        that it kept storing.
+        """
+
+        def newest(epoch: Epoch, last: int) -> int | None:
+            scans: list[int] = []
+            for main in (True, False):
+                timelines = cast(
+                    "Any", epoch.rung_firing_timelines if main else epoch.node_firing_timelines
+                )
+                writers = timelines.observed_writers_of(tag_name)
+                if rungs is not None:
+                    writers &= {
+                        rung.rung_index if main else rung
+                        for rung in rungs
+                        if (rung.subroutine is None) is main
+                    }
+                if began:
+                    scans += timelines.tag_transition_candidate_scans_before(
+                        writers, tag_name, last + 1
+                    )[:1]
+                elif found := timelines.last_tag_write_before(writers, tag_name, last + 1):
+                    scans.append(found[0])
+            return max(scans, default=None)
+
+        return self._causal_lineage.newest(newest, at_or_before, scan_of=int)
 
     def _last_outside_write(self, tag_name: str, at_or_before: int) -> int | None:
         """Return the last scan up to *at_or_before* that a patch or a force set the tag in."""

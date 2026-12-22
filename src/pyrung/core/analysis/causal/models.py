@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Literal
 
@@ -21,6 +21,10 @@ class Transition:
     # In a why step, "rise" or "fall" for an edge contact, or "no rise" or "no fall" when
     # the contact is off.
     edge: str | None = None
+    # False in a why answer from a tag dump, for a value that the dump does not hold.  That
+    # is a clock, a scan counter or a date.  It can also be the value of a tag that a later
+    # rung stored again.
+    known: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -33,6 +37,8 @@ class Transition:
             result["occurrence"] = self.occurrence_ordinal
         if self.edge is not None:
             result["edge"] = self.edge
+        if not self.known:
+            result["known"] = False
         return result
 
 
@@ -181,15 +187,44 @@ class BlockingCondition:
 class ValueRead:
     """A tag that a rung read to work out the value it stored, in why mode.
 
-    ``value`` is the value that the rung read.  A timer or a counter shows the count that
-    it stored.  ``value`` is ``None`` for the tag that the rung wrote.
+    ``value`` is the value that the rung read.  For a timer or a counter that ran in a
+    recorded scan, it is the count that the scan stored.  From a tag dump, it is the count in
+    the dump.  ``value`` is ``None`` for the tag that the rung wrote.  It is also ``None``
+    when *known* is False, because the dump does not hold the value.
     """
 
     tag_name: str
     value: Any
+    known: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {"tag": self.tag_name, "value": self.value}
+        found = {"tag": self.tag_name, "value": self.value}
+        return found if self.known else {**found, "known": False}
+
+
+@dataclass(frozen=True)
+class Setter:
+    """A rung that can store a value in a tag, in why mode.  It may not have done so.
+
+    ``needs`` holds its conditions as you write them in ``rung()``.  ``source`` is the tag
+    that must hold the value, for a plain copy.
+    """
+
+    tag_name: str
+    value: Any
+    rung_index: int
+    subroutine: str | None
+    instruction: str
+    needs: str
+    source: str | None = None
+
+    def is_off(self) -> bool:
+        """Return whether this is an ``out()`` that stores False, so its rung must be off."""
+        return self.instruction.startswith("out(") and not self.value
+
+    def to_dict(self) -> dict[str, Any]:
+        found = asdict(self)
+        return {"tag": found.pop("tag_name"), **found}
 
 
 EndKind = Literal[
@@ -197,6 +232,11 @@ EndKind = Literal[
     "kept",
     "changing",
     "own_count",
+    "loop",
+    "earlier_counts",
+    "outside",
+    "not_in_dump",
+    "unsure",
     "before_history",
     "limit",
     "long_run",
@@ -213,6 +253,11 @@ class TrailEnd:
     - ``changing``: the next scan stores another value, which is ``value``.
     - ``own_count``: the tag is the count of a timer, a counter or a drum, and the tags do
       not show where it started.
+    - ``loop``: rungs that read each other hold the tag, and nothing shows what started them.
+    - ``earlier_counts``: earlier runs of the same rung counted too.
+    - ``outside``: a patch or a force set a tag that rungs also write.
+    - ``not_in_dump``: it depends on a value that the dump lacks, such as a clock.
+    - ``unsure``: a rung can be storing the tag, and that depends on such a value.
     - ``before_history``: the tag has held the value since before the recorded scans.
     - ``limit``: the walk went no further back, to keep the answer quick.
     - ``long_run``: the run has too many scans to step again.
@@ -359,14 +404,18 @@ class CausalChain:
     the transition lists cannot represent.
     ``blockers`` are populated when ``mode == 'unreachable'`` — the contacts
     that would need to transition but can't be reached.
-    ``confidence`` is 1.0 when unambiguous; ``1 / len(ambiguous_roots)`` otherwise.
+    ``confidence`` is 1.0 without ``ambiguous_roots``, and ``1 / len(ambiguous_roots)`` with
+    them.  In why mode it is 1.0 when ``complete``, and at most 0.5 otherwise.
     ``forced`` (why mode) holds the forces on tags in the chain that the snapshot
     shows in effect; ``force_pending`` holds those no scan has applied yet.
 
-    In why mode, ``conjunctive_roots`` are the inputs that the paths end at, and
-    ``ambiguous_roots`` are the other inputs that could have set the tags in ``unexplained``.
-    Those are the tags whose start the walk did not find.  ``ends`` says where a path stops.
-    ``complete`` is True when every path ends at an input, a constant or a power-on value.
+    In why mode, ``conjunctive_roots`` are the inputs that the paths end at.
+    ``unexplained`` holds the tags whose start the walk did not find, and
+    ``ambiguous_roots`` the inputs that could have set them.  An input can be in both lists,
+    when another value of it can have set the tag.  ``starters_known`` is False when the
+    program does not name them all.  ``setters`` are the rungs that can store the value of an
+    unexplained tag.  ``ends`` says where a path stops.  ``complete`` is True when every path
+    ends at an input, a constant or a power-on value.
     ``outline`` holds the places in ``steps`` that lead from the tag to its inputs.  A long
     answer prints only those.
     """
@@ -383,15 +432,18 @@ class CausalChain:
     forced: dict[str, Any] = field(default_factory=dict)
     force_pending: dict[str, Any] = field(default_factory=dict)
     unexplained: list[Transition] = field(default_factory=list)
+    setters: list[Setter] = field(default_factory=list)
+    starters_known: bool = True
     ends: list[TrailEnd] = field(default_factory=list)
     outline: list[int] = field(default_factory=list)
     complete: bool = True
 
     @property
     def confidence(self) -> float:
-        """Return ``1 / len(ambiguous_roots)``, or 1.0 when there are no ambiguous roots.
+        """Return 1.0 for an answer that is certain, and less for one that is not.
 
-        A why answer has 1.0 when it is ``complete``, and at most 0.5 otherwise.
+        The number of ``ambiguous_roots`` decides how much less.  A why answer is certain when
+        it is ``complete``.
         """
         count = len(self.ambiguous_roots)
         if self.mode == "why":
@@ -467,6 +519,8 @@ class CausalChain:
         if self.mode == "why":
             d["complete"] = self.complete
             d["unexplained"] = [t.to_dict() for t in self.unexplained]
+            d["can_be_set_by"] = [each.to_dict() for each in self.setters]
+            d["starters_known"] = self.starters_known
             d["ends"] = [end.to_dict() for end in self.ends]
         return d
 
@@ -604,22 +658,39 @@ class CausalChain:
             lines.append(f"  the next scan stores {', '.join(_first_few(changing))}")
 
         roots: dict[str, None] = {}
+        outside = {end.tag_name for end in self.ends if end.kind == "outside"}
         for r in self.conjunctive_roots:
             when = mark(r.tag_name) if r.scan_id == e.scan_id else f" at scan {r.scan_id}"
+            if r.tag_name in outside:
+                when = f" set by a patch or a force at scan {r.scan_id}"
             roots[_fmt_contact(r.tag_name, r.to_value, cl) + when] = None
         named = {r.tag_name for r in self.conjunctive_roots}
+        shown = set(named)
         for step in self.steps:
             if step.kind == "reset_blocked":
                 for t in step.triggers:
-                    if t.tag_name not in named:
+                    if t.tag_name not in named and t.known:
                         text = _fmt_contact(t.tag_name, t.to_value, cl) + mark(t.tag_name)
                         roots[f"{text} blocks reset"] = None
+                        shown.add(t.tag_name)
         if roots:
             lines.append(f"  roots: {', '.join(_first_few(list(roots)))}")
-        if self.ambiguous_roots:
-            names = _first_few([r.tag_name for r in self.ambiguous_roots])
+        short = (
+            self.starters_known
+            and all(end.kind != "unsure" for end in self.ends)
+            and any(not r.tag_name.startswith(("sys.", "rtc.")) for r in self.ambiguous_roots)
+            and len(self.ambiguous_roots) <= _MAX_STARTERS
+        )
+        if short:
+            # The reader sees another value of such an input among the roots.
+            names = [
+                f"{r.tag_name} (as it was then)" if r.tag_name in shown else r.tag_name
+                for r in self.ambiguous_roots
+            ]
             lines.append(f"  could have {self._start_verb()}: {', '.join(names)}")
         lines += self._end_lines(bool(roots or self.ambiguous_roots))
+        if self.unexplained and not short:
+            lines += self._setter_lines()
 
         steps = self.steps
         if len(steps) > _LONG_REPORT:
@@ -665,6 +736,43 @@ class CausalChain:
             else f"set {name}"
         )
 
+    def _setter_lines(self) -> list[str]:
+        """Name the rungs that can store the tags whose start the walk did not find."""
+        cl = self.choice_labels or None
+        can_set = {each.tag_name for each in self.setters}
+        nobody = [t.tag_name for t in self.unexplained if t.tag_name not in can_set]
+        # The steps already say why a rung is off, and which rungs always run.
+        steps = {(s.transition.tag_name, s.subroutine, s.rung_index) for s in self.steps}
+        setters = [
+            each
+            for each in self.setters
+            if (each.needs and not each.is_off())
+            or (each.tag_name, each.subroutine, each.rung_index) not in steps
+        ]
+        targets = list(dict.fromkeys(each.tag_name for each in setters))
+        lines: list[str] = []
+        if targets:
+            lines.append(f"  can be set by{self._which(targets)}:")
+        for each in setters[:_MAX_STARTERS]:
+            needs = [each.needs] if each.needs else []
+            if each.source is not None:
+                needs.append(f"{each.source} == {_fmt_value(each.tag_name, each.value, cl)}")
+            where = "" if each.subroutine is None else f"{each.subroutine} "
+            text = f"    {where}r{each.rung_index + 1}: {each.instruction}"
+            verb = "off unless" if each.is_off() else "needs"
+            lines.append(text + (f" -- {verb} {', '.join(needs)}" if needs else ""))
+        if len(setters) > _MAX_STARTERS:
+            lines.append(f"    and {len(setters) - _MAX_STARTERS} more rungs")
+        if nobody:
+            lines.append(f"  no rung stores this value{self._which(nobody)}")
+        return lines
+
+    def _which(self, names: list[str]) -> str:
+        """Return the names in brackets, or nothing when they are only the asked tag."""
+        if names == [self.effect.tag_name] and not self.effects:
+            return ""
+        return f" ({', '.join(_first_few(names))})"
+
     def _end_lines(self, has_inputs: bool) -> list[str]:
         """Return a line for each way in which the trail stops, when the reader needs it.
 
@@ -691,6 +799,7 @@ class CausalChain:
             else "no rung is storing this now, so it keeps its value: {}",
             "before_history": "unchanged since before the recorded scans: {}",
             "limit": "not followed further back: {}",
+            "earlier_counts": "earlier counts are not shown: {}",
             "no_scan": "why() cannot step a scan here, so it shows no rungs",
         }
         lines = [
@@ -702,7 +811,7 @@ class CausalChain:
             lines.append(f"  this run is long: cause({self.effect.tag_name}) looks back further")
         if not has_inputs and "power_on" in names:
             lines.append(f"  unchanged since power-on: {', '.join(_first_few(names['power_on']))}")
-        elif not (has_inputs or lines or self.complete):
+        elif not (has_inputs or lines or self.complete or "not_in_dump" in names):
             lines.append("  no input holds it: these rungs read back their own values")
         return lines
 
@@ -754,24 +863,33 @@ def _fmt_contact(
     return f"{tag_name}({value!r})"
 
 
+def _why_unknown(tag_name: str) -> str:
+    system = tag_name.startswith(("sys.", "rtc."))
+    return "(not in the dump)" if system else "(the dump has a later value)"
+
+
 def _fmt_contacts(
     step: ChainStep,
     choice_labels: dict[str, dict[Any, str]] | None = None,
 ) -> str:
     parts: list[str] = []
     for t in step.triggers:
-        label = _fmt_contact(t.tag_name, t.to_value, choice_labels)
+        label = _fmt_contact(t.tag_name, t.to_value if t.known else True, choice_labels)
         blocked = step.kind in ("reset_blocked", "latch_blocked")
         if t.edge is not None:
             label = f"{t.edge.removeprefix('no ') if blocked else t.edge}({t.tag_name})"
         if blocked:
             label = f"blocked {label}"
-        parts.append(label)
+        parts.append(label if t.known else f"{label} {_why_unknown(t.tag_name)}")
     return ", ".join(dict.fromkeys(parts))
 
 
 #: A why report prints at most this many names in one list.
 _MAX_NAMES = 8
+
+#: A why report names at most this many inputs that could have started something.  With more,
+#: it names as many of the rungs that can store the value.
+_MAX_STARTERS = 4
 
 #: A why report with more steps than this prints only the ones that lead to an input.
 _LONG_REPORT = 12
@@ -792,6 +910,8 @@ def _fmt_because(
         f"{read.tag_name} before the write"
         if read.tag_name == step.transition.tag_name
         else _fmt_contact(read.tag_name, read.value, choice_labels)
+        if read.known
+        else f"{read.tag_name} {_why_unknown(read.tag_name)}"
         for read in step.reads
     ]
     reads = [text for text in reads if text not in parts[0].split(", ")] if parts else reads

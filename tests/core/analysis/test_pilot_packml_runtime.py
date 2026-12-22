@@ -194,7 +194,7 @@ class TestWhyAborted:
         # The report leaves out the rungs that are not on the way to a command.
         assert len(str(chain).splitlines()) < 15
 
-    def test_a_dump_names_the_abort_command_among_the_first(self):
+    def test_a_dump_names_the_rung_that_can_store_the_state(self):
         from examples.packml_bench import CmdAbort, CmdChgRequest, logic
         from pyrung.core.runner import PLC
         from pyrung.core.state import SystemState
@@ -211,10 +211,15 @@ class TestWhyAborted:
         chain = PLC(logic, initial_state=SystemState().with_tags(tags)).why("StateCurrent")
         assert str(chain) == (
             "StateCurrent = ABORTED  [why]\n"
-            "  could have set it: CmdChgRequest, CmdAbort, CmdStop, CmdClear, CmdReset,"
-            " CmdStart, CmdUnhold, CmdUnsuspend, and 6 more\n"
-            "  no rung is storing it now, so it keeps its value"
+            "  no rung is storing it now, so it keeps its value\n"
+            "  can be set by:\n"
+            "    sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent)"
+            " -- needs StateEnableYes == 1, StateRequested == ABORTED"
         )
+        # Too many inputs to help the reader.  The data still has them, the nearest one first.
+        starters = [t.tag_name for t in chain.ambiguous_roots]
+        assert (starters[0], len(starters)) == ("CmdChgRequest", 14)
+        assert "CmdAbort" in starters
 
 
 class TestHowIntoModeDisabledState:

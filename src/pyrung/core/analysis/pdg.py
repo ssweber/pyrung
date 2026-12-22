@@ -39,6 +39,7 @@ from .write_sites import (
 )
 
 if TYPE_CHECKING:
+    from pyrung.core.context import RungId
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
 
@@ -544,6 +545,13 @@ class ProgramGraph:
         only when the run shows it wrote the tag.
         """
         return self.writers_of.get(tag_name, frozenset()) | self.pointer_writers_of(tag_name)
+
+    def rungs_that_may_write(self, tag_name: str) -> frozenset[RungId]:
+        """Return the rung of each node in :meth:`writers_in_any_run_of`."""
+        from pyrung.core.context import RungId
+
+        nodes = map(self.rung_nodes.__getitem__, self.writers_in_any_run_of(tag_name))
+        return frozenset(RungId(node.subroutine, node.rung_index) for node in nodes)
 
     def may_write_in_any_scan(self, tag_name: str) -> bool:
         """Return whether a rung may write ``tag_name`` in some scan, whatever its pointers hold.
