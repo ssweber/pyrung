@@ -241,6 +241,8 @@ The debugger stops either inside a scan or between scans.
 
 `pause` with `"pyrungFinishScan": true` stops at once when no scan is open. A breakpoint that the scan reaches before its end still stops the debugger at that rung. A console `step` or `run` checks the breakpoints on the first rung of the next scan after each scan. On a hit, the debugger pauses inside that scan, at that rung.
 
+A rung can put the PLC in STOP. `next`, `stepIn`, `stepOut`, Continue and the console's `step` and `run` then stop between scans, after the scan in which the PLC enters STOP. The debugger opens no scan after it, because opening a scan restarts the PLC. It also checks no breakpoint on the first rung of the next scan. The `stopped` event has `description: "PLC in STOP"`. After Continue its `reason` is `pause`, or `data breakpoint` if a data breakpoint hit in the same scan. The worker's last frame has `mode: "stop"` and `running: false`. The next step or Continue restarts the PLC.
+
 The console's `get` and `assert` read the last committed scan, with the queued patches and the forces over it. A replay runs a recorded `assert` between scans, where no paused scan exists.
 
 The Forces scope and a step trace's `forces` show the forces that the paused scan holds. A `PLC.force()` call made while the scan is paused shows from the next scan.

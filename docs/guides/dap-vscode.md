@@ -136,7 +136,7 @@ Launch arguments (all optional):
 - `startMode` puts the PLC in `"stop"` or `"run"` mode at launch. Without it the runner keeps the mode it was built with.
 - `keepForcesOnRun` sets `PLC.keep_forces_on_run`, so forces survive STOP -> RUN. Without it the program's own setting is kept (off by default). Reloads keep it.
 
-The Modbus server refuses a write to the STOP command bit (SC50) with exception code 2 (illegal data address). The mode does not change. A rung that turns SC50 on still stops the PLC.
+The Modbus server refuses a write to the STOP command bit (SC50) with exception code 2 (illegal data address). The mode does not change. A rung that turns SC50 on still stops the PLC. Continue then ends, and the Call Stack view shows `PLC in STOP`. See [A rung that stops the PLC](console.md#a-rung-that-stops-the-plc).
 
 Wherever a console command takes a tag (`force`, `unforce`, `patch`, and the JSON of `mode`), a CLICK address such as `X001` or `DS10` works too. Tag names are tried first, so a tag literally named `X003` keeps working. A target that is neither a tag nor a mapped address is an error. A force on a target that no rung uses [waits for a rung](console.md#forces-that-wait-for-a-rung). A patch of several targets skips each target that is unknown or that no rung uses. It applies the rest and lists the skipped ones in `unreached`.
 

@@ -25,7 +25,7 @@ def on_next(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
         adapter._step_until(
             lambda step: step is None or step.kind == "rung",
         )
-    return {}, [("stopped", adapter._stopped_body("step"))]
+    return {}, [("stopped", scans_ended_body(adapter, "step"))]
 
 
 def on_step_in(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
@@ -37,7 +37,7 @@ def on_step_in(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
                 step is None or step.kind not in {"branch", "rung", "subroutine", "loop_body"}
             ),
         )
-    return {}, [("stopped", adapter._stopped_body("step"))]
+    return {}, [("stopped", scans_ended_body(adapter, "step"))]
 
 
 def on_step_out(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
@@ -59,7 +59,28 @@ def on_step_out(adapter: Any, _args: dict[str, Any]) -> HandlerResult:
                     or adapter._current_ctx is not origin_ctx
                 ),
             )
-    return {}, [("stopped", adapter._stopped_body("step"))]
+    return {}, [("stopped", scans_ended_body(adapter, "step"))]
+
+
+def in_stop(adapter: Any) -> bool:
+    """Return True while the PLC is in STOP.
+
+    After a scan, that means a rung stopped the PLC.  The next scan would restart it, so a
+    command that runs scans ends there.
+    """
+    runner = adapter._runner
+    return runner is not None and runner.mode == "stop"
+
+
+def scans_ended_body(adapter: Any, reason: str) -> dict[str, Any]:
+    """Return the body of the "stopped" event for a command that ran scans.
+
+    In STOP the body has a ``description``, which VS Code shows in its call stack.
+    """
+    body = adapter._stopped_body(reason)
+    if in_stop(adapter):
+        body["description"] = "PLC in STOP"
+    return body
 
 
 def step_scan_locked(adapter: Any) -> None:
@@ -358,12 +379,24 @@ def continue_worker(adapter: Any) -> None:
                         and old_scan_id is not None
                         and adapter._current_scan_id != old_scan_id
                     ) or (not advanced and committed)
+                    plc_stopped = committed and in_stop(adapter)
+                    if plc_stopped:
+                        # Set under the same lock as the scan, so that a request that comes
+                        # next finds a worker that runs no more scans.
+                        adapter._worker_phase = STOPPING
+                        stop = scans_ended_body(
+                            adapter, "data breakpoint" if hit_data_breakpoint else "pause"
+                        )
                     speed = adapter._speed
                     sim_time = adapter._runner.current_state.timestamp if adapter._runner else 0.0
 
                 if scan_completed:
-                    _emit_scan_frame()
+                    if not plc_stopped:
+                        _emit_scan_frame()
                     emit_bounds_violations(adapter)
+
+                if plc_stopped:
+                    break  # The worker's last frame shows this scan.
 
                 if hit_breakpoint:
                     stop = adapter._stopped_body("breakpoint")
@@ -461,10 +494,13 @@ def advance_one_step_locked(adapter: Any, *, start_next: bool = True) -> bool:
     """Advance to the next step, and return False when no scan is open after it.
 
     When the open scan ends, it commits.  With *start_next* the next scan then opens at its
-    first step.  Without it, no scan is open.  A program with no rungs runs one whole scan.
+    first step.  Without it, no scan is open.  No scan opens after one in which the PLC
+    enters STOP, because opening a scan restarts the PLC.  A program with no rungs runs one
+    whole scan.
     """
     runner = adapter._require_runner_locked()
     if not adapter._top_level_rungs(runner):
+        restart_from_stop_locked(adapter)
         before = runner.current_state
         _take_recorded_scan_time(adapter, runner)
         runner.step()
@@ -481,7 +517,7 @@ def advance_one_step_locked(adapter: Any, *, start_next: bool = True) -> bool:
         except StopIteration:
             # The generator ends after it commits the scan.
             _note_commit_locked(adapter, runner, before)
-            if not start_next:
+            if not start_next or in_stop(adapter):
                 _close_scan_locked(adapter)
                 return False
             _start_scan_locked(adapter, runner)
@@ -508,7 +544,22 @@ def _close_scan_locked(adapter: Any) -> None:
     adapter._current_ctx = None
 
 
+def restart_from_stop_locked(adapter: Any) -> None:
+    """Put a PLC that is in STOP back in RUN, as its next scan would, and run no scan.
+
+    A command that counts time calls this before it reads the clock, because the restart
+    sets the clock back to 0.
+    """
+    if not in_stop(adapter):
+        return
+    adapter._runner.start()
+    capture = getattr(adapter, "_capture", None)
+    if capture is not None:
+        capture.plc_restarted(adapter._session.scans_committed)
+
+
 def _start_scan_locked(adapter: Any, runner: Any) -> None:
+    restart_from_stop_locked(adapter)
     _take_recorded_scan_time(adapter, runner)
     adapter._scan_gen = runner.debug.scan_steps_debug()
     adapter._current_scan_id = runner.current_state.scan_id + 1
@@ -535,6 +586,8 @@ def _note_commit_locked(adapter: Any, runner: Any, before: Any) -> None:
     capture = getattr(adapter, "_capture", None)
     if capture is not None and capture.recording:
         capture.scan_committed(runner.current_state.memory.get("_dt"))
+        if in_stop(adapter):
+            capture.plc_stopped(session.scans_committed)
 
 
 def advance_with_step_logpoints_locked(adapter: Any, *, start_next: bool = True) -> bool:

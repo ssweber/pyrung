@@ -17,9 +17,14 @@
 
 - `run()`, `run_for()` and `run_until()` now end at the scan in which the PLC enters STOP, such as when a rung turns on `system.sys.cmd_mode_stop` (SC50). 0.27.1 kept running the rungs in STOP until the call ended. A CLICK in STOP does not run its rungs.
   If a call in one of your tests now ends early, check `plc.mode` after it. Make another call to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
+- The Console's `run` and `step`, the VS Code step buttons and Continue now also end at the scan in which a rung puts the PLC in STOP. The Console's reply ends in `(PLC in STOP)`, and VS Code shows `PLC in STOP` in the Call Stack view. `run until` fails if its condition is still false at that scan. 0.27.1 restarted the PLC and went on.
+  Run another command or press Continue to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/console/#a-rung-that-stops-the-plc).
+- A replay of an older recording can now run fewer scans than the session did, if the PLC went through STOP. A `run N` line now ends when a rung stops the PLC. A `run` for a time, such as `run 2 s`, now counts from the restart when the PLC starts in STOP.
+  Record the session again if its replay now fails.
 
 ### Fixes
 
+- The Console's `run 2 s` and `run until ... within 2 s` now run for the time you give when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so a PLC that stopped at 0.5 s ran for 2.5 s.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
 - `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).

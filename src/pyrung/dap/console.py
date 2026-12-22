@@ -19,6 +19,7 @@ from pyrung.core import AvoidCheckError
 from pyrung.core.analysis.graph import NO_NEXT_STEP
 from pyrung.core.state import value_changed
 from pyrung.core.time_mode import run_for_deadline
+from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_ended_body
 
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
@@ -503,25 +504,10 @@ def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
         raise adapter.DAPAdapterError("step count must be >= 1")
 
     adapter._assert_can_step_locked()
-    scans_completed = 0
-    hit_bp = False
-    stopped = False
     with stop_if_scans_ran(adapter):
-        for _ in range(n):
-            hit_bp = _scan_hits_breakpoint(adapter)
-            scans_completed += 1
-            if hit_bp:
-                break
-            if _stop_requested(adapter):
-                stopped = True
-                break
-
-    scan_id = _now_at_scan(adapter)
-    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
-    return ConsoleResult(
-        f"Stepped {scans_completed} scan(s), now at scan {scan_id}{suffix}",
-        events=[("stopped", adapter._stopped_body("step"))],
-        hit_breakpoint=hit_bp,
+        ran = _run_scans(adapter, lambda scans: scans < n)
+    return _scans_result(
+        adapter, ran, f"Stepped {ran.scans} scan(s), now at scan {_now_at_scan(adapter)}"
     )
 
 
@@ -601,39 +587,39 @@ def _run_until(adapter: Any, rest: list[str]) -> ConsoleResult:
         adapter, parse_known_condition(adapter, runner.current_state, condition)
     )
     adapter._assert_can_step_locked()
+    held = holds(runner.current_state)
+    if not held:
+        restart_from_stop_locked(adapter)  # The restart sets the clock back to 0.
     start_time = runner.current_state.timestamp
     deadline = None if cycles is not None else run_for_deadline(start_time, seconds, runner.dt)
+
     scans = 0
     hit_bp = False
     stopped = False
-    while not holds(runner.current_state):
+    while not (held or hit_bp or stopped):
         out_of_scans = cycles is not None and scans >= cycles
         out_of_time = deadline is not None and runner.current_state.timestamp >= deadline
-        if out_of_scans or out_of_time:
+        # A breakpoint or a ``stop`` also ends a replay, but the PLC's own STOP does not.  A
+        # wait that the STOP cut short has to fail, or a replay would pass it.
+        plc_stopped = scans > 0 and in_stop(adapter)
+        if out_of_scans or out_of_time or plc_stopped:
             elapsed = runner.current_state.timestamp - start_time
+            when = " when the PLC entered STOP," if plc_stopped else ""
             raise adapter.DAPAdapterError(
-                f"run until: {condition} still false after {scans} scan(s) ({elapsed:.3f}s)"
+                f"run until: {condition} still false{when} after {scans} scan(s) ({elapsed:.3f}s)"
             )
         hit_bp = _scan_hits_breakpoint(adapter)
         scans += 1
-        if hit_bp:
-            break
-        if _stop_requested(adapter) and not holds(runner.current_state):
-            stopped = True
-            break
+        held = holds(runner.current_state)
+        stopped = not held and not in_stop(adapter) and _stop_requested(adapter)
 
     elapsed = runner.current_state.timestamp - start_time
-    scan_id = _now_at_scan(adapter)
-    if hit_bp:
-        outcome = " (breakpoint)"
-    elif stopped:
-        outcome = " (stopped)"
-    else:
-        outcome = f", {condition} is true"
-    return ConsoleResult(
-        f"Ran {scans} scan(s) ({elapsed:.3f}s elapsed), now at scan {scan_id}{outcome}",
-        events=[("stopped", adapter._stopped_body("step"))],
-        hit_breakpoint=hit_bp,
+    outcome = f", {condition} is true" if held and not hit_bp else ""
+    return _scans_result(
+        adapter,
+        _Ran(scans, hit_bp, stopped),
+        f"Ran {scans} scan(s) ({elapsed:.3f}s elapsed), "
+        f"now at scan {_now_at_scan(adapter)}{outcome}",
     )
 
 
@@ -644,24 +630,26 @@ def queue_stop_for_error(adapter: Any, error: Any) -> None:
     """
     if getattr(error, "stop_queued", False):
         return
-    adapter._enqueue_internal_event("stopped", adapter._stopped_body("step"))
+    adapter._enqueue_internal_event("stopped", scans_ended_body(adapter, "step"))
     error.stop_queued = True
 
 
-def scan_mark(adapter: Any) -> tuple[Any, int | None]:
+def scan_mark(adapter: Any) -> tuple[Any, int | None, int]:
     """Return a mark of the last finished scan.
 
     A caller later passes the mark to ``scans_ran_since`` to tell whether any scan has run
     since the mark was taken.  The mark includes the runner, because a ``reload`` replaces
-    the runner and may restart the count.
+    the runner and may restart the scan id.  It includes the session's count of scans,
+    because a PLC that restarts from STOP can end at the scan id that it started from.
     """
     runner = adapter._runner
-    return runner, None if runner is None else runner.current_state.scan_id
+    scan_id = None if runner is None else runner.current_state.scan_id
+    return runner, scan_id, adapter._session.scans_committed
 
 
-def scans_ran_since(adapter: Any, mark: tuple[Any, int | None]) -> bool:
-    runner, scan_id = scan_mark(adapter)
-    return runner is not mark[0] or scan_id != mark[1]
+def scans_ran_since(adapter: Any, mark: tuple[Any, int | None, int]) -> bool:
+    runner, scan_id, scans = scan_mark(adapter)
+    return runner is not mark[0] or (scan_id, scans) != mark[1:]
 
 
 @contextmanager
@@ -690,23 +678,49 @@ def _stop_requested(adapter: Any) -> bool:
 def _run_cycles(adapter: Any, runner: Any, cycles: int) -> ConsoleResult:
     if cycles < 1:
         raise adapter.DAPAdapterError("The scan count must be 1 or more.")
+    ran = _run_scans(adapter, lambda scans: scans < cycles)
+    return _scans_result(
+        adapter, ran, f"Ran {ran.scans} scan(s), now at scan {_now_at_scan(adapter)}"
+    )
+
+
+@dataclass(frozen=True)
+class _Ran:
+    """The scans that a command ran, and what ended it early."""
+
+    scans: int
+    hit_breakpoint: bool
+    #: True when the user typed ``stop``.
+    stopped: bool
+
+
+def _run_scans(adapter: Any, wants_more: Callable[[int], bool]) -> _Ran:
+    """Run scans while *wants_more* returns True for the number of scans run so far.
+
+    A breakpoint, a ``stop`` or a scan in which the PLC enters STOP ends the run early.
+    """
     scans = 0
-    hit_bp = False
-    stopped = False
-    for _ in range(cycles):
+    while wants_more(scans):
         hit_bp = _scan_hits_breakpoint(adapter)
         scans += 1
-        if hit_bp:
-            break
-        if _stop_requested(adapter):
-            stopped = True
-            break
-    scan_id = _now_at_scan(adapter)
-    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
+        stopped = _stop_requested(adapter)
+        if hit_bp or stopped or in_stop(adapter):
+            return _Ran(scans, hit_bp, stopped)
+    return _Ran(scans, False, False)
+
+
+def _scans_result(adapter: Any, ran: _Ran, text: str) -> ConsoleResult:
+    """Return the reply of a command that ran scans, ending with what stopped it early."""
+    if in_stop(adapter):
+        text += " (PLC in STOP)"
+    elif ran.hit_breakpoint:
+        text += " (breakpoint)"
+    elif ran.stopped:
+        text += " (stopped)"
     return ConsoleResult(
-        f"Ran {scans} scan(s), now at scan {scan_id}{suffix}",
-        events=[("stopped", adapter._stopped_body("step"))],
-        hit_breakpoint=hit_bp,
+        text,
+        events=[("stopped", scans_ended_body(adapter, "step"))],
+        hit_breakpoint=ran.hit_breakpoint,
     )
 
 
@@ -729,38 +743,25 @@ def _looks_like_split_duration(value: str, unit: str) -> bool:
 def _run_duration(adapter: Any, runner: Any, seconds: float) -> ConsoleResult:
     if seconds <= 0:
         raise adapter.DAPAdapterError("duration must be positive")
+    restart_from_stop_locked(adapter)  # The restart sets the clock back to 0.
     start_time = runner.current_state.timestamp
     target_time = run_for_deadline(start_time, seconds, runner.dt)
-    scans = 0
-    hit_bp = False
-    stopped = False
-    while runner.current_state.timestamp < target_time:
-        hit_bp = _scan_hits_breakpoint(adapter)
-        scans += 1
-        if hit_bp:
-            break
-        if _stop_requested(adapter):
-            stopped = True
-            break
+    ran = _run_scans(adapter, lambda _scans: runner.current_state.timestamp < target_time)
     elapsed = runner.current_state.timestamp - start_time
-    suffix = " (breakpoint)" if hit_bp else " (stopped)" if stopped else ""
-    return ConsoleResult(
-        f"Ran {scans} scan(s) ({elapsed:.3f}s elapsed){suffix}",
-        events=[("stopped", adapter._stopped_body("step"))],
-        hit_breakpoint=hit_bp,
-    )
+    return _scans_result(adapter, ran, f"Ran {ran.scans} scan(s) ({elapsed:.3f}s elapsed)")
 
 
 def _scan_hits_breakpoint(adapter: Any) -> bool:
     """Run one whole scan, or the rest of the paused one, and return True on a breakpoint.
 
     The scan commits, and no scan is open after it unless a breakpoint on the first rung
-    of the next scan hits.
+    of the next scan hits.  After a scan in which the PLC enters STOP, no breakpoint is
+    checked, because a hit would open the next scan and restart the PLC.
     """
     from pyrung.dap.execution_flow import step_scan_locked, stop_at_next_scan_breakpoint_locked
 
     step_scan_locked(adapter)
-    return stop_at_next_scan_breakpoint_locked(adapter)
+    return not in_stop(adapter) and stop_at_next_scan_breakpoint_locked(adapter)
 
 
 def _now_at_scan(adapter: Any) -> int:
