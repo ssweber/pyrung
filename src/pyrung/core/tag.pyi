@@ -15,6 +15,7 @@ class TagType(Enum):
     WORD: TagType
     CHAR: TagType
 
+TYPE_ZEROS: dict[TagType, Any]
 ChoiceKey = int | float | str
 ChoiceMap = dict[ChoiceKey, str]
 
@@ -31,6 +32,7 @@ class Tag:
     type: TagType
     default: Any
     retentive: bool
+    initial_value: Any
     comment: str
     choices: ChoiceMap | None
     readonly: bool
@@ -84,6 +86,9 @@ class Tag:
     def value(self) -> Any: ...
     @value.setter
     def value(self, new_value: Any) -> None: ...
+    @property
+    def has_explicit_default(self) -> bool: ...
+    def _set_start(self, written: Any, retentive: bool) -> None: ...
     def map_to(self, target: Tag) -> MappingEntry: ...
     def __add__(self, other: Any) -> Any: ...
     def __radd__(self, other: Any) -> Any: ...

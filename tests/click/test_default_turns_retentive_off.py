@@ -36,10 +36,15 @@ from pyrung import (
     out,
     rung,
 )
-from pyrung.click import ClickBlocks, TagMap, pyrung_to_ladder
+from pyrung.click import ClickBlocks, ClickBlockSet, TagMap, pyrung_to_ladder
 from pyrung.click.validation import CLK_RETENTIVE_INITIAL_VALUE
 from pyrung.core import Tag
-from tests.circuitpy.test_named_slot_power_on import _RUN_STOP_RUN, _generate, _run, _scan_with_switch
+from tests.circuitpy.test_named_slot_power_on import (
+    _RUN_STOP_RUN,
+    _generate,
+    _run,
+    _scan_with_switch,
+)
 
 
 class Declared(NamedTuple):
@@ -47,7 +52,7 @@ class Declared(NamedTuple):
 
     tag: Tag
     mapping: TagMap
-    blocks: ClickBlocks
+    blocks: ClickBlockSet
     bank: str
     address: int
 
@@ -220,7 +225,7 @@ def _program(tag: Tag) -> Program:
 
 
 def _export(
-    mapping: TagMap, path: Path, blocks: ClickBlocks | None = None
+    mapping: TagMap, path: Path, blocks: ClickBlockSet | None = None
 ) -> dict[int, AddressRecord]:
     mapping.to_nickname_file(path, blocks=blocks)
     return pyclickplc.read_csv(path)
@@ -407,7 +412,7 @@ def test_an_import_and_export_keeps_each_stored_initial_value(tmp_path: Path) ->
 
 
 def _merged_export(
-    tmp_path: Path, declare: Callable[[ClickBlocks, bool], TagMap]
+    tmp_path: Path, declare: Callable[[ClickBlockSet, bool], TagMap]
 ) -> dict[int, AddressRecord]:
     """Export as ``project_to_csv.py`` does. ``declare`` is told if the author edited the code."""
     source, first, out = (tmp_path / name for name in ("nicknames.csv", "first.csv", "out.csv"))
@@ -424,7 +429,7 @@ def test_a_project_that_0_25_0_generated_names_each_row_that_changed(
 ) -> None:
     """0.25.0 wrote a retentive field as ``X = 0``, which this version reads as not retentive."""
 
-    def declare(blocks: ClickBlocks, today: bool) -> TagMap:
+    def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
         zero = 0 if today else Field()
 
         class TankType(NamedArray, base_type=Int, stride=2):
@@ -446,14 +451,16 @@ def test_a_project_that_0_25_0_generated_names_each_row_that_changed(
     assert (level.initial_value, level.retentive) == ("42", True)
 
 
-@pytest.mark.parametrize("edited, exported", [({}, "42"), ({"default": 7}, "7"), ({"default": 0}, "0")])
+@pytest.mark.parametrize(
+    "edited, exported", [({}, "42"), ({"default": 7}, "7"), ({"default": 0}, "0")]
+)
 def test_the_export_keeps_a_stored_value_until_the_author_writes_one(
     edited: dict[str, Any],
     exported: str,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def declare(blocks: ClickBlocks, today: bool) -> TagMap:
+    def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
         settings = {"retentive": True, **edited} if today else {}
         blocks.ds.slot(20, name="Level", **settings)
         return TagMap({})
