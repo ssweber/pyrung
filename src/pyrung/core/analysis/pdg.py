@@ -2090,8 +2090,8 @@ def _program_value_sets(
     value, unless the ladder writes it too.  A ladder write past a declared bound stores, as
     on a CLICK.  A tag that nothing writes holds its power-on value.  A write through a
     pointer with declared bounds reaches the elements that they allow.  Otherwise one such
-    write into DS would leave every DS tag unbounded.  ``_ValueSets`` describes
-    *follow_indirect_reads*.
+    write into DS would leave every DS tag that the ladder writes unbounded.  ``_ValueSets``
+    describes *follow_indirect_reads*.
     """
     from .value_sets import _ValueSets, rung_guards
 
