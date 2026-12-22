@@ -154,6 +154,17 @@ mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}
 
 A force on a tag that no rung uses [waits](#forces-that-wait-for-a-rung). A patch on a tag that the program doesn't have, or that no rung uses, is skipped and named in the reply. The other patches still apply. A line whose JSON doesn't parse shows the usage and changes nothing. A running `continue` keeps running.
 
+### A rung that stops the PLC
+
+```text
+> run 200
+Ran 51 scan(s), now at scan 51 (PLC in STOP)
+```
+
+A rung puts the PLC in STOP by turning on SC50 (`system.sys.cmd_mode_stop`). `step`, `run`, `continue` and the VS Code step buttons end at the scan in which the PLC enters STOP. A `run until` fails if its condition is still false at that scan.
+
+The next command that runs scans restarts the PLC, as `mode run` does. The restart resets the non-retentive tags and clears the patches. It clears the forces too, unless `keepForcesOnRun` is set. To set a force or a patch for the first scan, type `mode run` first.
+
 ## Why, cause, effect, and how
 
 These four answer "what happened" and "how do I make it happen". The [Cause & Effect](analysis-causal.md) and [Diagnosis](analysis-diagnosis.md) guides cover the same questions from Python.
@@ -265,6 +276,8 @@ scan_times 0.0102 0.0097   # how long the next scans take
 ```
 
 - Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
+- A `run N` line ends at the scan in which a rung puts the PLC in STOP. The recording writes the scans after the restart as another `run N` line. It writes no `mode stop` line, because the same rung stops the PLC in the replay.
+- You can pause inside the first scan after such a restart and type a command there. The recording then writes `mode run` before your command, so that the replay restarts the PLC first. If you stop the recording there without typing a command, it ends in `mode run`.
 - A `step` or `run` that you type stays as you typed it, unless its replay could run a different number of scans. Then the recording writes a `run N` in its place. These cases do that:
     - A breakpoint or `stop` ended the command early.
     - The harness changed an input during the command.

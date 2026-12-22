@@ -197,6 +197,7 @@ class TestReplayReadsTheHeader:
         start = runner.current_state.timestamp
         result = _ok(_repl(adapter, out, f"replay {rec}")[0])
         assert result.startswith("Scan time set to 0.1 s, as recorded\n")
+        assert "now at scan 10 " in result
         assert runner.dt == 0.1
         assert runner.time_mode == TimeMode.FIXED_STEP
         assert runner.current_state.timestamp - start == pytest.approx(1.0)

@@ -8,7 +8,8 @@ that ``replay`` runs, and ``record save`` writes it to a file.
 
 A Modbus write is recorded as the console command that makes the same change.  The
 transcript writes the scans that passed between two commands as ``run N``.  A replay
-then runs the same scans as the session, whatever advanced them.
+then runs the same scans as the session, whatever advanced them.  A ``run`` ends at the
+scan in which a rung puts the PLC in STOP, so the transcript starts another one there.
 
 The transcript starts with the commands that set the session's mode, memory, forces and
 links as they were at ``record`` (``pyrung.dap.start_state``).
@@ -25,6 +26,7 @@ from typing import Any
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.time_mode import TimeMode
 from pyrung.dap.console import ConsoleResult, register
+from pyrung.dap.execution_flow import scans_ended_body
 from pyrung.dap.expressions import Compare, ExpressionParseError
 from pyrung.dap.expressions import parse as parse_condition
 from pyrung.dap.grammar import Slot
@@ -61,6 +63,8 @@ class CaptureEntry:
     #: ``None`` means ``scans``.  A typed ``step`` or ``run`` sets it to the count when the
     #: command started.  A Modbus write that waits for the next scan sets it one past ``scans``.
     scans_at: int | None = None
+    #: How many of the buffer's ``restarts`` came before the command.
+    restarts: int = 0
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,10 @@ class CaptureBuffer:
     #: The time in seconds of each scan committed since the start, or ``None`` for a scan
     #: with a fixed scan time.
     scan_times: list[float | None] = field(default_factory=list)
+    #: The scan counts at which the PLC entered STOP at the end of a scan.
+    stops: list[int] = field(default_factory=list)
+    #: The scan counts at which the PLC left STOP because a scan was about to run.
+    restarts: list[int] = field(default_factory=list)
     header: RecordingHeader = field(default_factory=RecordingHeader)
     program_path: Path | None = None
     #: The console commands that set the session again as it was when the recording started.
@@ -127,6 +135,8 @@ class CaptureBuffer:
         self.start_timestamp = timestamp
         self.start_scans = scans
         self.scan_times = []
+        self.stops = []
+        self.restarts = []
         self.header = header if header is not None else RecordingHeader()
         self.program_path = program_path
         self.start_state = start_state
@@ -135,6 +145,16 @@ class CaptureBuffer:
         """Record the time in seconds of a scan that committed, or ``None`` if it is unknown."""
         if self.recording:
             self.scan_times.append(scan_time)
+
+    def plc_stopped(self, scans: int) -> None:
+        """Record that the PLC entered STOP at the end of scan number *scans* of the session."""
+        if self.recording:
+            self.stops.append(scans)
+
+    def plc_restarted(self, scans: int) -> None:
+        """Record that a PLC in STOP restarted to run the scan after scan number *scans*."""
+        if self.recording:
+            self.restarts.append(scans)
 
     def append(
         self,
@@ -145,7 +165,9 @@ class CaptureBuffer:
         *,
         scans: int | None = None,
         scans_at: int | None = None,
+        restarts: int | None = None,
     ) -> None:
+        """Record *command*.  *restarts* defaults to the restarts recorded so far."""
         if self.recording:
             self.entries.append(
                 CaptureEntry(
@@ -155,6 +177,7 @@ class CaptureBuffer:
                     provenance=provenance,
                     scans=scans,
                     scans_at=scans_at,
+                    restarts=len(self.restarts) if restarts is None else restarts,
                 )
             )
 
@@ -183,18 +206,29 @@ class CaptureBuffer:
         session has committed.  Before the lines that run scans, it writes ``scan_times``
         lines with the time each scan took, unless every one of those scans took the
         header's fixed scan time.
+
+        The next scan of a PLC in STOP restarts it.  The restart drops the patches and the
+        forces.  A command can come after the restart and before that scan commits.  The
+        transcript then writes ``mode run`` before the command, so that the replay's restart
+        does not drop what the command set.  It also ends in ``mode run`` when the recording
+        stops there with no command, so that the replay leaves the PLC in RUN too.
         """
         start = self.start_state
         lines: list[str] = list(start.lines) if start is not None else []
         cursor = self.start_scans
+        restarts = 0  # How many restarts the replay has made by the end of ``lines``.
         for entry in self.entries:
             at = entry.scans_at if entry.scans_at is not None else entry.scans
             if at is not None and end_scans is not None:
                 # A write that waits for a scan the recording never reached is still pending.
                 at = min(at, end_scans)
             if at is not None and cursor is not None and at > cursor:
-                lines += self._scan_time_lines(cursor, at)
-                lines.append(f"run {at - cursor}")
+                lines += self._run_lines(cursor, at)
+                cursor = at
+            if entry.restarts > restarts:
+                restarts = entry.restarts
+                if self.restarts[restarts - 1] == cursor:
+                    lines.append("mode run")
             if at is not None and entry.scans is not None and entry.scans > at:
                 # A typed step or run that ran these scans.
                 lines += self._scan_time_lines(at, entry.scans)
@@ -204,8 +238,10 @@ class CaptureBuffer:
                 lines.append(f"{entry.provenance}: {entry.command}")
             cursor = _latest(cursor, at, entry.scans)
         if end_scans is not None and cursor is not None and end_scans > cursor:
-            lines += self._scan_time_lines(cursor, end_scans)
-            lines.append(f"run {end_scans - cursor}")
+            lines += self._run_lines(cursor, end_scans)
+            cursor = end_scans
+        if len(self.restarts) > restarts and self.restarts[-1] == cursor:
+            lines.append("mode run")
         self.finished = FinishedRecording(
             header=replace(self.header, action=self.action),
             program_path=self.program_path,
@@ -218,6 +254,19 @@ class CaptureBuffer:
         self.start_state = None
         folder = self.program_path.parent if self.program_path is not None else None
         return self.finished.text(folder), raw
+
+    def _run_lines(self, first: int, last: int) -> list[str]:
+        """Return the lines that run the scans after count *first* up to count *last*.
+
+        One ``run`` ends at each scan in which the PLC entered STOP, because a replayed
+        ``run`` ends there too.  The next ``run`` restarts the PLC, as the session did.
+        """
+        lines: list[str] = []
+        for end in [*(count for count in self.stops if first < count < last), last]:
+            lines += self._scan_time_lines(first, end)
+            lines.append(f"run {end - first}")
+            first = end
+        return lines
 
     def _scan_time_lines(self, first: int, last: int) -> list[str]:
         """Return ``scan_times`` lines for the scans after count *first* up to count *last*.
@@ -247,6 +296,8 @@ class CaptureBuffer:
         self.start_timestamp = 0.0
         self.start_scans = None
         self.scan_times = []
+        self.stops = []
+        self.restarts = []
         self.header = RecordingHeader()
         self.program_path = None
         self.start_state = None
@@ -285,6 +336,7 @@ class CaptureMark:
     runner: Any
     scans: int | None
     entries: int
+    restarts: int
 
 
 def capture_mark(adapter: Any) -> CaptureMark | None:
@@ -293,7 +345,9 @@ def capture_mark(adapter: Any) -> CaptureMark | None:
     runner = getattr(adapter, "_runner", None)
     if capture is None or not capture.recording or runner is None:
         return None
-    return CaptureMark(runner, scans_committed(adapter), len(capture.entries))
+    return CaptureMark(
+        runner, scans_committed(adapter), len(capture.entries), len(capture.restarts)
+    )
 
 
 def capture_hook(
@@ -317,11 +371,21 @@ def capture_hook(
         # ``capture_stop_entered`` records it at the scan where the PLC enters STOP.
         return
     scans_at = None
+    restarts = None
     if verb in _SCAN_VERBS:
         if mark is None or not _replays_same_scans(adapter, capture, expression, mark, result):
             return
+        # The replay runs the command from where the session started it.
         scans_at = mark.scans
-    _append_locked(adapter, capture, expression.strip(), provenance=provenance, scans_at=scans_at)
+        restarts = mark.restarts
+    _append_locked(
+        adapter,
+        capture,
+        expression.strip(),
+        provenance=provenance,
+        scans_at=scans_at,
+        restarts=restarts,
+    )
 
 
 def capture_stop_entered(adapter: Any, line: str = "mode stop") -> None:
@@ -338,7 +402,13 @@ def capture_stop_entered(adapter: Any, line: str = "mode stop") -> None:
 
 
 def _append_locked(
-    adapter: Any, capture: CaptureBuffer, command: str, *, provenance: str, scans_at: int | None
+    adapter: Any,
+    capture: CaptureBuffer,
+    command: str,
+    *,
+    provenance: str,
+    scans_at: int | None,
+    restarts: int | None = None,
 ) -> None:
     runner = getattr(adapter, "_runner", None)
     timestamp = runner.current_state.timestamp if runner else 0.0
@@ -350,6 +420,7 @@ def _append_locked(
         provenance=provenance,
         scans=scans_committed(adapter),
         scans_at=scans_at,
+        restarts=restarts,
     )
 
 
@@ -683,6 +754,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     *harness_mode*, a recording made with the harness off replays with no harness.
     """
     from pyrung.dap.console import (
+        _now_at_scan,
         _stop_requested,
         dispatch,
         queue_stop_for_error,
@@ -768,7 +840,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
             adapter._session.scan_times.clear()
             execution_flow.invalidate_mid_scan(adapter)
 
-    scan_id = adapter._current_scan_id
+    scan_id = _now_at_scan(adapter)
     remaining = len(commands) - executed
     suffix = ""
     if hit_bp:
@@ -776,6 +848,9 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
         last_stop = adapter._stopped_body("breakpoint")
     elif stopped:
         suffix = f". A stop ended the replay with {remaining} command(s) left (stopped)"
+    if last_stop is not None and last_stop["reason"] == "step":
+        # A later line can have changed the mode since the scans that sent this stop.
+        last_stop = scans_ended_body(adapter, "step")
     # One stop at the end tells the client where the replay left the scan.
     events: list[tuple[str, dict[str, Any] | None]] = (
         [("stopped", last_stop)] if last_stop is not None else []

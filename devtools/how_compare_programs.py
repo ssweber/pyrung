@@ -32,7 +32,9 @@ Groups (this is the brief for the tool, written after two branches regressed how
                and a counter on a branch of a body rung
     system     a copy of a system tag that the runtime writes (the scan counter, an RTC field),
                compared with a value that the runtime gives it; a clock set before the first
-               scan and after one scan; a held timer beside a copy of the RTC hour
+               scan and after one scan; a held timer beside a copy of the RTC hour;
+               three programs that stop themselves by turning on SC50, two of them before
+               the goal and one in the scan that reaches it
     preset     a negative preset, written as a literal and as a tag: a counter held in
                reset, the same counter staged below its preset, an on-delay
     accs       a count a copy stages past its preset, counts compared with each other
