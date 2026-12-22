@@ -398,7 +398,7 @@ class TestFillStation:
 
 
 class TestWriteBeforeRead:
-    """Tags unconditionally written before read are scan-local noise."""
+    """A tag that a rung writes on every scan before another rung reads it."""
 
     @staticmethod
     def _build():
@@ -419,18 +419,17 @@ class TestWriteBeforeRead:
 
         return logic
 
-    def test_wbr_tag_skipped(self) -> None:
-        """Intermediate is write-before-read — walk should skip it."""
+    def test_the_walk_goes_through_the_tag_to_its_source(self) -> None:
         logic = self._build()
         state = SystemState().with_tags({"Sensor": True, "Intermediate": True, "Output": True})
         plc = PLC(logic=logic, initial_state=state)
         result = plc.why("Output")
 
         step_tags = [s.transition.tag_name for s in result.steps]
-        assert "Intermediate" not in step_tags
+        assert step_tags == ["Intermediate", "Output"]
 
-        root_tags = [r.tag_name for r in result.conjunctive_roots]
-        assert "Intermediate" not in root_tags
+        assert [r.tag_name for r in result.conjunctive_roots] == ["Sensor"]
+        assert result.ambiguous_roots == []
 
     def test_a_tag_its_instruction_reads_back_is_walked(self) -> None:
         """Check that an Acc or the result of a continuous search is not scan-local.
@@ -522,7 +521,8 @@ class TestWriteBeforeRead:
             plc.step()
 
             chain = plc.why(lamp)
-            assert [s.transition.tag_name for s in chain.steps] == ["Lamp"]
+            assert [s.transition.tag_name for s in chain.steps] == ["Level", "Lamp"]
+            assert chain.steps[0].rung_index == 0
             assert "Man" not in str(chain)
 
 

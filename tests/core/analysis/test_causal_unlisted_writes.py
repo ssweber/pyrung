@@ -8,6 +8,7 @@ recording shows such a rung as a writer that may have stored the value, marked `
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from pyrung import PLC, Block, Bool, Int, Program, copy, latch, math, out, run_function, rung
@@ -55,6 +56,22 @@ def _uncertain(chain: CausalChain) -> list[int]:
     return [s.rung_index for s in chain.steps if s.uncertain]
 
 
+def _text_without(chain: CausalChain, *pointers: str) -> str:
+    """Return the report of *chain* without the pointer tags, which a listed write lacks."""
+    return str(
+        replace(
+            chain,
+            steps=[
+                replace(s, reads=tuple(r for r in s.reads if r.tag_name not in pointers))
+                for s in chain.steps
+                if s.transition.tag_name not in pointers
+            ],
+            conjunctive_roots=[t for t in chain.conjunctive_roots if t.tag_name not in pointers],
+            ambiguous_roots=[t for t in chain.ambiguous_roots if t.tag_name not in pointers],
+        )
+    )
+
+
 def _snapshot_why(plc: PLC, tag: Bool, **moved: int) -> CausalChain:
     """Run why() over the state alone, with no recording to read.
 
@@ -84,8 +101,9 @@ def test_why_reads_where_a_pointer_write_stored_from_the_recording() -> None:
 
     assert _writers(chain, "Big5") == [0]
     assert not _uncertain(chain)
-    assert "Big5" not in {t.tag_name for t in chain.ambiguous_roots + chain.conjunctive_roots}
-    assert chain.confidence == 1.0
+    # Write is off, so Source and At may have changed since the write.
+    assert chain.conjunctive_roots == []
+    assert [t.tag_name for t in chain.ambiguous_roots] == ["Write", "Source", "At"]
     assert "r1: copy(Big5)" in str(chain)
 
 
@@ -260,7 +278,8 @@ def test_why_names_a_pointer_write_that_stores_the_value_again_as_a_listed_one()
     for listed_first in (False, True):
         chain = _rewrites(pointer=True, listed_first=listed_first).why(HIGH)
         twin = _rewrites(pointer=False, listed_first=listed_first).why(HIGH)
-        assert str(chain) == str(twin), listed_first
+        assert _text_without(chain, "At") == str(twin), listed_first
+        assert "At" in str(chain)
         assert _writers(chain, "Big5") == ([0, 1] if listed_first else [0])
         assert not _uncertain(chain)
 
@@ -296,10 +315,10 @@ def test_why_shows_a_pointer_write_aimed_at_the_tag_blocked_as_a_listed_one() ->
     for fired_before in (True, False):
         plc = _blocked(pointer=True, fired_before=fired_before)
         twin = str(_blocked(pointer=False, fired_before=fired_before).why(HIGH))
-        assert str(plc.why(HIGH)) == twin, fired_before
+        assert _text_without(plc.why(HIGH), "At") == twin, fired_before
         assert "blocked Write(False)" in twin
         # With no recording, the pointer's aim in the state is enough.
-        assert str(_snapshot_why(plc, HIGH)) == twin, fired_before
+        assert _text_without(_snapshot_why(plc, HIGH), "At") == twin, fired_before
 
 
 LOG = Bool("Log", external=True)
@@ -584,7 +603,7 @@ def test_why_aims_a_blocked_pointer_write_where_it_sits_in_the_scan() -> None:
     assert "copy(Big5) -- blocked Write(False)" in twin
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
-        assert str(chain) == twin
+        assert _text_without(chain, "Ptr", "At") == twin
         assert "Big9" not in str(chain)
     # The pointer in the state aims at Big9, but the write would not store there.
     for chain in (plc.why(FAR), _snapshot_why(plc, FAR)):
@@ -852,11 +871,12 @@ def _order_program(*, big_first: bool) -> PLC:
 def test_why_finds_a_certain_root_whatever_the_contact_order() -> None:
     for big_first in (True, False):
         chain = _snapshot_why(_order_program(big_first=big_first), HIGH, At=9)
-        # High needs Mid, and Mid needs X, so X is certain.  Big5 and Write sit under a
-        # write that may have stored elsewhere.
+        # High needs Mid, and Mid needs X, so X is certain.  The others sit under a write
+        # that may have stored elsewhere.
         assert [t.tag_name for t in chain.conjunctive_roots] == ["X"], big_first
-        assert sorted(t.tag_name for t in chain.ambiguous_roots) == ["Big5", "Write"]
-        assert chain.confidence == 0.5
+        uncertain = sorted(t.tag_name for t in chain.ambiguous_roots)
+        assert uncertain == ["At", "Big5", "Source", "Write"]
+        assert chain.confidence == 0.25
         assert len([s for s in chain.steps if s.transition.tag_name == "Mid"]) == 1
 
 
@@ -877,8 +897,8 @@ def test_why_counts_each_uncertain_root_once() -> None:
 
     chain = _snapshot_why(plc, HIGH, At=9)
     names = [t.tag_name for t in chain.ambiguous_roots]
-    assert sorted(names) == ["Big5", "Big6", "Big7", "W2", "Write"]
-    assert chain.confidence == 0.2
+    assert sorted(names) == ["At", "Big5", "Big6", "Big7", "Source", "W2", "Write"]
+    assert chain.confidence == 1 / 7
 
 
 def test_why_keeps_every_trigger_that_may_have_set_a_latch() -> None:

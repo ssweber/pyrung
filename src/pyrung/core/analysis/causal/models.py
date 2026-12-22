@@ -172,6 +172,26 @@ class BlockingCondition:
         return d
 
 
+@dataclass(frozen=True)
+class ValueRead:
+    """A tag that a rung read to store its value, in why mode.
+
+    ``value`` is the tag's present value.  It is ``None`` when the snapshot cannot say what
+    the rung read: the tag is the one that the rung wrote, or the PLC works it out as a
+    system tag.  ``uncertain`` is True when the tag may have changed since the write.
+    """
+
+    tag_name: str
+    value: Any
+    uncertain: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        result = {"tag": self.tag_name, "value": self.value}
+        if self.uncertain:
+            result["uncertain"] = True
+        return result
+
+
 StepKind = Literal[
     "attributed",
     "trigger_cleared",
@@ -180,6 +200,7 @@ StepKind = Literal[
     "reset_active",
     "reset_inconsistent",
     "transient",
+    "overwritten",
     "held",
 ]
 
@@ -200,13 +221,18 @@ class ChainStep:
     ``"attributed"`` (definitive), ``"trigger_cleared"`` (latch held,
     trigger gone), ``"reset_blocked"`` (reset not firing),
     ``"reset_inconsistent"`` (reset should fire but latch still held),
-    ``"transient"`` (rung would write different value than snapshot).
+    ``"transient"`` (rung would write different value than snapshot),
+    ``"overwritten"`` (the rung runs, and a later rung then stores the value).
     Recorded mode adds ``"held"``: a why-held step for a tag that never
     transitioned — the rung shown is why the tag *holds* its value, and
     ``enablers`` are its stable supports (the absence hop).
     ``uncertain`` is True in why mode for a rung that writes through a pointer
     listing no targets.  The pointer may have stored elsewhere, so the rung may
     not be the writer.  The why report marks the step with ``?``.
+    ``reads`` are the tags whose values the rung stored, in why mode: the source of a
+    copy, the operands of a calculation, a timer's preset and accumulator.  Recorded mode
+    puts them among ``triggers`` and ``enablers``.
+    ``unconditional`` is True in why mode for a rung with no condition of its own.
     """
 
     transition: Transition
@@ -223,6 +249,8 @@ class ChainStep:
     # attribution rather than a ReverseResult adapter.
     crossing_exact: bool | None = None
     uncertain: bool = False
+    reads: tuple[ValueRead, ...] = ()
+    unconditional: bool = False
 
     def with_caller(
         self,
@@ -271,6 +299,10 @@ class ChainStep:
             d["crossing_exact"] = self.crossing_exact
         if self.uncertain:
             d["uncertain"] = True
+        if self.reads:
+            d["reads"] = [r.to_dict() for r in self.reads]
+        if self.unconditional:
+            d["unconditional"] = True
         return d
 
 
@@ -314,8 +346,9 @@ class CausalChain:
         - The triggers of a rung that set the tag and no longer conducts.  One of them
           set it.  A trigger shared by two set rungs counts twice.
         - The roots reached only under a write through a pointer that may have stored
-          elsewhere.  They may not matter at all.  Each tag counts once, and a tag that
-          another path also reached does not count.
+          elsewhere, or only through a source that may have changed since the write.  They
+          may not matter at all.  Each tag counts once, and a tag that another path also
+          reached does not count.
         """
         if not self.ambiguous_roots:
             return 1.0
@@ -346,6 +379,8 @@ class CausalChain:
                 _add(pc.tag_name)
             for ec in step.enablers:
                 _add(ec.tag_name)
+            for read in step.reads:
+                _add(read.tag_name)
         for t in self.conjunctive_roots:
             _add(t.tag_name)
         for t in self.ambiguous_roots:
@@ -504,21 +539,33 @@ class CausalChain:
 
         seen_roots: set[str] = set()
         root_parts: list[str] = []
+        contacts = {t.tag_name for step in self.steps for t in step.triggers}
+        sources = {r.tag_name for step in self.steps for r in step.reads} - contacts
+        source_parts: list[tuple[str, Any]] = []
+
+        def add_root(tag_name: str, value: Any, part: str) -> None:
+            seen_roots.add(tag_name)
+            if tag_name in sources:
+                source_parts.append((part, value))
+            else:
+                root_parts.append(part)
 
         def forced_mark(tag_name: str) -> str:
             return " forced" if tag_name in self.forced else ""
 
         for r in self.conjunctive_roots:
             if r.tag_name not in seen_roots:
-                seen_roots.add(r.tag_name)
-                root_parts.append(
-                    _fmt_contact(r.tag_name, r.to_value, cl) + forced_mark(r.tag_name)
+                add_root(
+                    r.tag_name,
+                    r.to_value,
+                    _fmt_contact(r.tag_name, r.to_value, cl) + forced_mark(r.tag_name),
                 )
         for r in self.ambiguous_roots:
             if r.tag_name not in seen_roots:
-                seen_roots.add(r.tag_name)
-                root_parts.append(
-                    _fmt_contact(r.tag_name, r.to_value, cl) + "?" + forced_mark(r.tag_name)
+                add_root(
+                    r.tag_name,
+                    r.to_value,
+                    _fmt_contact(r.tag_name, r.to_value, cl) + "?" + forced_mark(r.tag_name),
                 )
         for step in self.steps:
             if step.kind == "reset_blocked":
@@ -540,6 +587,7 @@ class CausalChain:
         for name, value in self.force_pending.items():
             lines.append(f"  {name} is forced {_fmt_value(name, value, cl)} from the next scan")
 
+        root_parts += _shorten(source_parts)
         if root_parts:
             lines.append(f"  roots: {', '.join(root_parts)}")
 
@@ -561,17 +609,22 @@ class CausalChain:
             )
 
         all_blocked = self.steps and all(is_abnormal(s) for s in self.steps)
-        if all_blocked:
-            lines.append(f"  no writer is firing now ({len(self.steps)} blocked)")
+        if all_blocked and not any(s.reads for s in self.steps):
+            rungs = _why_rung_labels(self.steps)
+            lines.append(f"  no writer is firing now ({len(self.steps)} blocked): {rungs}")
             return "\n".join(lines)
 
         has_abnormal = any(is_abnormal(s) for s in self.steps)
         if has_abnormal:
             lines.append("  (* = blocked, would need different value)")
 
+        off_rungs = _off_rungs(self.steps)
+        on_one_line = {id(step) for group in off_rungs.values() for step in group}
         has_subs = any(s.subroutine is not None for s in self.steps)
         current_sub: str | None = ""  # sentinel: not None, not a real name
         for step in self.steps:
+            if id(step) in on_one_line:
+                continue
             if step.subroutine != current_sub:
                 current_sub = step.subroutine
                 if current_sub is not None:
@@ -581,10 +634,15 @@ class CausalChain:
             t = step.transition
             instr = step.instruction or "write"
             prefix = " *" if is_abnormal(step) else "  "
-            contacts = _fmt_contacts(step, cl)
-            suffix = f" -- {contacts}" if contacts else ""
+            because = _fmt_because(step, cl)
+            suffix = f" -- {because}" if because else ""
             maybe = "?" if step.uncertain else ""
             lines.append(f"{prefix}r{step.rung_index + 1}: {instr}({t.tag_name}){maybe}{suffix}")
+
+        if off_rungs:
+            lines.append("  rungs that are off now and also write a tag above:")
+        for tag_name, group in off_rungs.items():
+            lines.append(f" *{tag_name}: {_why_rung_labels(group)}")
 
         return "\n".join(lines)
 
@@ -596,6 +654,18 @@ def _recorded_rung_label(step: ChainStep) -> str:
     if step.subroutine is not None:
         return f"{step.subroutine}:{step.rung_index + 1}"
     return str(step.rung_index + 1)
+
+
+def _why_rung_labels(steps: list[ChainStep]) -> str:
+    """Return the rungs of *steps*, as in ``r1, r4, Mixer r2, r3``."""
+    by_subroutine: dict[str | None, dict[int, None]] = {None: {}}
+    for step in steps:
+        by_subroutine.setdefault(step.subroutine, {})[step.rung_index] = None
+    return ", ".join(
+        ("" if name is None else f"{name} ") + ", ".join(f"r{index + 1}" for index in sorted(rungs))
+        for name, rungs in by_subroutine.items()
+        if rungs
+    )
 
 
 def _fmt_value(
@@ -637,6 +707,68 @@ def _fmt_contacts(
         elif kind in ("reset_blocked", "latch_blocked"):
             label = f"blocked {label}"
         parts.append(label)
+    return ", ".join(dict.fromkeys(parts))
+
+
+#: A why report prints at most this many sources in one list.
+_MAX_SOURCES = 8
+
+#: A why report with more steps than this gives the rungs that are off one line per tag.
+_LONG_REPORT = 20
+
+
+def _off_rungs(steps: list[ChainStep]) -> dict[str, list[ChainStep]]:
+    """Return the steps that a long why report shows on one line, by the tag that they write.
+
+    These rungs are off now and store a constant or a bit.
+    """
+    if len(steps) <= _LONG_REPORT:
+        return {}
+    off: dict[str, list[ChainStep]] = {}
+    for step in steps:
+        if step.kind in ("trigger_cleared", "latch_blocked") and not step.reads:
+            off.setdefault(step.transition.tag_name, []).append(step)
+    return {tag_name: group for tag_name, group in off.items() if len(group) > 1}
+
+
+def _shorten(parts: list[tuple[str, Any]]) -> list[str]:
+    """Return the text of each source, or of the first few when there are many.
+
+    *parts* pairs each text with the source's value.  A long list shows the sources that are
+    not zero, as ``cause()`` does, and counts the rest.
+    """
+    if len(parts) <= _MAX_SOURCES:
+        return [text for text, _value in parts]
+    nonzero = [text for text, value in parts if value]
+    if not nonzero:
+        shown = [text for text, _value in parts[:_MAX_SOURCES]]
+        return [*shown, f"and {len(parts) - len(shown)} more"]
+    shown = nonzero[:_MAX_SOURCES]
+    rest = len(parts) - len(shown)
+    return [*shown, f"and {rest} more" if len(nonzero) > len(shown) else f"and {rest} that are 0"]
+
+
+def _fmt_because(
+    step: ChainStep,
+    choice_labels: dict[str, dict[Any, str]] | None = None,
+) -> str:
+    """Return the contacts of a why step, then the tags whose values its rung stored."""
+    parts = [contacts] if (contacts := _fmt_contacts(step, choice_labels)) else []
+    reads: list[tuple[str, Any]] = []
+    for read in step.reads:
+        if read.tag_name == step.transition.tag_name:
+            text = f"{read.tag_name} before the write"
+        elif read.value is None:
+            text = f"{read.tag_name}(unknown)"
+        else:
+            text = _fmt_contact(read.tag_name, read.value, choice_labels)
+        reads.append((text + ("?" if read.uncertain else ""), read.value))
+    if reads:
+        parts.append("reads " + ", ".join(_shorten(reads)))
+    if step.unconditional and not parts:
+        parts.append("no condition")
+    if step.kind == "overwritten":
+        parts.append("overwritten by a later rung")
     return ", ".join(parts)
 
 

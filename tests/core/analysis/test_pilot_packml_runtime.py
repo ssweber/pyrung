@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 # ===================================================================
 # Test 14: Hidden-event jump must fire only on a self-loop
 # ===================================================================
@@ -153,12 +151,6 @@ class TestHowCompletedFromColdStart:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Causal attribution of an overflow-driven ABORTED through the affine "
-    "LoopIndex counter and the ds[150+StateRequested] jump table is not yet "
-    "supported; why() reports 'no writer is firing now' at the transition scan.",
-)
 class TestWhyAbortedViaOverflow:
     """§1.5: ``why StateCurrent == ABORTED`` must attribute the transition to the
     runaway guard (``LoopIndex > 10`` → copy(ABORTED, StateRequested)) and trace
@@ -183,6 +175,14 @@ class TestWhyAbortedViaOverflow:
             "why(StateCurrent) at ABORTED must name the writer that set it, "
             "not report 'no writer is firing now'"
         )
+        recorded = plc.cause("StateCurrent")
+        assert recorded is not None
+        writer = recorded.steps[0]
+        assert (writer.subroutine, writer.rung_index) in {
+            (s.subroutine, s.rung_index)
+            for s in chain.steps
+            if s.transition.tag_name == "StateCurrent"
+        }
 
 
 class TestHowIntoModeDisabledState:

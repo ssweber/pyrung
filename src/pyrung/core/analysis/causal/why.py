@@ -4,7 +4,7 @@ Given a frozen PLC state (no history), walk the program graph backward
 from target tag(s) using SP-tree attribution to reconstruct how the
 state was reached.  Terminates at external inputs (no rung writes them).
 
-Three branches per writer rung:
+Each writer rung is explained by its contacts and by the values that it read:
 
 - **Stateless (OTE):** rung condition IS the explanation.  ``attribute()``
   gives minimal load-bearing contacts regardless of TRUE/FALSE evaluation.
@@ -12,6 +12,10 @@ Three branches per writer rung:
   value.  Enumerate all SP-tree leaves as candidate triggers (ambiguous).
 - **Stateful (latch), still active:** rung is TRUE.  ``attribute()`` is
   definitive, same as stateless.
+- **The values:** the source of a copy, the operands of a calculation, the
+  preset of a timer.  ``_value_reads.py`` finds them.  The walk goes on from each
+  one.  Under a source that may have changed since the write, every root is
+  uncertain.
 
 Reset path: for latched tags currently TRUE, also check reset rungs to
 explain why the latch hasn't cleared.
@@ -32,12 +36,15 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core._messages import internal_error
-from pyrung.core.analysis.pdg import continuous_search_results, resolve_rung
+from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.sp_tree import attribute, evaluate_sp
+from pyrung.core.analysis.sp_values import _written_value_for_tag
+from pyrung.core.crossing import Literal
 from pyrung.core.instruction.operands import TagArg
 from pyrung.core.state import value_changed
 
-from .models import CausalChain, ChainStep, StepKind, Transition
+from ._value_reads import ValueReads
+from .models import CausalChain, ChainStep, StepKind, Transition, ValueRead
 from .support import _collect_sp_leaves, _condition_tag_name, _HistoricalView
 
 if TYPE_CHECKING:
@@ -80,14 +87,13 @@ def why_cause(
         tags: Tag names to explain (at least one).
         pdg: Static program dependency graph.
         program: Program for full subroutine resolution and
-            inference integration (cone scoping, back-propagation,
-            init-constant pinning, write-before-read skipping).
+            back-propagation of the snapshot's values.
         frontier: Optional termination predicate.  When provided and
             ``frontier(tag_name)`` is True, the backward walk terminates
             at that tag — classified as a conjunctive root, exactly like
             the no-writers (external input) case — even though the tag
             has writers.  ``None`` preserves the default behavior
-            (terminate only at external inputs / init constants).
+            (terminate only at external inputs).
         forces: The session's active forces, tag name to value.  The walk
             still shows a forced tag's rungs, since they are what the logic
             does; the chain names the forces it touches.
@@ -104,8 +110,6 @@ def why_cause(
         A ``CausalChain`` with ``mode='why'``.
     """
     forces = forces or {}
-    init_constants: frozenset[str] = frozenset()
-    wbr_tags: frozenset[str] = frozenset()
     inferred: dict[str, Any] = {}
 
     if program is not None:
@@ -129,36 +133,6 @@ def why_cause(
                 for src, src_val in back_propagate_value(edge_map, t, val).items():
                     if src in cone:
                         inferred.setdefault(src, src_val)
-
-        from pyrung.core.analysis.init_constants import detect_init_constants
-        from pyrung.core.validation._common import _collect_write_sites
-
-        sites_by_target: dict[str, list[Any]] = {}
-        for site in _collect_write_sites(program):
-            sites_by_target.setdefault(site.target_name, []).append(site)
-        projected = detect_init_constants(
-            program=program,
-            graph=pdg,
-            sites_by_target=sites_by_target,
-            # A pointer write may store any value, so its tag holds no constant.
-            candidate_tags={
-                t for t in cone & set(pdg.writers_of.keys()) if not pdg.pointer_writers_of(t)
-            },
-        )
-        init_constants = frozenset(projected.keys())
-
-        # A timer's Acc, a drum's step and a continuous search's result carry over
-        # from scan to scan, because their instruction reads them back before writing.
-        # The def-use chains miss that read, so skipping these tags would drop a later
-        # rung that writes them.
-        read_back = frozenset().union(
-            *(node.exclusive_reads for node in pdg.rung_nodes)
-        ) | continuous_search_results(program)
-        wbr: set[str] = set()
-        for t in cone:
-            if t not in tags and t not in read_back and pdg.unconditional_write_before_read(t):
-                wbr.add(t)
-        wbr_tags = frozenset(wbr)
     else:
         resolver = _RungResolver(None, list(logic))
 
@@ -167,8 +141,11 @@ def why_cause(
     def snapshot_eval(cond: Condition) -> bool:
         return cond.evaluate(view)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
+    def resolve(node_idx: int) -> Rung:
+        return resolver.resolve(pdg.rung_nodes[node_idx])
+
     def conducts(node_idx: int) -> bool:
-        sp_tree = resolver.resolve(pdg.rung_nodes[node_idx]).sp_tree()
+        sp_tree = resolve(node_idx).sp_tree()
         return sp_tree is None or evaluate_sp(sp_tree, snapshot_eval)
 
     trial = _Trial(pdg, program, resolver, trial_scan)
@@ -180,34 +157,22 @@ def why_cause(
         pdg=pdg,
         snapshot_eval=snapshot_eval,
         pointer_writers=pointer_writers,
-        init_constants=init_constants,
-        wbr_tags=wbr_tags,
+        value_reads=ValueReads(
+            state=state,
+            pdg=pdg,
+            program=program,
+            inferred=inferred,
+            forces=forces,
+            resolve=resolve,
+            conducts=conducts,
+        ),
         inferred=inferred,
         frontier=frontier,
     )
     for tag_name in tags:
         walk.run(tag_name)
 
-    primary = Transition(
-        tag_name=tags[0],
-        scan_id=0,
-        from_value=None,
-        to_value=state.tags.get(tags[0]),
-    )
-    effects = (
-        [
-            Transition(
-                tag_name=t,
-                scan_id=0,
-                from_value=None,
-                to_value=state.tags.get(t),
-            )
-            for t in tags
-        ]
-        if len(tags) > 1
-        else []
-    )
-
+    explained = [walk.transition(t) for t in tags]
     choice_labels: dict[str, dict[Any, str]] = {}
     for name, tag_obj in pdg.tags.items():
         choices = getattr(tag_obj, "choices", None)
@@ -215,14 +180,14 @@ def why_cause(
             choice_labels[name] = dict(choices.items())
 
     chain = CausalChain(
-        effect=primary,
+        effect=explained[0],
         mode="why",
         steps=_distinct_steps(walk.steps),
         conjunctive_roots=walk.conjunctive_roots,
         ambiguous_roots=_uncertain_roots(
             walk.conjunctive_roots, walk.ambiguous_roots, walk.maybe_roots
         ),
-        effects=effects,
+        effects=explained if len(tags) > 1 else [],
         choice_labels=choice_labels,
     )
     for name in chain.tags():
@@ -577,51 +542,13 @@ _INSTRUCTION_LABELS: dict[str, str] = {
 }
 
 
-def _instruction_label(
-    rung: Rung, tag_name: str, reaches: Callable[[Any], bool] | None = None
-) -> str:
-    """Derive the instruction name that writes *tag_name* in *rung*.
-
-    *reaches* takes a block and says whether the rung's write through a pointer into it
-    may store into the tag.  The caller passes it for a rung that writes the tag only
-    through such a pointer.
-    """
-    from pyrung.core.analysis.pdg import _extract_instruction_writes
-    from pyrung.core.analysis.write_sites import instruction_write_targets
-    from pyrung.core.instruction.control import ForLoopInstruction
-    from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
-
-    def reaches_by_pointer(instr: Any) -> bool:
-        if reaches is None:
-            return False
-        for dest in instruction_write_targets(instr):
-            if isinstance(dest, (IndirectRef, IndirectExprRef, IndirectBlockRange)) and reaches(
-                dest.block
-            ):
-                return True
-        return False
-
-    def label_for(instr: Any) -> str:
-        cls_name = type(instr).__name__
-        base = cls_name.replace("Oneshot", "")
-        return _INSTRUCTION_LABELS.get(cls_name, _INSTRUCTION_LABELS.get(base, cls_name))
-
-    def walk(instructions: list[Any]) -> str | None:
-        tag_refs: dict[str, Any] = {}
-        for instr in instructions:
-            writes, _reads, implicit_writes = _extract_instruction_writes(instr, tag_refs)
-            if tag_name in writes or tag_name in implicit_writes or reaches_by_pointer(instr):
-                return label_for(instr)
-            if isinstance(instr, ForLoopInstruction):
-                child_label = walk(list(instr.instructions))
-                if child_label is not None:
-                    return child_label
-        return None
-
-    found = walk(list(rung._instructions))
-    if found is not None:
-        return found
-    return "write"
+def _instruction_label(instr: Any) -> str:
+    """Return the DSL name of the instruction, or "write" for a rung whose writer is unknown."""
+    if instr is None:
+        return "write"
+    cls_name = type(instr).__name__
+    base = cls_name.replace("Oneshot", "")
+    return _INSTRUCTION_LABELS.get(cls_name, _INSTRUCTION_LABELS.get(base, cls_name))
 
 
 def _is_reset_for_tag(rung: Rung, tag_name: str) -> bool:
@@ -652,8 +579,7 @@ class _Walk:
         pdg: ProgramGraph,
         snapshot_eval: Callable[[Condition], bool],
         pointer_writers: _PointerWriters,
-        init_constants: frozenset[str],
-        wbr_tags: frozenset[str],
+        value_reads: ValueReads,
         inferred: dict[str, Any],
         frontier: Callable[[str], bool] | None,
     ) -> None:
@@ -662,8 +588,7 @@ class _Walk:
         self._pdg = pdg
         self._eval = snapshot_eval
         self._pointer_writers = pointer_writers
-        self._init_constants = init_constants
-        self._wbr_tags = wbr_tags
+        self._value_reads = value_reads
         self._inferred = inferred
         self._frontier = frontier
         # Each walked tag, and whether a path of certain writers reached it.
@@ -672,8 +597,11 @@ class _Walk:
         self.conjunctive_roots: list[Transition] = []
         # The triggers of a rung that set the tag and no longer conducts.  One of them set it.
         self.ambiguous_roots: list[Transition] = []
-        # The roots reached under a write through a pointer that may have stored elsewhere.
+        # The roots reached only under a write through a pointer that may have stored
+        # elsewhere, or only through a source that may have changed since the write.
         self.maybe_roots: list[Transition] = []
+        # The value of each source that a step read.  The state lacks a tag at its default.
+        self._read_values: dict[str, Any] = {}
 
     def run(self, tag_name: str) -> None:
         """Walk backward depth-first from *tag_name*, on an explicit stack.
@@ -690,30 +618,29 @@ class _Walk:
             else:
                 stack.append(self._walk_tag(*child))
 
-    def _transition(self, tag_name: str) -> Transition:
-        return Transition(
-            tag_name=tag_name,
-            scan_id=0,
-            from_value=None,
-            to_value=_snapshot_value(self._state, tag_name, self._inferred),
-        )
+    def transition(self, tag_name: str) -> Transition:
+        value = _snapshot_value(self._state, tag_name, self._inferred)
+        if value is None:
+            value = self._read_values.get(tag_name)
+        if value is None and not tag_name.startswith(("sys.", "rtc.")):
+            # The state lacks a tag that no scan has written, and the tag holds its default.
+            tag = self._pdg.tags.get(tag_name)
+            value = None if tag is None else tag.default
+        return Transition(tag_name=tag_name, scan_id=0, from_value=None, to_value=value)
 
     def _walk_tag(self, tag_name: str, certain: bool) -> _WalkFrame:
-        if tag_name in self._wbr_tags:
-            return
-
         pdg = self._pdg
         writer_indices = pdg.writers_of.get(tag_name, frozenset())
-        reached = self._transition(tag_name)
+        reached = self.transition(tag_name)
         tag_value = reached.to_value
         by_pointer = self._pointer_writers(tag_name, tag_value)
 
-        if (
-            not (writer_indices or by_pointer)
-            or tag_name in self._init_constants
-            or (self._frontier is not None and self._frontier(tag_name))
+        if not (writer_indices or by_pointer) or (
+            self._frontier is not None and self._frontier(tag_name)
         ):
-            (self.conjunctive_roots if certain else self.maybe_roots).append(reached)
+            roots = self.conjunctive_roots if certain else self.maybe_roots
+            if reached not in roots:
+                roots.append(reached)
             return
 
         # A tag first reached under an uncertain writer is walked again on a certain path,
@@ -726,12 +653,15 @@ class _Walk:
             # Every writer may have stored elsewhere, so the tag may hold a value no rung stored.
             self.maybe_roots.append(reached)
 
+        rungs = {i: self._resolver.resolve(pdg.rung_nodes[i]) for i in writer_indices}
+        present = self._value_reads.present_writers(tag_name, tag_value, rungs)
         set_writers: list[int] = []
         reset_writers: list[int] = []
-        for node_idx in writer_indices:
-            rung = self._resolver.resolve(pdg.rung_nodes[node_idx])
-            if _is_reset_for_tag(rung, tag_name):
+        for node_idx, overwritten in present.items():
+            if _is_reset_for_tag(rungs[node_idx], tag_name):
                 reset_writers.append(node_idx)
+            elif overwritten:
+                self._show_overwritten(reached, node_idx)
             else:
                 set_writers.append(node_idx)
 
@@ -743,6 +673,33 @@ class _Walk:
             )
         for node_idx in reset_writers:
             yield from self._walk_reset(reached, node_idx, certain)
+
+    def _conducts(self, rung: Rung) -> bool:
+        sp_tree = rung.sp_tree()
+        return sp_tree is None or evaluate_sp(sp_tree, self._eval)
+
+    def _show_overwritten(self, reached: Transition, node_idx: int) -> None:
+        """Add the step of a rung whose value a later rung replaced.  The walk ends there."""
+        node = self._pdg.rung_nodes[node_idx]
+        rung = self._resolver.resolve(node)
+        stored = self._value_reads.stored(
+            node_idx, rung, reached.tag_name, reached.to_value, overwritten=True
+        )
+        self._add_step(
+            reached,
+            node,
+            self._contacts(rung),
+            "overwritten",
+            _instruction_label(stored.instr),
+            reads=stored.reads,
+            unconditional=rung.sp_tree() is None,
+        )
+
+    def _contacts(self, rung: Rung) -> tuple[Transition, ...]:
+        sp_tree = rung.sp_tree()
+        leaves = [] if sp_tree is None else _collect_sp_leaves(sp_tree)
+        names = (_condition_tag_name(leaf.condition) for leaf in leaves)
+        return tuple(self.transition(name) for name in names if name is not None)
 
     def _walk_contacts(
         self, conditions: Iterable[Condition], certain: bool, roots: list[Transition]
@@ -756,7 +713,7 @@ class _Walk:
             tag_name = _condition_tag_name(condition)
             if tag_name is None:
                 continue
-            contact = self._transition(tag_name)
+            contact = self.transition(tag_name)
             contacts.append(contact)
             if self._pdg.writers_of.get(tag_name) or self._pointer_writers(
                 tag_name, contact.to_value
@@ -781,20 +738,22 @@ class _Walk:
         node = pdg.rung_nodes[node_idx]
         rung = self._resolver.resolve(node)
         sp_tree = rung.sp_tree()
-        if sp_tree is None:
-            return
         reaches = None
         if through_pointer:
 
             def reaches(block: Any) -> bool:
                 return node_idx in pdg.pointer_writers_of(tag_name, (block,))
 
+        stored = self._value_reads.stored(
+            node_idx, rung, tag_name, tag_value, reaches, uncertain=uncertain
+        )
         # Every root under a writer that may have stored elsewhere is uncertain.
         certain = certain and not uncertain
         is_ote = tag_name in node.ote_writes
-        rung_fires = evaluate_sp(sp_tree, self._eval)
+        rung_fires = self._conducts(rung)
         kind: StepKind
-        if not is_ote and not rung_fires and tag_value:
+        triggers: tuple[Transition, ...] = ()
+        if sp_tree is not None and not is_ote and not rung_fires and tag_value:
             # The trigger has cleared, so any contact of the rung may be the one that set it.
             kind = "trigger_cleared"
             triggers = yield from self._walk_contacts(
@@ -806,56 +765,75 @@ class _Walk:
             if is_ote:
                 is_transient = tag_value is not None and bool(tag_value) != rung_fires
             else:
-                is_transient = rung_fires and tag_value is not None and not tag_value
+                # A rung that stores what it reads may have read another value.  One that
+                # stores another constant did not store this value, and neither did a pointer
+                # that picks another tag.
+                constant = isinstance(_written_value_for_tag(rung, tag_name), Literal)
+                is_transient = (
+                    rung_fires
+                    and tag_value is not None
+                    and (
+                        (not stored.aimed and not tag_value)
+                        or (
+                            constant and self._value_reads.stores_another(rung, tag_name, tag_value)
+                        )
+                    )
+                )
             if not is_ote and not rung_fires:
                 kind = "latch_blocked"
             else:
                 kind = "transient" if is_transient else "attributed"
-            triggers = yield from self._walk_contacts(
-                (attr.condition for attr in attribute(sp_tree, self._eval)),
-                certain,
-                self.conjunctive_roots if certain else self.maybe_roots,
-            )
+            if sp_tree is not None:
+                triggers = yield from self._walk_contacts(
+                    (attr.condition for attr in attribute(sp_tree, self._eval)),
+                    certain,
+                    self.conjunctive_roots if certain else self.maybe_roots,
+                )
+        for read in stored.followed:
+            self._read_values[read.tag_name] = read.value
+            yield read.tag_name, certain and not read.uncertain
         self._add_step(
             reached,
             node,
             triggers,
             kind,
-            _instruction_label(rung, tag_name, reaches),
+            _instruction_label(stored.instr),
             uncertain=uncertain,
+            reads=stored.reads,
+            unconditional=sp_tree is None,
         )
 
     def _walk_reset(self, reached: Transition, node_idx: int, certain: bool) -> _WalkFrame:
         """Explain a rung that resets the tag.
 
         With the tag on, the step says why the rung has not cleared it.  With the tag off,
-        only a rung that conducts explains the value.
+        a rung that is off may have cleared it earlier.  The step shows that rung, and the
+        walk goes on from the rungs that keep the tag from turning on.
         """
         node = self._pdg.rung_nodes[node_idx]
-        sp_tree = self._resolver.resolve(node).sp_tree()
-        if sp_tree is None:
-            return
-        rung_fires = evaluate_sp(sp_tree, self._eval)
+        rung = self._resolver.resolve(node)
+        sp_tree = rung.sp_tree()
+        rung_fires = self._conducts(rung)
+        load_bearing = () if sp_tree is None else attribute(sp_tree, self._eval)
         kind: StepKind
         triggers: tuple[Transition, ...] = ()
         if reached.to_value:
             kind = "reset_inconsistent" if rung_fires else "reset_blocked"
             if not rung_fires:
-                names = (
-                    _condition_tag_name(attr.condition) for attr in attribute(sp_tree, self._eval)
-                )
-                triggers = tuple(self._transition(name) for name in names if name is not None)
+                names = (_condition_tag_name(attr.condition) for attr in load_bearing)
+                triggers = tuple(self.transition(name) for name in names if name is not None)
         elif rung_fires:
             kind = "reset_active"
             reached = replace(reached, to_value=False)
             triggers = yield from self._walk_contacts(
-                (attr.condition for attr in attribute(sp_tree, self._eval)),
+                (attr.condition for attr in load_bearing),
                 certain,
                 self.conjunctive_roots if certain else self.maybe_roots,
             )
         else:
-            return
-        self._add_step(reached, node, triggers, kind, "reset")
+            kind = "trigger_cleared"
+            triggers = self._contacts(rung)
+        self._add_step(reached, node, triggers, kind, "reset", unconditional=sp_tree is None)
 
     def _add_step(
         self,
@@ -866,6 +844,8 @@ class _Walk:
         instruction: str,
         *,
         uncertain: bool = False,
+        reads: tuple[ValueRead, ...] = (),
+        unconditional: bool = False,
     ) -> None:
         self.steps.append(
             ChainStep(
@@ -878,5 +858,7 @@ class _Walk:
                 instruction=instruction,
                 subroutine=node.subroutine,
                 uncertain=uncertain,
+                reads=reads,
+                unconditional=unconditional,
             )
         )

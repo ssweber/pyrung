@@ -2748,6 +2748,10 @@ class PLC:
         tag, using the current state as evidence. Terminates at external
         inputs. Active forces on tags in the chain are named in it.
 
+        Each step names the contacts of its rung, and in ``reads`` the tags whose
+        values the rung stored. A read is ``uncertain`` when its tag may have changed
+        since the write.
+
         For a write through a pointer that lists no targets, it reads the scan
         history to see whether the write stored the tag's value.  When the history
         cannot say, or the rung does not conduct, it runs the next scan on a throwaway

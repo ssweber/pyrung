@@ -39,6 +39,7 @@ from .models import (
     EnablingCondition,
     RootCause,
     Transition,
+    ValueRead,
 )
 from .projected import projected_cause, projected_effect
 from .recorded import recorded_cause, recorded_effect
@@ -54,6 +55,7 @@ __all__ = [
     "EnablingCondition",
     "RootCause",
     "Transition",
+    "ValueRead",
     "why_cause",
     "projected_cause",
     "projected_effect",
