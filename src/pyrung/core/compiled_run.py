@@ -32,6 +32,7 @@ from pyrung.core.compiled_plc import CompiledPLC, absent_scalars
 from pyrung.core.input_overrides import forces_meet_rung_writes
 from pyrung.core.scan_trace import TOTALS, ScanLoop, may_store_a_default
 from pyrung.core.state import SystemState
+from pyrung.core.system_points import _MODE_RUN_KEY
 from pyrung.core.time_mode import TimeMode, run_for_deadline
 
 if TYPE_CHECKING:
@@ -96,13 +97,16 @@ def _step(
     scans: int,
     predicate: Callable[[SystemState], bool] | None,
 ) -> tuple[int, bool]:
-    """Step up to *scans* interpreted scans; return (scans run, stop asked)."""
+    """Step up to *scans* interpreted scans; return the scans run and whether the run ends there.
+
+    The run ends when *predicate* holds, a breakpoint asks to pause or the PLC enters STOP.
+    """
     for used in range(1, scans + 1):
         plc._consume_pause_request()
         plc._run_single_scan(consume_pause_request=False)
         pause_requested = plc._consume_pause_request()
         hit = predicate is not None and bool(predicate(plc._state))
-        if hit or pause_requested:
+        if hit or pause_requested or not plc._running:
             if jit_stats.ACTIVE:
                 jit_stats.add_scans("interpreted", used)
             return used, True
@@ -119,6 +123,8 @@ def run_scans(
     compiled_predicate: bool = True,
 ) -> SystemState:
     """Run *scans* scans, or until *predicate* holds on a committed scan.
+
+    A scan in which the PLC enters STOP is the run's last.
 
     *compiled_predicate* says that *predicate* depends only on the state it is handed.
     A plain callable cannot promise that, so it keeps the run interpreted.
@@ -272,7 +278,10 @@ def _run_compiled(
         unsettled[1] += 1
         scan_id = replay._kernel.scan_id
         checkpoint = scan_id % interval == 0
-        if predicate is None and not checkpoint:
+        # Only a real scan can enter STOP.  The guarded loop never runs a scan that turns on the
+        # STOP command, or the scan after it, which reads the command.
+        stopped = not replay._kernel.memory.get(_MODE_RUN_KEY, True)
+        if predicate is None and not checkpoint and not stopped:
             continue
         state = replay._materialize_replay_state()
         settled = state
@@ -282,6 +291,8 @@ def _run_compiled(
             first_scan_id = state.scan_id + 1
         if predicate is not None and predicate(state):
             loop.stop_held()
+            break
+        if stopped:
             break
     loop.finish()
     if undone:

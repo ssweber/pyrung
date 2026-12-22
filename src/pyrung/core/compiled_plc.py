@@ -764,6 +764,8 @@ class CompiledPLC:
             raise refused_inside_its_own_scan()
         for _ in range(cycles):
             self.step()
+            if not self._running:
+                break
         return self._state
 
     def run_for(self, seconds: float) -> SystemState:
@@ -772,6 +774,8 @@ class CompiledPLC:
         target_time = run_for_deadline(self._state.timestamp, seconds, self._dt)
         while self._state.timestamp < target_time:
             self.step()
+            if not self._running:
+                break
         return self._state
 
     def set_rtc(self, value: datetime) -> None:

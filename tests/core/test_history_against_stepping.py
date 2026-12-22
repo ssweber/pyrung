@@ -60,7 +60,7 @@ def replay_path(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
 
 
 def _scan(plc: PLC, scans: int, keep: dict[int, Any]) -> None:
-    """Scan *scans* times in one run. A stop that a rung asks for takes effect at the next call."""
+    """Scan *scans* times.  Unlike a run, go on in STOP after a rung stops the PLC."""
     plc._ensure_running()
     for _ in range(scans):
         plc._run_single_scan(consume_pause_request=False)
@@ -77,10 +77,10 @@ def _assert_history(plc: PLC, truth: dict[int, Any], scans: Iterable[int] | None
 # --- A stop a rung asks for ------------------------------------------------------------
 
 
-def _stops_itself() -> Program:
+def _stops_itself(after_ms: int = 1_000) -> Program:
     with Program(strict=False) as program:
         with rung(Run):
-            on_delay(T, 1_000)
+            on_delay(T, after_ms)
         with rung(T.Done):
             out(system.sys.cmd_mode_stop)
         with rung(Run):
@@ -91,7 +91,10 @@ def _stops_itself() -> Program:
 
 
 def test_a_seek_walks_past_a_rung_stop(replay_path: str) -> None:
-    """A rung stop scans on until the next call.  A replay of them must not restart."""
+    """A replay of scans that ran in STOP must not restart the PLC.
+
+    No run makes such a scan, so the test makes them itself.
+    """
     plc = PLC(_stops_itself(), dt=0.01)
     plc.patch({Run: True})
     truth: dict[int, Any] = {}
@@ -116,18 +119,19 @@ def test_a_restart_starts_a_new_recording(replay_path: str) -> None:
     _assert_history(plc, second, [*range(1, 450, 41), 200, 400, 450])
 
 
-def test_a_stop_inside_a_compiled_range_seeks_like_stepping(fine_loop: None) -> None:
-    plc, twin = PLC(_stops_itself(), dt=0.01), PLC(_stops_itself(), dt=0.01)
+def test_a_compiled_range_that_ends_in_a_stop_seeks_like_stepping(fine_loop: None) -> None:
+    plc, twin = PLC(_stops_itself(4_100), dt=0.01), PLC(_stops_itself(4_100), dt=0.01)
     plc.patch({Run: True})
     twin.patch({Run: True})
     before = scan_trace.TOTALS["loop scans"]
-    plc.run_for(4.5)
+    plc.run_for(6.0)
     assert scan_trace.TOTALS["loop scans"] > before
+    assert plc.state.scan_id == 411  # the timer is done in scan 410
     truth: dict[int, Any] = {}
     _scan(twin, plc.state.scan_id, truth)
     assert plc._running is False
     assert twin._running is False
-    samples = [*range(1, plc.state.scan_id, 37), 101, 200, 400, plc.state.scan_id]
+    samples = [*range(1, plc.state.scan_id, 37), 200, 400, 409, 410, plc.state.scan_id]
     _assert_history(plc, truth, samples)
     _assert_history(twin, truth, samples)
 

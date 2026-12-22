@@ -95,6 +95,61 @@ def test_the_returned_fork_is_not_a_search() -> None:
     assert fork.state.scan_id < 40, "the restart happened, as stepping restarts"
 
 
+def _a_count_that_only_a_wait_reaches(stop_at: int) -> tuple[PLC, Bool]:
+    """Build a program that how() reaches Hit in only by waiting, and that stops itself.
+
+    A ring of five bits moves Tally once in ten scans, so Hit comes on in scan 313.  Scans and
+    Tally keep their values through a restart.  The STOP command comes on when Scans is
+    *stop_at*, so the PLC is in STOP one scan later.
+    """
+    ring = [Bool(f"R{i}") for i in range(5)]
+    tally, hit, scans = Int("Tally"), Bool("Hit"), Int("Scans")
+    with Program(strict=False) as logic:
+        for i in range(4, 0, -1):
+            with rung(ring[i - 1]):
+                out(ring[i])
+        with rung(~ring[-1]):
+            out(ring[0])
+        with rung(ring[0], ~ring[1]):
+            math(tally + 1, tally)
+        with rung(tally == 40):
+            latch(hit)
+        with rung():
+            math(scans + 1, scans)
+        with rung(scans == stop_at):
+            out(system.sys.cmd_mode_stop)
+    plc = PLC(logic, dt=0.01)
+    plc.step()
+    return plc, hit
+
+
+@pytest.mark.parametrize(
+    "stop_at", [150, 202, 300], ids=["in a wait", "at the end of a wait", "in a later wait"]
+)
+def test_a_wait_of_the_last_resort_ends_at_a_stop(stop_at: int) -> None:
+    plc, hit = _a_count_that_only_a_wait_reaches(stop_at)
+
+    plan = plc.how(hit, max_scans=3000)
+
+    assert plan.status is PlanStatus.STOPPED
+    assert plan.fork is None
+
+
+def test_a_wait_of_the_last_resort_reaches_a_goal_in_the_scan_that_stops() -> None:
+    plc, hit = _a_count_that_only_a_wait_reaches(312)
+    stepped = plc.fork()
+    while stepped.mode == "run":
+        stepped.step()
+    assert stepped.state.scan_id == 313
+    assert stepped.state.tags["Hit"] is True
+
+    plan = plc.how(hit, max_scans=3000)
+
+    assert plan.status is PlanStatus.REACHED
+    assert plan.fork.state.scan_id == 313
+    assert plan.fork.state.tags == stepped.state.tags
+
+
 def _stop_by_calling_stop(plc: PLC) -> None:
     plc.stop()
 

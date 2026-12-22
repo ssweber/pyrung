@@ -22,7 +22,8 @@ Repo-specific rules for the bob plugin (`/bob:bob`). The plugin reads this file 
   that finishes the work says `Closes #N`.
 - Treat `scratchpad/roadmap.md` as historical notes. Keep its rulings and examples. Check old
   reports against current main before acting on them. Leave shelved cases on the shelf.
-- Sam approved the first issue for this workflow (#235) on 2026-12-21.
+- Sam approved the first issue for this workflow (#235) and the first list of leftover issues
+  (#239 to #242) on 2026-12-21.
 - Builder's local gate: `make lint` before the final commit, plus targeted tests. The queue runs
   the rest.
 

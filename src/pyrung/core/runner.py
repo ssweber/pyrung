@@ -5723,27 +5723,31 @@ class PLC:
         return self._state
 
     def run(self, cycles: int) -> SystemState:
-        """Execute up to ``cycles`` scans, stopping early on pause breakpoints.
+        """Execute up to ``cycles`` scans.
+
+        The run ends early at the scan in which a pause breakpoint fires or the PLC
+        enters STOP.
 
         Args:
             cycles: Number of scans to execute.
 
         Returns:
-            The final SystemState after all cycles.
+            The SystemState after the last scan.
         """
         self._ensure_running()
         for _ in range(cycles):
             self._consume_pause_request()
             self._run_single_scan(consume_pause_request=False)
-            if self._consume_pause_request():
+            if self._consume_pause_request() or not self._running:
                 break
         return self._state
 
     def run_for(self, seconds: float, *, jit: bool = True) -> SystemState:
-        """Run until simulation time advances by N seconds or a pause breakpoint fires.
+        """Run until simulation time advances by N seconds.
 
         It runs whole scans. At dt=0.1, ``run_for(5)`` runs 50 scans and
-        ``run_for(0.25)`` runs 3.
+        ``run_for(0.25)`` runs 3.  The run ends early at the scan in which a pause
+        breakpoint fires or the PLC enters STOP.
 
         Args:
             seconds: Minimum simulation time to advance.
@@ -5752,7 +5756,7 @@ class PLC:
                 causal timelines. False steps every scan interpreted.
 
         Returns:
-            The final SystemState after reaching the target time.
+            The SystemState after the last scan.
         """
         self._ensure_running()
         if jit and self._logic and self._time_mode == TimeMode.FIXED_STEP:
@@ -5770,7 +5774,7 @@ class PLC:
         while self._state.timestamp < target_time:
             self._consume_pause_request()
             self._run_single_scan(consume_pause_request=False)
-            if self._consume_pause_request():
+            if self._consume_pause_request() or not self._running:
                 break
         return self._state
 
@@ -5784,9 +5788,10 @@ class PLC:
         max_cycles: int = 10000,
         jit: bool = True,
     ) -> SystemState:
-        """Run until condition is true, pause breakpoint fires, or max_cycles reached.
+        """Run until condition is true or max_cycles is reached.
 
-        Accepts ``Tag``/``Condition`` expressions (implicit AND) or a single
+        The run ends early at the scan in which a pause breakpoint fires or the PLC
+        enters STOP.  Accepts ``Tag``/``Condition`` expressions (implicit AND) or a single
         callable predicate receiving ``SystemState``.
 
         Args:
@@ -5798,7 +5803,8 @@ class PLC:
                 interpreted.
 
         Returns:
-            The state that matched the condition, or final state if max reached.
+            The SystemState after the last scan.  The condition may be false there, if the
+            run ended for another reason.
         """
         opaque = self._is_fn_predicate(conditions)
         if opaque:
@@ -5817,6 +5823,6 @@ class PLC:
             self._consume_pause_request()
             self._run_single_scan(consume_pause_request=False)
             pause_requested = self._consume_pause_request()
-            if predicate(self._state) or pause_requested:
+            if predicate(self._state) or pause_requested or not self._running:
                 break
         return self._state

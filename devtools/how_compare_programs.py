@@ -1787,6 +1787,41 @@ def _timer_beside_rtc_copy():
     return dict(plc=plc, targets=(hit,), goal=_tag_goal(hit))
 
 
+def _stops_itself(stop_at):
+    """A ring of five bits moves Tally once in ten scans, so Hit comes on in scan 313.
+
+    The program turns SC50 on when Scans is *stop_at*, and the PLC is in STOP one scan later.
+    Tally and Scans keep their values through a restart.  how() reaches Hit only by waiting,
+    and it must not wait past the STOP.
+    """
+    ring = [Bool(f"R{i}") for i in range(5)]
+    tally, hit, scans = Int("Tally"), Bool("Hit"), Int("Scans")
+    with Program(strict=False) as prog:
+        for i in range(4, 0, -1):
+            with rung(ring[i - 1]):
+                out(ring[i])
+        with rung(~ring[-1]):
+            out(ring[0])
+        with rung(ring[0], ~ring[1]):
+            math(tally + 1, tally)
+        with rung(tally == 40):
+            latch(hit)
+        with rung():
+            math(scans + 1, scans)
+        with rung(scans == stop_at):
+            out(system.sys.cmd_mode_stop)
+    plc = PLC(prog, dt=0.01)
+    plc.step()
+    return dict(plc=plc, targets=(hit,), goal=_tag_goal(hit))
+
+
+for _stop_at in (150, 300, 312):
+    _add(
+        "system",
+        f"system/a program that stops itself at scan {_stop_at + 1}",
+        lambda at=_stop_at: _stops_itself(at),
+    )
+
 _add(
     "system",
     "system/copy of the scan counter reaches 50",
