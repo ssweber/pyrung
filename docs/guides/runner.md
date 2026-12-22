@@ -93,12 +93,12 @@ runner.run_until(Or(AlarmA, AlarmB, AlarmC))
 
 Stops when the condition is true or `max_cycles` is reached, whichever comes first. It ends early at a pause breakpoint or when the PLC enters STOP, as `run()` does.
 
-### `run_until_fn(predicate)` — callable predicate
+### `run_until(predicate)` — callable predicate
 
 For conditions that aren't expressible as tag/condition expressions:
 
 ```python
-state = runner.run_until_fn(
+state = runner.run_until(
     lambda s: s.scan_id >= 100,
     max_cycles=10000,
 )
