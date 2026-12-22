@@ -25,7 +25,9 @@ plc = PLC(logic, initial_state=SystemState().with_tags(tags))
 
 ## `why()` — what's blocking this?
 
-`why()` walks the program graph backward from a tag and explains how it reached its current value from the snapshot. There is one exception: a write through a pointer with no declared bounds, into a block of more than 1000 elements. For that write, `why()` reads the scan history to see where it stored. If the history cannot say, or the rung is off, `why()` steps the next scan on a throwaway copy of the PLC and sees where the write stores. The copy takes the pending forces and patches. The PLC itself does not change.
+`why()` walks backward from a tag to the inputs and explains the value that the tag has now. It needs no scan history. From a tag dump, it steps one scan on a throwaway copy of the PLC. A rung that stores the same values again in that scan explains them. The PLC itself does not change.
+
+When the PLC has scan history, `why()` reads the recorded scans instead. See [With scan history](#with-scan-history).
 
 ```python
 from pyrung import Bool, And, PLC, Program, SystemState, rung, out, latch, reset
@@ -57,15 +59,16 @@ plc.why(ConveyorMotor)
 ```
 ConveyorMotor = True  [why]
   roots: StartBtn, Auto, EstopOK, StopBtn blocks reset
+  (* = blocked, would need different value)
+  r4: out(ConveyorMotor) -- Running, EstopOK
   r1: latch(Running) -- StartBtn, Auto
  *r2: reset(Running) -- blocked StopBtn
  *r3: reset(Running) -- blocked EstopOK
-  r4: out(ConveyorMotor) -- Running, EstopOK
 ```
 
-Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
+The rung that stored the tag comes first. The rungs that explain its contacts follow. Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
 
-Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change. `held` means a latch trigger has since cleared. The latch fired in the past, but the reason is no longer active. On a reset it means that the rung may have cleared the tag earlier.
+Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change. `held` marks a rung that is off now and may have stored the value earlier. The dump cannot show which of its contacts have changed since.
 
 `why()` works in both directions with the same call and the same format. It answers "why is this ON?" and "why is this OFF?". When no writer is firing (the tag is at its initial value, or a latch is holding), the per-rung detail collapses to a summary:
 
@@ -103,34 +106,59 @@ plc.why(C)
 ```
 C = 6  [why]
   roots: Go, A(5)
-  r1: copy(B) -- reads A(5)
   r2: math(C) -- Go, reads B(5)
+  r1: copy(B) -- reads A(5)
 ```
 
-`reads` lists the tags whose values the rung stored. They come after the contacts. What a rung reads depends on its instruction:
+`reads` lists the tags that the rung read to work out the value. They come after the contacts. What a rung reads depends on its instruction:
 
 - A copy or a calculation reads its operands.
 - A copy through a pointer reads the pointer and the element that it picks.
 - A block copy reads the element at the same position.
 - A timer or counter reads its preset, its accumulator and its reset.
 
-A `?` marks a source that may have changed since the write. Turn `Go` off and set `A` to 7. `C` keeps its 6, and the snapshot cannot show the 5 that `C` came from:
+Two steps need other words:
+
+- `no condition` marks a rung with nothing on its rail that stores a constant or turns on a coil.
+- `reads N before the write` marks a rung that reads the tag it writes, as `math(N + 1, N)` does.
+
+A list of more than eight sources shows up to eight that are not 0 and counts the rest. When an answer has more than 20 steps, some rungs are listed by number only, on one line per tag. These rungs are off and store a constant or a bit. The object that `why()` returns holds every step in `steps`, and each step holds its sources in `reads`.
+
+### With scan history
+
+`why()` finds the scan in which each value was stored, and shows what the rung read in that scan. Turn `Go` off and set `A` to 7. `C` keeps its 6:
+
+```
+C = 6  [why]
+  roots: Go at scan 1, A(5) at scan 1
+  r2: math(C) at scan 1, off now -- Go, reads B(5)
+  r1: copy(B) at scan 1 -- reads A(5)
+```
+
+`at scan 1` marks a value or a rung from an earlier scan. `off now` marks a rung that stored the value and has turned off since.
+
+`cause()` and `why()` answer different questions. [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) explains the last change of a tag. `why()` explains its present value, and also shows what blocks a change now.
+
+A long run is recorded as a few saved states, and `why()` must step the scans between them again. When that takes too many scans, `why()` answers as it does from a tag dump.
+
+### From a tag dump
+
+A dump holds only the last value of each tag. Here is the same state, loaded from a dump:
 
 ```
 C = 6  [why]
   roots: Go(False)?, A(7)?
   (* = blocked, would need different value)
-  r1: copy(B) -- reads A(7)
- *r2: math(C) -- held Go(False), reads B(7)?
+ *r2: math(C)? -- held Go(False), reads B(7)?
+  r1: copy(B)? -- reads A(7)?
 ```
 
-A few steps need other words:
+The dump cannot show the 5 that `C` came from. A `?` marks each rung, contact and source that the dump does not prove:
 
-- `no condition` marks a rung with nothing on its rail that stores a constant or turns on a coil.
-- `reads N before the write` marks a rung that reads the tag it writes, as `math(N + 1, N)` does. The snapshot no longer holds the value that it read.
-- `overwritten by a later rung` marks a rung that is on, when a rung below it then stored the value.
+- A `?` on a rung means that the rung can have stored the value, and nothing shows that it did.
+- A `?` on a source or a root means that the tag may have held another value when the rung read it.
 
-A list of more than eight sources shows up to eight that are not 0 and counts the rest. An answer of more than 20 steps puts the rungs that are off and store a constant on one line per tag. The object that `why()` returns holds every step in `steps`, and each step holds its sources in `reads`.
+A dump also lacks edges, one-shots, the inputs of counters and the system tags. A value that depends on one of them gets a `?`.
 
 ### Multiple tags
 
@@ -144,9 +172,11 @@ When tags share upstream structure (common in fault cascades), the walk merges a
 
 ### Confidence
 
-When a rung is on, its contacts and the values it reads explain the tag, and the diagnosis is definitive. A source marked `?` is less certain. It may have held another value when the rung read it, and a pointer may have picked another element. For latches where the trigger has cleared and there's only one path through the rung condition, the inference is strong. With OR conditions (multiple paths that could have set the latch), each path is equally plausible and reported separately.
+`confidence` is 1.0 when nothing in the answer has a `?`. Otherwise it is 1 divided by the number of roots marked `?`, and at most 0.5.
 
-Without history, `why()` can't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, prefer [`cause()`](analysis-causal.md#recorded-cause-what-caused-this).
+A contact that compares two tags, such as `Level > Limit`, shows only the first one.
+
+`why()` doesn't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) shows which contact changed.
 
 ## Force and re-query
 
@@ -161,13 +191,13 @@ plc.why(ConveyorMotor)    # updated explanation with EstopOK forced True
 
 The core interactive workflow is a loop: load the dump, call `why()`, force a tag, call `why()` again. Each force simulates a field change. Each `why()` shows what remains.
 
-`why()` names the forces in its answer. A forced input reads `roots: EstopOK forced`. A forced tag with rungs gets its own line, and the rungs below it show what the logic is doing:
+`why()` names the forces in its answer. A forced input reads `roots: EstopOK forced`. A forced tag with rungs gets its own line. The rungs below it show what the logic is doing, with a `?` because they did not store the value:
 
 ```
 Y001 = False  [why]
   Y001 is forced False: the scan discards every rung write to it
-  roots: X001
-  r1: out(Y001) -- X001
+  roots: Y001(False) forced, X001?
+  r1: out(Y001)? -- X001
 ```
 
 ## `how()` — how do I reach a target state?
