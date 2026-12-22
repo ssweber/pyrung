@@ -463,6 +463,35 @@ def test_a_table_read_that_stays_in_the_table_is_a_sure_write() -> None:
 
 
 @pytest.mark.parametrize(
+    ("bounds", "sure"),
+    [
+        pytest.param({"choices": {1500: "a", 1600: "b"}}, True, id="outside the table"),
+        pytest.param({"choices": {1500: "a", 21: "b"}}, False, id="on the state"),
+        pytest.param({}, False, id="anywhere"),
+    ],
+)
+def test_a_pointer_write_elsewhere_in_the_bank_leaves_a_table_read_sure(
+    bounds: dict[str, Any], sure: bool
+) -> None:
+    """Check a jump table that shares its bank with a log written through a pointer."""
+    bank = Block("JumpBank", TagType.INT, 1, 4500)
+    state, index, target = bank[21], Int("JumpIndex"), Int("JumpTarget")
+    log_at, reading = Int("JumpLogAt", default=1500, **bounds), Int("JumpReading", external=True)
+    with Program(strict=False) as logic:
+        with rung(Bool("JumpGo", external=True)):
+            copy(3, state)
+            copy(Int("JumpLogNext", external=True), log_at)
+        with rung():
+            math(state + 1, index)
+            copy(bank[index], target)
+        with rung():
+            copy(reading, bank[log_at])
+        with rung(target != 0):
+            copy(1, Int("JumpSeen"))
+    assert ("JumpTarget" in build_program_graph(logic).rung_nodes[1].sure_writes) is sure
+
+
+@pytest.mark.parametrize(
     ("state", "offset"),
     [
         pytest.param(Int("JumpState"), 0, id="0 is below the table"),

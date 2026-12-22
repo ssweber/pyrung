@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from enum import Enum
@@ -2083,19 +2083,21 @@ def _program_value_sets(
     graph: ProgramGraph,
     *,
     follow_indirect_reads: bool = False,
-    listed_reach: Mapping[int, frozenset[int]] | None = None,
 ) -> _ValueSets:
     """Return the values that each tag can hold, from what *program* stores in it.
 
     An input with declared ``choices`` or ``min``/``max`` holds those and its power-on
     value, unless the ladder writes it too.  A ladder write past a declared bound stores, as
-    on a CLICK.  A tag that nothing writes holds its power-on value.  ``_ValueSets``
-    describes *follow_indirect_reads* and *listed_reach*.
+    on a CLICK.  A tag that nothing writes holds its power-on value.  A write through a
+    pointer with declared bounds reaches the elements that they allow.  Otherwise one such
+    write into DS would leave every DS tag unbounded.  ``_ValueSets`` describes
+    *follow_indirect_reads*.
     """
     from .value_sets import _ValueSets, rung_guards
 
+    instructions = list(walk_instructions(program))
     return _ValueSets(
-        walk_instructions(program),
+        instructions,
         graph.tags,
         (),
         None,
@@ -2106,7 +2108,12 @@ def _program_value_sets(
             name for name in graph.writers_of if graph.unconditional_write_before_read(name)
         ),
         guards=rung_guards(program),
-        listed_reach=listed_reach,
+        listed_reach={
+            id(ref): _declared_reach(ref)
+            for instr in instructions
+            for ref in instruction_write_targets(instr)
+            if _listed_by_declared_bounds(ref)
+        },
     )
 
 
@@ -2518,16 +2525,7 @@ class _UnlistedReach:
         self._outside = frozenset(
             received | {name for name, tag in graph.tags.items() if tag_written_from_outside(tag)}
         )
-        return _program_value_sets(
-            self._program,
-            graph,
-            listed_reach={
-                id(ref): _declared_reach(ref)
-                for instr in instructions
-                for ref in instruction_write_targets(instr)
-                if _listed_by_declared_bounds(ref)
-            },
-        )
+        return _program_value_sets(self._program, graph)
 
     def addresses(self, instr: Any, dest: Any) -> frozenset[int] | None:
         """Return the in-block addresses *instr* can write through *dest*, or None for all."""
