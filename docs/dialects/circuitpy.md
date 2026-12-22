@@ -151,7 +151,7 @@ The generated code saves each retentive tag to an SD card. The same tags are ret
 
 - **Storage path:** `/sd/memory.json` (atomic writes via temp file)
 - **After you regenerate the code:** each retentive tag loads the value saved under its name and type. A tag that the file doesn't hold starts at zero.
-- **A file saved by code from pyrung 0.27.1 or earlier:** it holds no value for a tag that was at its default. If you removed that default, the tag starts at zero, so set it again before you run the machine. If the tag has the default and `retentive=True`, it starts at the default, which is the value it held.
+- **A file saved by code from pyrung 0.27.1 or earlier:** it holds no value for a tag that was at its default. If you removed that default, the tag starts at zero, so set it again before you run the machine. If a tag has a default and `retentive=True`, it starts at the default once, even if the old program did not have the tag.
 - **NVM dirty flag:** `microcontroller.nvm[0]` is set to `1` before writing and cleared to `0` after. If the controller restarts mid-write, the dirty flag prevents loading a corrupt file.
 
 ### SD system command bits

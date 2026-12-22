@@ -313,7 +313,10 @@ def test_project_export_keeps_every_row(
 @pytest.mark.parametrize("loaded", ["", "other"])
 @pytest.mark.parametrize("pair", PAIRS)
 @pytest.mark.parametrize(("bank", "other"), [("C", "1"), ("DS", "5"), ("DF", "2.5"), ("TXT", "b")])
-@pytest.mark.parametrize("group", GROUPS)
+@pytest.mark.parametrize(
+    "group",
+    [_named_array, _named_array_with_gaps, _named_array_with_inner_gap, _udt, _udt_of_two_fields],
+)
 def test_project_export_keeps_the_stored_value_beside_other_defaults(
     tmp_path: Path, group: Group, bank: str, other: str, pair: tuple[bool, bool], loaded: str
 ) -> None:
