@@ -15,7 +15,7 @@
 
 ### What's new
 
-- An export that starts from the CLICK project you imported now prints one line for each row whose Retentive setting differs from that project.
+- An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
 
 ### Behaviour changes
 
@@ -26,7 +26,8 @@
 - A replay of an older recording can now run fewer scans than the session did, if the PLC went through STOP. A `run N` line now ends when a rung stops the PLC. A `run` for a time, such as `run 2 s`, now counts from the restart when the PLC starts in STOP.
   Record the session again if its replay now fails.
 - A tag, block slot or structure field with a default is no longer retentive, even with a default of 0. It goes back to its default at each STOP to RUN, and the CLICK export writes Retentive No. A CLICK never loads the initial value of a retentive address.
-  To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`. A project that 0.25.0 or earlier generated has `X = 0` on its retentive fields, so import the CLICK project again or change them to `X = Field()`.
+  To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`. A P1AM tag that still held its old default starts at 0 once after this edit, so set it again before you run the machine.
+  Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.
 - A tag with both a default and `retentive=True` now starts at its type's zero, as on a CLICK (0.27.1 started it at the default). The CLICK check warns about it with `CLK_RETENTIVE_INITIAL_VALUE`.
   Remove `retentive=True` if the tag must start at its default.
 
@@ -34,7 +35,7 @@
 
 - The Console's `run 2 s` and `run until ... within 2 s` now count their time from the restart when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so `run 2 s` on a PLC that stopped at 0.5 s ran for 2.5 s.
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
-- P1AM code that you generate again now keeps the saved value of each tag that is still retentive (0.27.1 started every tag from its default when the set of retentive tags had changed).
+- P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
 - `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).

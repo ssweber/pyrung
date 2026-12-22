@@ -446,7 +446,7 @@ mapping.to_nickname_file(
 
 The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, the export compares the block markers, each flag and the text separately. If you change only the text, the markers and flags keep their spelling and place.
 
-If you change a row's Retentive setting, the export also writes the initial value from your code, and it prints a line that names the row. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
+If you change a row's Retentive setting, the export also writes the initial value from your code. It prints one line for each row of the imported file whose Retentive setting it changes. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
 
 A block slot that no tag names gets no nickname. An export without `base` names it after the block, such as `Alarms3`. If you give an unnamed slot that same name, the export writes no nickname for it. Choose another name.
 

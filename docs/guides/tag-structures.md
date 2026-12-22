@@ -52,7 +52,7 @@ class AlarmType(UDT):
 Alarm = AlarmType(count=3)
 ```
 
-A retentive field keeps its value through STOP→RUN. A field is retentive as its type is (every type but `Bool`), with two exceptions:
+A retentive field keeps its value through STOP→RUN. Every field is retentive except a `Bool`, with two exceptions:
 
 - A default turns retentive off, zero included. `Priority` goes back to 100 at each STOP→RUN, and `TripCount` keeps its count.
 - `retentive=` in the field decides, whatever the type or the default says.
