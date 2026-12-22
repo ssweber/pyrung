@@ -25,6 +25,7 @@
 ### Fixes
 
 - The Console's `run 2 s` and `run until ... within 2 s` now run for the time you give when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so a PLC that stopped at 0.5 s ran for 2.5 s.
+- The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
 - `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).

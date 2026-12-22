@@ -750,6 +750,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     *harness_mode*, a recording made with the harness off replays with no harness.
     """
     from pyrung.dap.console import (
+        _now_at_scan,
         _stop_requested,
         dispatch,
         queue_stop_for_error,
@@ -835,7 +836,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
             adapter._session.scan_times.clear()
             execution_flow.invalidate_mid_scan(adapter)
 
-    scan_id = adapter._current_scan_id
+    scan_id = _now_at_scan(adapter)
     remaining = len(commands) - executed
     suffix = ""
     if hit_bp:
