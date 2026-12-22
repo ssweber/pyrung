@@ -510,6 +510,28 @@ class TestRecordings:
             "step 3",
         ]
 
+    @pytest.mark.parametrize(
+        "last", [["run 200"], ["run 200", "patch Level 4", "step 3", "mode stop"]]
+    )
+    def test_a_recording_that_ends_in_the_first_scan_after_a_restart(
+        self, tmp_path: Path, committed: dict[int, list[Scan]], last: list[str]
+    ):
+        def drive(session: _Session) -> None:
+            for line in last:
+                session.say(line)
+            session.ok("next")
+
+        assert _assert_replays(tmp_path, committed, drive) == [*last, "mode run"]
+
+    def test_a_recording_of_continue_that_ends_after_a_restart(
+        self, tmp_path: Path, committed: dict[int, list[Scan]]
+    ):
+        def drive(session: _Session) -> None:
+            _free_run(session)
+            session.ok("next")
+
+        assert _assert_replays(tmp_path, committed, drive) == ["run 51", "mode run"]
+
     def test_a_wait_in_the_first_scan_after_the_restart(
         self, tmp_path: Path, committed: dict[int, list[Scan]]
     ):

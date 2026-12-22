@@ -210,7 +210,8 @@ class CaptureBuffer:
         The next scan of a PLC in STOP restarts it.  The restart drops the patches and the
         forces.  A command can come after the restart and before that scan commits.  The
         transcript then writes ``mode run`` before the command, so that the replay's restart
-        does not drop what the command set.
+        does not drop what the command set.  It also ends in ``mode run`` when the recording
+        stops there, so that the replay leaves the PLC in RUN too.
         """
         start = self.start_state
         lines: list[str] = list(start.lines) if start is not None else []
@@ -238,6 +239,9 @@ class CaptureBuffer:
             cursor = _latest(cursor, at, entry.scans)
         if end_scans is not None and cursor is not None and end_scans > cursor:
             lines += self._run_lines(cursor, end_scans)
+            cursor = end_scans
+        if len(self.restarts) > restarts and self.restarts[-1] == cursor:
+            lines.append("mode run")
         self.finished = FinishedRecording(
             header=replace(self.header, action=self.action),
             program_path=self.program_path,
