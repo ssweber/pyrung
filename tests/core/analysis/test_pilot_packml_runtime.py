@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 # ===================================================================
 # Test 14: Hidden-event jump must fire only on a self-loop
 # ===================================================================
@@ -151,15 +153,15 @@ class TestHowCompletedFromColdStart:
         )
 
 
-class TestWhyAbortedViaOverflow:
-    """§1.5: ``why StateCurrent == ABORTED`` must attribute the transition to the
-    runaway guard (``LoopIndex > 10`` → copy(ABORTED, StateRequested)) and trace
-    back through the affine counter and the jump table.  Uses the command path to
-    reach ABORTED as a proxy for the attribution capability; the full overflow
-    seeding additionally needs a never-resolving jump-table cycle that the current
-    bench data does not produce."""
+class TestWhyAborted:
+    """``why(StateCurrent)`` at ABORTED must lead back to the abort command.
 
-    def test_why_names_the_writer(self):
+    The state is ABORTED because of two transitions, STOPPED to ABORTING and ABORTING to
+    ABORTED.  Each one passes through ``StateRequested``, which holds 0 again when the scan
+    ends.  The bench can also reach ABORTED by its loop guard, but its data never does."""
+
+    @pytest.mark.parametrize("scans_later", [0, 1, 50])
+    def test_why_leads_back_to_the_command(self, scans_later):
         from examples.packml_bench import CmdAbort, CmdChgRequest, logic
         from pyrung.core.runner import PLC
 
@@ -169,6 +171,8 @@ class TestWhyAbortedViaOverflow:
         plc.step()  # → ABORTING
         plc.patch({CmdAbort: False, CmdChgRequest: False})
         plc.step()  # → ABORTED
+        for _ in range(scans_later):
+            plc.step()
 
         chain = plc.why("StateCurrent")
         assert "no writer" not in str(chain), (
@@ -183,6 +187,10 @@ class TestWhyAbortedViaOverflow:
             for s in chain.steps
             if s.transition.tag_name == "StateCurrent"
         }
+        assert chain.ambiguous_roots == []
+        roots = {(r.tag_name, r.to_value, r.scan_id) for r in chain.conjunctive_roots}
+        assert {("CmdAbort", True, 2), ("CmdChgRequest", True, 2)} <= roots
+        assert "r9: copy(CtrlCmd) at scan 2, off now -- CmdAbort" in str(chain)
 
 
 class TestHowIntoModeDisabledState:

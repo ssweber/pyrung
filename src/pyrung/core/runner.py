@@ -94,6 +94,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
     from pyrung.core.analysis.causal import CausalChain
+    from pyrung.core.analysis.causal._scan_journal import RecordedScans, TrialScan
     from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
     from pyrung.core.rung import Rung
@@ -2742,20 +2743,19 @@ class PLC:
         self._unrecorded_scans[:] = remaining
 
     def why(self, *tags: Tag | str) -> CausalChain:
-        """Explain how tags reached their current values from a snapshot.
+        """Explain how tags reached their current values.
 
-        No history required. Walks the program graph backward from each
-        tag, using the current state as evidence. Terminates at external
-        inputs. Active forces on tags in the chain are named in it.
+        Walks backward from each tag to the inputs. Each step names the contacts of
+        its rung, and in ``reads`` the tags that the rung read to work out the value.
+        Active forces on tags in the chain are named in it.
 
-        Each step names the contacts of its rung, and in ``reads`` the tags whose
-        values the rung stored. A read is ``uncertain`` when its tag may have changed
-        since the write.
+        When this PLC has scan history, the answer comes from the recorded scans. It
+        shows the rung that stored each value and what that rung read at the time.
 
-        For a write through a pointer that lists no targets, it reads the scan
-        history to see whether the write stored the tag's value.  When the history
-        cannot say, or the rung does not conduct, it runs the next scan on a throwaway
-        copy of the PLC to see where the write stores.
+        No history is required. A PLC that starts from a tag dump, or that has run too
+        many scans since its last recorded one, steps one scan on a throwaway copy. A
+        rung that stores the same values again there explains them. The answer marks
+        whatever neither that scan nor the tags prove as ``uncertain``.
 
         Several tags produce one tree. It is a single explanation that is
         consistent with all observations.
@@ -2781,27 +2781,56 @@ class PLC:
             pdg=pdg,
             program=self._program,
             forces=self._forces,
-            pointer_write=self._recorded_pointer_write(pdg, self._state.scan_id),
-            trial_scan=self._trial_scan_runs,
+            scans=self._scans_for_why(),
         )
 
-    def _trial_scan_runs(self, state: SystemState | None = None) -> tuple[RungRun, ...] | None:
-        """Run the next scan on a throwaway copy of this PLC, and return its rung runs in order.
+    def _scans_for_why(self, state: SystemState | None = None) -> RecordedScans | TrialScan | None:
+        """Return the scans that why() reads, or None when there are none.
 
-        The copy starts from *state* (the current one by default) with the pending forces
-        and patches, as the next scan would.  This PLC never sees the copy.  The method
-        returns None when no scan can run here, or when the scan raises.
+        They are the recorded scans when the history reaches the last one, and otherwise a
+        trial of the scan after *state* (the current one by default).
+        """
+        from pyrung.core.analysis.causal._scan_journal import RecordedScans, TrialScan
+
+        last = self._state.scan_id
+        tags = self._ensure_pdg().tags
+        if state is None and self._program is not None:
+            asked = self._unrecorded_in(None, last)
+            if self._settle_cost(asked) <= WHY_SETTLE_SCAN_LIMIT:
+                self._settle_compiled_ranges(None, last)
+                scans = RecordedScans(
+                    last,
+                    tags,
+                    self._replay_rung_write_projection_at,
+                    self._causal_last_committed_transition_before,
+                    self._node_latest_firing_at_or_before,
+                )
+                if scans.reaches(last):
+                    return scans
+        start = self._state if state is None else state
+        capture = self._trial_scan(start)
+        journal = self._projection_from_capture(start.scan_id, capture)
+        return None if journal is None else TrialScan(tags, journal)
+
+    def _trial_scan(self, start: SystemState) -> ConditionViewCapture | None:
+        """Run the scan after *start* on a throwaway copy of this PLC, and return its journal.
+
+        The copy keeps the forces that *start* shows in effect.  It leaves out a pending force
+        or patch, because that cannot explain a present value.  This PLC never sees the copy.
+        The method returns None when no scan can run here, or when the scan raises.
         """
         if self._program is None or not self._running or self._user_calls_running:
             return None
-        start = self._state if state is None else state
         trial = self._fork_from_reconstructed_state(
             start,
             rtc_at_state=self._rtc_at_sim_time(start.timestamp),
-            forces=self._forces,
+            forces={
+                name: value
+                for name, value in self._forces.items()
+                if not value_changed(start.tags.get(name), value)
+            },
             replay_mode=False,
         )
-        trial._pending_patches.update(self._pending_patches)
         trial._last_step_time = self._last_step_time
         captured: list[ConditionViewCapture] = []
         try:
@@ -2813,61 +2842,7 @@ class PLC:
         except Exception:
             # A function the program calls may raise.  why() then answers without the trial.
             return None
-        return captured[0].runs if captured else None
-
-    def _recorded_pointer_write(
-        self, pdg: Any, scan_id: int
-    ) -> Callable[[int, str, Any], bool | None] | None:
-        """Return a function that tells whether a pointer write stored a tag's value.
-
-        Return None when there is no program or the program has no unlisted writes.
-        why() calls the function with a node, a tag and the tag's value at *scan_id*, as it
-        asks a listed writer.  The function reads the scan history.  It returns True when the
-        node stored the value at the tag's last change, or stored it again on its latest run
-        since then.  It returns False when the node did neither.  It returns None when the
-        history cannot say. That happens when the value was there before the history starts,
-        or when too many scans would have to be stepped again.
-        """
-        program = self._program
-        if program is None or not pdg.unlisted_writes:
-            return None
-        from pyrung.core.analysis.observed import writer_runs_for_node
-
-        settled: list[bool] = []
-
-        def stored_at(node_idx: int, tag_name: str, value: Any, scan: int) -> bool | None:
-            try:
-                runs = self._replay_rung_runs_at(scan)
-            except UnrecordedScansError:
-                return None
-            return bool(writer_runs_for_node(pdg, program, node_idx, tag_name, value, runs))
-
-        def pointer_write(node_idx: int, tag_name: str, value: Any) -> bool | None:
-            if not settled:
-                asked = self._unrecorded_in(None, scan_id)
-                settled.append(self._settle_cost(asked) <= WHY_SETTLE_SCAN_LIMIT)
-                if settled[0]:
-                    self._settle_compiled_ranges(None, scan_id)
-            if not settled[0]:
-                return None
-            change = self._causal_last_committed_transition_before(tag_name, scan_id + 1)
-            changed_at = -1 if change is None else change.scan_id
-            node = pdg.rung_nodes[node_idx]
-            ids = frozenset({RungId(node.subroutine, node.rung_index)})
-            last = self._node_latest_firing_at_or_before(ids, scan_id)
-            if last is not None and last >= changed_at:
-                if stored_at(node_idx, tag_name, value, last):
-                    return True
-                if last == changed_at:
-                    return False
-            if change is None:
-                return None
-            if last is None or last < changed_at:
-                # The node did not run in the scan of the change.
-                return False
-            return stored_at(node_idx, tag_name, value, changed_at)
-
-        return pointer_write
+        return captured[0] if captured else None
 
     def how(
         self,

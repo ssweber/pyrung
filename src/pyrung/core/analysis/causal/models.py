@@ -176,9 +176,10 @@ class BlockingCondition:
 class ValueRead:
     """A tag that a rung read to store its value, in why mode.
 
-    ``value`` is the tag's present value.  It is ``None`` when the snapshot cannot say what
-    the rung read: the tag is the one that the rung wrote, or the PLC works it out as a
-    system tag.  ``uncertain`` is True when the tag may have changed since the write.
+    ``value`` is the value that the rung read.  With no scan history it is the tag's present
+    value, and ``uncertain`` is True when the tag may have changed since the write.
+    ``value`` is ``None`` for the tag that the rung wrote, and for a system tag that no
+    recorded scan shows.
     """
 
     tag_name: str
@@ -200,7 +201,6 @@ StepKind = Literal[
     "reset_active",
     "reset_inconsistent",
     "transient",
-    "overwritten",
     "held",
 ]
 
@@ -218,21 +218,23 @@ class ChainStep:
     timeline-only chains; current recorded walks reconstruct historical state
     instead of changing fidelity on a cache miss.
     ``kind`` is set for why mode to indicate step semantics:
-    ``"attributed"`` (definitive), ``"trigger_cleared"`` (latch held,
-    trigger gone), ``"reset_blocked"`` (reset not firing),
+    ``"attributed"`` (this rung stored the value), ``"trigger_cleared"``
+    (the rung is off now and stored the value earlier, or may have when the
+    step is ``uncertain``), ``"reset_blocked"`` (reset not firing),
+    ``"latch_blocked"`` (the rung is off, and would change the value),
     ``"reset_inconsistent"`` (reset should fire but latch still held),
-    ``"transient"`` (rung would write different value than snapshot),
-    ``"overwritten"`` (the rung runs, and a later rung then stores the value).
+    ``"transient"`` (rung would write different value than snapshot).
     Recorded mode adds ``"held"``: a why-held step for a tag that never
     transitioned — the rung shown is why the tag *holds* its value, and
     ``enablers`` are its stable supports (the absence hop).
-    ``uncertain`` is True in why mode for a rung that writes through a pointer
-    listing no targets.  The pointer may have stored elsewhere, so the rung may
-    not be the writer.  The why report marks the step with ``?``.
-    ``reads`` are the tags whose values the rung stored, in why mode: the source of a
-    copy, the operands of a calculation, a timer's preset and accumulator.  Recorded mode
-    puts them among ``triggers`` and ``enablers``.
+    ``uncertain`` is True in why mode when nothing proves that the rung stored the
+    value.  That happens without scan history, and for a tag that a force holds.
+    The why report marks the step with ``?``.
+    ``reads`` are the tags that the rung read to work out the value, in why mode.  They
+    are the source of a copy, the operands of a calculation, or a timer's preset and
+    accumulator.  Recorded mode puts them among ``triggers`` and ``enablers``.
     ``unconditional`` is True in why mode for a rung with no condition of its own.
+    ``branch_path`` is the position of the writing branch in its rung, in why mode.
     """
 
     transition: Transition
@@ -251,6 +253,7 @@ class ChainStep:
     uncertain: bool = False
     reads: tuple[ValueRead, ...] = ()
     unconditional: bool = False
+    branch_path: tuple[int, ...] = ()
 
     def with_caller(
         self,
@@ -303,6 +306,8 @@ class ChainStep:
             d["reads"] = [r.to_dict() for r in self.reads]
         if self.unconditional:
             d["unconditional"] = True
+        if self.branch_path:
+            d["branch"] = list(self.branch_path)
         return d
 
 
@@ -341,18 +346,23 @@ class CausalChain:
     def confidence(self) -> float:
         """Return ``1 / len(ambiguous_roots)``, or 1.0 when there are no ambiguous roots.
 
-        In why mode ``ambiguous_roots`` holds two kinds of root:
+        In why mode ``ambiguous_roots`` holds the roots that nothing proves.  They have two
+        kinds:
 
-        - The triggers of a rung that set the tag and no longer conducts.  One of them
-          set it.  A trigger shared by two set rungs counts twice.
-        - The roots reached only under a write through a pointer that may have stored
-          elsewhere, or only through a source that may have changed since the write.  They
-          may not matter at all.  Each tag counts once, and a tag that another path also
-          reached does not count.
+        - The triggers of a rung that can have set the tag and is off now.  A trigger shared
+          by two such rungs counts twice.
+        - The other roots that the walk reached only through an uncertain step or source.
+          Each tag counts once, and a tag that a certain path also reached does not count.
+
+        A why answer with an uncertain step or source never has a confidence above 0.5.
         """
-        if not self.ambiguous_roots:
-            return 1.0
-        return 1.0 / len(self.ambiguous_roots)
+        count = len(self.ambiguous_roots)
+        if count > 1:
+            return 1.0 / count
+        unsure = count == 1 or any(
+            step.uncertain or any(read.uncertain for read in step.reads) for step in self.steps
+        )
+        return 0.5 if self.mode == "why" and unsure else 1.0
 
     @property
     def duration_scans(self) -> int:
@@ -554,12 +564,9 @@ class CausalChain:
             return " forced" if tag_name in self.forced else ""
 
         for r in self.conjunctive_roots:
-            if r.tag_name not in seen_roots:
-                add_root(
-                    r.tag_name,
-                    r.to_value,
-                    _fmt_contact(r.tag_name, r.to_value, cl) + forced_mark(r.tag_name),
-                )
+            # A tag that has changed since a rung read it can be a root with each value.
+            mark = forced_mark(r.tag_name) if r.scan_id == e.scan_id else f" at scan {r.scan_id}"
+            add_root(r.tag_name, r.to_value, _fmt_contact(r.tag_name, r.to_value, cl) + mark)
         for r in self.ambiguous_roots:
             if r.tag_name not in seen_roots:
                 add_root(
@@ -579,7 +586,7 @@ class CausalChain:
                         )
 
         for name, value in self.forced.items():
-            if name not in seen_roots:
+            if name not in seen_roots or any(s.transition.tag_name == name for s in self.steps):
                 lines.append(
                     f"  {name} is forced {_fmt_value(name, value, cl)}: the scan discards"
                     " every rung write to it"
@@ -603,6 +610,9 @@ class CausalChain:
             # A step on a forced tag is not abnormal.  Its rung is not blocked, and the
             # force discards the rung's write.
             if step.kind not in abnormal or step.transition.tag_name in self.forced:
+                return False
+            if step.kind == "trigger_cleared" and not step.uncertain:
+                # The history shows that this rung stored the value.
                 return False
             return step.kind != "transient" or not any(
                 t.tag_name in self.forced for t in step.triggers
@@ -637,7 +647,12 @@ class CausalChain:
             because = _fmt_because(step, cl)
             suffix = f" -- {because}" if because else ""
             maybe = "?" if step.uncertain else ""
-            lines.append(f"{prefix}r{step.rung_index + 1}: {instr}({t.tag_name}){maybe}{suffix}")
+            when = "" if t.scan_id == e.scan_id else f" at scan {t.scan_id}"
+            if step.kind == "trigger_cleared" and not step.uncertain:
+                when += ", off now"
+            lines.append(
+                f"{prefix}r{step.rung_index + 1}: {instr}({t.tag_name}){maybe}{when}{suffix}"
+            )
 
         if off_rungs:
             lines.append("  rungs that are off now and also write a tag above:")
@@ -702,7 +717,7 @@ def _fmt_contacts(
     kind = step.kind
     for t in step.triggers:
         label = _fmt_contact(t.tag_name, t.to_value, choice_labels)
-        if kind == "trigger_cleared":
+        if kind == "trigger_cleared" and step.uncertain:
             label = f"held {label}"
         elif kind in ("reset_blocked", "latch_blocked"):
             label = f"blocked {label}"
@@ -720,13 +735,15 @@ _LONG_REPORT = 20
 def _off_rungs(steps: list[ChainStep]) -> dict[str, list[ChainStep]]:
     """Return the steps that a long why report shows on one line, by the tag that they write.
 
-    These rungs are off now and store a constant or a bit.
+    These rungs are off now and store a constant or a bit.  A rung that is known to have
+    stored the value keeps its own line.
     """
     if len(steps) <= _LONG_REPORT:
         return {}
     off: dict[str, list[ChainStep]] = {}
     for step in steps:
-        if step.kind in ("trigger_cleared", "latch_blocked") and not step.reads:
+        known = step.kind == "trigger_cleared" and not step.uncertain
+        if step.kind in ("trigger_cleared", "latch_blocked") and not (known or step.reads):
             off.setdefault(step.transition.tag_name, []).append(step)
     return {tag_name: group for tag_name, group in off.items() if len(group) > 1}
 
@@ -752,7 +769,7 @@ def _fmt_because(
     step: ChainStep,
     choice_labels: dict[str, dict[Any, str]] | None = None,
 ) -> str:
-    """Return the contacts of a why step, then the tags whose values its rung stored."""
+    """Return the contacts of a why step, then the tags that its rung read for the value."""
     parts = [contacts] if (contacts := _fmt_contacts(step, choice_labels)) else []
     reads: list[tuple[str, Any]] = []
     for read in step.reads:
@@ -767,8 +784,6 @@ def _fmt_because(
         parts.append("reads " + ", ".join(_shorten(reads)))
     if step.unconditional and not parts:
         parts.append("no condition")
-    if step.kind == "overwritten":
-        parts.append("overwritten by a later rung")
     return ", ".join(parts)
 
 

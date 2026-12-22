@@ -148,7 +148,10 @@ class TestStateless:
         assert "r0:" not in rendered
 
     def test_why_not_finds_blocker(self) -> None:
-        """OTE FALSE: attribute() finds the blocking contact (SERIES FALSE)."""
+        """OTE FALSE: attribute() finds the blocking contact (SERIES FALSE).
+
+        A is on, yet r1 has not turned B on.  So A may have changed since the scan.
+        """
         logic = _build_chain()
         state = SystemState().with_tags({"A": True, "B": False, "C": False, "Output": False})
         plc = PLC(logic=logic, initial_state=state)
@@ -157,8 +160,10 @@ class TestStateless:
         assert result.mode == "why"
         assert result.effect.to_value is False
 
-        root_tags = [r.tag_name for r in result.conjunctive_roots]
-        assert "A" in root_tags
+        root_tags = [r.tag_name for r in result.ambiguous_roots]
+        assert root_tags == ["A"]
+        assert result.conjunctive_roots == []
+        assert [s.transition.tag_name for s in result.steps if not s.uncertain] == ["Output", "C"]
 
     def test_or_only_true_branch_matters(self) -> None:
         """PARALLEL TRUE: only the TRUE branch is reported as root."""
@@ -426,7 +431,7 @@ class TestWriteBeforeRead:
         result = plc.why("Output")
 
         step_tags = [s.transition.tag_name for s in result.steps]
-        assert step_tags == ["Intermediate", "Output"]
+        assert step_tags == ["Output", "Intermediate"]
 
         assert [r.tag_name for r in result.conjunctive_roots] == ["Sensor"]
         assert result.ambiguous_roots == []
@@ -521,8 +526,8 @@ class TestWriteBeforeRead:
             plc.step()
 
             chain = plc.why(lamp)
-            assert [s.transition.tag_name for s in chain.steps] == ["Level", "Lamp"]
-            assert chain.steps[0].rung_index == 0
+            assert [s.transition.tag_name for s in chain.steps] == ["Lamp", "Level"]
+            assert chain.steps[1].rung_index == 0
             assert "Man" not in str(chain)
 
 
@@ -818,7 +823,9 @@ class TestForced:
         text = str(chain)
         assert "Lamp is forced False" in text
         assert "no writer is firing now" not in text
-        assert "  r1: out(Lamp) -- Go" in text
+        # The force stores the value, so the rung below it explains nothing for certain.
+        assert "roots: Lamp(False) forced, Go? forced" in text
+        assert "  r1: out(Lamp)? -- Go" in text
 
     def test_a_tag_forced_on_with_its_rung_false_says_so(self) -> None:
         plc = self._plc()
@@ -830,7 +837,7 @@ class TestForced:
         assert "Lamp = True  [why]" in text
         assert "Lamp is forced True" in text
         assert "no writer is firing now" not in text
-        assert "  r1: out(Lamp) -- Go(False)" in text
+        assert "  r1: out(Lamp)? -- Go(False)" in text
 
     def test_a_forced_latch_is_not_called_blocked(self) -> None:
         plc = self._plc()
@@ -933,7 +940,10 @@ class TestForced:
         text = str(plc.why("Sealed"))
 
         assert "Sealed = True  [why]" in text
-        assert "no writer is firing now (2 blocked)" in text
+        assert "  r4: latch(Sealed) at scan 1, off now -- Go" in text
+        assert " *r5: reset(Sealed) -- blocked Clear(False)" in text
+        assert "roots: Go at scan 1, Clear(False) blocks reset" in text
+        assert "no writer is firing now" not in text
         assert "has fired" not in text
 
 

@@ -1,7 +1,8 @@
 """why() follows a stored value back to the tags that its rung read.
 
-Where the PLC has run, a test also compares the answer with ``cause()``, which reads the
-recorded scan.
+A PLC that has run answers from its recorded scans.  Its answer is exact, and the tests
+compare it with ``cause()``.  ``_dump`` gives a PLC that has only the tags.  Its answer
+marks with ``?`` whatever the tags do not prove.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from pyrung import (
     Timer,
     Word,
     blockcopy,
+    branch,
     call,
     copy,
     count_up,
@@ -69,6 +71,13 @@ def _run(build: Callable[[], None], *scans: Scan) -> PLC:
         plc.patch(patch)
         plc.step()
     return plc
+
+
+def _dump(plc: PLC) -> PLC:
+    """Return a PLC that starts from the tags of *plc*, with no history."""
+    assert plc._program is not None
+    tags = dict(plc.current_state.tags)
+    return PLC(plc._program, dt=0.01, initial_state=SystemState().with_tags(tags))
 
 
 def _step(chain: CausalChain, tag: str, rung_index: int | None = None) -> ChainStep:
@@ -126,8 +135,8 @@ def test_a_calculation_shows_each_rung_down_to_the_input() -> None:
     assert str(plc.why(C)) == (
         "C = 6  [why]\n"
         "  roots: Go, A(5)\n"
-        "  r1: copy(B) -- reads A(5)\n"
-        "  r2: math(C) -- Go, reads B(5)"
+        "  r2: math(C) -- Go, reads B(5)\n"
+        "  r1: copy(B) -- reads A(5)"
     )
     assert _certain(plc.why(C)) == _recorded_roots(plc, "C")
 
@@ -136,7 +145,7 @@ def test_a_compared_contact_is_followed_through_its_copy() -> None:
     plc = _run(_copy_then_math, {"A": 5, "Go": True})
 
     chain = plc.why(LAMP)
-    assert [s.transition.tag_name for s in chain.steps] == ["B", "Lamp"]
+    assert [s.transition.tag_name for s in chain.steps] == ["Lamp", "B"]
     assert _certain(chain) == _recorded_roots(plc, "Lamp") == {"A"}
 
 
@@ -155,13 +164,21 @@ def test_a_source_that_may_have_changed_is_uncertain() -> None:
     # C holds 5 + 1 from the first scan.  A is 7 by now.
     plc = _run(_copy_then_math, {"A": 5, "Go": True}, {"Go": False}, {"A": 7})
 
-    chain = plc.why(C)
+    assert str(plc.why(C)) == (
+        "C = 6  [why]\n"
+        "  roots: Go at scan 1, A(5) at scan 1\n"
+        "  r2: math(C) at scan 1, off now -- Go, reads B(5)\n"
+        "  r1: copy(B) at scan 1 -- reads A(5)"
+    )
+    assert _certain(plc.why(C)) == _recorded_roots(plc, "C")
+
+    chain = _dump(plc).why(C)
     assert str(chain) == (
         "C = 6  [why]\n"
         "  roots: Go(False)?, A(7)?\n"
         "  (* = blocked, would need different value)\n"
-        "  r1: copy(B) -- reads A(7)\n"
-        " *r2: math(C) -- held Go(False), reads B(7)?"
+        " *r2: math(C)? -- held Go(False), reads B(7)?\n"
+        "  r1: copy(B)? -- reads A(7)?"
     )
     assert chain.conjunctive_roots == []
 
@@ -219,12 +236,20 @@ def test_a_reset_that_is_off_again_is_shown() -> None:
         with rung(stop):
             reset(LAMP)
 
-    chain = _run(rungs, {"Go": True}, {"Go": False, "Stop": True}, {"Stop": False}).why(LAMP)
+    plc = _run(rungs, {"Go": True}, {"Go": False, "Stop": True}, {"Stop": False})
+    assert str(plc.why(LAMP)).splitlines()[1:] == [
+        "  roots: Stop at scan 2, Go(False)",
+        "  (* = blocked, would need different value)",
+        "  r2: reset(Lamp) at scan 2, off now -- Stop",
+        " *r1: latch(Lamp) -- blocked Go(False)",
+    ]
+
+    chain = _dump(plc).why(LAMP)
     assert [(s.rung_index, s.instruction) for s in chain.steps] == [(0, "latch"), (1, "reset")]
     assert str(chain).splitlines()[-1] == "  no writer is firing now (2 blocked): r1, r2"
-    # Go is what keeps the lamp off, so Stop is no root.
+    # Go keeps the lamp off.  Stop may have turned it off.
     assert _certain(chain) == {"Go"}
-    assert chain.ambiguous_roots == []
+    assert _uncertain(chain) == {"Stop"}
 
 
 def test_a_one_time_setpoint_shows_the_rung_that_stores_it() -> None:
@@ -237,9 +262,10 @@ def test_a_one_time_setpoint_shows_the_rung_that_stores_it() -> None:
         with rung(setpoint > 40):
             out(LAMP)
 
-    chain = _run(rungs, {}, {}).why(LAMP)
-    assert _step(chain, "Setpoint").rung_index == 0
-    assert "copy(Setpoint) -- held InitDone" in str(chain)
+    plc = _run(rungs, {}, {})
+    assert _step(plc.why(LAMP), "Setpoint").rung_index == 0
+    assert "r1: copy(Setpoint) at scan 1, off now -- InitDone(False)" in str(plc.why(LAMP))
+    assert " *r1: copy(Setpoint)? -- held InitDone" in str(_dump(plc).why(LAMP))
 
 
 def test_a_tag_that_never_changes_reads_as_a_constant() -> None:
@@ -276,13 +302,15 @@ def test_rungs_that_feed_each_other_are_shown_once() -> None:
         with rung():
             math(B + 1, C)
 
-    chain = _run(rungs, {}, {}).why(B)
-    assert sorted((s.rung_index, s.transition.tag_name) for s in chain.steps) == [
-        (0, "B"),
-        (1, "C"),
-    ]
-    # Rung 2 changed C after rung 1 read it.
-    assert _reads(_step(chain, "B")) == {"C?": 2}
+    plc = _run(rungs, {}, {})
+    for each, read in ((plc, {"C": 1}), (_dump(plc), {"C?": 2})):
+        chain = each.why(B)
+        assert sorted((s.rung_index, s.transition.tag_name) for s in chain.steps) == [
+            (0, "B"),
+            (1, "C"),
+        ]
+        # Rung 2 changed C after rung 1 read it.
+        assert _reads(_step(chain, "B")) == read
 
 
 def test_several_instructions_in_one_rung_chain_through_their_tags() -> None:
@@ -344,10 +372,12 @@ def test_a_pointer_that_moved_makes_the_element_uncertain() -> None:
             copy(table[pointer], X)
             math(pointer + 1, pointer)
 
-    chain = _run(rungs, {"Go": True, "Table1": 11, "Table2": 22}).why(X)
+    plc = _run(rungs, {"Go": True, "Table1": 11, "Table2": 22})
+    assert _reads(_step(plc.why(X), "X")) == {"Ptr": 1, "Table1": 11}
     # X is 11 from Table1.  The pointer picks Table2 now.
+    chain = _dump(plc).why(X)
     assert _reads(_step(chain, "X")) == {"Ptr?": 2, "Table2?": 22}
-    assert _certain(chain) == {"Go"}
+    assert "Table2" not in _certain(chain)
 
 
 def test_a_write_through_a_pointer_that_moved_on_is_uncertain() -> None:
@@ -360,7 +390,8 @@ def test_a_write_through_a_pointer_that_moved_on_is_uncertain() -> None:
 
     plc = _run(rungs, {"Go": True, "A": 7}, {"A": 8, "Ptr": 2})
     assert _reads(_step(plc.why("Table2"), "Table2")) == {"A": 8, "Ptr": 2}
-    assert _reads(_step(plc.why("Table1"), "Table1")) == {"A?": 8, "Ptr?": 2}
+    assert _reads(_step(plc.why("Table1"), "Table1")) == {"A": 7, "Ptr": 1}
+    assert _reads(_step(_dump(plc).why("Table1"), "Table1")) == {"A?": 8, "Ptr?": 2}
 
 
 def test_a_block_copy_reads_the_element_at_the_same_position() -> None:
@@ -378,7 +409,7 @@ def test_a_block_copy_reads_the_element_at_the_same_position() -> None:
     assert str(plc.why("Dst12")).splitlines()[1] == "  roots: Go, Src2(0)"
 
 
-def test_a_loop_marks_what_its_index_picked_uncertain() -> None:
+def test_a_loop_shows_what_its_index_picked() -> None:
     table, dest = Block("Src", TagType.INT, 1, 5), Block("Dst", TagType.INT, 1, 5)
 
     def rungs() -> None:
@@ -388,8 +419,10 @@ def test_a_loop_marks_what_its_index_picked_uncertain() -> None:
                 copy(A, X)
 
     plc = _run(rungs, {"Go": True, "Src1": 1, "Src2": 2, "Src3": 3, "A": 4})
-    assert _reads(_step(plc.why(X), "X")) == {"A": 4}
-    assert all(read.uncertain for read in _step(plc.why("Dst2"), "Dst2").reads)
+    for each in (plc, _dump(plc)):
+        assert _reads(_step(each.why(X), "X")) == {"A": 4}
+        assert _reads(_step(each.why("Dst2"), "Dst2")) == {"_forloop_idx": 1, "Src2": 2}
+        assert _certain(each.why("Dst2")) == {"Go", "Src2"}
 
 
 def test_a_shift_reads_the_bit_before() -> None:
@@ -400,8 +433,10 @@ def test_a_shift_reads_the_bit_before() -> None:
         with rung(GO):
             shift(bits.select(1, 4)).clock(clock).reset(clear)
 
-    chain = _run(rungs, {"Go": True}, {"Clock": True}).why("Bit3")
-    # The shift stores only when its clock rises, so nothing it read is certain.
+    plc = _run(rungs, {"Go": True}, {"Clock": True})
+    assert set(_reads(_step(plc.why("Bit3"), "Bit3"))) == {"Bit2", "Clock", "Clear"}
+    # The shift stores only when its clock rises, and the tags do not show that.
+    chain = _dump(plc).why("Bit3")
     assert set(_reads(_step(chain, "Bit3"))) == {"Bit2?", "Clock?", "Clear?"}
 
 
@@ -454,10 +489,14 @@ def test_a_timer_shows_its_preset_and_accumulator() -> None:
 
     plc = _run(rungs, {"Go": True, "Preset": 20}, {}, {})
     chain = plc.why(LAMP)
-    assert _reads(_step(chain, "T_Done")) == {"Preset": 20, "T_Acc": 30}
+    # The timer compared the accumulator of the scan before with the preset.
+    assert _reads(_step(chain, "T_Done")) == {"Preset": 20, "T_Acc": 20}
+    assert _certain(chain) == {"Go", "Preset"} == _recorded_roots(plc, "Lamp")
+    assert [s.transition.tag_name for s in chain.steps] == ["Lamp", "T_Done", "T_Acc"]
+    # The next scan moves the accumulator on, so its value there is not the one it had.
+    chain = _dump(plc).why(LAMP)
+    assert _reads(_step(chain, "T_Done")) == {"Preset": 20, "T_Acc?": 30}
     assert _certain(chain) == {"Go", "Preset"}
-    # The accumulator has no source but the timer, so it gets no step of its own.
-    assert [s.transition.tag_name for s in chain.steps] == ["T_Done", "Lamp"]
 
 
 def test_an_accumulator_that_another_rung_sets_is_followed() -> None:
@@ -469,9 +508,14 @@ def test_an_accumulator_that_another_rung_sets_is_followed() -> None:
         with rung(Bool("Skip", external=True)):
             copy(A, timer.Acc)
 
-    chain = _run(rungs, {"Go": True}).why(timer.Done)
+    plc = _run(rungs, {"Go": True, "Skip": True, "A": 30}, {"Skip": False}, {})
+    chain = plc.why(timer.Done)
     assert [s.rung_index for s in chain.steps if s.transition.tag_name == "T_Acc"] == [0, 1]
-    assert "Skip" in _uncertain(chain)
+    assert _certain(chain) == {"Go", "Skip", "A"}
+
+    chain = _dump(plc).why(timer.Done)
+    assert [s.rung_index for s in chain.steps if s.transition.tag_name == "T_Acc"] == [0, 1]
+    assert {"Skip", "A"} <= _uncertain(chain)
 
 
 def test_a_counter_that_waits_marks_its_sources_uncertain() -> None:
@@ -482,7 +526,17 @@ def test_a_counter_that_waits_marks_its_sources_uncertain() -> None:
         with rung(GO):
             count_up(counter, preset).reset(clear)
 
-    chain = _run(rungs, {"Go": True, "Preset": 1}, {"Go": False}).why(counter.Done)
+    plc = _run(rungs, {"Go": True, "Preset": 1}, {"Go": False})
+    assert _reads(_step(plc.why(counter.Done), "Ct_Done")) == {
+        "Preset": 1,
+        "Ct_Acc": 1,
+        "Clear": False,
+    }
+    # The count started when Go rose.  The tags do not show that.
+    assert {(t.tag_name, t.to_value) for t in plc.why(counter.Done).conjunctive_roots} >= {
+        ("Go", True)
+    }
+    chain = _dump(plc).why(counter.Done)
     assert _reads(_step(chain, "Ct_Done")) == {"Preset?": 1, "Ct_Acc?": 1, "Clear?": False}
 
 
@@ -491,10 +545,12 @@ def test_a_one_shot_marks_its_source_uncertain() -> None:
         with rung(GO):
             copy(A, B, oneshot=True)
 
-    chain = _run(rungs, {"Go": True, "A": 1}, {"A": 4}).why(B)
+    plc = _run(rungs, {"Go": True, "A": 1}, {"A": 4})
+    assert _reads(_step(plc.why(B), "B")) == {"A": 1}
     # B is 1.  The rung is still on, and A has moved since its one write.
+    chain = _dump(plc).why(B)
     assert _reads(_step(chain, "B")) == {"A?": 4}
-    assert _certain(chain) == {"Go"}
+    assert _certain(chain) == set()
 
 
 def test_a_text_that_may_be_no_number_marks_its_source_uncertain() -> None:
@@ -502,8 +558,9 @@ def test_a_text_that_may_be_no_number_marks_its_source_uncertain() -> None:
         with rung():
             copy(Char("Key", external=True), B, convert=to_value)
 
-    chain = _run(rungs, {"Key": "7"}, {"Key": "x"}).why(B)
-    assert _reads(_step(chain, "B")) == {"Key?": "x"}
+    plc = _run(rungs, {"Key": "7"}, {"Key": "x"})
+    assert _reads(_step(plc.why(B), "B")) == {"Key": "7"}
+    assert _reads(_step(_dump(plc).why(B), "B")) == {"Key?": "x"}
 
 
 def test_a_function_shows_its_inputs() -> None:
@@ -523,7 +580,8 @@ def test_a_search_shows_the_searched_range() -> None:
 
     chain = _run(rungs, {"Go": True, "A": 5, "Table2": 9}).why(X)
     names = {r.tag_name for r in _step(chain, "X").reads}
-    assert {"A", "Table1", "Table2", "Table3"} <= names
+    # The search stops at the element that it finds.
+    assert names == {"A", "Table1", "Table2"}
 
 
 def test_a_received_value_shows_its_rung() -> None:
@@ -544,7 +602,7 @@ def test_a_received_value_shows_its_rung() -> None:
     state = SystemState().with_tags({"X": 8, "Go": True, "Lamp": True})
 
     chain = PLC(program, initial_state=state).why(LAMP)
-    assert "r1: receive(X) -- Go" in str(chain)
+    assert "r1: receive(X)? -- Go" in str(chain)
     assert _step(chain, "X").reads == ()
 
 
@@ -572,11 +630,11 @@ def test_a_fault_flag_leads_to_the_division() -> None:
         return build
 
     one = _run(rungs(1), {"A": 1}).why(LAMP)
-    assert "Divisor" in _uncertain(one)
-    # With two divisions the snapshot cannot say which one failed.  Both are shown.
+    assert _certain(one) == {"A", "Divisor"}
+    # Each division that fails sets the flag.  The last one is shown.
     two = _run(rungs(2), {"A": 1}).why(LAMP)
-    assert [s.rung_index for s in two.steps] == [0, 1, 2]
-    assert _certain(two) | _uncertain(two) == set()
+    assert [s.rung_index for s in two.steps] == [2, 1]
+    assert _certain(two) == {"A", "Divisor"}
 
 
 # ---------------------------------------------------------------------------
@@ -584,7 +642,7 @@ def test_a_fault_flag_leads_to_the_division() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_rung_that_a_later_rung_overwrites_is_shown_as_such() -> None:
+def test_a_rung_that_a_later_rung_overwrites_is_left_out() -> None:
     def rungs() -> None:
         with rung():
             copy(A, X)
@@ -592,13 +650,13 @@ def test_a_rung_that_a_later_rung_overwrites_is_shown_as_such() -> None:
             copy(Int("D", external=True), X)
 
     plc = _run(rungs, {"A": 1, "D": 2, "Go": True})
-    chain = plc.why(X)
-    assert "r1: copy(X) -- reads A(1), overwritten by a later rung" in str(chain)
-    assert _step(chain, "X", 0).kind == "overwritten"
-    assert _certain(chain) == {"Go", "D"} == _recorded_roots(plc, "X")
+    for each in (plc, _dump(plc)):
+        chain = each.why(X)
+        assert [s.rung_index for s in chain.steps] == [1]
+        assert _certain(chain) == {"Go", "D"} == _recorded_roots(plc, "X")
 
 
-def test_a_rung_that_stores_another_constant_is_marked() -> None:
+def test_a_rung_that_stores_another_constant_is_left_out() -> None:
     pulse = Bool("Pulse", external=True)
 
     def rungs() -> None:
@@ -608,16 +666,17 @@ def test_a_rung_that_stores_another_constant_is_marked() -> None:
             copy(A, X)
 
     plc = _run(rungs, {"A": 5}, {"Pulse": True})
-    chain = plc.why(X)
-    # The snapshot cannot show the edge, so rung 2 looks off.  Rung 1 stores 0, not 5.
-    assert _step(chain, "X", 0).kind == "transient"
-    assert _reads(_step(chain, "X", 1)) == {"A?": 5}
+    # Rung 1 stores 0, not 5.
+    assert [s.rung_index for s in plc.why(X).steps] == [1]
+    assert _reads(_step(plc.why(X), "X")) == {"A": 5}
+    # The tags do not show the edge.
+    chain = _dump(plc).why(X)
+    assert [s.rung_index for s in chain.steps] == [1]
+    assert _reads(_step(chain, "X")) == {"A?": 5}
 
     plc.step()
     # Rung 1 stored the 0.
-    chain = plc.why(X)
-    assert _step(chain, "X", 0).kind == "attributed"
-    assert _step(chain, "X", 1).kind == "latch_blocked"
+    assert [(s.rung_index, s.kind) for s in plc.why(X).steps] == [(0, "attributed")]
 
 
 def test_a_rung_whose_contact_changed_after_it_ran_is_shown() -> None:
@@ -633,9 +692,13 @@ def test_a_rung_whose_contact_changed_after_it_ran_is_shown() -> None:
             out(mode)
 
     plc = _run(rungs, {"Go": True})
-    recorded = plc.cause(X)
-    assert recorded is None or recorded.steps[0].rung_index == 1
-    assert [s.rung_index for s in plc.why(X).steps if s.transition.tag_name == "X"] == [0, 1]
+    # Rung 2 read Mode as it was before rung 3.
+    (contact,) = _step(plc.why(X), "X").triggers
+    assert (contact.tag_name, contact.to_value) == ("Mode", False)
+    assert _step(plc.why(X), "X").rung_index == 1
+
+    # With Mode on, rung 1 stores the same 0 again.
+    assert _step(_dump(plc).why(X), "X").rung_index == 0
 
 
 def test_a_rung_that_turned_on_after_it_ran_is_uncertain() -> None:
@@ -649,9 +712,14 @@ def test_a_rung_that_turned_on_after_it_ran_is_uncertain() -> None:
             latch(mode)
 
     plc = _run(rungs, {"Go": True, "A": 5})
-    assert _reads(_step(plc.why(B), "B")) == {"A?": 5}
+    assert str(plc.why(B)).splitlines()[1:] == [
+        "  roots: Mode(False)",
+        "  no writer is firing now (1 blocked): r1",
+    ]
+    assert _reads(_step(_dump(plc).why(B), "B")) == {"A?": 5}
     plc.step()
-    assert _reads(_step(plc.why(B), "B")) == {"A": 5}
+    for each in (plc, _dump(plc)):
+        assert _reads(_step(each.why(B), "B")) == {"A": 5}
 
 
 def test_a_coil_that_turned_off_after_the_read_is_uncertain() -> None:
@@ -665,7 +733,8 @@ def test_a_coil_that_turned_off_after_the_read_is_uncertain() -> None:
 
     plc = _run(rungs, {"Go": True}, {}, {"Go": False})
     assert plc.state.tags["B"] == 1
-    assert _reads(_step(plc.why(B), "B")) == {"Ready?": False}
+    assert _reads(_step(plc.why(B), "B")) == {"Ready": True}
+    assert _reads(_step(_dump(plc).why(B), "B")) == {"Ready?": False}
 
 
 def test_two_rungs_that_are_off_are_both_shown() -> None:
@@ -675,7 +744,11 @@ def test_two_rungs_that_are_off_are_both_shown() -> None:
         with rung(Bool("Other", external=True)):
             copy(Int("D", external=True), X)
 
-    chain = _run(rungs, {"Go": True, "A": 5}, {"Go": False}).why(X)
+    plc = _run(rungs, {"Go": True, "A": 5}, {"Go": False})
+    assert [s.rung_index for s in plc.why(X).steps] == [0]
+    assert _certain(plc.why(X)) == {"Go", "A"} == _recorded_roots(plc, "X")
+
+    chain = _dump(plc).why(X)
     assert [s.rung_index for s in chain.steps] == [0, 1]
     assert _uncertain(chain) == {"Go", "A", "Other", "D"}
 
@@ -686,11 +759,14 @@ def test_a_long_report_puts_the_rungs_that_are_off_on_one_line() -> None:
     def rungs() -> None:
         for number in range(states):
             with rung(Bool(f"To{number}", external=True)):
-                copy(number, X)
+                copy(9, X)
         with rung(X > 3):
             out(LAMP)
 
-    chain = _run(rungs, {"To9": True}, {"To9": False}).why(LAMP)
+    plc = _run(rungs, {"To9": True}, {"To9": False})
+    assert [s.rung_index for s in plc.why(LAMP).steps] == [states, 9]
+
+    chain = _dump(plc).why(LAMP)
     listed = ", ".join(f"r{number + 1}" for number in range(states))
     assert str(chain).splitlines()[-1] == f" *X: {listed}"
     assert len(chain.steps) == states + 1
@@ -713,7 +789,9 @@ def test_a_subroutine_that_no_rung_calls_now_is_uncertain() -> None:
     assert _reads(_step(plc.why(B), "B")) == {"A": 1}
     plc.patch({"Go": False, "A": 4})
     plc.step()
-    assert _reads(_step(plc.why(B), "B")) == {"A?": 4}
+    assert _reads(_step(plc.why(B), "B")) == {"A": 1}
+    assert _reads(_step(_dump(plc).why(B), "B")) == {"A?": 4}
+    assert _uncertain(_dump(plc).why(B)) == {"Go", "A"}
 
 
 @pytest.mark.parametrize("in_subroutine", [False, True])
@@ -739,7 +817,8 @@ def test_a_rung_below_an_early_end_is_uncertain(in_subroutine: bool) -> None:
     assert _reads(_step(plc.why(B), "B")) == {"A": 1}
     plc.patch({"Stop": True, "A": 4})
     plc.step()
-    assert _reads(_step(plc.why(B), "B")) == {"A?": 4}
+    assert _reads(_step(plc.why(B), "B")) == {"A": 1}
+    assert _reads(_step(_dump(plc).why(B), "B")) == {"A?": 4}
 
 
 # ---------------------------------------------------------------------------
@@ -757,11 +836,167 @@ def test_a_forced_source_is_named() -> None:
     assert "roots: A(9) forced" in str(chain)
 
 
+# ---------------------------------------------------------------------------
+# The same example with history and from a dump
+# ---------------------------------------------------------------------------
+
+D = Int("D", external=True)
+GO_2 = Bool("Go2", external=True)
+
+
+def _reused_scratch_tag() -> None:
+    with rung():
+        copy(A, X)
+    with rung(X > 3):
+        out(LAMP)
+    with rung():
+        copy(D, X)
+
+
+def _default_then_override() -> None:
+    with rung():
+        copy(0, X)
+    with rung(GO):
+        copy(5, X)
+    with rung(X > 3):
+        latch(LAMP)
+
+
+def _scratch_tag_behind_a_contact() -> None:
+    with rung(GO):
+        copy(A, B)
+    with rung(GO):
+        math(B + 1, X)
+    with rung():
+        copy(D, B)
+
+
+def _first_scan() -> None:
+    with rung():
+        copy(A, X)
+    with rung(system.sys.first_scan):
+        copy(D, X)
+
+
+def _wide_block_copy() -> None:
+    block = Block("Q", TagType.INT, 1, 3)
+    with rung(GO):
+        blockcopy(block.select(1, 2), block.select(2, 3))
+    with rung(GO):
+        copy(A, block[1])
+
+
+def _two_branches() -> None:
+    with rung():
+        with branch(GO):
+            copy(A, X)
+        with branch(GO_2):
+            copy(D, X)
+
+
+_ON = {"Go": True, "A": 5, "D": 9}
+
+
+@pytest.mark.parametrize(
+    ("build", "scans", "tag", "live", "dump"),
+    [
+        (_reused_scratch_tag, [{"A": 5, "D": 9}], "Lamp", {"A": 5}, {"A": 5}),
+        (_default_then_override, [{"Go": True}, {"Go": False}], "Lamp", {"Go": True}, {}),
+        (_scratch_tag_behind_a_contact, [_ON], "X", {"Go": True, "A": 5}, {"Go": True, "A": 5}),
+        (
+            _scratch_tag_behind_a_contact,
+            [_ON, {"Go": False, "A": 6}],
+            "X",
+            {"Go": True, "A": 5},
+            {},
+        ),
+        (_first_scan, [{"A": 3, "D": 3}], "X", {"sys.first_scan": True, "D": 3}, {}),
+        (_first_scan, [{"A": 3, "D": 3}, {}], "X", {"A": 3}, {}),
+        (_wide_block_copy, [_ON, {}, {}], "Q3", {"Go": True, "A": 5}, {"Go": True, "A": 5}),
+        (_two_branches, [_ON | {"Go2": True}], "X", {"Go2": True, "D": 9}, {"Go2": True, "D": 9}),
+        (_two_branches, [_ON | {"Go2": True}, {"Go2": False, "Go": False}], "X", None, {}),
+    ],
+)
+def test_history_is_exact_and_a_dump_proves_what_it_says(
+    build: Callable[[], None],
+    scans: list[Scan],
+    tag: str,
+    live: dict[str, Any] | None,
+    dump: dict[str, Any],
+) -> None:
+    plc = _run(build, *scans)
+    chain = plc.why(tag)
+    expected = {"Go2": True, "D": 9} if live is None else live
+    assert {r.tag_name: r.to_value for r in chain.conjunctive_roots} == expected
+    assert chain.ambiguous_roots == []
+    assert chain.confidence == 1.0
+    assert "?" not in str(chain)
+
+    chain = _dump(plc).why(tag)
+    assert {r.tag_name: r.to_value for r in chain.conjunctive_roots} == dump
+    # What the dump does not prove is there with a mark.
+    assert set(expected) <= _certain(chain) | _uncertain(chain)
+    assert (chain.confidence == 1.0) == bool(dump)
+
+
+def test_a_sequence_is_followed_back_through_each_state() -> None:
+    state, wanted = Int("State"), Int("Wanted")
+
+    def rungs() -> None:
+        with rung(state == 0, GO):
+            copy(1, wanted)
+        with rung(state == 1, GO_2):
+            copy(2, wanted)
+        with rung(wanted != 0):
+            copy(wanted, state)
+            copy(0, wanted)
+
+    # Rung 3 stores every state.  Each of its writes has a cause of its own.
+    plc = _run(rungs, {"Go": True}, {"Go": False, "Go2": True}, {"Go2": False}, {})
+    chain = plc.why("State")
+    stored = [
+        (s.transition.to_value, s.transition.scan_id)
+        for s in chain.steps
+        if s.transition.tag_name == "State"
+    ]
+    assert stored == [(2, 2), (1, 1)]
+    assert {(r.tag_name, r.to_value, r.scan_id) for r in chain.conjunctive_roots} >= {
+        ("Go2", True, 2),
+        ("Go", True, 1),
+    }
+    assert chain.ambiguous_roots == []
+
+
+def test_a_rung_that_counts_does_not_list_every_count() -> None:
+    def rungs() -> None:
+        with rung(GO_2):
+            copy(D, X)
+        with rung(X < 50):
+            math(X + 1, X)
+
+    plc = _run(rungs, {"Go2": True, "D": 4}, {"Go2": False}, *[{} for _ in range(20)])
+    chain = plc.why(X)
+    assert [s.rung_index for s in chain.steps] == [1, 0]
+    assert _certain(chain) == {"Go2", "D"}
+
+
+def test_the_answer_leaves_the_plc_as_it_was() -> None:
+    plc = _dump(_run(_reused_scratch_tag, {"A": 5, "D": 9}))
+    plc.patch({"A": 1})
+    before = plc.current_state
+    # The pending patch does not explain the lamp.
+    assert _certain(plc.why(LAMP)) == {"A"}
+    assert "A(5)" in str(plc.why(LAMP))
+    assert plc.current_state is before
+    plc.step()
+    assert plc.current_state.tags["A"] == 1
+
+
 def test_two_tags_share_their_common_source() -> None:
     plc = _run(_copy_then_math, {"A": 5, "Go": True})
 
     chain = plc.why(C, LAMP)
-    assert [s.rung_index for s in chain.steps] == [0, 1, 2]
+    assert [s.rung_index for s in chain.steps] == [1, 0, 2]
     assert _certain(chain) == {"Go", "A"}
 
 
@@ -770,11 +1005,16 @@ def test_the_reads_reach_the_json() -> None:
 
     first, second = plc.why(C).to_dict()["steps"]
     # Rung numbers in JSON start at 0.
-    assert (first["rung_index"], second["rung_index"]) == (0, 1)
-    assert first["reads"] == [{"tag": "A", "value": 5}]
-    assert first["unconditional"] is True
-    assert second["reads"] == [{"tag": "B", "value": 5, "uncertain": True}]
-    assert "unconditional" not in second
+    assert (first["rung_index"], second["rung_index"]) == (1, 0)
+    assert first["transition"]["scan"] == 1
+    assert first["reads"] == [{"tag": "B", "value": 5}]
+    assert "unconditional" not in first
+    assert second["reads"] == [{"tag": "A", "value": 5}]
+    assert second["unconditional"] is True
+
+    first, _second = _dump(plc).why(C).to_dict()["steps"]
+    assert first["reads"] == [{"tag": "B", "value": 5, "uncertain": True}]
+    assert first["uncertain"] is True
 
     recorded = plc.cause(C)
     assert recorded is not None

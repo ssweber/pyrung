@@ -52,8 +52,12 @@ def _writers(chain: CausalChain, tag_name: str) -> list[int]:
     return [s.rung_index for s in chain.steps if s.transition.tag_name == tag_name]
 
 
-def _uncertain(chain: CausalChain) -> list[int]:
-    return [s.rung_index for s in chain.steps if s.uncertain]
+def _uncertain(chain: CausalChain, tag_name: str | None = None) -> list[int]:
+    return [
+        s.rung_index
+        for s in chain.steps
+        if s.uncertain and tag_name in (None, s.transition.tag_name)
+    ]
 
 
 def _text_without(chain: CausalChain, *pointers: str) -> str:
@@ -72,7 +76,7 @@ def _text_without(chain: CausalChain, *pointers: str) -> str:
     )
 
 
-def _snapshot_why(plc: PLC, tag: Bool, **moved: int) -> CausalChain:
+def _snapshot_why(plc: PLC, tag: Bool | str, **moved: int) -> CausalChain:
     """Run why() over the state alone, with no recording to read.
 
     *moved* sets tags in that state, as when a pointer has since moved on.  The trial
@@ -82,11 +86,11 @@ def _snapshot_why(plc: PLC, tag: Bool, **moved: int) -> CausalChain:
     return why_cause(
         logic=plc._logic,
         state=state,
-        tags=[tag.name],
+        tags=[tag if isinstance(tag, str) else tag.name],
         pdg=plc._ensure_pdg(),
         program=plc._program,
         forces=plc.forces,
-        trial_scan=lambda: plc._trial_scan_runs(state),
+        scans=plc._scans_for_why(state),
     )
 
 
@@ -101,10 +105,15 @@ def test_why_reads_where_a_pointer_write_stored_from_the_recording() -> None:
 
     assert _writers(chain, "Big5") == [0]
     assert not _uncertain(chain)
-    # Write is off, so Source and At may have changed since the write.
-    assert chain.conjunctive_roots == []
-    assert [t.tag_name for t in chain.ambiguous_roots] == ["Write", "Source", "At"]
-    assert "r1: copy(Big5)" in str(chain)
+    # Write is off now, and the recording shows what the rung read.
+    assert [(t.tag_name, t.to_value) for t in chain.conjunctive_roots] == [
+        ("Write", True),
+        ("At", 5),
+        ("Source", 100),
+    ]
+    assert chain.ambiguous_roots == []
+    assert chain.confidence == 1.0
+    assert "r1: copy(Big5) at scan 2, off now -- Write, reads " in str(chain)
 
 
 def test_why_leaves_out_a_pointer_write_that_stored_elsewhere() -> None:
@@ -158,7 +167,9 @@ def test_why_follows_a_pointer_aimed_by_a_force_upstream() -> None:
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _writers(chain, "Big10") == [2]
-        assert not _uncertain(chain)
+        # The force discards what r1 writes to Cmd.
+        assert _uncertain(chain) == [0]
+        assert {t.tag_name for t in chain.conjunctive_roots} == {"Write", "Source", "Cmd"}
 
 
 def _overwritten_then_restored(prog: Program, restore: dict[str, Any]) -> PLC:
@@ -280,7 +291,7 @@ def test_why_names_a_pointer_write_that_stores_the_value_again_as_a_listed_one()
         twin = _rewrites(pointer=False, listed_first=listed_first).why(HIGH)
         assert _text_without(chain, "At") == str(twin), listed_first
         assert "At" in str(chain)
-        assert _writers(chain, "Big5") == ([0, 1] if listed_first else [0])
+        assert _writers(chain, "Big5") == ([1] if listed_first else [0])
         assert not _uncertain(chain)
 
 
@@ -314,11 +325,14 @@ def _blocked(*, pointer: bool, fired_before: bool) -> PLC:
 def test_why_shows_a_pointer_write_aimed_at_the_tag_blocked_as_a_listed_one() -> None:
     for fired_before in (True, False):
         plc = _blocked(pointer=True, fired_before=fired_before)
-        twin = str(_blocked(pointer=False, fired_before=fired_before).why(HIGH))
+        listed = _blocked(pointer=False, fired_before=fired_before)
+        twin = str(listed.why(HIGH))
         assert _text_without(plc.why(HIGH), "At") == twin, fired_before
         assert "blocked Write(False)" in twin
         # With no recording, the pointer's aim in the state is enough.
-        assert _text_without(_snapshot_why(plc, HIGH), "At") == twin, fired_before
+        no_recording = str(_snapshot_why(listed, HIGH))
+        assert "blocked Write(False)" in no_recording
+        assert _text_without(_snapshot_why(plc, HIGH), "At") == no_recording, fired_before
 
 
 LOG = Bool("Log", external=True)
@@ -348,7 +362,7 @@ def test_why_does_not_credit_a_logger_with_the_element_after_the_one_it_wrote() 
     assert _writers(plc.why(HIGH), "Big6") == []
     with_no_history = _snapshot_why(plc, HIGH)
     assert _writers(with_no_history, "Big6") == [0]
-    assert _uncertain(with_no_history) == [0]
+    assert _uncertain(with_no_history, "Big6") == [0]
 
 
 def test_why_does_not_trust_a_pointer_a_later_rung_moves() -> None:
@@ -363,7 +377,7 @@ def test_why_does_not_trust_a_pointer_a_later_rung_moves() -> None:
     plc = _logged(prog, Big6=60)
 
     assert _writers(plc.why(HIGH), "Big6") == []
-    assert _uncertain(_snapshot_why(plc, HIGH)) == [0]
+    assert _uncertain(_snapshot_why(plc, HIGH), "Big6") == [0]
 
 
 def test_why_does_not_trust_a_pointer_a_pending_force_moves() -> None:
@@ -422,12 +436,13 @@ def test_why_with_no_recording_names_a_pointer_write_that_may_have_stored_the_va
 
 def test_why_keeps_a_pointer_write_beside_a_listed_writer() -> None:
     prog, _big = _program(listed=True)
-    chain = _snapshot_why(_write_once(prog), HIGH, At=9)
+    plc = _write_once(prog)
 
-    assert sorted(_writers(chain, "Big5")) == [0, 1]
-    by_rung = {s.rung_index: s for s in chain.steps if s.transition.tag_name == "Big5"}
-    assert not by_rung[0].uncertain
-    assert by_rung[1].uncertain
+    # The listed rung stores 3.  So only the pointer write can have stored 100.
+    assert _writers(_snapshot_why(plc, HIGH, At=9), "Big5") == [1]
+    # Either of them can have stored 3.
+    chain = _snapshot_why(plc, "Big5", At=9, Big5=3)
+    assert _uncertain(chain, "Big5") == [0, 1]
 
 
 def test_why_puts_the_contacts_of_a_pointer_write_among_the_uncertain_roots() -> None:
@@ -538,7 +553,7 @@ def test_a_patched_pointer_reaches_past_what_the_program_stores_in_it() -> None:
     assert _writers(chain, "Big5") == [1]
     # The recording shows that the write stored the value.
     chain = plc.why(HIGH)
-    assert _writers(chain, "Big5") == [0, 1]
+    assert _writers(chain, "Big5") == [1]
     assert not _uncertain(chain)
 
 
@@ -562,7 +577,8 @@ def test_why_follows_a_forced_pointer_past_what_the_program_stores_in_it() -> No
     assert plc.current_state.tags["Big5"] == 100
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _writers(chain, "Big5") == [1]
-        assert not _uncertain(chain)
+        # The force discards what r1 writes to Ptr.
+        assert _uncertain(chain) == [0]
 
 
 # ---------------------------------------------------------------------------
@@ -599,10 +615,13 @@ def _moved_between_scans(*, pointer: bool) -> PLC:
 
 def test_why_aims_a_blocked_pointer_write_where_it_sits_in_the_scan() -> None:
     plc = _moved_between_scans(pointer=True)
-    twin = str(_moved_between_scans(pointer=False).why(HIGH))
-    assert "copy(Big5) -- blocked Write(False)" in twin
+    listed = _moved_between_scans(pointer=False)
 
-    for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
+    for chain, twin in (
+        (plc.why(HIGH), str(listed.why(HIGH))),
+        (_snapshot_why(plc, HIGH), str(_snapshot_why(listed, HIGH))),
+    ):
+        assert "copy(Big5) -- blocked Write(False)" in twin
         assert _text_without(chain, "Ptr", "At") == twin
         assert "Big9" not in str(chain)
     # The pointer in the state aims at Big9, but the write would not store there.
@@ -610,9 +629,9 @@ def test_why_aims_a_blocked_pointer_write_where_it_sits_in_the_scan() -> None:
         assert "copy(Big9) --" not in str(chain)
 
 
-def test_why_aims_a_blocked_pointer_write_with_the_pending_forces() -> None:
+def test_why_aims_a_blocked_pointer_write_with_the_forces_in_effect() -> None:
     # The program stores only 150 in Cmd, so it aims the write only at Big1500.  A force
-    # set since the last scan aims it at Big10, on Ptr or on Cmd above it.
+    # aims it at Big10, on Ptr or on Cmd above it.
     aim = Bool("Aim", external=True)
     for forced in ("Ptr", "Cmd"):
         big, cmd, ptr = Block("Big", TagType.INT, 1, 2000), Int("Cmd"), Int("Ptr")
@@ -633,10 +652,14 @@ def test_why_aims_a_blocked_pointer_write_with_the_pending_forces() -> None:
         plc.step()
         assert plc.current_state.tags["Ptr"] == 1500
         plc.force(forced, 10 if forced == "Ptr" else 1)
+        # No scan has applied the force, so it explains nothing about the present state.
+        for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
+            assert _writers(chain, "Big10") == [], forced
+        plc.step()
 
         for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
             assert _writers(chain, "Big10") == [2], forced
-            assert not _uncertain(chain), forced
+            assert not _uncertain(chain, "Big10"), forced
             assert "copy(Big10) -- blocked Write(False)" in str(chain), forced
 
 
@@ -656,7 +679,7 @@ def test_why_marks_a_blocked_pointer_write_its_own_rung_moves_first() -> None:
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _writers(chain, "Big5") == [0]
-        assert _uncertain(chain) == [0]
+        assert _uncertain(chain, "Big5") == [0]
         assert "copy(Big5)?" in str(chain)
 
 
@@ -764,9 +787,11 @@ def test_why_credits_a_write_that_stores_the_value_again_in_the_trial() -> None:
     chain = _snapshot_why(plc, HIGH)
     assert _writers(chain, "Big5") == [0]
     assert not _uncertain(chain)
-    # A pending patch makes the next scan store 7.  So the trial cannot say who stored 100.
+    # A pending patch would make the next scan store 7.  The trial leaves it out.
     plc.patch({"Source": 7})
-    assert _uncertain(_snapshot_why(plc, HIGH)) == [0]
+    assert str(_snapshot_why(plc, HIGH)) == str(chain)
+    # Moved by hand, the state no longer says who stored 100.
+    assert _uncertain(_snapshot_why(plc, HIGH, Source=7)) == [0]
 
 
 def test_why_answers_without_a_trial_scan_that_raises() -> None:
@@ -918,7 +943,15 @@ def test_why_keeps_every_trigger_that_may_have_set_a_latch() -> None:
     plc.patch({"B": False})
     plc.step()
 
+    # The recording shows which one it was.
     chain = plc.why(shown)
+    assert [(t.tag_name, t.to_value) for t in chain.conjunctive_roots] == [
+        ("B", False),
+        ("B", True),
+    ]
+    assert chain.ambiguous_roots == []
+
+    chain = _snapshot_why(plc, shown)
     assert [t.tag_name for t in chain.ambiguous_roots] == ["A", "B"]
     assert chain.confidence == 0.5
 
@@ -943,7 +976,10 @@ def test_why_counts_a_trigger_shared_by_two_latches_twice() -> None:
     plc.patch({"C": False, "D": False})
     plc.step()
 
-    chain = plc.why(shown)
+    # The recording shows that C and D set the latches.
+    assert [t.tag_name for t in plc.why(shown).conjunctive_roots] == ["C", "D"]
+
+    chain = _snapshot_why(plc, shown)
     assert [t.tag_name for t in chain.ambiguous_roots] == ["A", "C", "A", "D"]
     assert chain.confidence == 0.25
 
