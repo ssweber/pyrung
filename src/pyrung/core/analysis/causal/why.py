@@ -28,9 +28,10 @@ from pyrsistent import PMap, pmap
 
 from pyrung.core._messages import internal_error
 from pyrung.core.analysis.pdg import resolve_rung
+from pyrung.core.analysis.write_sites import instruction_written_tags
 from pyrung.core.condition import BitCondition, NormallyClosedCondition
 from pyrung.core.crossing import Affine, Literal
-from pyrung.core.instruction.coils import OutInstruction, ResetInstruction
+from pyrung.core.instruction.coils import LatchInstruction, OutInstruction, ResetInstruction
 from pyrung.core.instruction.control import ForLoopInstruction
 from pyrung.core.state import value_changed
 
@@ -41,6 +42,7 @@ from ._scan_journal import (
     TrialScan,
     aimed_at,
     contacts,
+    idle_contacts,
     instruction_of,
     instruction_reads,
     keeps_its_value,
@@ -597,7 +599,8 @@ class _Walk:
             self._explain_write(item, node)
             if stored.end is not None:
                 # A count changes on every scan, so the report does not announce its next value.
-                end = "own_count" if node.counts else stored.end
+                counts = node.counts and not isinstance(stored.value, bool)
+                end = "own_count" if counts else stored.end
                 self._ends[name, end] = TrailEnd(name, stored.value, end)
         else:
             if self._is_input(name):
@@ -605,21 +608,18 @@ class _Walk:
             self._finish(node, stored, item.key)
 
     def _explain_blockers(self, item: _Next, node: _Node) -> None:
-        """Show the rungs that are off and would change the tag."""
+        """Show the rungs that would change the tag, and what each of them waits for."""
         stored = item.stored
         name = stored.tag_name
         stops_here = self._frontier is not None and self._frontier(name)
         if self.is_forced(name) or stops_here or (stored.write is None and self._is_input(name)):
             return
         value = self._value(name)
+        if isinstance(value, bool):
+            self._show_holders(item, node, name, value)
         if value is True:
             self._show_resets(name)
-            return
-        # A rung that stores the value on every scan explains it without the others.
-        idle = stored.write is None or stored.scan_id != self._state.scan_id
-        if (idle and not value_changed(value, self._default(name))) or (
-            value is False and (idle or name in self._asked)
-        ):
+        else:
             self._show_setters(item, node, name, value)
 
     def _explain_write(self, item: _Next, node: _Node) -> None:
@@ -663,7 +663,7 @@ class _Walk:
         for read in triggers:
             self._follow(item.key, read, path, own if node.counts else set(), write)
         # A reset sets the count to 0, whatever it was.
-        no_source = loops | (own_state(instr) if was_reset(write, reads) else set())
+        no_source = loops | (own_state(instr) if was_reset(instr, reads) else set())
         for read in reads:
             if read.tag_name not in no_source:
                 self._follow(item.key, read, path, own, write)
@@ -675,9 +675,20 @@ class _Walk:
         journal = scans.journal(stored.scan_id)
         reads = operands(journal, write)
         # The contacts of a counter do not matter while it keeps its count or its reset is on.
-        idle = keeps_its_value(write) or was_reset(write, reads)
-        # An out() stores the state of its rung.
-        on = bool(stored.value) if _is_out(write) else True
+        # Its CU and CD bits still follow them.
+        instr, change = instruction_of(write), write.transition
+        idle = keeps_its_value(write) or was_reset(instr, reads)
+        idle = idle and stored.tag_name not in _rung_bits(instr)
+        # An out() stores the state of its rung.  A shift stores it in its first bit.
+        follows = _is_out(write)
+        if (
+            _instruction_label(instr) == "shift"
+            and change.from_value != change.to_value
+            and not was_reset(instr, reads)
+            and not {t.name for t in instruction_written_tags(instr)} & {r.tag_name for r in reads}
+        ):
+            follows, idle = True, False
+        on = bool(stored.value) if follows else True
         triggers: list[Read] = []
         for row in rows_of(journal, write.run):
             if row is not write.run or not idle:
@@ -803,7 +814,7 @@ class _Walk:
         """Return whether the last scan ran the rung on, and the contacts that decided it.
 
         It is None when a dump does not show that.  A rung in a subroutine that no rung
-        called is off because of the calls.
+        called is off because of the calls, and its own contacts can keep it off too.
         """
         scans = self._scans
         if self._last_scan is None or scans is None:
@@ -817,7 +828,11 @@ class _Walk:
             pending = [run for run in calls if not scans.state(run)]
         at = self._state.scan_id
         state = True if on else None if None in map(scans.state, pending) else False
-        return state, [r for run in pending for r in contacts(scans, at, run, bool(on))]
+        reads = [read for run in pending for read in contacts(scans, at, run, bool(on))]
+        if not runs:
+            tags = {name: self._value(name) for name in self._pdg.tags}
+            reads += idle_contacts(scans, at, self._rung(index), tags)
+        return state, reads
 
     def _callers(self, subroutine: str | None) -> list[int]:
         """Return the rungs that call *subroutine*, and those that call their subroutines."""
@@ -864,15 +879,8 @@ class _Walk:
         for index in self._writers(name):
             _on, triggers = self._now(index)
             instr = self._writing_instruction(index, name)
-            reads = {
-                read.tag_name: read
-                for run in self._runs_of(index)
-                if self._last_scan is not None
-                for read in instruction_reads(self._last_scan, run, instr)
-            }
-            self._show_rung(
-                name, index, triggers, "attributed", uncertain=True, reads=reads.values()
-            )
+            reads = self._reads_now(index, instr)
+            self._show_rung(name, index, triggers, "attributed", uncertain=True, reads=reads)
 
     def _show_resets(self, name: str) -> None:
         """Show what keeps each reset from clearing the bit."""
@@ -884,35 +892,140 @@ class _Walk:
                     kind: StepKind = "reset_inconsistent" if on else "reset_blocked"
                     self._show_rung(name, index, triggers, kind)
 
+    def _show_holders(self, item: _Next, node: _Node, name: str, value: bool) -> None:
+        """Show each other latch or reset that is on and would hold the value by itself."""
+        kind: StepKind = "attributed" if value else "reset_active"
+        places = {id(self._rung(index)): index for index in self._writers(name)}
+        for run in reversed(self._runs):
+            index = places.pop(id(run.rung), None)
+            if index is None:
+                continue
+            on, triggers = self._now(index)
+            instr = self._writing_instruction(index, name)
+            if not isinstance(instr, LatchInstruction if value else ResetInstruction):
+                if on is not False or self._stored_now(index, name):
+                    # This rung can store the other value, so the rungs before it hold nothing.
+                    return
+            elif on and triggers and self._shown(name, index) is None:
+                self._show_blocker(item, node, name, index, triggers, kind)
+
     def _show_setters(self, item: _Next, node: _Node, name: str, value: Any) -> None:
-        """Show the rungs that are off and would change the tag, and go on from their contacts."""
+        """Show the rungs that would change the tag, and go on from their contacts.
+
+        Such a rung is off, or it is on and waits, as a drum or a counter does.  It can also
+        have stored a value that a later rung replaced in the same scan.
+        """
+        at_default = not value_changed(value, self._default(name))
+        # A rung that stored a number in the last scan explains it.  For a bit that a reset holds
+        # off, the latches matter too.
+        fresh = item.stored.write is not None and item.stored.scan_id == self._state.scan_id
+        fresh = fresh and not isinstance(value, bool)
         for index, unsure in self._writers(name).items():
             if not self._can_store(index, name, lambda made: value_changed(made, value)):
                 continue
+            instr = self._writing_instruction(index, name)
             on, triggers = self._now(index)
-            if on or not triggers or self._shows(name, index):
+            if own_state(instr) and was_reset(instr, self._reads_now(index, instr)):
+                # Only the end of the reset changes what the rung does.
                 continue
-            if on is None and self._setters_of(name, value):
+            source = item.stored.write
+            stored_it = source is not None and source.run.rung is self._rung(index)
+            if stored_it:
+                # Its step says why it stored this.  A counter or a drum can wait for more.
+                shown = None if node.step is None else self.steps[node.step]
+                has = () if shown is None else (*shown.triggers, *shown.reads)
+                if not own_state(instr) or {read.tag_name for read in triggers} <= {
+                    each.tag_name for each in has
+                }:
+                    continue
+            elif not at_default or (fresh and not own_state(instr)):
+                # The value has a source.  Only a rung for this very value matters, as the next
+                # step of a sequence does.
+                waits_for = self._pdg.rung_nodes[index].condition_reads
+                if name not in waits_for or name in {read.tag_name for read in triggers}:
+                    continue
+            reads: list[Read] = []
+            kind: StepKind = "latch_blocked"
+            if on:
+                stored = self._stored_now(index, name)
+                if any(value_changed(made, value) for made in stored):
+                    kind = "overwritten"
+                elif own_state(instr) or not stored:
+                    kind = "waiting"
+                    reads = [
+                        read for read in self._reads_now(index, instr) if read.tag_name != name
+                    ]
+                else:
+                    continue
+            elif on is None and self._setters_of(name, value):
                 # The rung can be on, and one of those stores the value after it.
                 continue
-            key = ("off", name, index)
-            self._nodes[key] = _Node(stuck=unsure)
-            self._nodes[key].step = self._show_rung(
-                name, index, triggers, "latch_blocked", uncertain=unsure
-            )
-            node.blockers.append(key)
-            for read in triggers:
-                self._follow(key, read, item.path, (), None)
+            if triggers or reads:
+                self._show_blocker(item, node, name, index, triggers, kind, reads, unsure)
 
-    def _shows(self, name: str, index: int) -> bool:
+    def _show_blocker(
+        self,
+        item: _Next,
+        node: _Node,
+        name: str,
+        index: int,
+        triggers: list[Read],
+        kind: StepKind,
+        reads: Iterable[Read] = (),
+        unsure: bool = False,
+    ) -> None:
+        """Show what a rung does to the tag now, and go on from its contacts."""
+        at = self._shown(name, index)
+        if at is None:
+            at = self._show_rung(name, index, triggers, kind, uncertain=unsure, reads=reads)
+        else:
+            # The step shows a counter that keeps its count.  It lacks what the counter waits for.
+            step = self.steps[at]
+            has = {t.tag_name for t in step.triggers}
+            triggers = [read for read in triggers if read.tag_name not in has]
+            if not triggers:
+                return
+            contacts_now = (*step.triggers, *_transitions(triggers))
+            self.steps[at] = replace(step, kind=kind, triggers=contacts_now)
+        key = ("off", name, index)
+        self._nodes[key] = _Node(stuck=unsure, step=at)
+        node.blockers.append(key)
+        for read in [*triggers, *(read for read in reads if self._is_input(read.tag_name))]:
+            self._follow(key, read, item.path, (), None)
+
+    def _stored_now(self, index: int, name: str) -> list[Any]:
+        """Return what a rung stored in the tag in the last scan."""
+        assert self._last_scan is not None
+        return [
+            write.transition.to_value
+            for run in self._runs_of(index)
+            for write in self._last_scan.writes_for_run(run)
+            if write.transition.tag_name == name
+        ]
+
+    def _reads_now(self, index: int, instr: Any) -> list[Read]:
+        """Return what an instruction read in the last scan."""
+        if self._last_scan is None or self._scans is None:
+            return []
+        reads = {
+            read.tag_name: self._scans.seen(read)
+            for run in self._runs_of(index)
+            for read in instruction_reads(self._last_scan, run, instr)
+        }
+        return list(reads.values())
+
+    def _shown(self, name: str, index: int) -> int | None:
+        """Return the step that shows what the rung did to the tag in the last scan."""
         node = self._pdg.rung_nodes[index]
-        return any(
-            step.transition.tag_name == name
-            and (step.rung_index, step.subroutine, step.branch_path)
-            == (node.rung_index, node.subroutine, node.branch_path)
-            and step.transition.scan_id == self._state.scan_id
-            for step in self.steps
-        )
+        place = (node.rung_index, node.subroutine, node.branch_path)
+        for at, step in enumerate(self.steps):
+            if (
+                step.transition.tag_name == name
+                and step.transition.scan_id == self._state.scan_id
+                and (step.rung_index, step.subroutine, step.branch_path) == place
+            ):
+                return at
+        return None
 
     # -- What could have started it -------------------------------------------------
 
@@ -983,32 +1096,51 @@ class _Walk:
                     for each in self._instructions_for(index, name)
                 )
                 others = set(node.data_reads | node.own_condition_reads | node.exclusive_reads)
-                if name in own_state(instr):
+                label, own = _instruction_label(instr), own_state(instr)
+                rungs = [index, *self._callers(node.subroutine)]
+                if name in own:
                     others -= _extract_tag_names(getattr(instr, "preset", None), {})
                 if value is not _ANY and value:
                     # A reset only stores 0.
                     others -= _extract_tag_names(getattr(instr, "reset_condition", None), {})
-                # An out() that is off says that a contact was off, but not which one.  So does
-                # a count of 0.
-                was_on = value is not _ANY and bool(value)
-                if own_state(instr):
-                    was_on = was_on and _instruction_label(instr) in _COUNTS_WHILE_ON
-                elif name not in node.ote_writes:
-                    was_on = True
-                for each in [index, *self._callers(node.subroutine)]:
+                # A rung has to be on to store a value.  An out() stores False when it is off.
+                # So does the Done bit of a timer without a reset.
+                was_on: bool | None = None if value is _ANY else True
+                has_reset = getattr(instr, "reset_condition", None) is not None
+                called = was_on  # A subroutine runs only while the rung that calls it is on.
+                if value is not _ANY and (own or name in node.ote_writes):
+                    was_on = bool(value)
+                    if own and label not in _COUNTS_WHILE_ON:
+                        was_on = True if value and label == "event_drum" else None
+                    elif own and not value and has_reset:
+                        was_on = None
+                        if getattr(instr, "down_condition", None) is None:
+                            # Only the reset turns the Done bit off or sets the count to 0.
+                            others -= own | (node.own_condition_reads - node.data_reads)
+                            rungs = rungs[1:]
+                for each in rungs:
                     tree = self._rung(each).sp_tree()
+                    state = was_on if each == index else called
                     for leaf in [] if tree is None else _collect_sp_leaves(tree):
                         contact = leaf.condition
                         names = _extract_tag_names(contact, {})
                         others -= names - node.data_reads
                         all_known = all_known and not _has_pointer(contact)
                         needed = _ANY
-                        if was_on and isinstance(contact, (BitCondition, NormallyClosedCondition)):
-                            needed = isinstance(contact, BitCondition)
+                        if state is not None and isinstance(
+                            contact, (BitCondition, NormallyClosedCondition)
+                        ):
+                            needed = isinstance(contact, BitCondition) == state
                         todo.extend((each_name, needed) for each_name in sorted(names))
                 wanted = dict.fromkeys(others, _ANY)
-                if name in others and name in own_state(instr):
+                if name in others and name in own:
                     wanted[name] = _COUNT
+                if value is not _ANY and value:
+                    # A reset sets the count or the bits to 0, so it did not do this.
+                    moves = own if label in _COUNTS_WHILE_ON or _is_done(instr, name) else set()
+                    if label == "shift":
+                        moves = {tag.name for tag in instruction_written_tags(instr)}
+                    wanted |= dict.fromkeys(moves & others, _COUNT)
                 source = self._copied_from(index, name)
                 if source is not None:
                     wanted[source] = value
@@ -1027,9 +1159,11 @@ class _Walk:
                 node = self._pdg.rung_nodes[index]
                 instr = self._writing_instruction(index, name)
                 callers = self._callers(node.subroutine)
+                called: list[str] = []
                 if len({self._pdg.rung_nodes[each].subroutine for each in callers}) < len(callers):
                     # More than one rung calls the subroutine, and one of them is enough.
                     callers = []
+                    called = [f"a call to {node.subroutine}"]
                 source = self._copied_from(index, name)
                 needs = [
                     contact
@@ -1046,7 +1180,7 @@ class _Walk:
                         instruction="write"
                         if instr is None
                         else render_instruction(instr, name)[0],
-                        needs=render_rung_args(needs),
+                        needs=", ".join([render_rung_args(needs)] * bool(needs) + called),
                         source=source,
                     )
                 )
@@ -1204,17 +1338,7 @@ class _Walk:
         step = ChainStep(
             transition=Transition(name, scan_id, None, value),
             rung_index=rung.rung_index,
-            triggers=tuple(
-                Transition(
-                    read.tag_name,
-                    read.scan_id,
-                    None,
-                    read.value,
-                    edge=read.edge,
-                    known=read.known,
-                )
-                for read in triggers
-            ),
+            triggers=_transitions(triggers),
             enablers=(),
             fidelity="structural",
             kind=kind,
@@ -1255,6 +1379,25 @@ def _instructions(rung: Rung) -> Iterator[Any]:
         yield item
         if isinstance(item, ForLoopInstruction):
             todo += reversed(item.instructions)
+
+
+def _transitions(reads: Iterable[Read]) -> tuple[Transition, ...]:
+    return tuple(
+        Transition(r.tag_name, r.scan_id, None, r.value, edge=r.edge, known=r.known) for r in reads
+    )
+
+
+def _is_done(instr: Any, name: str) -> bool:
+    """Return whether *name* is the completion flag of a drum."""
+    from pyrung.core.analysis.pdg import _extract_tag_names
+
+    return name in _extract_tag_names(getattr(instr, "completion_flag", None), {})
+
+
+def _rung_bits(instr: Any) -> set[str]:
+    """Return the CU and CD bits of a counter, which follow its rung."""
+    args = (getattr(instr, field, None) for field in ("cu_bit", "cd_bit"))
+    return {arg.tag.name for arg in args if arg is not None}
 
 
 def _same(one: RungWrite, other: RungWrite) -> bool:

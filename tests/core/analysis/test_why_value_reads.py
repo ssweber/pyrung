@@ -29,8 +29,11 @@ from pyrung import (
     branch,
     call,
     copy,
+    count_down,
     count_up,
+    debounce,
     end_early,
+    event_drum,
     forloop,
     latch,
     math,
@@ -46,6 +49,9 @@ from pyrung import (
     search,
     shift,
     subroutine,
+    time_drum,
+    time_event_drum,
+    timed,
     to_value,
     unpack_to_bits,
 )
@@ -475,10 +481,11 @@ def test_a_shift_reads_the_bit_before() -> None:
 
     plc = _run(rungs, {"Go": True}, {"Clock": True})
     assert set(_reads(_step(plc.why("Bit3"), "Bit3"))) == {"Bit2", "Clock", "Clear"}
-    # The shift stores only when its clock rises, and the tags do not show that.
+    # The shift stores only when its clock rises, so from a dump it waits.
     chain = _dump(plc).why("Bit3")
-    assert (chain.steps, _ends(chain)) == ([], {("Bit3", "kept")})
-    assert {"Go", "Clock"} <= _starters(chain)
+    assert [(s.rung_index, s.kind) for s in chain.steps] == [(0, "waiting")]
+    assert _ends(chain) == {("Bit3", "kept")}
+    assert {"Go", "Clock"} <= _starters(chain) | _roots(chain)
 
 
 def test_packed_bits_are_followed_through_the_word() -> None:
@@ -1548,13 +1555,19 @@ _FILL_KEPT = "no rung is storing this now, so it keeps its value: Fill"
             _pressed("Go", "Go2", "Go3", "Go", "Go2", "Go3", "Go", "Go2", "Go3", "Go"),
             "X",
             [
-                "roots: Go at scan 19, Go3 at scan 17, Go2 at scan 15",
+                "roots: Go at scan 19, Go3 at scan 17, Go2 at scan 15, Go2(False)",
                 "not followed further back: X",
                 "r3: copy(X) at scan 19, off now -- X(0), Go",
+                # The sequence is at 1, and this rung is its next step.
+                "*r2: copy(X) -- blocked Go2(False)",
                 "r1: copy(X) at scan 17, off now -- X(2), Go3",
                 "r2: copy(X) at scan 15, off now -- X(1), Go2",
             ],
-            ["could have set it: Go, Go3, Go2", _KEPT],
+            [
+                "roots: Go2(False)",
+                "could have set it: Go, Go3, Go2 (as it was then)",
+                "no writer is firing now (1 blocked): r2",
+            ],
             id="a sequence that went round",
         ),
         pytest.param(
@@ -1920,3 +1933,346 @@ def test_the_reads_reach_the_json() -> None:
 def test_the_tags_of_a_chain_include_its_sources() -> None:
     plc = _run(_copy_then_math, {"A": 5, "Go": True})
     assert {"A", "B", "C", "Go"} <= set(plc.why(C).tags())
+
+
+# ---------------------------------------------------------------------------
+# What a value waits for
+# ---------------------------------------------------------------------------
+
+CLOCK, RESET = Bool("Clock", external=True), Bool("Reset", external=True)
+HOURS, ON_FOR, OFF_FOR = Timer("Hours"), Timer("OnFor"), Timer("OffFor")
+STEP, STEP_TIME = Int("DrumStep"), Int("DrumTime")
+VALVES, DRUM_DONE = [Bool("Fill"), Bool("Mix")], Bool("DrumDone")
+FULL, MIXED = Bool("Full", external=True), Bool("Mixed", external=True)
+ZONE = Block("Zone", TagType.BOOL, 1, 3)
+
+
+def _lamp_from(done: Any) -> None:
+    with rung(done):
+        out(LAMP)
+
+
+def _counts_up() -> None:
+    with rung(GO):
+        count_up(BOXES, 3).reset(RESET)
+    _lamp_from(BOXES.Done)
+
+
+def _counts_up_and_down() -> None:
+    with rung(rise(GO)):
+        count_up(BOXES, 3).down(rise(GO_2)).reset(RESET)
+    _lamp_from(BOXES.Acc >= 2)
+
+
+def _counts_down() -> None:
+    with rung(GO):
+        count_down(BOXES, -3).reset(RESET)
+    _lamp_from(BOXES.Done)
+
+
+def _adds_up_time() -> None:
+    with rung(GO):
+        on_delay(HOURS, 50, "ms").reset(RESET)
+    _lamp_from(HOURS.Done)
+
+
+def _debounces() -> None:
+    with rung(GO):
+        debounce(FILL, on=(ON_FOR, 50), off=(OFF_FOR, 50))
+    _lamp_from(FILL)
+
+
+def _event_drum() -> None:
+    with rung(GO):
+        event_drum(
+            outputs=VALVES,
+            events=[FULL, MIXED],
+            pattern=[[1, 0], [0, 1]],
+            current_step=STEP,
+            completion_flag=DRUM_DONE,
+        ).reset(RESET)
+    _lamp_from(DRUM_DONE)
+
+
+def _time_drum() -> None:
+    with rung(GO):
+        time_drum(
+            outputs=VALVES,
+            presets=[50, 50],
+            unit="ms",
+            pattern=[[1, 0], [0, 1]],
+            current_step=STEP,
+            accumulator=STEP_TIME,
+            completion_flag=DRUM_DONE,
+        ).reset(RESET)
+    _lamp_from(DRUM_DONE)
+
+
+def _time_event_drum() -> None:
+    with rung(GO):
+        time_event_drum(
+            outputs=VALVES,
+            presets=[50, 50],
+            unit="ms",
+            events=[FULL, MIXED],
+            pattern=[[1, 0], [0, 1]],
+            current_step=STEP,
+            accumulator=STEP_TIME,
+            completion_flag=DRUM_DONE,
+        ).reset(RESET)
+    _lamp_from(DRUM_DONE)
+
+
+def _shifts() -> None:
+    with rung(GO):
+        shift(ZONE.select(1, 3)).clock(CLOCK).reset(RESET)
+    _lamp_from(ZONE[3])
+
+
+def _receives() -> None:
+    target = ModbusTcpTarget(name="peer", ip="127.0.0.1", port=1, device_id=1)
+    with rung(GO):
+        receive(
+            target=target,
+            remote_start="DS1",
+            dest=X,
+            receiving=Bool("RxBusy"),
+            success=Bool("RxOk"),
+            error=Bool("RxError"),
+            exception_response=Int("RxException"),
+        )
+    _lamp_from(X > 5)
+
+
+def _converts_text() -> None:
+    with rung(GO):
+        copy(Char("Key", external=True), X, convert=to_value)
+    _lamp_from(X > 3)
+
+
+_STARTED: list[Scan] = [{"Go": True}, {}]
+_RESET_AFTER: list[Scan] = [{"Go": False}, {"Reset": True}, {"Reset": False}, {}]
+
+
+@pytest.mark.parametrize(
+    ("build", "scans", "live", "dump"),
+    [
+        (
+            _counts_up,
+            [{}, {}],
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+        ),
+        (
+            _counts_up,
+            [*_STARTED, {"Go": False}, {}],
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(1)",
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(1)",
+        ),
+        (
+            _counts_up,
+            [*_STARTED, *_RESET_AFTER],
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+            "*r1: count_up(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+        ),
+        (
+            _counts_up_and_down,
+            [*_pressed("Go", "Go", "Go2"), {}],
+            "*r1: count_up(Box_Acc) -- blocked rise(Go)",
+            "*r1: count_up(Box_Acc) -- blocked rise(Go), reads Reset(False), Go2(False), Box_Acc before the write",
+        ),
+        (
+            _counts_down,
+            [{}, {}],
+            "*r1: count_down(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+            "*r1: count_down(Box_Done) -- blocked Go(False), reads Reset(False), Box_Acc(0)",
+        ),
+        (
+            _adds_up_time,
+            [*_STARTED, *_RESET_AFTER],
+            "*r1: on_delay(Hours_Done) -- blocked Go(False)",
+            "*r1: on_delay(Hours_Done) -- blocked Go(False)",
+        ),
+        (
+            _debounces,
+            _STARTED,
+            "*r1: debounce(Fill), waiting -- Go, reads OnFor_Acc(10)",
+            "*r1: debounce(Fill), waiting -- Go, reads OnFor_Acc(20)",
+        ),
+        (
+            _event_drum,
+            _STARTED,
+            "*r1: event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), Full(False)",
+            "*r1: event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), Full(False)",
+        ),
+        (
+            _event_drum,
+            [*_STARTED, *_RESET_AFTER, {"Go": True}, {}],
+            "*r1: event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), Full(False)",
+            "*r1: event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), Full(False)",
+        ),
+        (
+            _time_drum,
+            _STARTED,
+            "*r1: time_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(0)",
+            "*r1: time_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(10)",
+        ),
+        (
+            _time_event_drum,
+            _STARTED,
+            "*r1: time_event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(0)",
+            "*r1: time_event_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(10)",
+        ),
+        (
+            _shifts,
+            _STARTED,
+            "*r1: shift(Zone3), waiting -- Go, reads Clock(False), Reset(False)",
+            "*r1: shift(Zone3), waiting -- Go, reads Clock(False), Reset(False)",
+        ),
+        (_receives, _STARTED, "*r1: receive(X), waiting -- Go", "*r1: receive(X), waiting -- Go"),
+        (
+            _converts_text,
+            [{"Go": True, "Key": "x"}, {}],
+            "*r1: copy(X), waiting -- Go, reads Key('x')",
+            "*r1: copy(X), waiting -- Go, reads Key('x')",
+        ),
+    ],
+)
+def test_the_answer_names_the_rung_that_the_value_waits_for(
+    build: Callable[[], None], scans: list[Scan], live: str, dump: str
+) -> None:
+    plc = _run(build, *scans)
+    for chain, expected in ((plc.why(LAMP), live), (_dump(plc).why(LAMP), dump)):
+        assert not chain.effect.to_value
+        assert expected in [line.strip() for line in str(chain).splitlines()]
+        step = next(s for s in chain.steps if s.kind in ("latch_blocked", "waiting"))
+        assert "Go" in {t.tag_name for t in step.triggers}
+        assert "Go" in _roots(chain)
+
+
+def _answers(plc: PLC, tag: Any) -> list[str]:
+    """Return the lines of the answer from the history, then those from a dump."""
+    return [*str(plc.why(tag)).splitlines()[1:], *str(_dump(plc).why(tag)).splitlines()[1:]]
+
+
+def test_a_shift_stores_its_rung_in_the_first_bit() -> None:
+    plc = _run(_shifts, {"Go": True}, {"Clock": True}, {"Clock": False, "Go": False})
+    plc.patch({"Clock": True})
+    plc.step()
+    plc.patch({"Clock": False})
+    plc.step()
+    step = _step(plc.why("Zone1"), "Zone1")
+    assert (step.transition.scan_id, [t.tag_name for t in step.triggers]) == (4, ["Go"])
+
+
+def test_the_cu_bit_follows_the_rung_while_the_reset_is_on() -> None:
+    plc = _run(_counts_up, {"Go": True, "Reset": True}, {})
+    assert "  roots: Go, Reset" in str(plc.why(BOXES.CU)).splitlines()
+    # The reset alone holds the Done bit off.
+    assert "  roots: Reset" in str(plc.why(BOXES.Done)).splitlines()
+
+
+def test_a_stopped_plc_says_which_rungs_hold_a_value() -> None:
+    def rungs() -> None:
+        with rung(Or(GO, MOTOR), ~STOP, ~LAMP):
+            out(MOTOR)
+        with rung(GO_2):
+            latch(LAMP)
+        with rung(LAMP):
+            out(system.sys.cmd_mode_stop)
+
+    plc = _run(rungs, {"Go": True}, {"Go": False})
+    plc.run_for(600)
+    plc.patch({"Go2": True})
+    plc.step()
+    plc.step()
+    before = plc.state
+    lines = str(plc.why(MOTOR)).splitlines()
+    assert "  roots: Go(False), Go2" in lines
+    assert lines[-2:] == [
+        "  r1: out(Motor) -- Go(False), Motor(False), Lamp",
+        "  r2: latch(Lamp) -- Go2",
+    ]
+    assert plc.state is before
+
+    running = _run(rungs, {"Go": True}, {"Go": False})
+    running.run_for(600)
+    running.stop()
+    assert (
+        "  r1: out(Motor) -- Motor, Stop(False), Lamp(False)"
+        in str(running.why(MOTOR)).splitlines()
+    )
+
+
+def test_only_an_input_that_can_have_done_it_is_named() -> None:
+    def motor() -> None:
+        with rung(Or(GO, MOTOR), ~STOP, ~GO_2):
+            out(MOTOR)
+
+    # A start button that is off cannot have turned the motor off.
+    plc = _run(motor, *_pressed("Go", "Stop"), {})
+    assert "  could have turned it off: Stop, Go2" in _answers(plc, MOTOR)
+
+    # A reset cannot turn on a Done bit or a bit of a shift.
+    hours = _run(_adds_up_time, {"Go": True}, *[{}] * 6, {"Go": False}, {})
+    assert "  could have turned it on: Go" in _answers(hours, HOURS.Done)
+    zone = _run(_shifts, {"Go": True}, *_pressed("Clock", "Clock", "Clock"), {"Go": False})
+    assert "  could have turned it on: Go, Clock" in _answers(zone, "Zone3")
+
+
+def test_a_motor_with_many_permissives_names_its_rung() -> None:
+    def rungs() -> None:
+        with rung(Or(GO, MOTOR), ~STOP, ~GO_2, FULL, MIXED, ~GO_3):
+            out(MOTOR)
+
+    plc = _run(rungs, {"Full": True, "Mixed": True}, *_pressed("Go", "Go3"), {})
+    assert str(_dump(plc).why(MOTOR)).splitlines()[1:] == [
+        "  roots: Go(False)",
+        "  can be set by:",
+        "    r1: out(Motor) -- off unless Or(Go, Motor), ~Stop, ~Go2, Full, Mixed, ~Go3",
+        "  r1: out(Motor) -- Go(False), Motor(False)",
+    ]
+
+
+def test_a_subroutine_with_two_calls_needs_one_of_them() -> None:
+    def rungs() -> None:
+        with rung(GO):
+            call("StartPump")
+        with rung(GO_2):
+            call("StartPump")
+        with subroutine("StartPump"):
+            with rung(FULL, MIXED, ~STOP):
+                latch(LAMP)
+
+    plc = _run(rungs, {"Full": True, "Mixed": True, "Go": True}, {"Go": False})
+    assert "    StartPump r1: latch(Lamp) -- needs Full, Mixed, ~Stop, a call to StartPump" in (
+        _answers(plc, LAMP)
+    )
+
+
+def test_the_verb_fits_the_present_value() -> None:
+    def rungs() -> None:
+        with rung(GO):
+            timed(LAMP, ON_FOR, 50)
+
+    lines = _answers(_run(rungs, {"Go": True}, {}, {}, {}), LAMP)
+    assert "  the next scan stores Lamp = False" in lines
+    assert "  could have turned it on: Go (as it was then)" in lines
+
+
+def test_each_reset_that_holds_a_bit_off_is_named() -> None:
+    def rungs() -> None:
+        with rung(GO):
+            latch(LAMP)
+        with rung(STOP):
+            reset(LAMP)
+        with rung(GO_2):
+            reset(LAMP)
+
+    plc = _run(rungs, {"Go": True, "Stop": True, "Go2": True}, {})
+    assert str(plc.why(LAMP)).splitlines()[1:] == [
+        "  roots: Go2, Stop, Go",
+        "  r3: reset(Lamp) -- Go2",
+        "  r2: reset(Lamp) -- Stop",
+        " *r1: latch(Lamp), overwritten -- Go",
+    ]

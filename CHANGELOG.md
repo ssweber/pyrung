@@ -19,6 +19,7 @@
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 named only the contacts). See [Copied and calculated values](https://pyrung.com/pyrung/guides/analysis-diagnosis/#copied-and-calculated-values).
 - `why()` now reads the scan history when there is some. It shows the last rung that stored each value and what that rung read then, as in `r1: latch(Motor) at scan 1, off now -- Start`. 0.27.1 answered from the present values.
 - From a tag dump, `why()` now shows which rungs hold the present value. If no input holds it, the line `could have turned it on: Start` names the inputs that can have started it. With more than four such inputs, `can be set by` names the rungs that can store the value and what each one needs. See [From a tag dump](https://pyrung.com/pyrung/guides/analysis-diagnosis/#from-a-tag-dump).
+- `why()` now marks a rung that is on but has not changed the tag yet, such as a running drum or a debounce, with `waiting`.
 - `why()` now prints the inputs to check first, then the rung that stores the tag. A long answer prints only the rungs that lead to those inputs.
 
 ### Behaviour changes

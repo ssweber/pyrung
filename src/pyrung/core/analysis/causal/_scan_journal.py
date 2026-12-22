@@ -38,6 +38,7 @@ from .support import _collect_sp_leaves
 if TYPE_CHECKING:
     from pyrung.core.context import RungId
     from pyrung.core.executor import RungRun
+    from pyrung.core.rung import Rung
 
     from ._rung_writes import RungRead, RungWrite, ScanRungWriteProjection
     from .models import EndKind, Transition
@@ -145,7 +146,7 @@ class RecordedScans:
         """Return the last write to the tag, whether or not it changed the value."""
         write = self.journal(self.scan_id).final_write(name, value)
         if write is None:
-            return self._before(name, value, self.scan_id + 1)
+            return self._when_counted(self._before(name, value, self.scan_id + 1))
         return self._when_counted(Stored(name, value, self.scan_id, write))
 
     def _when_counted(self, stored: Stored) -> Stored:
@@ -291,10 +292,10 @@ class RecordedScans:
 class TrialScan:
     """The scan after a state, stepped on a throwaway copy of the PLC.
 
-    *missing* holds each clock, scan counter and date that the dump lacks.  The scan made those
-    up, so a rung that depends on one can do something else on the PLC.  ``unknown`` holds them
-    and every tag that such a rung may write.  The answer does not rely on what the scan did with
-    any of them.
+    *missing* holds each clock, scan counter and date that the dump lacks.  The trial scan
+    invents those values.  A rung that reads one may behave differently on the PLC.  ``unknown``
+    holds them and every tag that such a rung may write.  The answer does not rely on what the
+    scan did with any of them.
     """
 
     from_tags = True
@@ -456,9 +457,9 @@ def keeps_its_value(write: RungWrite) -> bool:
     return not write.run.enabled and getattr(instr, "reset_condition", None) is not None
 
 
-def was_reset(write: RungWrite, reads: Iterable[Read]) -> bool:
+def was_reset(instr: Any, reads: Iterable[Read]) -> bool:
     """Return whether the reset of a timer or a counter was on, given what it read."""
-    reset = getattr(instruction_of(write), "reset_condition", None)
+    reset = getattr(instr, "reset_condition", None)
     return reset is not None and bool(
         reset.evaluate(_Values({read.tag_name: read.value for read in reads}))
     )
@@ -580,6 +581,26 @@ def contacts(scans: Scans, scan_id: int, run: RungRun, on: bool | None = None) -
                 read = _skipped(journal, row, name, contact.view, edge)
             read = scans.seen(read)
             reads.setdefault((read.tag_name, repr(read.value)), read)
+    return list(reads.values())
+
+
+def idle_contacts(scans: Scans, scan_id: int, rung: Rung, tags: Mapping[str, Any]) -> list[Read]:
+    """Return the contacts that are off in a rung that the scan did not reach."""
+    tree = rung.sp_tree()
+    on: dict[int, tuple[bool, _Reader]] = {}
+    for leaf in [] if tree is None else _collect_sp_leaves(tree):
+        reader = _Reader(_Values(tags))
+        on[id(leaf.condition)] = bool(leaf.condition.evaluate(reader)), reader
+    if tree is None or evaluate_sp(tree, lambda each: on[id(each)][0]):
+        return []
+    journal = scans.journal(scan_id)
+    reads: dict[str, Read] = {}
+    for leaf in attribute(tree, lambda each: on[id(each)][0]):
+        for name in on[id(leaf.condition)][1].names:
+            write = journal.final_write(name)
+            at = None if write is None else write.ordinal
+            system = name.startswith(("sys.", "rtc."))
+            reads[name] = scans.seen(Read(name, tags.get(name), scan_id, at, system))
     return list(reads.values())
 
 

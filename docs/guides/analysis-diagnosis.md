@@ -67,6 +67,20 @@ The `roots` line names the inputs to check. The rung that stores the tag comes n
 
 Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change.
 
+A step marked `*` can also be a rung that is on:
+
+- `waiting` means that the rung has not changed the tag yet. A drum waits for its last step, a debounce for its time and a shift for its clock. A one-shot waits until its rung turns off and on again.
+- `overwritten` means that a later rung replaced the value in the same scan.
+
+This timer drum is on its first step. `DrumDone` turns on after the last one:
+
+```
+CycleLamp = False  [why]
+  roots: Go, Reset(False)
+  r2: out(CycleLamp) -- DrumDone(False)
+ *r1: time_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(10)
+```
+
 `why()` works in both directions with the same call and the same format. It answers "why is this ON?" and "why is this OFF?". When only blocked rungs explain the value, the per-rung detail collapses to a summary. This is a state machine that has waited in `IDLE` since power-on:
 
 ```
@@ -138,7 +152,7 @@ C = 6  [why]
 
 A line under the roots says what the answer leaves out:
 
-- `earlier counts are not shown: Box_Acc`: the counter had counted before. The answer shows only the last count, and other inputs can have made the ones before it. The same line stands for a total such as `math(Total + A, Total)`.
+- `earlier counts are not shown: Box_Acc`: the counter had counted before. The answer shows only the last count, and other inputs can have made the ones before it. You see the same line for a total such as `math(Total + A, Total)`.
 - `not followed further back: State`: a sequence went round more often than the answer shows.
 
 A patch or a force can set a tag that rungs also write. The root then reads `Step(2) set by a patch or a force at scan 3`.
@@ -151,7 +165,7 @@ A long run is recorded as a few saved states, and `why()` must step the scans be
 
 ### From a tag dump
 
-A dump shows the last value of each tag, and not how the value got there. So `why()` answers a different question: what holds this value now? It steps a throwaway copy of the PLC from the dump. The rungs that store the value again on each scan hold it. The PLC itself does not change.
+A dump shows the last value of each tag, and not how the value got there. So `why()` answers a different question: what holds this value now? It steps a throwaway copy of the PLC from the dump. The rungs that store the value again on each scan hold it. The PLC itself does not change. A PLC in STOP gets the same kind of answer, and it stays in STOP.
 
 Take a motor with an auxiliary relay:
 
@@ -201,7 +215,7 @@ StateCurrent = ABORTED  [why]
     sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent) -- needs StateEnableYes == 1, StateRequested == ABORTED
 ```
 
-A rung under `can be set by` may not be the one that did it. The answer shows up to four such rungs and counts the rest. It also names rungs when the program does not say which inputs matter, as with a value read through a pointer or received from another PLC.
+A rung under `can be set by` may not be the one that did it. For an `out()` that stored False, `off unless` lists what its rung needs to be on. The answer shows up to four such rungs and counts the rest. It also names rungs when the program does not say which inputs matter, as with a value read through a pointer or received from another PLC.
 
 When the inputs hold the value by themselves, there is no `could have` line. Another input may still have stored the same value first.
 

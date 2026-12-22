@@ -2939,7 +2939,7 @@ class PLC:
         The method returns None when no scan can run here, when the scan raises, or when the
         memory still changes after ``_TRIAL_SCANS`` scans.
         """
-        if not self._running or self._user_calls_running:
+        if self._user_calls_running:
             return None
         forces = {
             name: value
@@ -2950,6 +2950,8 @@ class PLC:
         at = start.set(scan_id=max(start.scan_id, 1))
         captured: list[ConditionViewCapture] = []
         for _ in range(_TRIAL_SCANS):
+            # A PLC in STOP gets the scan that it would run with its present tags.
+            at = at.set(memory=at.memory.set(_MODE_RUN_KEY, True))
             trial = self._fork_from_reconstructed_state(
                 at,
                 rtc_at_state=self._rtc_at_sim_time(start.timestamp),

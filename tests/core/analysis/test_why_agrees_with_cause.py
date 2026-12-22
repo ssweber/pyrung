@@ -212,6 +212,9 @@ def _what_is_missing(plc: PLC, answer: CausalChain) -> str | None:
     for step in answer.steps:
         if step.kind in ("latch_blocked", "reset_blocked", "reset_inconsistent"):
             continue
+        if step.kind in ("waiting", "overwritten"):
+            # The rung did not store the value that the step shows.
+            continue
         name, scan = step.transition.tag_name, step.transition.scan_id
         journal = plc._replay_rung_write_projection_at(scan)
         writes = [

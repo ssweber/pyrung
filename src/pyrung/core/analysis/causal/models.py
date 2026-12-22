@@ -276,6 +276,8 @@ StepKind = Literal[
     "trigger_cleared",
     "latch_blocked",
     "reset_blocked",
+    "waiting",
+    "overwritten",
     "reset_active",
     "reset_inconsistent",
     "transient",
@@ -300,6 +302,8 @@ class ChainStep:
     (the rung stored the value earlier and is off now), ``"reset_blocked"``
     (reset not firing),
     ``"latch_blocked"`` (the rung is off, and would change the value),
+    ``"waiting"`` (the rung is on, and has not changed the value yet),
+    ``"overwritten"`` (a later rung replaced what this rung stored),
     ``"reset_inconsistent"`` (reset should fire but latch still held),
     ``"transient"`` (the next scan makes the rung store another value).
     Recorded mode adds ``"held"``: a why-held step for a tag that never
@@ -711,13 +715,13 @@ class CausalChain:
                 elif has_subs:
                     lines.append("  --- main ---")
             t = step.transition
-            blocked = step.kind in ("latch_blocked", "reset_blocked", "reset_inconsistent")
+            blocked = step.kind in _HOLDS_NOTHING
             because = _fmt_because(step, cl)
             when = "" if t.scan_id == e.scan_id else f" at scan {t.scan_id}"
             lines.append(
                 f"{' *' if blocked else '  '}r{step.rung_index + 1}:"
                 f" {step.instruction or 'write'}({t.tag_name}){when}"
-                + (", off now" if step.kind == "trigger_cleared" else "")
+                + (f", {_NOTES[step.kind]}" if step.kind in _NOTES else "")
                 + (f" -- {because}" if because else "")
             )
         if len(steps) < len(self.steps):
@@ -751,6 +755,8 @@ class CausalChain:
             if (each.needs and not each.is_off())
             or (each.tag_name, each.subroutine, each.rung_index) not in steps
         ]
+        # Too many inputs to name, and the steps show only the ones that are off now.
+        setters = setters or [each for each in self.setters if each.needs]
         targets = list(dict.fromkeys(each.tag_name for each in setters))
         lines: list[str] = []
         if targets:
@@ -894,6 +900,18 @@ def _fmt_contacts(
         parts.append(f"blocked {label}" if blocked else label)
     return ", ".join(dict.fromkeys(parts))
 
+
+#: The rungs of these steps did not store the value.  A why report marks them with an asterisk.
+_HOLDS_NOTHING = (
+    "latch_blocked",
+    "reset_blocked",
+    "reset_inconsistent",
+    "waiting",
+    "overwritten",
+)
+
+#: What a why report says after a step of these kinds.
+_NOTES = {"trigger_cleared": "off now", "waiting": "waiting", "overwritten": "overwritten"}
 
 #: A why report prints at most this many names in one list.
 _MAX_NAMES = 8
