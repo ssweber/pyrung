@@ -2,7 +2,7 @@
 
 A write through a pointer with no declared bounds, into a block of more than 1000
 elements, names none of its targets in ``writers_of``.  A recording shows which
-element the write stored into.  A bare snapshot cannot, so ``why_cause`` with no
+element the write stored into.  A tag dump cannot, so ``why()`` with no
 recording shows such a rung as a writer that may have stored the value, marked ``?``.
 """
 
@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import Any
 
 from pyrung import PLC, Block, Bool, Int, Program, copy, latch, math, out, run_function, rung
-from pyrung.core.analysis.causal import CausalChain, why_cause
+from pyrung.core.analysis.causal import CausalChain
 from pyrung.core.state import SystemState
 from pyrung.core.tag import TagType
 
@@ -81,21 +81,15 @@ def _text_without(chain: CausalChain, *pointers: str) -> str:
 
 
 def _snapshot_why(plc: PLC, tag: Bool | str, **moved: int) -> CausalChain:
-    """Run why() over the state alone, with no recording to read.
+    """Run why() on a PLC that starts from the tags of *plc*, with no recording to read.
 
-    *moved* sets tags in that state, as when a pointer has since moved on.  The trial
-    scan starts from that state too.
+    *moved* sets tags in it, as when a pointer has since moved on.
     """
-    state = plc.current_state.with_tags(moved)
-    return why_cause(
-        logic=plc._logic,
-        state=state,
-        tags=[tag if isinstance(tag, str) else tag.name],
-        pdg=plc._ensure_pdg(),
-        program=plc._program,
-        forces=plc.forces,
-        scans=plc._scans_for_why(state),
-    )
+    tags = {**plc.current_state.tags, **moved}
+    dump = PLC(plc._program, initial_state=SystemState().with_tags(tags))
+    for name, value in plc.forces.items():
+        dump.force(name, value)
+    return dump.why(tag)
 
 
 # ---------------------------------------------------------------------------

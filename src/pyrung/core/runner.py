@@ -2807,16 +2807,17 @@ class PLC:
             long_run=self._runs_too_long_for_why(),
         )
 
-    def _scans_for_why(self, state: SystemState | None = None) -> RecordedScans | TrialScan | None:
+    def _scans_for_why(self) -> RecordedScans | TrialScan | None:
         """Return the scans that why() reads, or None when no scan can run.
 
         They are the recorded scans when the history reaches the last one.  Otherwise it is
-        one scan after *state* (the current one by default).
+        one scan after the current state.
         """
         from pyrung.core.analysis.causal._scan_journal import RecordedScans, TrialScan
+        from pyrung.core.system_points import NOT_IN_A_DUMP, RTC_FIELD_TAG_NAMES
 
         last = self._state.scan_id
-        if state is None and not self._runs_too_long_for_why():
+        if not self._runs_too_long_for_why():
             self._settle_compiled_ranges(None, last)
             pdg, consumed = self._ensure_pdg(), self._consumed_tags_for_capture()
             scans = RecordedScans(
@@ -2833,26 +2834,40 @@ class PLC:
             )
             if scans.last_journal() is not None:
                 return scans
-        start = self._state if state is None else state
-        journal = self._projection_from_capture(start.scan_id, self._trial_scan(start))
+        journal = self._projection_from_capture(last, self._trial_scan(self._state))
         if journal is None:
             return None
-        ran = last > self._initial_scan_id or bool(self._causal_lineage.sealed_epochs)
-        return TrialScan(
-            start.scan_id,
-            journal,
-            start.tags,
-            calls=lambda name: (
-                tag
-                for node in self._ensure_pdg().rung_nodes
-                if node.subroutine == name
-                for tag in node.writes
-            ),
-            has_clocks=state is None and (ran or self._carried_tags is not None),
-            is_power_on_value=lambda name: (
-                state is None and not ran and self._is_power_on_value(name)
-            ),
+        # A fork of a PLC that has not run holds an epoch without a scan.
+        ran = last > self._initial_scan_id or any(
+            epoch.last_scan > epoch.initial_scan_id for epoch in self._causal_lineage.sealed_epochs
         )
+        missing: frozenset[str] = frozenset()
+        if not ran and self._carried_tags is None:
+            # The operator can put a clock among the tags, or call set_rtc().
+            missing = NOT_IN_A_DUMP.difference(self._state.tags)
+            if self._scan_log.rtc_base_at(last + 1) is not None:
+                missing -= RTC_FIELD_TAG_NAMES
+        return TrialScan(
+            last,
+            journal,
+            self._state.tags,
+            written_by=self._written_by,
+            missing=missing,
+            is_power_on_value=lambda name: not ran and self._is_power_on_value(name),
+        )
+
+    def _written_by(self, subroutine: str) -> set[str]:
+        """Return the tags that a subroutine writes, with those of the subroutines it calls."""
+        pdg = self._ensure_pdg()
+        names = [subroutine]
+        for name in names:
+            names += [
+                site.callee
+                for site in pdg.call_sites()
+                if site.caller == name and site.callee not in names
+            ]
+        nodes = (node for node in pdg.rung_nodes if node.subroutine in names)
+        return {tag for node in nodes for tag in node.writes}
 
     def _runs_too_long_for_why(self) -> bool:
         asked = self._unrecorded_in(None, self._state.scan_id)

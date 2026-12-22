@@ -372,7 +372,7 @@ RTC_FIELD_TAG_NAMES = frozenset(
     }
 )
 
-# The points that a tag dump does not hold, and that no scan can work out from one.
+# The points that no scan can work out from a tag dump.  A dump made by pyrung lacks them.
 NOT_IN_A_DUMP = (
     SCAN_DERIVED_TAG_NAMES
     | RTC_FIELD_TAG_NAMES

@@ -8,6 +8,7 @@ says what holds a tag now, and then names the inputs that could have started it.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -76,10 +77,10 @@ def _run(build: Callable[[], None], *scans: Scan) -> PLC:
     return plc
 
 
-def _dump(plc: PLC) -> PLC:
-    """Return a PLC that starts from the tags of *plc*, with no history."""
+def _dump(plc: PLC, **given: Any) -> PLC:
+    """Return a PLC that starts from the tags of *plc* and those *given*, with no history."""
     assert plc._program is not None
-    tags = dict(plc.current_state.tags)
+    tags = {**plc.current_state.tags, **given}
     return PLC(plc._program, dt=0.01, initial_state=SystemState().with_tags(tags))
 
 
@@ -1481,7 +1482,7 @@ _FILL_KEPT = "no rung is storing this now, so it keeps its value: Fill"
             ],
             [
                 "roots: Go",
-                "r2: out(Lamp) -- Fill, Go",
+                "r2: out(Lamp) -- Fill (may have been different), Go",
                 "r1: out(Fill) -- sys.clock_1s (not in the dump)",
             ],
             id="a bit that hangs on a clock keeps the value in the dump",
@@ -1595,9 +1596,68 @@ def test_the_whole_answer(
 def test_a_dump_does_not_say_what_a_clock_changes_next() -> None:
     plc = _dump(_run(_clock_contact, {"Go": True}, *[{}] * 60))
     chain = plc.why(LAMP)
-    assert _ends(chain) == {("sys.clock_1s", "not_in_dump"), ("Lamp", "not_in_dump")}
+    assert _ends(chain) == {("sys.clock_1s", "not_in_dump")}
     clock = chain.to_dict()["steps"][0]["triggers"][1]
     assert (clock["tag"], clock["to"], clock["known"]) == ("sys.clock_1s", None, False)
+
+
+@pytest.mark.parametrize(
+    ("given", "lamp", "expected"),
+    [
+        ({"sys.clock_1s": True}, True, ["roots: Go, sys.clock_1s", "sys.clock_1s"]),
+        ({"sys.clock_1s": False}, False, ["roots: sys.clock_1s(False)", "sys.clock_1s(False)"]),
+        ({}, True, ["roots: Go", "sys.clock_1s (not in the dump)"]),
+        # A clock says nothing about the scan counter.
+        ({"sys.scan_counter": 7}, True, ["roots: Go", "sys.clock_1s (not in the dump)"]),
+    ],
+)
+def test_a_dump_can_hold_the_clock(given: dict[str, Any], lamp: bool, expected: list[str]) -> None:
+    chain = _dump(_run(_clock_contact), Go=True, Lamp=lamp, **given).why(LAMP)
+    roots, clock = expected
+    go = "Go, " if lamp else ""
+    assert str(chain).splitlines()[1:] == [f"  {roots}", f"  r1: out(Lamp) -- {go}{clock}"]
+    assert chain.complete == ("sys.clock_1s" in given)
+
+
+@pytest.mark.parametrize("fork", [False, True])
+def test_set_rtc_gives_a_dump_its_date(fork: bool) -> None:
+    bit = Bool("Bit")
+
+    def rungs() -> None:
+        with rung(system.rtc.hour == 9):
+            out(LAMP)
+        with rung(system.sys.scan_counter > 2):
+            out(bit)
+
+    def answers(clock: datetime | None) -> list[str]:
+        plc = _dump(_run(rungs), Lamp=True, Bit=True)
+        if clock is not None:
+            plc.set_rtc(clock)
+        plc = plc.fork() if fork else plc
+        return [str(plc.why(tag)).splitlines()[-1] for tag in (LAMP, bit)]
+
+    counter = "  r2: out(Bit) -- sys.scan_counter (not in the dump)"
+    assert answers(None) == ["  r1: out(Lamp) -- rtc.hour (not in the dump)", counter]
+    # The hour does not go on to 10 while the copy steps its scans.
+    clock = datetime(2026, 1, 2, 9, 59, 59, 999_999)
+    assert answers(clock) == ["  r1: out(Lamp) -- rtc.hour(9)", counter]
+
+
+def test_a_clock_can_decide_a_call_that_leads_to_another_call() -> None:
+    def rungs() -> None:
+        with subroutine("Inner"), rung(GO):
+            latch(LAMP)
+        with subroutine("Outer"), rung():
+            call("Inner")
+        with rung(system.sys.scan_counter > 2):
+            call("Outer")
+
+    # The scan counter starts again after a dump, so the copy makes no call.
+    chain = _dump(_run(rungs, *[{"Go": True}] * 4)).why(LAMP)
+    assert str(chain).splitlines()[1:] == [
+        "  can be set by:",
+        "    Inner r1: latch(Lamp) -- needs Go, sys.scan_counter > 2",
+    ]
 
 
 def test_an_off_rung_is_not_called_blocked_by_a_clock() -> None:

@@ -389,7 +389,7 @@ def _instruction_label(instr: Any) -> str:
 
 
 #: At these ends the walk did not find what started the value.
-_NO_START = ("loop", "kept", "before_history", "own_count", "no_scan", "unsure")
+_NO_START = ("loop", "kept", "before_history", "own_count", "no_scan")
 
 _ANY: Any = object()
 #: Any count but 0.
@@ -560,11 +560,7 @@ class _Walk:
     def _finish(self, node: _Node, stored: Stored, key: Any) -> None:
         """End a path at *node*: at an input, or where the trail stops."""
         name, end = stored.tag_name, stored.end
-        if end == "not_in_dump":
-            node.stuck = True
-            self._ends[name, end] = TrailEnd(name, None, end)
-            return
-        if end == "outside" or self._is_input(name):
+        if end == "outside" or (self._is_input(name) and end != "not_in_dump"):
             self._add_root(Transition(name, stored.scan_id, None, stored.value), key)
             if self._is_input(name):
                 return
@@ -687,9 +683,7 @@ class _Walk:
             if row is not write.run or not idle:
                 triggers += contacts(scans, stored.scan_id, row, on if row is write.run else True)
         reads = [read for read in reads if not self._is_named_constant(read.tag_name)]
-        if isinstance(scans, TrialScan):
-            reads = [scans.seen(write.run, read) for read in reads]
-        return triggers, reads
+        return triggers, [scans.seen(read) for read in reads]
 
     def _since(self, stored: Stored, triggers: list[Read], reads: list[Read]) -> int:
         """Return the scan to show for a write.
@@ -808,26 +802,22 @@ class _Walk:
     def _now(self, index: int) -> tuple[bool | None, list[Read]]:
         """Return whether the last scan ran the rung on, and the contacts that decided it.
 
-        It is None when that depends on something that the dump lacks.  The contacts then
-        say why the rung is off.  A rung in a subroutine that no rung called is off because
-        of the calls.
+        It is None when a dump does not show that.  A rung in a subroutine that no rung
+        called is off because of the calls.
         """
         scans = self._scans
         if self._last_scan is None or scans is None:
             return False, []
         runs = self._runs_of(index)
-        on = [run for run in runs if self._state_of(run)]
+        on = [run for run in runs if scans.state(run)]
         pending = (on or runs)[-1:]
         if not runs:
             callers = self._callers(self._pdg.rung_nodes[index].subroutine)
             calls = [run for caller in callers for run in self._runs_of(caller)]
-            pending = [run for run in calls if not self._state_of(run)]
+            pending = [run for run in calls if not scans.state(run)]
         at = self._state.scan_id
-        state = True if on else None if None in map(self._state_of, pending) else False
+        state = True if on else None if None in map(scans.state, pending) else False
         return state, [r for run in pending for r in contacts(scans, at, run, bool(on))]
-
-    def _state_of(self, run: RungRun) -> bool | None:
-        return self._scans.state(run) if isinstance(self._scans, TrialScan) else run.enabled
 
     def _callers(self, subroutine: str | None) -> list[int]:
         """Return the rungs that call *subroutine*, and those that call their subroutines."""
@@ -890,23 +880,20 @@ class _Walk:
             instr = self._writing_instruction(index, name)
             if isinstance(instr, ResetInstruction):
                 on, triggers = self._now(index)
-                # On None the reset can be on, and another rung sets the bit after it.
-                holds = on is None and self._present_of(name).write is not None
-                if (triggers or on) and not holds:
+                if on is not None and (triggers or on):
                     kind: StepKind = "reset_inconsistent" if on else "reset_blocked"
                     self._show_rung(name, index, triggers, kind)
 
     def _show_setters(self, item: _Next, node: _Node, name: str, value: Any) -> None:
         """Show the rungs that are off and would change the tag, and go on from their contacts."""
-        stored = item.stored
         for index, unsure in self._writers(name).items():
             if not self._can_store(index, name, lambda made: value_changed(made, value)):
                 continue
             on, triggers = self._now(index)
             if on or not triggers or self._shows(name, index):
                 continue
-            if on is None and (stored.write is not None or stored.end == "unsure"):
-                # The rung can be on, and another one stores the value after it.
+            if on is None and self._setters_of(name, value):
+                # The rung can be on, and one of those stores the value after it.
                 continue
             key = ("off", name, index)
             self._nodes[key] = _Node(stuck=unsure)
@@ -940,7 +927,11 @@ class _Walk:
         for end in self.ends():
             if end.kind == "changing" and end.tag_name in self._asked:
                 found[end.tag_name] = self._value(end.tag_name)
-            elif end.kind in _NO_START or (end.kind == "limit" and not self._roots):
+            elif (
+                end.kind in _NO_START
+                or (end.kind == "limit" and not self._roots)
+                or (end.kind == "not_in_dump" and not self._is_input(end.tag_name))
+            ):
                 found[end.tag_name] = end.value
         names = [*(name for name in self._asked if name in found), *found]
         matter = [
@@ -1218,7 +1209,7 @@ class _Walk:
                     read.tag_name,
                     read.scan_id,
                     None,
-                    read.value if read.known else None,
+                    read.value,
                     edge=read.edge,
                     known=read.known,
                 )
@@ -1234,7 +1225,7 @@ class _Walk:
             reads=tuple(
                 ValueRead(
                     read.tag_name,
-                    read.value if read.known and read.tag_name != name else None,
+                    None if read.tag_name == name else read.value,
                     read.known,
                 )
                 for read in reads

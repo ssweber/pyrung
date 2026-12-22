@@ -21,9 +21,9 @@ class Transition:
     # In a why step, "rise" or "fall" for an edge contact, or "no rise" or "no fall" when
     # the contact is off.
     edge: str | None = None
-    # False in a why answer from a tag dump, for a value that the dump does not hold.  That
-    # is a clock, a scan counter or a date.  It can also be the value of a tag that a later
-    # rung stored again.
+    # False in a why answer from a tag dump, for a value that is not certain.  A clock, a scan
+    # counter or a date is not in the dump, and to_value is None.  A tag that a rung may have
+    # written because of one has its value in the dump.
     known: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -189,8 +189,8 @@ class ValueRead:
 
     ``value`` is the value that the rung read.  For a timer or a counter that ran in a
     recorded scan, it is the count that the scan stored.  From a tag dump, it is the count in
-    the dump.  ``value`` is ``None`` for the tag that the rung wrote.  It is also ``None``
-    when *known* is False, because the dump does not hold the value.
+    the dump.  ``value`` is ``None`` for the tag that the rung wrote.  *known* is False
+    for a value that is not certain, as in :class:`Transition`.
     """
 
     tag_name: str
@@ -236,7 +236,6 @@ EndKind = Literal[
     "earlier_counts",
     "outside",
     "not_in_dump",
-    "unsure",
     "before_history",
     "limit",
     "long_run",
@@ -256,8 +255,8 @@ class TrailEnd:
     - ``loop``: rungs that read each other hold the tag, and nothing shows what started them.
     - ``earlier_counts``: earlier runs of the same rung counted too.
     - ``outside``: a patch or a force set a tag that rungs also write.
-    - ``not_in_dump``: it depends on a value that the dump lacks, such as a clock.
-    - ``unsure``: a rung can be storing the tag, and that depends on such a value.
+    - ``not_in_dump``: the tag is a clock, a scan counter or a date, or a rung that depends on
+      one can be storing it.
     - ``before_history``: the tag has held the value since before the recorded scans.
     - ``limit``: the walk went no further back, to keep the answer quick.
     - ``long_run``: the run has too many scans to step again.
@@ -675,9 +674,12 @@ class CausalChain:
                         shown.add(t.tag_name)
         if roots:
             lines.append(f"  roots: {', '.join(_first_few(list(roots)))}")
+        unexplained = {t.tag_name for t in self.unexplained}
         short = (
             self.starters_known
-            and all(end.kind != "unsure" for end in self.ends)
+            and not any(
+                end.kind == "not_in_dump" and end.tag_name in unexplained for end in self.ends
+            )
             and any(not r.tag_name.startswith(("sys.", "rtc.")) for r in self.ambiguous_roots)
             and len(self.ambiguous_roots) <= _MAX_STARTERS
         )
@@ -863,9 +865,21 @@ def _fmt_contact(
     return f"{tag_name}({value!r})"
 
 
-def _why_unknown(tag_name: str) -> str:
-    system = tag_name.startswith(("sys.", "rtc."))
-    return "(not in the dump)" if system else "(the dump has a later value)"
+def _fmt_read(
+    read: Transition | ValueRead,
+    value: Any,
+    choice_labels: dict[str, dict[Any, str]] | None,
+    edge: str | None = None,
+) -> str:
+    """Return a tag that a why step read, with a note when a clock makes its value uncertain."""
+    name = read.tag_name
+    if edge is not None:
+        label = f"{edge}({name})"
+    else:
+        label = name if value is None else _fmt_contact(name, value, choice_labels)
+    if read.known:
+        return label
+    return f"{label} ({'not in the dump' if value is None else 'may have been different'})"
 
 
 def _fmt_contacts(
@@ -874,13 +888,10 @@ def _fmt_contacts(
 ) -> str:
     parts: list[str] = []
     for t in step.triggers:
-        label = _fmt_contact(t.tag_name, t.to_value if t.known else True, choice_labels)
         blocked = step.kind in ("reset_blocked", "latch_blocked")
-        if t.edge is not None:
-            label = f"{t.edge.removeprefix('no ') if blocked else t.edge}({t.tag_name})"
-        if blocked:
-            label = f"blocked {label}"
-        parts.append(label if t.known else f"{label} {_why_unknown(t.tag_name)}")
+        edge = t.edge.removeprefix("no ") if t.edge is not None and blocked else t.edge
+        label = _fmt_read(t, t.to_value, choice_labels, edge)
+        parts.append(f"blocked {label}" if blocked else label)
     return ", ".join(dict.fromkeys(parts))
 
 
@@ -909,9 +920,7 @@ def _fmt_because(
     reads = [
         f"{read.tag_name} before the write"
         if read.tag_name == step.transition.tag_name
-        else _fmt_contact(read.tag_name, read.value, choice_labels)
-        if read.known
-        else f"{read.tag_name} {_why_unknown(read.tag_name)}"
+        else _fmt_read(read, read.value, choice_labels)
         for read in step.reads
     ]
     reads = [text for text in reads if text not in parts[0].split(", ")] if parts else reads

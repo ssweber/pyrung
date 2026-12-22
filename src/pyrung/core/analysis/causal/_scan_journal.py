@@ -25,14 +25,12 @@ from pyrung.core.analysis.write_sites import (
     instruction_written_tags,
 )
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
-from pyrung.core.crossing import Literal
 from pyrung.core.instruction.advanced import ShiftInstruction
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import CallInstruction
 from pyrung.core.instruction.data_transfer import BlockCopyInstruction
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
 from pyrung.core.state import value_changed
-from pyrung.core.system_points import NOT_IN_A_DUMP
 
 from .recorded import _row_run
 from .support import _collect_sp_leaves
@@ -83,16 +81,15 @@ class Read:
     resolved: bool = False
     #: For an edge contact, "rise" or "fall", or "no rise" or "no fall" when it is off.
     edge: str | None = None
-    #: False when a tag dump does not hold the value, as for a clock.
+    #: False when a clock makes the value uncertain, in an answer from a tag dump.
     known: bool = True
-    #: True when a rung that depends on such a value may have written the tag before the read.
-    unsure: bool = False
 
 
 class RecordedScans:
     """The recorded scans up to *scan_id*, the one whose end ``why()`` explains."""
 
     from_tags = False
+    unknown: Collection[str] = ()
 
     def __init__(
         self,
@@ -130,6 +127,12 @@ class RecordedScans:
                 raise _TooFar(scan_id)
             self._journals[scan_id] = found
         return found
+
+    def seen(self, read: Read) -> Read:
+        return read
+
+    def state(self, run: RungRun) -> bool | None:
+        return run.enabled
 
     def last_journal(self) -> ScanRungWriteProjection | None:
         """Return the journal of the last scan, or None if it cannot be stepped again."""
@@ -222,14 +225,7 @@ class RecordedScans:
         """Return where a value that some rungs hold for each other came from."""
         scan_id = read.scan_id + (read.written_at is not None)
         found = self._before(read.tag_name, read.value, scan_id, began=True)
-        nothing = found.write is None and found.end != "outside"
-        # The scan can have stored the tag once more after the read.
-        later = (
-            found.write is not None
-            and read.written_at is not None
-            and (found.scan_id, found.write.ordinal) > (read.scan_id, read.written_at)
-        )
-        return self.behind(read) if nothing or later else found
+        return self.behind(read) if found.write is None and found.end != "outside" else found
 
     def changed_before(self, name: str, scan_id: int) -> int | None:
         """Return the last scan before *scan_id* that left the tag at another value."""
@@ -295,10 +291,10 @@ class RecordedScans:
 class TrialScan:
     """The scan after a state, stepped on a throwaway copy of the PLC.
 
-    A dump holds no clock, scan counter or date.  The scan made those up, so a rung that
-    depends on one can do something else on the PLC.  What such a rung may write is unsure
-    from there on.  For those tags, the dump's own value counts and not the scan's.  A tag that
-    a later rung may write again had another value at that point, and nothing shows which.
+    *missing* holds each clock, scan counter and date that the dump lacks.  The scan made those
+    up, so a rung that depends on one can do something else on the PLC.  ``unknown`` holds them
+    and every tag that such a rung may write.  The answer does not rely on what the scan did with
+    any of them.
     """
 
     from_tags = True
@@ -309,40 +305,31 @@ class TrialScan:
         journal: ScanRungWriteProjection,
         tags: Mapping[str, Any],
         *,
-        has_clocks: bool,
-        calls: Callable[[str], Iterable[str]],
+        missing: Collection[str],
+        written_by: Callable[[str], Iterable[str]],
         is_power_on_value: Callable[[str], bool],
     ) -> None:
         self.scan_id = scan_id
         self._journal = journal
         self._tags = tags
         self._is_power_on_value = is_power_on_value
-        self._missing = frozenset() if has_clocks else NOT_IN_A_DUMP
-        self._calls = calls
-        #: The runs that depend on what the dump lacks.
-        self._depends: set[int] = set()
-        #: For each run, the tags that are unsure there.
-        self._unsure_at: dict[int, frozenset[str]] = {}
-        #: The tags that are unsure at the end of the scan.
-        self._unsure: frozenset[str] = frozenset()
-        #: The place of each run, and of the last run that may write each tag.
-        self._place: dict[int, int] = {}
-        self._last_place: dict[str, int] = {}
-        if any(read.occurrence.name in self._missing for read in journal.reads):
-            for place, run in enumerate(journal.runs):
-                self._place[id(run)] = place
-                self._last_place.update(dict.fromkeys(self._may_write(run), place))
-                self._follow_unsure(run)
+        self._missing = missing
+        self._written_by = written_by
+        self.unknown: set[str] = set(missing)
+        if any(read.occurrence.name in missing for read in journal.reads):
+            size = 0
+            while size != len(self.unknown):
+                size = len(self.unknown)
+                for run in journal.runs:
+                    if self._depends(run):
+                        self.unknown |= self._may_write(run)
 
-    def _follow_unsure(self, run: RungRun) -> None:
-        parent = self._journal.parent_run(run)
-        names = {read.occurrence.name for read in self._journal.reads_for_run(run)}
-        self._unsure_at[id(run)] = self._unsure
-        if names & (self._missing | self._unsure) or id(parent) in self._depends:
-            self._depends.add(id(run))
-            self._unsure |= self._may_write(run)
-        else:
-            self._unsure -= {w.transition.tag_name for w in self._journal.writes_for_run(run)}
+    def _depends(self, run: RungRun) -> bool:
+        """Return whether a tag in ``unknown`` can change what the run does."""
+        return self.state(run) is None or any(
+            read.instruction is not None and read.occurrence.name in self.unknown
+            for read in self._journal.reads_for_run(run)
+        )
 
     def _may_write(self, run: RungRun) -> set[str]:
         written = {write.transition.tag_name for write in self._journal.writes_for_run(run)}
@@ -351,7 +338,7 @@ class TrialScan:
             for dest in instruction_write_targets(instr):
                 written.update(aimed_at(dest, run.view))
             if isinstance(instr, CallInstruction):
-                written.update(self._calls(instr.subroutine_name))
+                written.update(self._written_by(instr.subroutine_name))
         return written
 
     def journal(self, _scan_id: int) -> ScanRungWriteProjection:
@@ -360,42 +347,23 @@ class TrialScan:
     def last_journal(self) -> ScanRungWriteProjection:
         return self._journal
 
-    def get_tag(self, run: RungRun, view: Any, name: str, default: Any = None) -> Any:
-        """Return what a contact read, or the dump's value if the scan may have it wrong."""
-        if self.is_unsure(run, name):
-            return self._tags.get(name, default)
-        return view.get_tag(name, default)
-
-    def seen(self, run: RungRun, read: Read) -> Read:
+    def seen(self, read: Read) -> Read:
         """Return *read* with what the dump says of it.
 
         The scan moves a count on, and the reader sees the count in the dump.
         """
         name = read.tag_name
-        unsure = self.is_unsure(run, name)
+        if name in self._missing:
+            return replace(read, value=None, known=False)
         write = self._journal.final_write(name)
-        instr = None if write is None else instruction_of(write)
-        value = (
-            self._tags.get(name, read.value) if unsure or name in own_state(instr) else read.value
-        )
-        return replace(read, value=value, known=not self.is_missing(run, name), unsure=unsure)
+        unknown = name in self.unknown
+        if unknown or (write is not None and name in own_state(instruction_of(write))):
+            read = replace(read, value=self._tags.get(name, read.value))
+        return replace(read, known=not unknown)
 
-    def is_missing(self, run: RungRun, name: str) -> bool:
-        """Return whether nothing shows the value that a run read."""
-        return name in self._missing or (
-            self.is_unsure(run, name) and self._last_place.get(name, -1) >= self._place[id(run)]
-        )
-
-    def is_unsure(self, run: RungRun, name: str) -> bool:
-        return name in self._unsure_at.get(id(run), ())
-
-    def state(self, run: RungRun, *, callers: bool = False) -> bool | None:
-        """Return whether a rung is on, or None when that depends on what the dump lacks.
-
-        With *callers*, only the rungs that call its subroutine count.
-        """
-        rows = list(rows_of(self._journal, run))[callers:]
-        states = [_is_on(self, row) for row in rows]
+    def state(self, run: RungRun) -> bool | None:
+        """Return whether a rung is on, or None when that depends on an unknown tag."""
+        states = [_is_on(self, row) for row in rows_of(self._journal, run)]
         return False if False in states else None if None in states else True
 
     def present(self, name: str, value: Any) -> Stored:
@@ -404,68 +372,40 @@ class TrialScan:
         A tag that no rung writes keeps its value.
         """
         stored = Stored(name, value, self.scan_id)
-        if name in self._unsure:
-            return self._present_if_unsure(stored)
         write = self._journal.final_write(name)
+        if name in self.unknown:
+            write = self._sure_write(name)
+            if write is None:
+                return replace(stored, end="not_in_dump")
+            if self._depends(write.run):
+                return replace(stored, write=write)
         if write is None:
             return replace(stored, end="power_on" if self._is_power_on_value(name) else "kept")
         if value_changed(write.transition.to_value, value):
             return replace(stored, value=write.transition.to_value, write=write, end="changing")
         return replace(stored, write=write)
 
-    def _present_if_unsure(self, stored: Stored) -> Stored:
-        for run in reversed(self._journal.runs):
-            if stored.tag_name not in self._may_write(run):
-                continue
-            state = self.state(run) if id(run) in self._depends else run.enabled
-            writes = [
-                write
-                for write in self._journal.writes_for_run(run)
-                if write.transition.tag_name == stored.tag_name
-            ]
-            reads = operands(self._journal, writes[-1]) if writes else []
-            if writes and was_reset(writes[-1], reads):
-                state = True
-            is_out = bool(writes) and isinstance(instruction_of(writes[-1]), OutInstruction)
-            if state is False and not is_out and (run.enabled or not writes):
-                continue
-            # An out() stores the state of its rung, but only when its subroutine is called.
-            called = self.state(run, callers=True) if is_out else True
-            if called is False:
-                continue
-            made = state if is_out else writes[-1].transition.to_value if writes else None
-            if not writes:
-                made = self._constant(run, stored.tag_name)
-            differs = made is not None and value_changed(made, stored.value)
-            if differs and state is None:
-                # The dump shows that the rung did not store its value.
-                continue
-            if differs or not writes or called is None or (state is None and not is_out):
-                break
-            sure = state is not None and not any(
-                self.is_missing(run, read.tag_name) or self.is_unsure(run, read.tag_name)
-                for read in reads
-            )
-            return replace(stored, write=writes[-1], end=None if sure else "not_in_dump")
-        else:
-            return replace(stored, end="kept")
-        return replace(stored, end="unsure")
-
-    @staticmethod
-    def _constant(run: RungRun, name: str) -> Any:
-        """Return the one value that the rung can store in the tag, or None."""
-        made = [
-            value_from(instr, name)
-            for instr in run.rung._instructions
-            if instruction_writes_tag(instr, name)
-        ]
-        return made[0].value if len(made) == 1 and isinstance(made[0], Literal) else None
+    def _sure_write(self, name: str) -> RungWrite | None:
+        """Return the last write to an unknown tag, or None if its rung may not have stored it."""
+        run = None
+        for each in self._journal.runs:
+            if name in self._may_write(each):
+                run = each
+        writes = [] if run is None else self._journal.writes_for_run(run)
+        writes = [write for write in writes if write.transition.tag_name == name]
+        if run is None or not writes:
+            return None
+        rows = list(rows_of(self._journal, run))
+        if isinstance(instruction_of(writes[-1]), OutInstruction):
+            # An out() stores the state of its rung, so only the calls must be on.
+            rows = rows[1:]
+        return writes[-1] if all(_is_on(self, row) for row in rows) else None
 
     def behind(self, read: Read) -> Stored:
         stored = Stored(read.tag_name, read.value, self.scan_id)
-        if not read.known:
+        if read.tag_name in self._missing:
             return replace(stored, end="not_in_dump")
-        if read.written_at is not None and not read.unsure:
+        if read.written_at is not None and read.known:
             return replace(stored, write=self._journal.write_at_ordinal(read.written_at))
         if read.resolved:
             return replace(stored, end="outside")
@@ -556,19 +496,13 @@ class _Reader:
     The contact itself decides what it reads.  With a pointer, that is an element too.
     """
 
-    def __init__(self, scans: Scans, run: RungRun, view: Any) -> None:
-        self._scans = scans
-        self._run = run
+    def __init__(self, view: Any) -> None:
         self._view = view
-        self.names: dict[str, Any] = {}
+        self.names: dict[str, None] = {}
 
     def get_tag(self, name: str, default: Any = None) -> Any:
-        if isinstance(self._scans, TrialScan):
-            value = self._scans.get_tag(self._run, self._view, name, default)
-        else:
-            value = self._view.get_tag(name, default)
-        self.names[name] = value
-        return value
+        self.names[name] = None
+        return self._view.get_tag(name, default)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
@@ -580,8 +514,8 @@ _EDGES = (RisingEdgeCondition, FallingEdgeCondition)
 @dataclass(frozen=True)
 class _Contact:
     view: Any
-    names: dict[str, Any]
-    #: None when the answer depends on something that a dump does not hold.
+    names: Collection[str]
+    #: None when a dump does not show it.
     on: bool | None
 
 
@@ -590,17 +524,10 @@ def _contacts_of(scans: Scans, run: RungRun) -> dict[int, _Contact]:
     found: dict[int, _Contact] = {}
     for leaf in [] if tree is None else _collect_sp_leaves(tree):
         view = run.condition_view(leaf.condition)
-        reader = _Reader(scans, run, view)
-        on: bool | None = bool(leaf.condition.evaluate(reader))
-        if isinstance(scans, TrialScan):
-            if any(scans.is_missing(run, name) for name in reader.names):
-                on = None
-            elif isinstance(leaf.condition, _EDGES) and any(
-                scans.is_unsure(run, name) for name in reader.names
-            ):
-                # A dump shows a settled PLC, so nothing in it has just turned on or off.
-                on = False
-        found[id(leaf.condition)] = _Contact(view, reader.names, on)
+        reader = _Reader(view)
+        on = bool(leaf.condition.evaluate(reader))
+        unknown = any(name in scans.unknown for name in reader.names)
+        found[id(leaf.condition)] = _Contact(view, reader.names, None if unknown else on)
     return found
 
 
@@ -622,7 +549,7 @@ def _is_on(scans: Scans, run: RungRun) -> bool | None:
 def contacts(scans: Scans, scan_id: int, run: RungRun, on: bool | None = None) -> list[Read]:
     """Return the contacts that decided whether *run* was on, as it read them.
 
-    *on* says what the run must have been, for a contact that the dump does not hold.
+    *on* says what the run must have been, for a contact that a dump does not show.
     """
     tree = run.sp_tree()
     if tree is None:
@@ -630,7 +557,7 @@ def contacts(scans: Scans, scan_id: int, run: RungRun, on: bool | None = None) -
     journal = scans.journal(scan_id)
     found = _contacts_of(scans, run)
     state = _is_on(scans, run)
-    # A contact that the dump lacks counts only when the others leave the matter open.
+    # An unknown contact counts only when the others leave the matter open.
     missing = (run.enabled if on is None else on) if state is None else not state
     reads: dict[tuple[str, Any], Read] = {}
     for leaf in attribute(
@@ -651,8 +578,7 @@ def contacts(scans: Scans, scan_id: int, run: RungRun, on: bool | None = None) -
                 read = _read_of(recorded[name], edge)
             else:
                 read = _skipped(journal, row, name, contact.view, edge)
-            if isinstance(scans, TrialScan):
-                read = scans.seen(run, read)
+            read = scans.seen(read)
             reads.setdefault((read.tag_name, repr(read.value)), read)
     return list(reads.values())
 

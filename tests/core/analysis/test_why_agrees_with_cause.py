@@ -263,6 +263,9 @@ def _what_is_missing(plc: PLC, answer: CausalChain) -> str | None:
                 return f"{tag} is missing in the contacts of {name}"
             if tag not in shown or tag.startswith(("sys.", "T_", "Ct_")) or source == "resolved":
                 continue
+            if read.instruction is None and tag not in {t.tag_name for t in step.triggers}:
+                # The rung reads the tag twice.  The step shows the other read.
+                continue
             wrote = _last_write(plc, tag, scan, read.ordinal)
             if wrote is None:
                 if tag not in known and tag not in {each[0] for each in rungs}:
@@ -440,7 +443,7 @@ def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
     quiet = [end for end in answer.ends if end.tag_name not in unexplained]
     if not answer.complete and all(end.kind == "power_on" for end in answer.ends):
         return "a path ends in silence"
-    if any(end.value for end in quiet if end.kind in ("kept", "own_count", "loop", "unsure")):
+    if any(end.value for end in quiet if end.kind in ("kept", "own_count", "loop", "not_in_dump")):
         return "the answer does not say that a value has no start"
     return None
 
