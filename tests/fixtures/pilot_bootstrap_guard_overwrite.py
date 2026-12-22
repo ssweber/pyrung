@@ -12,7 +12,8 @@ INITIAL = 0
 TARGET = 1
 DIVERTED = 9
 
-SequenceState = Int("BootstrapGuardSequenceState", default=INITIAL)
+# Retentive, so a restart does not clear it.
+SequenceState = Int("BootstrapGuardSequenceState")
 OverwriteInterlock = Bool("BootstrapOverwriteInterlock", external=True)
 
 
