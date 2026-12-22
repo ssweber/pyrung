@@ -65,15 +65,72 @@ ConveyorMotor = True  [why]
 
 Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
 
-Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change. `held` means a latch trigger has since cleared. The latch fired in the past, but the reason is no longer active.
+Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change. `held` means a latch trigger has since cleared. The latch fired in the past, but the reason is no longer active. On a reset it means that the rung may have cleared the tag earlier.
 
 `why()` works in both directions with the same call and the same format. It answers "why is this ON?" and "why is this OFF?". When no writer is firing (the tag is at its initial value, or a latch is holding), the per-rung detail collapses to a summary:
 
 ```
 State = IDLE  [why]
   roots: CmdStart(False), CmdStop(False), Fault(False), CmdReset(False)
-  no writer is firing now (5 blocked)
+  no writer is firing now (5 blocked): r1, r2, r3, r4, r5
 ```
+
+### Copied and calculated values
+
+`why()` also follows a value back to the tags that the rung read to store it:
+
+```python
+A    = Int(external=True)
+B    = Int()
+C    = Int()
+Go   = Bool(external=True)
+Lamp = Bool()
+
+with Program() as logic:
+    with rung():
+        copy(A, B)
+    with rung(Go):
+        math(B + 1, C)
+    with rung(B > 3):
+        out(Lamp)
+
+plc = PLC(logic)
+plc.patch({"A": 5, "Go": True})
+plc.step()
+plc.why(C)
+```
+
+```
+C = 6  [why]
+  roots: Go, A(5)
+  r1: copy(B) -- reads A(5)
+  r2: math(C) -- Go, reads B(5)
+```
+
+`reads` lists the tags whose values the rung stored. They come after the contacts. What a rung reads depends on its instruction:
+
+- A copy or a calculation reads its operands.
+- A copy through a pointer reads the pointer and the element that it picks.
+- A block copy reads the element at the same position.
+- A timer or counter reads its preset, its accumulator and its reset.
+
+A `?` marks a source that may have changed since the write. Turn `Go` off and set `A` to 7. `C` keeps its 6, and the snapshot cannot show the 5 that `C` came from:
+
+```
+C = 6  [why]
+  roots: Go(False)?, A(7)?
+  (* = blocked, would need different value)
+  r1: copy(B) -- reads A(7)
+ *r2: math(C) -- held Go(False), reads B(7)?
+```
+
+A few steps need other words:
+
+- `no condition` marks a rung with nothing on its rail that stores a constant or turns on a coil.
+- `reads N before the write` marks a rung that reads the tag it writes, as `math(N + 1, N)` does. The snapshot no longer holds the value that it read.
+- `overwritten by a later rung` marks a rung that is on, when a rung below it then stored the value.
+
+A list of more than eight sources shows up to eight that are not 0 and counts the rest. An answer of more than 20 steps puts the rungs that are off and store a constant on one line per tag. The object that `why()` returns holds every step in `steps`, and each step holds its sources in `reads`.
 
 ### Multiple tags
 
@@ -87,7 +144,7 @@ When tags share upstream structure (common in fault cascades), the walk merges a
 
 ### Confidence
 
-For stateless chains (`out`, `copy`, `math`) and latches whose trigger is still active, the diagnosis is definitive. For latches where the trigger has cleared and there's only one path through the rung condition, the inference is strong. With OR conditions (multiple paths that could have set the latch), each path is equally plausible and reported separately.
+When a rung is on, its contacts and the values it reads explain the tag, and the diagnosis is definitive. A source marked `?` is less certain. It may have held another value when the rung read it, and a pointer may have picked another element. For latches where the trigger has cleared and there's only one path through the rung condition, the inference is strong. With OR conditions (multiple paths that could have set the latch), each path is equally plausible and reported separately.
 
 Without history, `why()` can't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, prefer [`cause()`](analysis-causal.md#recorded-cause-what-caused-this).
 
