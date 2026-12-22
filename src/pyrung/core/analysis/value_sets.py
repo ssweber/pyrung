@@ -604,8 +604,9 @@ def loop_index_bounds(program: Any) -> dict[int, dict[str, _Bound]]:
     """Return the bounds of the For loop indexes at each instruction in a loop body.
 
     Each key is the ``id`` of an instruction.  It maps the index of every loop around that
-    instruction to the range 0..count-1, if the loop has a constant count.  Loops at the same depth share one index tag.  The tag's own value set therefore covers
-    all of those loops, and only these bounds tell them apart.
+    instruction to the range 0..count-1, if the loop has a constant count.  Loops at the
+    same depth share one index tag.  The tag's own value set therefore covers all of those
+    loops, and only these bounds tell them apart.
 
     A loop sets its index at the start of each iteration.  The bounds end at the first
     instruction in the body that may write the tag, such as a call to a subroutine that has

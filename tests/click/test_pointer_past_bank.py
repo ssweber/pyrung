@@ -128,7 +128,8 @@ def test_a_power_on_value_counts_when_the_copy_skips_its_write(picked, found):
 
 
 def test_a_pointer_from_a_loop_index_is_no_finding():
-    # Both loops write Ptr and the same index tag. Only the second reads through Ptr.
+    # Both loops write Ptr and the same index tag. The first reads DS through Ptr, and the
+    # second reads DD.
     ptr = Int("Ptr")
     out = Int("Out")
     with Program(strict=False) as prog:
