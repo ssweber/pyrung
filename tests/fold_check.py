@@ -45,10 +45,11 @@ coast they stop isn't held to the scans asked or to a true predicate, and all el
 compared at the landing it reached.
 
 A compiled run is also held to what was asked of it: it lands on the scans asked for,
-or short of them only where stepping's stop predicate holds.  The runner around the state
-is compared too, its read mirror against its own state and a parked playhead included.  A
-run that raises is compared the same way: stepping gets to the same scan and raises the
-same type, or it is a mismatch.
+or short of them only where stepping's stop predicate holds or stepping enters STOP.  A
+run that goes on past the scan in which stepping enters STOP is a mismatch.  The runner
+around the state is compared too, its read mirror against its own state and a parked
+playhead included.  A run that raises is compared the same way: stepping gets to the same
+scan and raises the same type, or it is a mismatch.
 
 A mismatch fails the test that met it and the session, whether or not the test or the
 code under it caught the exception (an ``except Exception`` on the way out must not hide
@@ -810,6 +811,8 @@ def compare_history(kind: str, plc: Any, twin: Any, start: int, truth: dict[int,
         # It keeps a harness: the twin holds the plant and has no harness to keep.
         if plc._harness is not None:
             plc._harness.fork_onto(twin_fork)
+        # A fork of how()'s search raises on the scan that would restart a PLC in STOP.
+        twin_fork._search_refuses_restart = fork._search_refuses_restart
         _compare("history", middle, fork._state, twin_fork._state)
         for _ in range(FORK_SCANS):
             raised, twin_raised = _one_scan(fork), _one_scan(twin_fork)
@@ -1421,10 +1424,16 @@ _STOPPED_BY_THE_RAISE: Any = object()
 
 
 def _hold_to_the_scans_asked(
-    kind: str, start: int, end: int, budget: int | None, predicate: Any
+    kind: str, start: int, end: int, budget: int | None, predicate: Any, stopped: bool
 ) -> None:
+    """Refuse a landing past *budget*, or one short of it that nothing explains.
+
+    *stopped* is what the run says about its landing: the PLC is in STOP there.  The state
+    comparison checks that, because the state holds the mode.
+    """
     n = end - start
-    if budget is not None and (n > budget or (n < budget and predicate is None)):
+    explained = predicate is not None or (stopped and n > 0)
+    if budget is not None and (n > budget or (n < budget and not explained)):
         raise _mismatch(
             f"fold-check ({kind}): asked for {budget} scans from scan {start}, landed at {end}"
         )
@@ -1659,6 +1668,7 @@ def _checked(
             end,
             n if out_of_work is not None and out_of_work() else budget,
             predicate,
+            not plc._running,
         )
         return result
     reason = _skip_reason(plc)
@@ -1707,15 +1717,20 @@ def _checked(
         budget = n
     # A raise is a run stopped early, by whatever raised: that is judged below.
     _hold_to_the_scans_asked(
-        kind, start, end, budget, predicate if raised is None else _STOPPED_BY_THE_RAISE
+        kind,
+        start,
+        end,
+        budget,
+        predicate if raised is None else _STOPPED_BY_THE_RAISE,
+        not plc._running,
     )
     if n <= 0 and raised is None:
         if budget:
             raise _mismatch(f"fold-check ({kind}): asked for {budget} scans, ran none")
         STATS["no scans"] += 1
         return result
-    # A short landing has to be the scan the predicate stops on, so it is asked there too.
-    short = raised is None and budget is not None and n < budget
+    # A short landing in RUN has to be the scan the predicate stops on, so it is asked there too.
+    short = raised is None and budget is not None and n < budget and plc._running
     if n > MAX_SCANS:
         if kind in ("compiled", "coast") and n <= MAX_PLAIN_COMPILED_SCANS:
             plain_ask = ask if compiled_predicate and raised is None else None
@@ -1780,6 +1795,11 @@ def _checked(
                 f"{twin._state.scan_id}, the run went on to scan {end}"
             ) from exc
         sid = twin._state.scan_id
+        if not twin._running and sid < end:
+            raise _mismatch(
+                f"fold-check ({kind}): stepping entered STOP at scan {sid}, the run went on to "
+                f"scan {end}"
+            )
         if (sid - start) % truth_every == 0 or sid in sample:
             truth[sid] = twin._state
         if ask is not None and (sid < end or short or ledger_stop or raised is not None):

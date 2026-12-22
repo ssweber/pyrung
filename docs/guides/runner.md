@@ -67,7 +67,7 @@ Executes one complete scan cycle (all phases) and returns the committed `SystemS
 state = runner.run(cycles=300)
 ```
 
-Runs exactly N scans, unless a [pause breakpoint](testing.md#predicate-breakpoints-and-snapshots) fires first. Returns the final state.
+Runs N scans and returns the final state. The run ends early at the scan in which a [pause breakpoint](testing.md#predicate-breakpoints-and-snapshots) fires or the [PLC enters STOP](#a-rung-that-stops-the-plc).
 
 ### `run_for(seconds)` — advance by time
 
@@ -75,7 +75,7 @@ Runs exactly N scans, unless a [pause breakpoint](testing.md#predicate-breakpoin
 state = runner.run_for(1.0)  # advance simulation clock by at least 1 second
 ```
 
-Keeps stepping until the simulation clock has advanced by the given amount (or a pause breakpoint fires).
+Keeps stepping until the simulation clock has advanced by the given amount. It ends early at a pause breakpoint or when the PLC enters STOP, as `run()` does.
 
 ### `run_until(*conditions)` — stop on condition
 
@@ -91,7 +91,7 @@ runner.run_until(Temp > 150.0)
 runner.run_until(Or(AlarmA, AlarmB, AlarmC))
 ```
 
-Stops when the condition is true, a pause breakpoint fires, or `max_cycles` is reached, whichever comes first.
+Stops when the condition is true or `max_cycles` is reached, whichever comes first. It ends early at a pause breakpoint or when the PLC enters STOP, as `run()` does.
 
 ### `run_until_fn(predicate)` — callable predicate
 
@@ -173,6 +173,21 @@ runner.stop()
 ```
 
 Sets PLC mode to STOP. Does not clear tags. Idempotent. `runner.mode` reads `"run"` or `"stop"`.
+
+### A rung that stops the PLC
+
+```python
+with Program() as logic:
+    with rung(Jam):
+        out(system.sys.cmd_mode_stop)   # SC50
+
+runner = PLC(logic)
+runner.patch({Jam: True})
+runner.run_for(10)
+assert runner.mode == "stop"            # the run ended after two scans
+```
+
+When a rung turns SC50 on, the PLC runs one more scan and is in STOP at the end of it. `run()`, `run_for()` and `run_until()` end at that scan, because a PLC in STOP does not run its rungs. The next call restarts the PLC.
 
 ### Auto-restart from STOP
 

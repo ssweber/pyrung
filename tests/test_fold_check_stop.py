@@ -825,6 +825,52 @@ def test_a_run_until_stopping_on_its_first_scan_passes(installed) -> None:
     assert plc.state.scan_id == 1
 
 
+def _stops_itself(at: int) -> PLC:
+    """Build a PLC that turns on the STOP command in scan *at* and is in STOP one scan later."""
+    n = Int("N")
+    with Program(strict=False) as program:
+        with rung():
+            math(n + 1, n)
+        with rung(n == at):
+            out(system.sys.cmd_mode_stop)
+    return PLC(program, dt=0.01)
+
+
+def test_a_run_ending_in_stop_passes(installed) -> None:
+    fold_check.install()
+    plc = _stops_itself(500)
+    plc.run_for(20.0)
+    assert (plc.mode, plc.state.scan_id) == ("stop", 501)
+
+
+def test_a_run_past_the_scan_that_enters_stop_is_caught() -> None:
+    plc = _stops_itself(5)
+
+    def runs_on() -> None:
+        for _ in range(9):
+            plc._run_single_scan(consume_pause_request=False)
+
+    with (
+        fold_check.deliberate(),
+        pytest.raises(FoldMismatch, match="entered STOP at scan 6, the run went on to scan 9"),
+    ):
+        fold_check._checked("compiled", plc, runs_on, budget=9)
+
+
+def test_a_short_landing_in_a_stop_that_stepping_does_not_enter_is_caught() -> None:
+    plc = _plc()
+
+    def stops() -> None:
+        _stepper(plc, 4)()
+        plc.stop()
+
+    with (
+        fold_check.deliberate(),
+        pytest.raises(FoldMismatch, match="scan 4 differs from stepping.*_sys.mode.run"),
+    ):
+        fold_check._checked("compiled", plc, stops, budget=9)
+
+
 def test_a_run_past_the_scans_asked_is_caught() -> None:
     plc = _plc()
     with (

@@ -105,7 +105,7 @@ def _waited(
     scans: int,
     bits: dict[str, bool] | None = None,
 ) -> bool:
-    """Run *fork* until the goal holds, a bit leaves *bits*, or nothing is moving.
+    """Run *fork* until the goal holds, a bit leaves *bits*, nothing is moving, or it is in STOP.
 
     Return False if the fork hit a state to avoid.
     """
@@ -123,7 +123,8 @@ def _waited(
 
     start = fork.state.scan_id
     chunk = _FIRST_WAIT
-    while fork.state.scan_id - start < scans and left() > 0:
+    # A fork in STOP would restart on its next scan, and how() does not plan across a restart.
+    while fork._running and fork.state.scan_id - start < scans and left() > 0:
         before = _where(fork)
         at = fork.state.scan_id
         fork.run_until(stop, max_cycles=min(chunk, scans - (at - start)))
