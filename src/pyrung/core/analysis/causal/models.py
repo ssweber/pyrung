@@ -172,6 +172,18 @@ class BlockingCondition:
         return d
 
 
+StepKind = Literal[
+    "attributed",
+    "trigger_cleared",
+    "latch_blocked",
+    "reset_blocked",
+    "reset_active",
+    "reset_inconsistent",
+    "transient",
+    "held",
+]
+
+
 @dataclass(frozen=True)
 class ChainStep:
     """One causal link: a rung fired and wrote a tag.
@@ -202,19 +214,7 @@ class ChainStep:
     triggers: tuple[Transition, ...]
     enablers: tuple[EnablingCondition, ...]
     fidelity: Literal["full", "timeline", "structural"] = "full"
-    kind: (
-        Literal[
-            "attributed",
-            "trigger_cleared",
-            "latch_blocked",
-            "reset_blocked",
-            "reset_active",
-            "reset_inconsistent",
-            "transient",
-            "held",
-        ]
-        | None
-    ) = None
+    kind: StepKind | None = None
     instruction: str | None = None
     subroutine: str | None = None
     caller_rung_index: int | None = None
