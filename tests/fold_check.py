@@ -45,9 +45,9 @@ coast they stop isn't held to the scans asked or to a true predicate, and all el
 compared at the landing it reached.
 
 A compiled run is also held to what was asked of it: it lands on the scans asked for,
-or short of them only where stepping's stop predicate holds or stepping enters STOP.  A
-run that goes on past the scan in which stepping enters STOP is a mismatch.  The runner
-around the state is compared too, its read mirror against its own state and a parked
+or short of them only where stepping's stop predicate holds or stepping enters STOP.  In a
+run short enough to step, going on past the scan in which stepping enters STOP is a
+mismatch.  The runner around the state is compared too, its read mirror against its own state and a parked
 playhead included.  A run that raises is compared the same way: stepping gets to the same
 scan and raises the same type, or it is a mismatch.
 

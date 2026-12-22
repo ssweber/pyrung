@@ -105,7 +105,7 @@ def _waited(
     scans: int,
     bits: dict[str, bool] | None = None,
 ) -> bool:
-    """Run *fork* until the goal holds, a bit leaves *bits*, nothing is moving, or it is in STOP.
+    """Run *fork* until the goal holds, a bit leaves *bits*, nothing moves or the PLC enters STOP.
 
     Return False if the fork hit a state to avoid.
     """

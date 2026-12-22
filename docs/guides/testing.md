@@ -223,7 +223,7 @@ runner.run_until(Temp > 150.0)                    # Temperature exceeded
 runner.run_until(Or(AlarmA, AlarmB, AlarmC))  # Any alarm triggered
 ```
 
-`run_until` stops when the condition is met or `max_cycles` is reached, whichever comes first.
+`run_until` stops when the condition is met or `max_cycles` is reached, whichever comes first. It also ends when the PLC enters STOP. See [A rung that stops the PLC](runner.md#a-rung-that-stops-the-plc).
 
 ## Forking: test alternate outcomes
 

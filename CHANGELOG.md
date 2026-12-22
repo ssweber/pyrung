@@ -15,8 +15,8 @@
 
 ### Behaviour changes
 
-- `run()`, `run_for()` and `run_until()` now end at the scan in which the PLC enters STOP, such as when a rung turns on `system.sys.cmd_mode_stop` (SC50). 0.27.1 kept running the rungs in STOP until the call ended, and a CLICK in STOP does not run its rungs.
-  If a test of a program that stops itself now ends early, check `plc.mode` after the call. Make another call to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
+- `run()`, `run_for()` and `run_until()` now end at the scan in which the PLC enters STOP, such as when a rung turns on `system.sys.cmd_mode_stop` (SC50). 0.27.1 kept running the rungs in STOP until the call ended. A CLICK in STOP does not run its rungs.
+  If a call in one of your tests now ends early, check `plc.mode` after it. Make another call to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
 
 ### Fixes
 
