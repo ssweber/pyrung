@@ -544,7 +544,6 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
             f"_SLOT_MODULES = {[slot.part_number for slot in ctx.slot_bindings]!r}",
             f"_RET_DEFAULTS = {_ret_defaults_literal(ctx)!r}",
             f"_RET_TYPES = {_ret_types_literal(ctx)!r}",
-            f'_RET_SCHEMA = "{ctx.compute_retentive_schema_hash()}"',
             "",
         ]
     )
@@ -760,15 +759,11 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
             "                _sd_write_status = False",
             '                print(f"Retentive load skipped: {exc}")',
             "                return",
-            '    if payload.get("schema") != _RET_SCHEMA:',
-            "        _sd_error = True",
-            f"        _sd_error_code = {_SD_LOAD_ERROR}",
-            "        _sd_write_status = False",
-            '        print("Retentive load skipped: schema mismatch")',
-            "        return",
             '    values = payload.get("values", {})',
         ]
     )
+    # Each tag loads on its own, by name and type.  So a program whose retentive tags have
+    # changed still loads the ones it kept.
     for name, tag in sorted(ctx.retentive_tags.items()):
         symbol = ctx.symbol_for_tag(tag)
         load_expr = _load_cast_expr('_entry.get("value", ' + symbol + ")", tag.type.name)
@@ -782,6 +777,15 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
                 "            pass",
             ]
         )
+        if tag.initial_value != tag.default:
+            # Code from pyrung 0.27.1 and earlier wrote a "schema" key.  It started this tag
+            # at its written default, and left the tag out of the file at that value.
+            lines.extend(
+                [
+                    '    elif _entry is None and "schema" in payload:',
+                    f"        {symbol} = {tag.initial_value!r}",
+                ]
+            )
     lines.extend(
         [
             '    print("Retentive memory loaded")',
@@ -819,7 +823,7 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
         )
     lines.extend(
         [
-            '    payload = {"schema": _RET_SCHEMA, "values": values}',
+            '    payload = {"values": values}',
             "    dirty_armed = False",
             "    if microcontroller is not None and len(microcontroller.nvm) > 0:",
             "        microcontroller.nvm[0] = 1",

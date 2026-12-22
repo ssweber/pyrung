@@ -39,6 +39,17 @@ class TagType(Enum):
     CHAR = "char"  # Single ASCII character
 
 
+#: The value that a tag of each type starts at when its declaration gives no default.
+TYPE_ZEROS: dict[TagType, Any] = {
+    TagType.BOOL: False,
+    TagType.INT: 0,
+    TagType.DINT: 0,
+    TagType.REAL: 0.0,
+    TagType.WORD: 0,
+    TagType.CHAR: BLANK_CHAR,
+}
+
+
 ChoiceKey = int | float | str
 ChoiceMap = dict[ChoiceKey, str]
 
@@ -50,7 +61,7 @@ def _normalize_default_value(raw: object) -> object:
     """Resolve tag-backed defaults to plain scalar values."""
     value = raw
     while isinstance(value, Tag):
-        value = value.default
+        value = value.initial_value
     return value
 
 
@@ -73,7 +84,7 @@ def _structured_choice_items(raw: object, *, owner: str):
     def _items():
         for field_name in field_names:
             tag = getattr(raw, field_name)
-            yield tag.default, field_name
+            yield tag.initial_value, field_name
 
     return _items()
 
@@ -164,8 +175,13 @@ class Tag:
     Attributes:
         name: Unique identifier for this tag.
         type: Data type (BOOL, INT, DINT, REAL, WORD, CHAR).
-        default: Default value (None means use type default).
-        retentive: Whether value survives power cycles.
+        default: The value that the tag starts at, and that a non-retentive tag goes back to
+            at each STOP to RUN. None means the type's zero. A retentive tag always starts
+            at the type's zero, because a CLICK never loads the initial value of a retentive
+            address.
+        retentive: Whether the tag keeps its value through STOP to RUN and a power cycle.
+        initial_value: The default as it was written. It differs from ``default`` only on a
+            retentive tag. The CLICK export writes it to the Initial Value column.
         comment: Optional address comment metadata for CSV round-tripping.
         comment_extra: The parts of a CLICK Address Comment that pyrung does not read,
             such as another tool's ``<Cmd.Params bg="Green">`` marker. pyrung never reads
@@ -192,34 +208,10 @@ class Tag:
     # Validation sometimes needs to distinguish an omitted default (which the
     # runtime fills with the type's zero) from an intentionally configured zero.
     _default_explicit: bool = field(init=False, repr=False, compare=False)
+    initial_value: Any = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        object.__setattr__(self, "_default_explicit", self.default is not None)
-        object.__setattr__(self, "default", _normalize_default_value(self.default))
-
-        # Set type-appropriate default if not specified
-        if self.default is None:
-            defaults = {
-                TagType.BOOL: False,
-                TagType.INT: 0,
-                TagType.DINT: 0,
-                TagType.REAL: 0.0,
-                TagType.WORD: 0,
-                TagType.CHAR: BLANK_CHAR,
-            }
-            # Use object.__setattr__ because frozen=True
-            object.__setattr__(self, "default", defaults.get(self.type, 0))
-
-        if self.type == TagType.CHAR:
-            # check() and how() read a Char tag's default as the one character it holds.
-            object.__setattr__(
-                self, "default", char_default(self.default, f"Char tag {self.name!r}")
-            )
-        if self.type == TagType.REAL:
-            check_real_value(self.default, f"Tag {self.name!r}: default")
-            if isinstance(self.default, int):
-                # A REAL holds a float, as a patch, force or store makes one.
-                object.__setattr__(self, "default", float(self.default))
+        self._set_start(self.default, self.retentive)
 
         # Mutual exclusivity checks
         if self.readonly and self.final:
@@ -245,6 +237,26 @@ class Tag:
                 f"Tag {self.name!r}: physical {self.physical.kind} requires link. "
                 "Set link= to the command that this feedback answers."
             )
+
+    def _set_start(self, written: Any, retentive: bool) -> None:
+        """Set the tag's retentive flag, and the values that follow from the written default."""
+        initial = _normalize_default_value(written)
+        zero = TYPE_ZEROS.get(self.type, 0)
+        if initial is None:
+            initial = zero
+        if self.type == TagType.CHAR:
+            # check() and how() read a Char tag's default as the one character it holds.
+            initial = char_default(initial, f"Char tag {self.name!r}")
+        if self.type == TagType.REAL:
+            check_real_value(initial, f"Tag {self.name!r}: default")
+            if isinstance(initial, int):
+                # A REAL holds a float, as a patch, force or store makes one.
+                initial = float(initial)
+        # Use object.__setattr__ because frozen=True
+        object.__setattr__(self, "_default_explicit", written is not None)
+        object.__setattr__(self, "retentive", retentive)
+        object.__setattr__(self, "initial_value", initial)
+        object.__setattr__(self, "default", zero if retentive else initial)
 
     def __hash__(self) -> int:
         return hash(self.name)
@@ -861,7 +873,8 @@ class _TagTypeBase(LiveTag):
 
         name = _resolve_name(cls.__name__, name, sys._getframe(1), stacklevel=3)
         if retentive is None:
-            retentive = cls._default_retentive
+            # A CLICK loads an initial value only at an address that is not retentive.
+            retentive = cls._default_retentive and default is None
         if not isinstance(name, str):
             raise TypeError(f"{cls.__name__}() name must be a string.")
         if not isinstance(comment, str):
@@ -913,12 +926,14 @@ class Bool(_TagTypeBase):
 class Int(_TagTypeBase):
     """Create an INT (16-bit signed integer, −32768 to 32767) tag.
 
-    Retentive by default — survives power cycles.
+    Retentive unless you give it a default. A tag with a default goes back to it at each
+    STOP to RUN. The other numeric types and `Char` follow the same rule.
 
     Example:
         ```python
-        Step     = Int("Step")
-        preset = Int("preset", retentive=False)
+        Step     = Int("Step")                   # retentive
+        Setpoint = Int("Setpoint", default=70)   # starts at 70 at each STOP to RUN
+        Scratch  = Int("Scratch", retentive=False)
         ```
     """
 
@@ -929,7 +944,7 @@ class Int(_TagTypeBase):
 class Dint(_TagTypeBase):
     """Create a DINT (32-bit signed integer, ±2 147 483 647) tag.
 
-    Retentive by default. Use for counters or values that exceed INT range.
+    Retentive unless you give it a default. Use for counters or values that exceed INT range.
 
     Example:
         ```python
@@ -944,7 +959,7 @@ class Dint(_TagTypeBase):
 class Real(_TagTypeBase):
     """Create a REAL (floating-point) tag.
 
-    Retentive by default. Use for analog presets and process values.
+    Retentive unless you give it a default. Use for analog presets and process values.
 
     pyrung keeps a REAL at Python's 64-bit precision, but a CLICK REAL is a
     32-bit IEEE 754 float. ``16777216.0 + 1`` reads 16777217 in pyrung and
@@ -969,7 +984,7 @@ class Real(_TagTypeBase):
 class Word(_TagTypeBase):
     """Create a WORD (16-bit unsigned integer, 0x0000–0xFFFF) tag.
 
-    Retentive by default. Use for bit-packed status registers or hex values.
+    Retentive unless you give it a default. Use for bit-packed status registers or hex values.
     In the Click dialect, `Hex` is an alias for `Word`.
 
     Example:
@@ -985,7 +1000,7 @@ class Word(_TagTypeBase):
 class Char(_TagTypeBase):
     """Create a CHAR tag.  It holds one byte, shown as its Windows-1252 character.
 
-    Retentive by default. Use for single-character text values.
+    Retentive unless you give it a default. Use for single-character text values.
     For multi-character strings, use a `Block` of `CHAR` tags.
     In the Click dialect, `Txt` is an alias for `Char`.
 

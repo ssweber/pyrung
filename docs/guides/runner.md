@@ -226,7 +226,7 @@ runner.reboot()
 Simulates a power cycle. What it keeps depends on `battery_present`:
 
 - `True` (default): retentive tags keep their values. The rest reset to defaults, as on STOP→RUN.
-- `False`: every tag resets to its default.
+- `False`: every tag resets to its default. A retentive tag resets to its type's zero.
 
 Runtime scope resets the same as STOP→RUN. Runner returns in RUN mode.
 

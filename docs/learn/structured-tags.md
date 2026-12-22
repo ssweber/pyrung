@@ -148,7 +148,7 @@ with PLC(logic) as plc:
 
 The [Tag Structures guide](../guides/tag-structures.md) covers the full API. Two features worth knowing early:
 
-- **`Field()`** — override defaults or retentive policy per field: `id: Int = Field(default=100, retentive=True)`
+- **`Field()`** — set a field's default with `Speed: Int = Field(default=100)`, or its retentive policy with `Jammed: Bool = Field(retentive=True)`
 - **`NamedArray`** — like `UDT` but all fields share one type. Use `UDT` for mixed types and `NamedArray` for same-typed records
 
 The guide also covers making several structures from one class, stride, hardware mapping, and per-instance sequences.

@@ -88,13 +88,17 @@ Pre-built blocks support per-slot runtime policy for retention, default values, 
 
 ```python
 ds.slot(10, name="RecipeStep")
-ds.slot(200, retentive=True, default=123)
-td.slot(1, 5, retentive=False, default=0)
+ds.slot(200, default=123)           # not retentive, starts at 123
+ds.slot(201, 210, retentive=False)  # not retentive, starts at 0
 ```
 
 Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi-project workflows don't need manual cleanup.
 
-A CLICK keeps the initial value of a retentive register in the project but never loads it. The register keeps its last value through a download and through STOP -> RUN. So when you import a nickname CSV, a tag from a retentive row starts at its type's zero, and generated code writes no `default=` for it. `TagMap.to_nickname_file()` writes the stored initial value back.
+A CLICK loads the initial value of a non-retentive address at each STOP -> RUN. It never loads the initial value of a retentive address. So a default turns retentive off, zero included, and the export writes Retentive No for the row.
+
+With `retentive=True` beside a default, the slot starts at its type's zero. The export writes the default to the row, and validation reports it as `CLK_RETENTIVE_INITIAL_VALUE`.
+
+When you import a nickname CSV, a tag from a retentive row starts at its type's zero too, and generated code writes no `default=` for it. `TagMap.to_nickname_file()` writes the stored initial value back.
 
 ```python
 sc.slot(7, comment="Heartbeat")
@@ -442,7 +446,7 @@ mapping.to_nickname_file(
 
 The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, the export compares the block markers, each flag and the text separately. If you change only the text, the markers and flags keep their spelling and place.
 
-If you change a row's Retentive setting, the export also writes the initial value from your code. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
+If you change a row's Retentive setting, the export also writes the initial value from your code. It prints one line for each row of the imported file whose Retentive setting it changes. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
 
 A block slot that no tag names gets no nickname. An export without `base` names it after the block, such as `Alarms3`. If you give an unnamed slot that same name, the export writes no nickname for it. Choose another name.
 

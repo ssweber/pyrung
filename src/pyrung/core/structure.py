@@ -82,10 +82,10 @@ _STRING_TYPE_MAP = {
 class Field:
     """The settings of one field in a `UDT` or `NamedArray` subclass.
 
-    When ``retentive`` is ``None`` (the default), the field inherits
-    its retentive policy from the resolved tag type (e.g. ``Int`` →
-    ``True``, ``Bool`` → ``False``).  Pass an explicit ``bool`` only
-    when you need to override the type default.
+    A field with a default, such as ``Field(default=5)``, ``auto()`` or a plain ``Id = 0``,
+    is not retentive. A field with no default follows its type: ``Bool`` is not retentive,
+    and the other types are. Pass ``retentive=`` to choose it yourself. With
+    ``retentive=True`` the field starts at the type's zero, whatever its default.
     """
 
     type: TagType | None = None
@@ -163,7 +163,10 @@ class _FieldSpec:
 
 
 def auto(*, start: int = 1, step: int = 1) -> Any:
-    """Create a per-instance numeric default sequence descriptor."""
+    """Create a per-instance numeric default sequence descriptor.
+
+    Like any default, it makes the field non-retentive.
+    """
     return AutoDefault(start=start, step=step)
 
 
@@ -731,7 +734,9 @@ def _build_field_spec(
         field_uom = raw_default.uom
 
     if retentive is None:
-        retentive = _TYPE_DEFAULT_RETENTIVE[type]
+        # A CLICK loads an initial value only at an address that is not retentive.
+        written = default_spec is not UNSET and default_spec is not None
+        retentive = _TYPE_DEFAULT_RETENTIVE[type] and not written
 
     _validate_auto_default_allowed(field_name, default_spec, type)
     return _FieldSpec(

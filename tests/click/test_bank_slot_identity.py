@@ -62,14 +62,21 @@ def test_map_to_stamps_default_on_non_retentive_slot():
     assert slot.default is True
 
 
-def test_map_to_skips_default_on_retentive_slot():
-    # DS is retentive by bank default: the initial value is dead data on
-    # retentive registers, so map_to must not stamp it.
-    cfg = Int("RetCfg", default=42)
-    cfg.map_to(ds[166])
+def test_map_to_gives_the_slot_the_default_and_retentive_of_the_tag():
+    setpoint = Int("RetCfg", default=42)
+    setpoint.map_to(ds[166])
     slot = ds.slot(166)
-    assert slot.name == "RetCfg"
-    assert slot.default == 0
+    assert (slot.name, slot.retentive, slot.default) == ("RetCfg", False, 42)
+    assert ds[166].default == 42
+
+
+def test_map_to_starts_a_retentive_slot_at_zero():
+    """The slot keeps the written default, because the CLICK export writes it."""
+    setpoint = Int("RetKept", default=42, retentive=True)
+    setpoint.map_to(ds[169])
+    slot = ds.slot(169)
+    assert (slot.name, slot.retentive, slot.default) == ("RetKept", True, 42)
+    assert ds[169].default == 0
 
 
 def test_map_to_stamping_is_idempotent():

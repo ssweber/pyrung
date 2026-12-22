@@ -55,7 +55,7 @@ PLC tags use PascalCase by convention, matching ladder logic naming.
 
 When a PLC goes through a STOP→RUN cycle (like a reboot), **retentive** tags keep their values and **non-retentive** tags reset to defaults. There's no Python analog. Every Python variable is "retentive" until the process exits.
 
-Bool tags are non-retentive by default, so your outputs start in a known safe state. Int, Real, and others are retentive, so your production counter doesn't reset to zero every time someone power-cycles the machine. This matters because a control engineer's first question about any tag is "what happens on power-up?"
+Bool tags are non-retentive by default, so your outputs start in a known safe state. Int, Real, and others are retentive, so your production counter doesn't reset to zero every time someone power-cycles the machine. A tag with a default, such as `Int(default=70)`, is not retentive. It goes back to 70 on each STOP→RUN. This matters because a control engineer's first question about any tag is "what happens on power-up?"
 
 ## Setting values from outside the program
 

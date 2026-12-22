@@ -110,12 +110,12 @@ def test_named_array_width_greater_than_one_emits_tag_mappings():
 
 
 def test_named_array_retentive_inherits_from_base_type():
-    """Fields inherit retentive from the named_array base type."""
+    """Fields with no default inherit retentive from the named_array base type."""
     from pyrung.core import Bool
 
     class IntFieldsType(NamedArray, base_type=Int, stride=2):
-        speed = 0
-        preset = 0
+        speed = Field()
+        preset = None
 
     IntFields = IntFieldsType(count=1)
 
@@ -139,7 +139,7 @@ def test_named_array_retentive_explicit_field_overrides_base_type():
 
     class SetpointsType(NamedArray, base_type=Int, stride=2):
         speed = Field(retentive=False)  # override Int's default True
-        pressure = 0  # inherits Int default True
+        pressure = Field()  # inherits Int default True
 
     Setpoints = SetpointsType(count=1)
 

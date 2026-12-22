@@ -31,9 +31,8 @@ WATCHDOG_MS = 5000
 PRINT_SCAN_OVERRUNS = False
 
 _SLOT_MODULES = ['P1-08SIM', 'P1-15TD2']
-_RET_DEFAULTS = {'State': 'r'}
-_RET_TYPES = {'State': 'CHAR'}
-_RET_SCHEMA = "a603a70741819cfb57cb0a860df25ed01542841ea1af785607532037d2428ddc"
+_RET_DEFAULTS = {}
+_RET_TYPES = {}
 
 # -- Hardware bootstrap --------------------------------------------------------
 base = P1AM.Base()
@@ -267,7 +266,7 @@ def _mount_sd():
         print(f"Retentive storage unavailable: {exc}")
 
 def load_memory():
-    global _t_State, _sd_write_status, _sd_error, _sd_error_code, _ret_snapshot, _ret_last_save_ns
+    global _sd_write_status, _sd_error, _sd_error_code, _ret_snapshot, _ret_last_save_ns
     if not _sd_available:
         print("Retentive load skipped: SD unavailable")
         return
@@ -299,35 +298,21 @@ def load_memory():
                 _sd_write_status = False
                 print(f"Retentive load skipped: {exc}")
                 return
-    if payload.get("schema") != _RET_SCHEMA:
-        _sd_error = True
-        _sd_error_code = 2
-        _sd_write_status = False
-        print("Retentive load skipped: schema mismatch")
-        return
     values = payload.get("values", {})
-    _entry = values.get("State")
-    if isinstance(_entry, dict) and _entry.get("type") == "CHAR":
-        try:
-            _t_State = ((_entry.get("value", _t_State) or '\x00') if isinstance(_entry.get("value", _t_State), str) else '\x00')
-        except Exception:
-            pass
     print("Retentive memory loaded")
     _sd_error = False
     _sd_error_code = 0
     _sd_write_status = False
-    _ret_snapshot = {"State": _t_State}
+    _ret_snapshot = {}
     _ret_last_save_ns = time.monotonic_ns()
 
 def save_memory():
-    global _t_State, _sd_write_status, _sd_error, _sd_error_code, _ret_snapshot, _ret_last_save_ns
+    global _sd_write_status, _sd_error, _sd_error_code, _ret_snapshot, _ret_last_save_ns
     if not _sd_available:
         return
     _sd_write_status = True
     values = {}
-    if _t_State != _RET_DEFAULTS["State"]:
-        values["State"] = {"type": "CHAR", "value": _t_State}
-    payload = {"schema": _RET_SCHEMA, "values": values}
+    payload = {"values": values}
     dirty_armed = False
     if microcontroller is not None and len(microcontroller.nvm) > 0:
         microcontroller.nvm[0] = 1
@@ -355,7 +340,7 @@ def save_memory():
     _sd_error = False
     _sd_error_code = 0
     _sd_write_status = False
-    _ret_snapshot = {"State": _t_State}
+    _ret_snapshot = {}
     _ret_last_save_ns = time.monotonic_ns()
 
 _mount_sd()
@@ -438,6 +423,7 @@ def _reset_for_run_transition():
     _t_RxErr = False
     _t_RxExCode = 0
     _t_RxOk = False
+    _t_State = 'r'
     _t_WalkActive = False
     _t_WalkRequest = False
     _t_YellowTimer_Acc = 0
@@ -513,11 +499,18 @@ _MB_COIL_MAP = {16384: ('C', 1), 16385: ('C', 2), 16386: ('C', 3), 16387: ('C', 
 _MB_REG_MAP = {0: ('DS', 1, 0), 61440: ('SD', 1, 0), 61444: ('SD', 5, 0), 61445: ('SD', 6, 0), 61446: ('SD', 7, 0), 61447: ('SD', 8, 0), 61448: ('SD', 9, 0), 61449: ('SD', 10, 0), 61450: ('SD', 11, 0), 61451: ('SD', 12, 0), 61452: ('SD', 13, 0), 61453: ('SD', 14, 0), 61458: ('SD', 19, 0), 61459: ('SD', 20, 0), 61460: ('SD', 21, 0), 61461: ('SD', 22, 0), 61462: ('SD', 23, 0), 61463: ('SD', 24, 0), 61464: ('SD', 25, 0), 61465: ('SD', 26, 0), 61468: ('SD', 29, 0), 61470: ('SD', 31, 0), 61471: ('SD', 32, 0), 61473: ('SD', 34, 0), 61474: ('SD', 35, 0), 61475: ('SD', 36, 0), 61508: ('SD', 69, 0), 45056: ('TD', 1, 0), 45057: ('TD', 2, 0), 45058: ('TD', 3, 0), 36864: ('TXT', 1, 0)}
 _MB_COIL_SPANS = ((0, 287), (8192, 8479), (16384, 18383), (45056, 45555), (49152, 49401), (61440, 62439))
 _MB_REG_SPANS = ((0, 4499), (16384, 18383), (24576, 25075), (28672, 29671), (36864, 37363), (45056, 45555), (49152, 49651), (61440, 62439))
-_MB_COIL_READ_ONLY = ('CT', 'T', 'X')
 _MB_SC_WRITABLE = (53, 55, 60, 61, 65, 66, 67, 75, 76, 120, 121)
 _MB_SD_WRITABLE = (29, 31, 32, 34, 35, 36, 40, 41, 42, 50, 51, 60, 61, 106, 107, 108, 112, 113, 114, 140, 141, 142, 143, 144, 145, 146, 147, 214, 215)
 _MB_WIDE = ('CTD', 'DD', 'DF')
 _mb_yd = [0] * 17
+_mb_xy_bits = bytearray(72)
+
+def _mb_xy_bit(addr):
+    if 0 <= addr < 288:
+        return addr - 0
+    if 8192 <= addr < 8480:
+        return addr - 7904
+    return None
 
 def _mb_in(addr, spans):
     for _lo, _hi in spans:
@@ -706,7 +699,7 @@ def _mb_read_reg_plc(bank, index, reg_pos):
     if bank == "TD" and index == 3:
         return struct.unpack('<H', struct.pack('<h', int(_t_YellowTimer_Acc)))[0]
     if bank == "TXT" and index == 1:
-        return ((ord(_t_State) if _t_State else 0) & 0xFF) | (((0) & 0xFF) << 8)
+        return (((ord(_t_State) if (ord(_t_State) < 128 or 159 < ord(_t_State) < 256) else 128 + '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178'.index(_t_State)) if _t_State else 0) & 0xFF) | (((0) & 0xFF) << 8)
     return 0
 
 def _mb_write_reg_plc(bank, index, reg_pos, value):
@@ -743,7 +736,8 @@ def _mb_write_reg_plc(bank, index, reg_pos, value):
         _t_YellowTimer_Acc = struct.unpack('<h', struct.pack('<H', _word))[0]
         return
     if bank == "TXT" and index == 1:
-        _t_State = chr(_word & 0xFF)
+        _b = _word & 0xFF
+        _t_State = (chr(_b) if _b < 128 or _b > 159 else '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178'[_b - 128])
         return
 
 def _mb_xy_start(base, word):
@@ -768,7 +762,12 @@ def _mb_coil_get(addr):
     if _mapped is not None:
         return _mb_read_coil_plc(_mapped[0], _mapped[1])
     _cell = _mb_coil_cell(addr)
-    return None if _cell is None else bool(_cell[1][_cell[2]])
+    if _cell is not None:
+        return bool(_cell[1][_cell[2]])
+    _bit = _mb_xy_bit(addr)
+    if _bit is None:
+        return None
+    return bool((_mb_xy_bits[_bit >> 3] >> (_bit & 7)) & 1)
 
 def _mb_coil_set(addr, val):
     _mapped = _MB_COIL_MAP.get(addr)
@@ -778,6 +777,14 @@ def _mb_coil_set(addr, val):
     _cell = _mb_coil_cell(addr)
     if _cell is not None:
         _cell[1][_cell[2]] = bool(val)
+        return
+    _bit = _mb_xy_bit(addr)
+    if _bit is None:
+        return
+    if val:
+        _mb_xy_bits[_bit >> 3] |= 1 << (_bit & 7)
+    else:
+        _mb_xy_bits[_bit >> 3] &= ~(1 << (_bit & 7)) & 0xFF
 
 def _mb_reg_get(addr):
     _mapped = _MB_REG_MAP.get(addr)
@@ -790,14 +797,11 @@ def _mb_xy_word(base, word, held):
     _start = _mb_xy_start(base, word)
     if _start is None:
         return held
+    _word = 0
     for _bit in range(16):
-        _value = _mb_coil_get(_start + _bit)
-        if _value is not None:
-            if _value:
-                held |= 1 << _bit
-            else:
-                held &= ~(1 << _bit)
-    return held
+        if _mb_coil_get(_start + _bit):
+            _word |= 1 << _bit
+    return _word
 
 def _mb_read_coil(addr):
     _value = _mb_coil_get(addr)
@@ -807,8 +811,8 @@ def _mb_read_coil(addr):
 
 def _mb_coil_ok(addr):
     _mapped = _MB_COIL_MAP.get(addr) or _mb_coil_cell(addr)
-    if _mapped is None or _mapped[0] in _MB_COIL_READ_ONLY:
-        return False
+    if _mapped is None:
+        return _mb_xy_bit(addr) is not None
     return _mapped[0] != "SC" or _mapped[1] in _MB_SC_WRITABLE
 
 def _mb_write_coils(start, values):
@@ -824,6 +828,8 @@ def _mb_read_reg(addr):
         return _mb_xy_word(0, addr - 57344, 0)
     if 57856 <= addr < 57873:
         return _mb_xy_word(8192, addr - 57856, _mb_yd[addr - 57856])
+    if addr == 57361 or addr == 57873:
+        return 0
     try:
         _word = _mb_reg_get(addr)
     except Exception:
@@ -855,11 +861,11 @@ def _mb_write_regs(start, values):
         _addr = start + _offset
         _word = int(values[_offset]) & 0xFFFF
         if 57856 <= _addr < 57873:
-            _mb_yd[_addr - 57856] = _word
             _start = _mb_xy_start(8192, _addr - 57856)
+            if _start is None:
+                _mb_yd[_addr - 57856] = _word
             for _bit in range(16 if _start is not None else 0):
-                if _mb_coil_get(_start + _bit) is not None:
-                    _mb_coil_set(_start + _bit, (_word >> _bit) & 1)
+                _mb_coil_set(_start + _bit, (_word >> _bit) & 1)
             continue
         _mapped = _MB_REG_MAP.get(_addr)
         try:
@@ -1094,10 +1100,6 @@ while True:
         if _stop_cmd:
             _t_sys_cmd_mode_stop = False
             _t_sys_mode_run = False
-        _t_fault_division_error = False
-        _t_fault_math_operation_error = False
-        _t_fault_out_of_range = False
-        _t_fault_address_error = False
         _t_sys_always_on = True
         _t_sys_scan_counter = _sys_scan_n
         _t_sys_scan_clock_toggle = (_sys_scan_n & 1) == 0
@@ -1139,12 +1141,6 @@ while True:
     _rt.service_modbus_server()
     _rt.service_modbus_client()
 
-    if (scan_start_ns - _ret_last_save_ns) >= _RET_AUTO_SAVE_NS:
-        if _t_State != _ret_snapshot.get("State"):
-            save_memory()
-        else:
-            _ret_last_save_ns = scan_start_ns
-
 
     _wd_pet()
 
@@ -1156,4 +1152,3 @@ while True:
         _scan_overrun_count += 1
         if PRINT_SCAN_OVERRUNS:
             print(f"Scan overrun #{_scan_overrun_count}: {-sleep_ms:.3f} ms late")
-

@@ -13,8 +13,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Never, cast, overload
 
 from pyrung.core.physical import Physical
-from pyrung.core.storage import BLANK_CHAR, char_default
+from pyrung.core.storage import char_default
 from pyrung.core.tag import (
+    TYPE_ZEROS,
     ChoiceMap,
     LiveInputTag,
     LiveOutputTag,
@@ -101,6 +102,10 @@ class SlotView:
 
     @property
     def default(self) -> Any:
+        """The default as it was written, which the CLICK export writes.
+
+        A retentive slot starts at the type's zero instead, as ``Tag.default`` says.
+        """
         return self._block._slot_initial_value(self._addr)
 
     @property
@@ -257,16 +262,6 @@ class RangeSlotView:
         return f"RangeSlotView({self._block.name}[{self._start}:{self._end}])"
 
 
-_TYPE_DEFAULTS: dict[TagType, Any] = {
-    TagType.BOOL: False,
-    TagType.INT: 0,
-    TagType.DINT: 0,
-    TagType.REAL: 0.0,
-    TagType.WORD: 0,
-    TagType.CHAR: BLANK_CHAR,
-}
-
-
 class PastBankError(IndexError):
     """Raised for a pointer past the end of its block.
 
@@ -414,7 +409,10 @@ class Block:
         start: Inclusive lower bound address (must be ≥ 0).
         end: Inclusive upper bound address (must be ≥ start).
         retentive: Whether tags in this block survive power cycles.
-            Default ``False``.
+            Default ``False``. A slot that ``slot(default=...)`` gives a default is not
+            retentive, unless that slot also sets ``retentive=True``.
+        default_factory: Optional callable ``(addr) → value`` that gives each slot its
+            default. With ``retentive=True`` every slot starts at the type's zero.
         valid_ranges: Optional tuple of ``(lo, hi)`` inclusive segments
             that constrain which addresses within ``[start, end]`` are
             accessible. Addresses outside all segments raise `IndexError`.
@@ -584,15 +582,12 @@ class Block:
             if mapped is not None:
                 self._tag_cache[addr] = self._annotate_tag(cast(LiveTag, mapped), addr)
             else:
-                retentive, default = self._effective_slot_policy(addr)
-                system_point = addr in self._system_names
-                comment = self._effective_slot_comment(addr)
                 hints = self._effective_slot_hints(addr)
                 tag = self._new_tag_for_slot(
                     addr,
-                    retentive=retentive,
-                    default=default,
-                    comment=comment,
+                    retentive=self._slot_retentive(addr),
+                    default=self._slot_written_default(addr),
+                    comment=self._effective_slot_comment(addr),
                     comment_extra=self._effective_slot_comment_extra(addr),
                     choices=hints.choices,
                     readonly=hints.readonly,
@@ -605,17 +600,6 @@ class Block:
                     max=hints.max,
                     uom=hints.uom,
                 )
-                # A plain block slot receives its type default as a concrete
-                # value before Tag.__post_init__, so preserve whether that value
-                # was actually configured.  Structure factories return None for
-                # an omitted field default and a value for an explicit one.
-                configured_default = self._slot_field(addr, "default", UNSET)
-                default_explicit = (
-                    default is not None
-                    and not system_point
-                    and (configured_default is not UNSET or self.default_factory is not None)
-                )
-                object.__setattr__(tag, "_default_explicit", default_explicit)
                 # The block that made the tag; ``_pyrung_block`` moves to a bank
                 # that reads it as a mapped slot, this does not.
                 object.__setattr__(tag, "_pyrung_home_block", self)
@@ -679,7 +663,7 @@ class Block:
         return tag
 
     def _type_default(self) -> Any:
-        return _TYPE_DEFAULTS.get(self.type, 0)
+        return TYPE_ZEROS.get(self.type, 0)
 
     def _slot_field(self, addr: int, field_name: str, inherited: Any) -> Any:
         """Effective value for one slot field: override if set, else inherited."""
@@ -689,39 +673,80 @@ class Block:
         value = getattr(entry, field_name)
         return inherited if value is UNSET else value
 
-    def _effective_slot_policy(self, addr: int) -> tuple[bool, Any]:
-        """Return the retentive flag and the power-on value that the runtime gives a slot."""
-        retentive = self._slot_field(addr, "retentive", self.retentive)
+    def _slot_retentive(self, addr: int) -> bool:
+        """Return whether a slot keeps its value through STOP to RUN.
+
+        The slot's own ``retentive=`` decides. Without one, a default written on the slot
+        turns retentive off. Otherwise the slot has the setting of the tag mapped onto it,
+        or of the block. This never asks the block's ``default_factory``.
+        """
+        retentive = self._slot_field(addr, "retentive", UNSET)
+        if retentive is not UNSET:
+            return retentive
+        if not self._is_system_point(addr):
+            default = self._slot_field(addr, "default", UNSET)
+            if default is not UNSET and default is not None:
+                return False
+        mapped = self._mapped_tags.get(addr)
+        return self.retentive if mapped is None else mapped.retentive
+
+    def _slot_written_default(self, addr: int) -> Any:
+        """Return the default that the author wrote for a slot, or None without one.
+
+        The slot, the tag mapped onto it or the block's ``default_factory`` can give it.
+        `_slot_takes_factory_default` says which slots the factory gives one.
+        """
         if self._is_system_point(addr):
-            # The tag here is a system tag, and its default is the type's zero. Static facts
-            # read this value, so a default on the slot must not reach them. That default is
+            # The tag here is a system tag, and it starts at the type's zero. Static facts
+            # read that value, so a default on the slot must not reach them. That default is
             # only the PLC's initial value, which `_slot_initial_value` returns for the export.
-            return retentive, self._type_default()
+            return None
         default = self._slot_field(addr, "default", UNSET)
         if default is UNSET:
             mapped = self._mapped_tags.get(addr)
-            if mapped is not None and not retentive:
-                default = mapped.default
-            elif self.default_factory is not None:
-                default = self._factory_default(addr)
-            else:
-                default = self._type_default()
+            if mapped is not None:
+                return mapped.initial_value if mapped.has_explicit_default else None
+            if not self._slot_takes_factory_default(addr):
+                return None
+            default = self._factory_default(addr)
         if self.type is TagType.CHAR and default is not None:
             # A factory's default and a default from slot() meet the same rule as a tag's.
             default = char_default(default, f"Slot {self.name}[{addr}]")
-        return retentive, default
+        return default
+
+    def _slot_takes_factory_default(self, addr: int) -> bool:
+        """Return whether the block's ``default_factory`` gives a slot its default.
+
+        A structure's field uses the factory for the default of each instance. A slot that
+        sets ``retentive=True`` in a block that is not retentive takes no default from the
+        block. A CLICK would never load it, and the author did not write it for that slot.
+        """
+        if self.default_factory is None:
+            return False
+        return self.retentive or not self._slot_field(addr, "retentive", False)
+
+    def _effective_slot_policy(self, addr: int) -> tuple[bool, Any]:
+        """Return the retentive flag and the power-on value that the runtime gives a slot.
+
+        A retentive slot powers on at the type's zero, as ``Tag.default`` says.
+        """
+        retentive = self._slot_retentive(addr)
+        written = self._slot_written_default(addr)
+        return retentive, self._type_default() if retentive or written is None else written
 
     def _slot_initial_value(self, addr: int) -> Any:
         """Return the slot's initial value as the PLC's project file holds it.
 
-        It differs from the runtime's power-on value only at a system point that has a
-        default. There it is that default.
+        It differs from the runtime's power-on value at a retentive slot and at a system
+        point, if the slot has a default. There it is that default. It is None for a
+        structure's field that has no default.
         """
         if self._is_system_point(addr):
-            configured = self._slot_field(addr, "default", UNSET)
-            if configured is not UNSET:
-                return configured
-        return self._effective_slot_policy(addr)[1]
+            return self._slot_field(addr, "default", self._type_default())
+        written = self._slot_written_default(addr)
+        if written is None and not self._slot_takes_factory_default(addr):
+            return self._type_default()
+        return written
 
     def _factory_default(self, addr: int) -> Any:
         """Return what the factory gives a slot.  The factory is asked once for each slot.
@@ -748,7 +773,7 @@ class Block:
     def _slot_asks_factory(self, addr: int) -> bool:
         """Return whether making this slot into a tag would ask the factory for its default."""
         return (
-            self.default_factory is not None
+            self._slot_takes_factory_default(addr)
             and addr not in self._tag_cache
             and addr not in self._mapped_tags
             and self._slot_field(addr, "default", UNSET) is UNSET
@@ -817,21 +842,17 @@ class Block:
         tag = self._tag_cache.get(addr)
         if entry is None or tag is None or addr in self._mapped_tags:
             return
-        retentive, default = self._effective_slot_policy(addr)
         inherited = {
             **self._effective_slot_hints(addr)._asdict(),
             "name": self._effective_slot_name(addr),
-            "retentive": retentive,
-            "default": default,
             "comment": self._effective_slot_comment(addr),
             "comment_extra": self._effective_slot_comment_extra(addr),
         }
         for field_name, value in inherited.items():
             if getattr(entry, field_name) is not UNSET:
                 object.__setattr__(tag, field_name, value)
-        if entry.default is not UNSET:
-            explicit = default is not None and self.default_factory is not None
-            object.__setattr__(tag, "_default_explicit", explicit)
+        if entry.default is not UNSET or entry.retentive is not UNSET:
+            tag._set_start(self._slot_written_default(addr), self._slot_retentive(addr))
 
     def _apply_slot_override(
         self,
@@ -842,15 +863,9 @@ class Block:
         if field_name == "name":
             refuse_system_point_in_block(new_value, self.name, addr)
             self._slot_names_changed += 1
-        held = new_value
-        if field_name == "default" and self.type is TagType.CHAR:
-            # Refuse the default here, not when a later block[addr] makes the tag.  None
-            # asks for the blank, as it does for a tag made after this call.
-            held = (
-                BLANK_CHAR
-                if new_value is None
-                else char_default(new_value, f"Slot {self.name}[{addr}]")
-            )
+        if field_name == "default" and self.type is TagType.CHAR and new_value is not None:
+            # Refuse the default here, not when a later block[addr] makes the tag.
+            char_default(new_value, f"Slot {self.name}[{addr}]")
         entry = self._slot_config.get(addr)
         if entry is None:
             entry = SlotConfig()
@@ -867,8 +882,13 @@ class Block:
         note_metadata_edit()
         if field_name == "default" and self._is_system_point(addr):
             return  # the tag keeps the type's zero, as _effective_slot_policy explains
-        if addr in self._tag_cache:
-            object.__setattr__(self._tag_cache[addr], field_name, held)
+        tag = self._tag_cache.get(addr)
+        if tag is None:
+            return
+        if field_name in ("default", "retentive"):
+            tag._set_start(self._slot_written_default(addr), self._slot_retentive(addr))
+        else:
+            object.__setattr__(tag, field_name, new_value)
 
     def _configured_addresses(self) -> set[int]:
         """Addresses with at least one slot override or mapped tag."""
@@ -965,7 +985,8 @@ class Block:
             name: Custom tag name (single-slot only). A system point takes only the PLC's
                 own nickname for it, which changes nothing.
             retentive: Retentive policy override.
-            default: Default value override. At a system point it is only the PLC's
+            default: Default value override. It makes the slot non-retentive, unless you
+                also set ``retentive=True``. At a system point it is only the PLC's
                 initial value for the address. The runtime still sets the system tag.
             comment: Comment override (empty string clears).
             comment_extra: The parts of the slot's CLICK Address Comment that pyrung does
@@ -2036,7 +2057,7 @@ class _TypedBlockBase(Block):
 
         name = _resolve_name(type(self).__name__, name, sys._getframe(1))
         if retentive is None:
-            retentive = self._default_retentive
+            retentive = self._default_retentive and default_factory is None
         super().__init__(
             name=name,
             type=self._block_type,

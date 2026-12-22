@@ -20,6 +20,7 @@ from pyrung import Bool, Int, Real, Char
 
 Button  = Bool()             # 1 bit, resets on STOP→RUN
 Step    = Int()              # 16-bit signed, retentive
+Speed   = Int(default=70)    # starts at 70 on each STOP→RUN
 Temp    = Real()             # float, retentive
 State   = Char()             # one Windows-1252 character, retentive
 ```
@@ -36,6 +37,8 @@ Tags don't hold values themselves. They're references. Values live in the system
 | `Char` | 1 byte, one Windows-1252 character | Yes |
 
 **Retentive** means the value survives a STOP→RUN transition. Non-retentive tags reset to their defaults.
+
+A tag with a `default=` is not retentive, even with `default=0`. A CLICK never loads the initial value of a retentive address, so a tag either keeps its last value or starts at its default. Add `retentive=True` to keep the value of a tag that has a default. The tag then starts at zero.
 
 ## Rungs
 

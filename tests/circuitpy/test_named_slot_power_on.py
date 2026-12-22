@@ -251,12 +251,12 @@ def _saved_values(namespace: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_retentive_name_at_its_default_is_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
     namespace = _run(_generate(_tag_map_to(True)), monkeypatch)
-    assert namespace["_RET_DEFAULTS"]["Cq"] == 9
-    assert namespace["_b_Cb"][2] == 9
+    assert namespace["_RET_DEFAULTS"]["Cq"] == 0
+    assert namespace["_b_Cb"][2] == 0
     assert "Cq" not in _saved_values(namespace)
 
-    namespace["_b_Cb"][2] = 0
-    assert _saved_values(namespace)["Cq"] == {"type": "INT", "value": 0}
+    namespace["_b_Cb"][2] = 9
+    assert _saved_values(namespace)["Cq"] == {"type": "INT", "value": 9}
 
 
 def _mbap(pdu: bytes) -> bytes:
@@ -512,10 +512,49 @@ def test_a_retentive_name_loads_over_its_seed_after_a_restart(
     namespace["save_memory"]()
 
     restarted = _run(_generate(_tag_map_to(True)), monkeypatch)
-    assert restarted["_b_Cb"][2] == 9
+    assert restarted["_b_Cb"][2] == 0
     _attach_card(restarted, card)
     restarted["load_memory"]()
     assert restarted["_b_Cb"][2] == expected
+
+
+def _copies(*tags: Any) -> Program:
+    with Program(strict=False) as program:
+        for tag in tags:
+            with rung(Bool("Go")):
+                copy(1, tag)
+    return program
+
+
+def test_a_retentive_tag_keeps_its_saved_value_when_others_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new code has one retentive tag less, one more, and one with another type."""
+    card: dict[str, Any] = {}
+    namespace = _run(_generate(_copies(Int("Total"), Int("Limit"), Int("Speed"))), monkeypatch)
+    namespace.update(_t_Total=12, _t_Limit=34, _t_Speed=56)
+    _attach_card(namespace, card)
+    namespace["save_memory"]()
+
+    edited = _copies(Int("Total"), Int("Limit", default=5), Real("Speed"), Int("Added"))
+    restarted = _run(_generate(edited), monkeypatch)
+    _attach_card(restarted, card)
+    restarted["load_memory"]()
+    loaded = {name: restarted[f"_t_{name}"] for name in ("Total", "Limit", "Speed", "Added")}
+    assert loaded == {"Total": 12, "Limit": 5, "Speed": 0.0, "Added": 0}
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"), [({}, 9), ({"Kept": {"type": "INT", "value": 4}}, 4)]
+)
+def test_a_file_that_0_27_1_saved_leaves_out_a_tag_at_its_default(
+    saved: dict[str, Any], expected: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There the tag held its default, 9. That file is the one with a schema."""
+    namespace = _run(_generate(_copies(Int("Kept", default=9, retentive=True))), monkeypatch)
+    _attach_card(namespace, {"payload": {"schema": "0f1e", "values": saved}})
+    namespace["load_memory"]()
+    assert namespace["_t_Kept"] == expected
 
 
 # -- STOP->RUN, driven through ``board.SWITCH``.  Scan 2 writes 7 through the pointer.
@@ -579,7 +618,7 @@ def _interpreter_after_stop_run(program: Program) -> Any:
 
 
 def _written_through_a_pointer(slots: Block, addr: int, *rungs: Any) -> Program:
-    index = Int("Jx", default=addr, retentive=True)
+    index = Int("Jx", default=addr)
     with Program(strict=False) as program:
         with rung(Bool("Tr", retentive=False)):
             copy(7, slots[index])
@@ -680,7 +719,7 @@ def test_an_input_block_keeps_this_scans_read_at_stop_to_run(
     """The read comes before the reset, so a reset would blank the first RUN scan."""
     hw = P1AM()
     inputs = hw.slot(1, "P1-08SIM")
-    index = Int("Jx", default=2, retentive=True)
+    index = Int("Jx", default=2)
     with Program(strict=False) as program:
         with rung():
             copy(inputs[index], Bool("Seen", retentive=False))
@@ -709,7 +748,7 @@ def _output_slot_program(*, retentive: bool = False, default: bool = True) -> tu
     hw = P1AM()
     outputs = hw.slot(1, "P1-08TRS")
     outputs.slot(2, default=default, retentive=retentive)
-    index = Int("Jx", default=2, retentive=True)
+    index = Int("Jx", default=2)
     with Program(strict=False) as program:
         with rung(Bool("Tr", retentive=False)):
             copy(not default, outputs[index])

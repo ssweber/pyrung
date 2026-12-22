@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import pyclickplc
 from pyclickplc.addresses import (
@@ -467,7 +467,6 @@ def tag_map_from_nickname_file(
             physical = physical_for_meta(tag_meta, owner_name=physical_owner_name(block, sv.name))
         settings: dict[str, Any] = {
             "retentive": row.retentive,
-            "default": _simulation_default(row, block.type),
             "comment": comment,
             "comment_extra": comment_extra,
             "choices": meta.choices,
@@ -481,6 +480,8 @@ def tag_map_from_nickname_file(
             "max": meta.max,
             "uom": meta.uom,
         }
+        if not row.retentive:
+            settings["default"] = _parse_default(row.initial_value, block.type)
         changed = {key: value for key, value in settings.items() if value != getattr(sv, key)}
         if changed:
             with _naming(row):
@@ -998,7 +999,8 @@ def write_tag_map_to_nickname_file(
 
     With *base* and *base_export*, the export keeps the imported file. Each cell holds the
     text that *base* wrote, unless the program changed it since *base_export* was written.
-    ``merge_nickname_records`` describes the rule.
+    ``merge_nickname_records`` describes the rule. The export then prints one line for each
+    row of *base* whose Retentive setting it changed.
 
     Args:
         path: Destination CSV path. Parent directories must exist.
@@ -1023,17 +1025,50 @@ def write_tag_map_to_nickname_file(
 
     if (base is None) != (base_export is None):
         raise ValueError("Pass both base= and base_export=, or neither.")
-    records, made_up = _records_and_made_up(self, blocks=blocks)
+    records, made_up, unloaded = export_rows(self, blocks=blocks)
     _refuse_txt_initial_values(records.values(), "tag_map", values_from_file(self, records))
     if base is None or base_export is None:
         return pyclickplc.write_csv(path, records)
 
+    imported = pyclickplc.read_csv(base)
     merged = merge_nickname_records(
-        pyclickplc.read_csv(base), pyclickplc.read_csv(base_export), records, made_up=made_up
+        imported,
+        pyclickplc.read_csv(base_export),
+        records,
+        made_up=made_up,
+        written=unloaded,
     )
     # The check above passed every current row. A refused value here comes from the base file.
     _refuse_txt_initial_values(merged.values(), "tag_map", dict.fromkeys(merged, Path(base).name))
-    return pyclickplc.write_csv(path, merged)
+    count = pyclickplc.write_csv(path, merged)
+    for line in _retentive_changes(imported, merged, Path(base).name):
+        print(line)
+    return count
+
+
+def _retentive_changes(
+    imported: dict[int, AddressRecord], exported: dict[int, AddressRecord], base_name: str
+) -> list[str]:
+    """Return a line for each row of *imported* whose Retentive setting *exported* changes."""
+    lines: list[str] = []
+    for key, old in sorted(imported.items()):
+        if not old.can_edit_retentive:
+            continue
+        new = exported.get(key)
+        retentive = DEFAULT_RETENTIVE[old.memory_type] if new is None else new.retentive
+        if retentive == old.retentive:
+            continue
+        nickname = old.nickname if new is None else new.nickname
+        named = f"{old.display_address} ({nickname})" if nickname else old.display_address
+        lines.append(
+            f"{named}: Retentive is {_yes_no(old.retentive)} in {base_name} and "
+            f"{_yes_no(retentive)} in this export."
+        )
+    return lines
+
+
+def _yes_no(flag: bool) -> str:
+    return "Yes" if flag else "No"
 
 
 def nickname_records(
@@ -1042,7 +1077,7 @@ def nickname_records(
     blocks: Iterable[Any] | None = None,
 ) -> dict[int, AddressRecord]:
     """Build the nickname CSV rows ``write_tag_map_to_nickname_file`` writes, keyed by address."""
-    return _records_and_made_up(self, blocks=blocks)[0]
+    return export_rows(self, blocks=blocks).records
 
 
 def values_from_file(self, records: dict[int, AddressRecord]) -> dict[int, str]:
@@ -1100,18 +1135,48 @@ def _made_name_too_long(tag: Tag, *, structure: bool) -> bool:
     return not structure or address != block.start
 
 
-def _records_and_made_up(
-    self,
-    *,
-    blocks: Iterable[Any] | None = None,
-) -> tuple[dict[int, AddressRecord], set[int]]:
-    """Return the rows of ``nickname_records`` and the keys of the rows with a made-up name.
+def _wrote_default(tag: Tag) -> bool:
+    """Return whether the author wrote a default for the row of *tag*.
 
-    A block slot that no tag names gets the name that the block makes for it, such as
-    ``Alarms3``. The merge must not write that name, because renaming the block changes it.
+    Code that pyrung 0.27.1 and earlier generated has ``slot(2, retentive=True, default=0)``
+    for a retentive row of a structure's field, if the field has another default. The
+    imported row can hold another value, so that zero does not count.
+    """
+    if not tag.has_explicit_default:
+        return False
+    runtime = getattr(tag, "_pyrung_structure_runtime", None)
+    if runtime is None:
+        return True
+    field_block = runtime._blocks[cast(str, tag._pyrung_structure_field)]
+    address = cast(int, tag._pyrung_structure_index)
+    own = field_block._slot_field(address, "default", None)
+    if field_block.retentive or own is None or tag.initial_value != field_block._type_default():
+        return True
+    # A blank Char is '' in that slot and a NUL in that field, so compare them as written.
+    return field_block._factory_default(address) in (None, own)
+
+
+class ExportRows(NamedTuple):
+    """The rows of ``nickname_records``, the made-up nicknames, and the defaults that a CLICK
+    never loads.
+    """
+
+    records: dict[int, AddressRecord]
+    #: The rows whose nickname the block makes for a slot that no tag names, such as
+    #: ``Alarms3``. The merge must not write that name, because renaming the block changes it.
+    made_up: set[int]
+    #: The retentive rows whose initial value the author wrote as a default. A CLICK never
+    #: loads it. A value that only the imported file holds does not count.
+    unloaded: set[int]
+
+
+def export_rows(self, *, blocks: Iterable[Any] | None = None) -> ExportRows:
+    """Return the rows of ``nickname_records``, with the made-up nicknames and the defaults
+    that a CLICK never loads.
     """
     records: dict[int, AddressRecord] = {}
     made_up: set[int] = set()
+    unloaded: set[int] = set()
 
     def block_tag_name_for_entry(entry: _BlockEntry) -> str | None:
         provenance = self._structure_provenance(entry.logical)
@@ -1173,12 +1238,16 @@ def _records_and_made_up(
             nickname = ""
         if provenance is not None and _made_name_too_long(entry.logical, structure=True):
             nickname = ""
+        # The import gives each standalone tag its default, so that is not the author's.
+        from_file = provenance is None and (memory_type, address) in self._source_rows
+        if entry.logical.retentive and not from_file and _wrote_default(entry.logical):
+            unloaded.add(get_addr_key(memory_type, address))
         records[get_addr_key(memory_type, address)] = AddressRecord(
             memory_type=memory_type,
             address=address,
             nickname=nickname,
             comment=comment,
-            initial_value=_format_default(entry.logical.default, entry.logical.type),
+            initial_value=_format_default(entry.logical.initial_value, entry.logical.type),
             retentive=entry.logical.retentive,
             data_type=BANKS[memory_type].data_type,
         )
@@ -1242,6 +1311,8 @@ def _records_and_made_up(
             ):
                 effective_nickname = ""
 
+            if slot.retentive and _wrote_default(slot):
+                unloaded.add(get_addr_key(memory_type, hardware_addr))
             records[get_addr_key(memory_type, hardware_addr)] = AddressRecord(
                 memory_type=memory_type,
                 address=hardware_addr,
@@ -1249,7 +1320,7 @@ def _records_and_made_up(
                 comment=_compose_address_comment(
                     slot.comment, block_tag, tag_meta, slot.comment_extra
                 ),
-                initial_value=_format_default(slot.default, slot.type),
+                initial_value=_format_default(slot.initial_value, slot.type),
                 retentive=slot.retentive,
                 data_type=BANKS[memory_type].data_type,
             )
@@ -1321,6 +1392,8 @@ def _records_and_made_up(
                 # CLICK names most SC and SD addresses, and its rows always carry that name.
                 guidance = AUTOMATIONDIRECT_SYSTEM_NICKNAMES.get((bank.name, address))
                 nickname = guidance.nickname if guidance is not None else ""
+            if slot.retentive and bank._slot_written_default(address) is not None:
+                unloaded.add(addr_key)
             records[addr_key] = AddressRecord(
                 memory_type=bank.name,
                 address=address,
@@ -1389,27 +1462,27 @@ def _records_and_made_up(
         )
         write_boundary_comment(memory_type, end_address, format_block_tag(block_name, "close"))
 
-    _restore_retentive_initial_values(records, self._source_rows)
-    return records, made_up
+    _restore_retentive_initial_values(records, self._source_rows, unloaded)
+    return ExportRows(records, made_up, unloaded)
 
 
 def _restore_retentive_initial_values(
-    records: dict[int, AddressRecord], source_rows: dict[tuple[str, int], AddressRecord]
+    records: dict[int, AddressRecord],
+    source_rows: dict[tuple[str, int], AddressRecord],
+    unloaded: set[int],
 ) -> None:
     """Write each imported retentive row's stored initial value back into *records*.
 
     The import gives a retentive row the type zero, because a CLICK never loads its initial
     value. The project still stores that value, so the export writes it back. A row keeps its
-    exported value if the tag is no longer retentive or its default is not the type zero.
+    exported value if the tag is no longer retentive or the author wrote it a default, zero
+    included. *unloaded* holds the keys of the rows with such a default.
     """
     for record_key, record in records.items():
         source = source_rows.get((record.memory_type, record.address))
         if source is None or not (source.retentive and record.retentive):
             continue
-        if source.is_default_initial_value:
-            continue
-        tag_type = _tag_type_for_memory_type(record.memory_type)
-        if _parse_default(record.initial_value, tag_type) != _parse_default("", tag_type):
+        if source.is_default_initial_value or record_key in unloaded:
             continue
         records[record_key] = replace(record, initial_value=source.initial_value)
 

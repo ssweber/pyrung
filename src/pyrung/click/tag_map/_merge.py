@@ -228,11 +228,24 @@ def _merge_nickname(base: str, old: str, new: str, made_up: bool) -> str:
 
 
 def _merge_row(
-    base: AddressRecord, old: AddressRecord, new: AddressRecord, made_up: bool = False
+    base: AddressRecord,
+    old: AddressRecord,
+    new: AddressRecord,
+    made_up: bool = False,
+    written: bool = False,
 ) -> AddressRecord:
-    """Return *base* with each cell that *new* changed from *old*."""
+    """Return *base* with each cell that *new* changed from *old*.
+
+    Pass *written* as True when *new*'s initial value is a default that the user wrote on a
+    retentive tag. *old* holds zero there and not *base*'s value, so the merge then compares
+    *new* with *base*.
+    """
     if new.retentive != old.retentive:
         retentive, initial_value = new.retentive, new.initial_value
+    elif written:
+        retentive = base.retentive
+        same = _same_value(new.memory_type, base.initial_value, new.initial_value)
+        initial_value = base.initial_value if same else new.initial_value
     else:
         retentive = base.retentive
         same = _same_value(new.memory_type, old.initial_value, new.initial_value)
@@ -252,6 +265,7 @@ def merge_nickname_records(
     current: Mapping[int, AddressRecord],
     *,
     made_up: Collection[int] = (),
+    written: Collection[int] = (),
 ) -> dict[int, AddressRecord]:
     """Return the nickname rows that keep *base* wherever *current* did not change it.
 
@@ -272,6 +286,9 @@ def merge_nickname_records(
     block's name, because no tag names that slot. Such a name is never written. If
     *base_export* wrote *base*'s nickname there, the program no longer names the slot, and
     the result has no nickname.
+
+    *written* holds the keys of the *current* rows of retentive tags that the user gave a
+    default. The result holds that default, even when it is zero as in *base_export*.
     """
     merged: dict[int, AddressRecord] = {}
     for key in base.keys() | base_export.keys() | current.keys():
@@ -279,7 +296,11 @@ def merge_nickname_records(
         blank = _blank_row(sample)
         row_base = base.get(key, blank)
         row = _merge_row(
-            row_base, base_export.get(key, blank), current.get(key, blank), key in made_up
+            row_base,
+            base_export.get(key, blank),
+            current.get(key, blank),
+            made_up=key in made_up,
+            written=key in written,
         )
         if row == row_base and key in base:
             merged[key] = base[key]

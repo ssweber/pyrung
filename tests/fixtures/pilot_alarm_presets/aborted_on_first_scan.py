@@ -14,7 +14,8 @@ RUNNING = 40
 AT_TARGET = 80
 ABORTED = 90
 
-ProcessStep = Int("FirstScanProcessStep", default=INITIAL)
+# Retentive, so a restart does not clear it.
+ProcessStep = Int("FirstScanProcessStep")
 
 # No writer, nonzero default, or comparison supplies a useful preset value.
 WatchdogPresetMs = Int("FirstScanWatchdogPresetMs")

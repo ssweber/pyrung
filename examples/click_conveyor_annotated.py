@@ -71,7 +71,8 @@ conv = ConveyorIOType("Conv")
 
 class SizeAnalogType(UDT):
     Reading: Int = Field(min=0, max=4095, uom="counts")
-    Threshold: Int = Field(default=100, public=True, min=0, max=4095, uom="counts")
+    # No default, so the operator's setting survives STOP to RUN.
+    Threshold: Int = Field(public=True, min=0, max=4095, uom="counts")
 
 
 Size = SizeAnalogType()
