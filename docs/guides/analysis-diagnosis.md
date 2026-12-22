@@ -207,7 +207,7 @@ When the inputs hold the value by themselves, there is no `could have` line. Ano
 
 An input can change just before the dump. The rungs have then not caught up, and the first line says what the next scan stores, as in `the next scan stores Lamp = False`.
 
-A dump does not hold the clocks, the scan counter or the date. A contact on one of them reads `sys.clock_1s (not in the dump)`, and the answer does not say whether it was on.
+A dump does not hold the clocks, the scan counter or the date. A contact on one of them reads `sys.clock_1s (not in the dump)`, and the answer does not say whether it was on. A rung that depends on such a contact may write a tag that an earlier rung has read. The earlier rung then shows `X (the dump has a later value)`.
 
 `why()` steps the copy up to four times. A function that your program calls with `run_function()` runs each time.
 
