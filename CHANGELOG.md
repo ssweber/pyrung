@@ -18,7 +18,8 @@
 - An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 named only the contacts). See [Copied and calculated values](https://pyrung.com/pyrung/guides/analysis-diagnosis/#copied-and-calculated-values).
 - `why()` now reads the scan history when there is some. It shows the rung that stored each value and what that rung read then, as in `r1: latch(Motor) at scan 1, off now -- Start`. 0.27.1 answered from the present values.
-- From a tag dump, `why()` now marks with `?` each rung, contact and source that the dump does not prove. The rung that stored the tag now comes first in the answer.
+- From a tag dump, `why()` now shows which rungs hold the value now. If no input holds it, the line `could have turned it on: Start` names the inputs that can have started it. See [From a tag dump](https://pyrung.com/pyrung/guides/analysis-diagnosis/#from-a-tag-dump).
+- `why()` now prints the inputs to check first, then the rung that stores the tag. A long answer prints only the rungs that lead to those inputs.
 
 ### Behaviour changes
 
@@ -40,7 +41,7 @@
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
-- `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
+- `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now goes on from `Level` to its inputs (0.27.1 stopped at it). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
 
 ## v0.27.1 (2026-12-18)
