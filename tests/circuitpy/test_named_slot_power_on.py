@@ -518,6 +518,45 @@ def test_a_retentive_name_loads_over_its_seed_after_a_restart(
     assert restarted["_b_Cb"][2] == expected
 
 
+def _copies(*tags: Any) -> Program:
+    with Program(strict=False) as program:
+        for tag in tags:
+            with rung(Bool("Go")):
+                copy(1, tag)
+    return program
+
+
+def test_a_retentive_tag_keeps_its_saved_value_when_others_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new code has one retentive tag less, one more, and one with another type."""
+    card: dict[str, Any] = {}
+    namespace = _run(_generate(_copies(Int("Total"), Int("Limit"), Int("Speed"))), monkeypatch)
+    namespace.update(_t_Total=12, _t_Limit=34, _t_Speed=56)
+    _attach_card(namespace, card)
+    namespace["save_memory"]()
+
+    edited = _copies(Int("Total"), Int("Limit", default=5), Real("Speed"), Int("Added"))
+    restarted = _run(_generate(edited), monkeypatch)
+    _attach_card(restarted, card)
+    restarted["load_memory"]()
+    loaded = {name: restarted[f"_t_{name}"] for name in ("Total", "Limit", "Speed", "Added")}
+    assert loaded == {"Total": 12, "Limit": 5, "Speed": 0.0, "Added": 0}
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"), [({}, 9), ({"Kept": {"type": "INT", "value": 4}}, 4)]
+)
+def test_a_file_that_0_27_1_saved_leaves_out_a_tag_at_its_default(
+    saved: dict[str, Any], expected: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There the tag held its default, 9. That file is the one with a schema."""
+    namespace = _run(_generate(_copies(Int("Kept", default=9, retentive=True))), monkeypatch)
+    _attach_card(namespace, {"payload": {"schema": "0f1e", "values": saved}})
+    namespace["load_memory"]()
+    assert namespace["_t_Kept"] == expected
+
+
 # -- STOP->RUN, driven through ``board.SWITCH``.  Scan 2 writes 7 through the pointer.
 # The switch's debounce takes a scan, so _RUN_STOP_RUN is in STOP for scans 5 and 6.
 

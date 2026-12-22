@@ -401,3 +401,63 @@ def test_an_import_and_export_keeps_each_stored_initial_value(tmp_path: Path) ->
             row.initial_value,
             row.retentive,
         ), row
+
+
+# -- The export that keeps an imported file
+
+
+def _merged_export(
+    tmp_path: Path, declare: Callable[[ClickBlocks, bool], TagMap]
+) -> dict[int, AddressRecord]:
+    """Export as ``project_to_csv.py`` does. ``declare`` is told if the author edited the code."""
+    source, first, out = (tmp_path / name for name in ("nicknames.csv", "first.csv", "out.csv"))
+    source.write_text(ROWS, encoding="utf-8")
+    blocks = ClickBlocks()
+    declare(blocks, False).to_nickname_file(first, blocks=blocks)
+    blocks = ClickBlocks()
+    declare(blocks, True).to_nickname_file(out, blocks=blocks, base=source, base_export=first)
+    return pyclickplc.read_csv(out)
+
+
+def test_a_project_that_0_25_0_generated_names_each_row_that_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.25.0 wrote a retentive field as ``X = 0``, which this version reads as not retentive."""
+
+    def declare(blocks: ClickBlocks, today: bool) -> TagMap:
+        zero = 0 if today else Field()
+
+        class TankType(NamedArray, base_type=Int, stride=2):
+            Id = zero
+            Level = zero
+
+        tank: Any = TankType("Tank", count=2)
+        blocks.ds.slot(20, name="Level")
+        blocks.ds.slot(21, name="Limit", retentive=False, default=9)
+        return TagMap([*tank.map_to(blocks.ds.select(30, 33))])
+
+    rows = _merged_export(tmp_path, declare)
+    changed = [("DS30", "Tank1_Id"), ("DS31", "Tank1_Level"), ("DS32", "Tank2_Id")]
+    assert capsys.readouterr().out.splitlines() == [
+        f"{address} ({name}): Retentive is Yes in nicknames.csv and No in this export."
+        for address, name in changed
+    ]
+    level = rows[get_addr_key("DS", 20)]
+    assert (level.initial_value, level.retentive) == ("42", True)
+
+
+@pytest.mark.parametrize("edited, exported", [({}, "42"), ({"default": 7}, "7"), ({"default": 0}, "0")])
+def test_the_export_keeps_a_stored_value_until_the_author_writes_one(
+    edited: dict[str, Any],
+    exported: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def declare(blocks: ClickBlocks, today: bool) -> TagMap:
+        settings = {"retentive": True, **edited} if today else {}
+        blocks.ds.slot(20, name="Level", **settings)
+        return TagMap({})
+
+    row = _merged_export(tmp_path, declare)[get_addr_key("DS", 20)]
+    assert (row.initial_value, row.retentive) == (exported, True)
+    assert "DS20" not in capsys.readouterr().out
