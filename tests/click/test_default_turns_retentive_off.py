@@ -547,9 +547,9 @@ def test_code_that_0_27_1_generated_exports_the_imported_rows(
             fields = {"__annotations__": {"Level": make}, "Level": level}
             tank: Any = type("TankType", (UDT,), fields)("Tank", count=count)
         else:
-            tank = type(NamedArray)(
-                "TankType", (NamedArray,), {"Level": level}, base_type=make
-            )("Tank", count=count)
+            tank = type(NamedArray)("TankType", (NamedArray,), {"Level": level}, base_type=make)(
+                "Tank", count=count
+            )
         for index, settings in slots.items():
             tank.Level.slot(index, **settings)
         window = getattr(blocks, bank.lower()).select(101, 100 + count)
@@ -583,7 +583,7 @@ def test_an_auto_field_that_0_27_1_generated_names_its_retentive_first_row(
 def test_a_default_written_on_a_retentive_slot_wins_over_the_stored_value(tmp_path: Path) -> None:
     def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
         class TankType(UDT):
-            Level: Int = 5
+            Level: Int = Field(default=5)
 
         tank: Any = TankType("Tank", count=2)
         tank.Level.slot(2, retentive=True, **({"default": 7} if today else {}))
@@ -595,7 +595,7 @@ def test_a_default_written_on_a_retentive_slot_wins_over_the_stored_value(tmp_pa
 
 def test_a_slot_that_is_made_retentive_takes_no_default_from_its_field() -> None:
     class TankType(UDT):
-        Level: Int = 5
+        Level: Int = Field(default=5)
 
     tank: Any = TankType("Tank", count=2)
     tank.Level.slot(2, retentive=True)

@@ -134,9 +134,7 @@ def _stored(path: Path) -> dict[int, tuple[object, ...]]:
         )
         for key, row in pyclickplc.read_csv(path).items()
     }
-    return {
-        key: cells for key, cells in rows.items() if cells != ("", "", False, False)
-    }
+    return {key: cells for key, cells in rows.items() if cells != ("", "", False, False)}
 
 
 def _check_round_trip(namespace: dict[str, Any], nicknames: Path, tmp_path: Path) -> None:
