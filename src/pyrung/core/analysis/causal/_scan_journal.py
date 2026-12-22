@@ -1,29 +1,29 @@
-"""Finds the run that stored a value, from the journal of a scan.
+"""Finds the write that gave a tag its value, from the journal of a scan.
 
-``why()`` asks which write gave a tag its present value, and which write a rung read, even
-in the middle of a scan.  A journal (:class:`ScanRungWriteProjection`) holds both answers.
-It comes from one of two places:
+A journal (:class:`ScanRungWriteProjection`) lists what each rung read and wrote, in order.
+``why()`` reads it from one of two places:
 
-- :class:`RecordedScans` steps recorded scans again.  Its answers are exact.
-- :class:`TrialScan` steps the scan after a snapshot that has no history.  It explains why
-  a value is there now, if that scan stores the value again.
+- :class:`RecordedScans` steps recorded scans again.  It tells the whole story of a value.
+- :class:`TrialScan` steps one scan after a state that has no history.  It tells which rungs
+  hold a value now, and nothing about how the value got there.
 
-``cause()`` reads the same journals.  It starts from a change, and it leaves out what did
-not change.  ``why()`` also explains a value that a rung stores again on every scan.
+Both answer with a :class:`Stored`.  When neither a rung nor an input explains the value,
+its ``end`` says why the trail stops.  ``cause()`` reads the same journals.  It starts from a
+change, and leaves out what did not change.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.analysis.sp_tree import attribute
-from pyrung.core.executor import ReadOccurrence
-from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstruction
+from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
+from pyrung.core.instruction.advanced import ShiftInstruction
+from pyrung.core.instruction.data_transfer import BlockCopyInstruction
 from pyrung.core.state import value_changed
 
-from ._value_reads import kept_state
 from .recorded import _row_evaluator, _row_run
 from .support import _condition_tag_name
 
@@ -33,30 +33,32 @@ if TYPE_CHECKING:
     from pyrung.core.tag import Tag
 
     from ._rung_writes import RungRead, RungWrite, ScanRungWriteProjection
-    from .models import Transition
+    from .models import EndKind, Transition
 
 #: why() steps at most this many recorded scans again for one answer.
 MAX_SCANS = 64
 
-#: A rung can run without writing the tag, as with a pointer.  ``seed`` looks at this many runs.
+#: A rung can run without writing the tag.  ``RecordedScans.seed`` looks at this many runs.
 _SEED_TRIES = 8
 
 
-class NotKnown(LookupError):
-    """The journal cannot say which write stored the value."""
+class _TooFar(LookupError):
+    """The scan is gone, or the answer has stepped too many scans already."""
 
 
 @dataclass(frozen=True)
 class Stored:
     """Where a tag got a value.
 
-    *write* is None when no rung stored the value, as for an input or a patch.
+    *write* is the write of a rung.  Without one, *end* says why the trail stops.  With
+    neither, the value came from outside the program, as from an input or a patch.
     """
 
     tag_name: str
     value: Any
     scan_id: int
-    write: RungWrite | None
+    write: RungWrite | None = None
+    end: EndKind | None = None
 
 
 @dataclass(frozen=True)
@@ -67,189 +69,218 @@ class Read:
     value: Any
     scan_id: int
     #: The ordinal of the write that the run read, or None for a value from before the scan.
-    written_at: int | None
+    written_at: int | None = None
     #: True when the PLC worked the value out for this read, as it does a system tag.
     resolved: bool = False
-
-
-def _default(tags: Mapping[str, Tag], name: str) -> Any:
-    tag = tags.get(name)
-    return None if tag is None else tag.default
+    #: For an edge contact, "rise" or "fall", or "no rise" or "no fall" when it is off.
+    edge: str | None = None
 
 
 class RecordedScans:
     """The recorded scans up to *scan_id*, the one whose end ``why()`` explains."""
 
-    exact = True
+    from_tags = False
 
     def __init__(
         self,
         scan_id: int,
         tags: Mapping[str, Tag],
+        *,
         journal_of: Callable[[int], ScanRungWriteProjection | None],
         last_change: Callable[[str, int], Transition | None],
         last_run_of: Callable[[frozenset[RungId], int], int | None],
+        last_outside_write: Callable[[str, int], int | None],
+        is_power_on_value: Callable[[str], bool],
     ) -> None:
         self.scan_id = scan_id
         self._tags = tags
         self._journal_of = journal_of
         self._last_change = last_change
         self._last_run_of = last_run_of
+        self._last_outside_write = last_outside_write
+        self._is_power_on_value = is_power_on_value
         self._journals: dict[int, ScanRungWriteProjection] = {}
 
     def journal(self, scan_id: int) -> ScanRungWriteProjection:
-        """Return the journal of one scan, or raise ``NotKnown``."""
         found = self._journals.get(scan_id)
         if found is None:
             if len(self._journals) >= MAX_SCANS:
-                raise NotKnown(scan_id)
+                raise _TooFar(scan_id)
             try:
                 found = self._journal_of(scan_id)
             except Exception as error:
-                # The scan is gone, or a function that the program calls raises.
-                raise NotKnown(scan_id) from error
+                # A function that the program calls can raise when the scan runs again.
+                raise _TooFar(scan_id) from error
             if found is None:
-                raise NotKnown(scan_id)
+                raise _TooFar(scan_id)
             self._journals[scan_id] = found
         return found
 
-    def reaches(self, scan_id: int) -> bool:
-        """Return whether the scan can be stepped again."""
+    def last_journal(self) -> ScanRungWriteProjection | None:
+        """Return the journal of the last scan, or None if it cannot be stepped again."""
         try:
-            self.journal(scan_id)
-        except NotKnown:
-            return False
-        return True
-
-    def present(self, tag_name: str) -> Stored | None:
-        """Return the write that gave the tag its present value.
-
-        It is the last write of the last scan, or else the write that last changed the tag.
-        Return None when the history starts with the value.
-        """
-        last = self.journal(self.scan_id)
-        value = last.exit_tags.get(tag_name, _default(self._tags, tag_name))
-        write = last.final_write(tag_name, value)
-        if write is not None:
-            return Stored(tag_name, value, self.scan_id, write)
-        return self.before(tag_name, self.scan_id + 1)
-
-    def before(self, tag_name: str, scan_id: int) -> Stored | None:
-        """Return the write that last changed the tag in a scan before *scan_id*."""
-        change = self._last_change(tag_name, scan_id)
-        if change is None:
+            return self.journal(self.scan_id)
+        except _TooFar:
             return None
-        write = self.journal(change.scan_id).final_write(tag_name, change.to_value)
-        return Stored(tag_name, change.to_value, change.scan_id, write)
 
-    def behind(self, read: Read) -> Stored | None:
-        """Return the write whose value the run read.  Return None as ``present`` does.
+    def _default(self, name: str) -> Any:
+        tag = self._tags.get(name)
+        return None if tag is None else tag.default
 
-        A value from before the last scan that is still there comes from ``present``, so that
-        two paths to the tag give one explanation.
-        """
+    def present(self, name: str, value: Any) -> Stored:
+        """Return the last scan's last write to the tag, or else the write that changed it."""
+        write = self.journal(self.scan_id).final_write(name, value)
+        if write is None:
+            return self._change_before(name, value, self.scan_id + 1)
+        return self._when_counted(Stored(name, value, self.scan_id, write))
+
+    def _when_counted(self, stored: Stored) -> Stored:
+        """Return the write that changed a count, when *stored* only keeps the count."""
+        if stored.write is None or not keeps_its_value(stored.write):
+            return stored
+        found = self._change_before(stored.tag_name, stored.value, stored.scan_id + 1)
+        return stored if found.write is None else found
+
+    def _change_before(self, name: str, value: Any, scan_id: int) -> Stored:
+        change = self._last_change(name, scan_id)
+        if change is None:
+            return self._start(name, value)
+        try:
+            write = self.journal(change.scan_id).final_write(name, change.to_value)
+        except _TooFar:
+            return Stored(name, value, change.scan_id, end="limit")
+        return Stored(name, value, change.scan_id, write)
+
+    def _start(self, name: str, value: Any) -> Stored:
+        """Return the end of a trail that reaches the start of the history."""
+        end: EndKind = "power_on" if self._is_power_on_value(name) else "before_history"
+        return Stored(name, value, self.scan_id, end=end)
+
+    def behind(self, read: Read) -> Stored:
+        """Return where the value that a run read came from."""
+        name, value = read.tag_name, read.value
         journal = self.journal(read.scan_id)
         if read.written_at is not None:
             write = journal.write_at_ordinal(read.written_at)
-            return Stored(read.tag_name, read.value, read.scan_id, write)
-        default = _default(self._tags, read.tag_name)
-        if read.resolved or value_changed(
-            journal.entry_tags.get(read.tag_name, default), read.value
-        ):
+            return self._when_counted(Stored(name, value, read.scan_id, write))
+        if read.resolved or value_changed(journal.entry_tags.get(name, self._default(name)), value):
             # The PLC worked the value out, or a patch or a force set it as the scan started.
-            return Stored(read.tag_name, read.value, read.scan_id, None)
-        if read.scan_id == self.scan_id and not value_changed(
-            journal.exit_tags.get(read.tag_name, default), read.value
-        ):
-            return self.present(read.tag_name)
-        return self.before(read.tag_name, read.scan_id)
+            return Stored(name, value, read.scan_id)
+        found = self._change_before(name, value, read.scan_id)
+        if found.end == "before_history":
+            # A rung may still store the same value on every scan.
+            try:
+                write = self.journal(read.scan_id - 1).final_write(name, value)
+            except _TooFar:
+                write = None
+            if write is not None:
+                return Stored(name, value, read.scan_id - 1, write)
+        return found
 
-    def changes(self, _tag_name: str) -> bool:
-        return False
+    def unchanged_since(self, name: str, scan_id: int) -> bool:
+        change = self._last_change(name, self.scan_id + 1)
+        return change is None or change.scan_id <= scan_id
 
-    def seed(self, stored: Stored, others: frozenset[RungId]) -> Stored | None:
-        """Return the last write by one of the rungs *others* in a scan before *stored*.
+    def seed(self, name: str, value: Any, before: RungWrite, others: frozenset[RungId]) -> Stored:
+        """Return the write that a rung which counts started from.
 
-        A rung that reads back what it wrote, as a counter does, repeats itself on every
-        scan.  The value that it started from came from another rung.
+        Such a rung reads back what it wrote, and repeats itself on every scan.  The value
+        that it started from came from one of the rungs *others*, or from outside.
         """
-        scan_id: int | None = stored.scan_id
-        for _ in range(_SEED_TRIES if others else 0):
-            scan_id = self._last_run_of(others, scan_id - 1)
-            if scan_id is None:
-                return None
-            for write in reversed(self.journal(scan_id).writes):
-                if write.transition.tag_name == stored.tag_name and write.rung_id in others:
-                    return Stored(stored.tag_name, write.transition.to_value, scan_id, write)
-        return None
+        outside = self._last_outside_write(name, before.scan_id)
+        scan_id: int | None = before.scan_id
+        for _ in range(_SEED_TRIES):
+            scan_id = self._last_run_of(others, scan_id) if others else None
+            if scan_id is None or (outside is not None and scan_id < outside):
+                break
+            try:
+                writes = self.journal(scan_id).writes
+            except _TooFar:
+                return Stored(name, value, scan_id, end="limit")
+            for write in reversed(writes):
+                if (
+                    write.transition.tag_name == name
+                    and write.rung_id in others
+                    and (scan_id, write.ordinal) < (before.scan_id, before.ordinal)
+                ):
+                    return Stored(name, write.transition.to_value, scan_id, write)
+            scan_id -= 1
+        else:
+            return Stored(name, value, before.scan_id, end="limit")
+        if outside is None:
+            return self._start(name, value)
+        journal = self.last_journal() if outside == self.scan_id else None
+        entry = value if journal is None else journal.entry_tags.get(name, value)
+        return Stored(name, entry, outside)
 
 
 class TrialScan:
-    """The scan after a snapshot, stepped on a throwaway copy of the PLC."""
+    """The scan after a state, stepped on a throwaway copy of the PLC."""
 
-    exact = False
+    from_tags = True
 
-    def __init__(self, tags: Mapping[str, Tag], journal: ScanRungWriteProjection) -> None:
-        self.scan_id = journal.scan_id
-        self._tags = tags
+    def __init__(
+        self,
+        scan_id: int,
+        journal: ScanRungWriteProjection,
+        is_power_on_value: Callable[[str], bool],
+    ) -> None:
+        self.scan_id = scan_id
         self._journal = journal
+        self._is_power_on_value = is_power_on_value
 
     def journal(self, _scan_id: int) -> ScanRungWriteProjection:
         return self._journal
 
-    def present(self, tag_name: str) -> Stored | None:
-        """Return the write that stores the tag's present value again.
+    def last_journal(self) -> ScanRungWriteProjection:
+        return self._journal
 
-        Return None when no rung writes the tag in the scan.
+    def present(self, name: str, value: Any) -> Stored:
+        """Return the write that leaves the tag at its value.
+
+        A tag that no rung writes keeps its value.
         """
-        writes = [w for w in self._journal.writes if w.transition.tag_name == tag_name]
-        if self.changes(tag_name):
-            raise NotKnown(tag_name)
-        return self._again(tag_name, writes[-1]) if writes else None
-
-    def before(self, tag_name: str, _scan_id: int) -> Stored | None:
-        raise NotKnown(tag_name)
-
-    def behind(self, read: Read) -> Stored | None:
-        """Return the write whose value the run read, or None as ``present`` does."""
-        if read.resolved:
-            # The copy has no last scan, so it can give first_scan and others another value.
-            raise NotKnown(read.tag_name)
-        if self.changes(read.tag_name):
-            raise NotKnown(read.tag_name)
-        if read.written_at is None:
-            return self.present(read.tag_name)
-        write = self._journal.write_at_ordinal(read.written_at)
+        write = self._journal.final_write(name)
         if write is None:
-            raise NotKnown(read.tag_name)
-        return self._again(read.tag_name, write)
+            end: EndKind = "power_on" if self._is_power_on_value(name) else "kept"
+            return Stored(name, value, self.scan_id, end=end)
+        if value_changed(write.transition.to_value, value):
+            return Stored(name, write.transition.to_value, self.scan_id, write, end="changing")
+        return Stored(name, value, self.scan_id, write)
 
-    def seed(self, stored: Stored, _others: frozenset[RungId]) -> Stored | None:
-        raise NotKnown(stored.tag_name)
+    def behind(self, read: Read) -> Stored:
+        if read.written_at is not None:
+            write = self._journal.write_at_ordinal(read.written_at)
+            return Stored(read.tag_name, read.value, self.scan_id, write)
+        if read.resolved:
+            return Stored(read.tag_name, read.value, self.scan_id)
+        return self.present(read.tag_name, read.value)
 
-    def changes(self, tag_name: str) -> bool:
-        """Return whether the scan leaves the tag with another value."""
-        default = _default(self._tags, tag_name)
-        return value_changed(
-            self._journal.entry_tags.get(tag_name, default),
-            self._journal.exit_tags.get(tag_name, default),
-        )
+    def unchanged_since(self, _name: str, _scan_id: int) -> bool:
+        return True
 
-    def _again(self, tag_name: str, write: RungWrite) -> Stored:
-        """Return the write, if the rung read nothing that the scan changes.
+    def seed(self, name: str, value: Any, _before: RungWrite, _others: frozenset[RungId]) -> Stored:
+        return Stored(name, value, self.scan_id, end="own_count")
 
-        Another rung may otherwise have stored the same value in the last scan.  A timer
-        moves its own accumulator on every scan, so that does not count.
-        """
-        journal = self._journal
-        instruction = None if write.instruction is None else write.instruction.instruction
-        reads = {
-            read.tag_name for run in rows_of(journal, write.run) for read in contacts(journal, run)
-        }
-        reads |= {read.tag_name for read in operands(journal, write)} - kept_state(instruction)
-        if needs_last_scan(journal, write.run, write) or any(map(self.changes, reads)):
-            raise NotKnown(tag_name)
-        return Stored(tag_name, write.transition.to_value, self.scan_id, write)
+
+def keeps_its_value(write: RungWrite) -> bool:
+    """Return whether the rung is off, and an instruction with a reset stored its value again."""
+    instr = None if write.instruction is None else write.instruction.instruction
+    return not write.run.enabled and getattr(instr, "reset_condition", None) is not None
+
+
+def runs_from_zero(write: RungWrite, name: str, writers: Collection[RungId]) -> bool:
+    """Return whether *name* is a count that only starts at 0 when this rung turns on.
+
+    That is the count of a timer without a reset, while its rung is on.
+    """
+    instr = None if write.instruction is None else write.instruction.instruction
+    return (
+        name in own_state(instr)
+        and write.run.enabled
+        and getattr(instr, "reset_condition", None) is None
+        and writers == {write.rung_id}
+    )
 
 
 def rows_of(journal: ScanRungWriteProjection, run: RungRun) -> Iterator[RungRun]:
@@ -267,30 +298,37 @@ def rows_of(journal: ScanRungWriteProjection, run: RungRun) -> Iterator[RungRun]
 
 def contacts(journal: ScanRungWriteProjection, run: RungRun) -> list[Read]:
     """Return the contacts that decided whether *run* was on, as it read them."""
+    from pyrung.core.analysis.pdg import _extract_tag_names
+
     tree = run.sp_tree()
     if tree is None:
         return []
     reads: dict[tuple[str, Any], Read] = {}
-    for leaf in attribute(tree, _row_evaluator(run, run.view)):
-        name = _condition_tag_name(leaf.condition)
-        if name is None:
-            continue
+    evaluate = _row_evaluator(run, run.view)
+    for leaf in attribute(tree, evaluate):
         view = run.condition_view(leaf.condition)
         row = _row_run(journal, run, view) or run
-        found = next(
-            (
-                read
-                for read in journal.reads_for_run(row)
-                if read.occurrence.name == name and read.instruction is None
-            ),
-            None,
-        )
-        read = _read_of(found) if found else _unread_contact(journal, row, name, view)
-        reads.setdefault((name, repr(read.value)), read)
+        edge = None
+        if isinstance(leaf.condition, (RisingEdgeCondition, FallingEdgeCondition)):
+            edge = "rise" if isinstance(leaf.condition, RisingEdgeCondition) else "fall"
+            edge = edge if evaluate(leaf.condition) else f"no {edge}"
+        # A comparison can read two tags, or an element that a pointer picks.
+        names = _extract_tag_names(leaf.condition, {})
+        found: dict[str, Read] = {}
+        for each in journal.reads_for_run(row):
+            if each.instruction is None and each.occurrence.name in names:
+                found.setdefault(each.occurrence.name, _read_of(each, edge))
+        name = _condition_tag_name(leaf.condition)
+        if not found and name is not None:
+            found[name] = _skipped(journal, row, name, view, edge)
+        for read in found.values():
+            reads.setdefault((read.tag_name, repr(read.value)), read)
     return list(reads.values())
 
 
-def _unread_contact(journal: ScanRungWriteProjection, run: RungRun, name: str, view: Any) -> Read:
+def _skipped(
+    journal: ScanRungWriteProjection, run: RungRun, name: str, view: Any, edge: str | None
+) -> Read:
     """Return a contact that the scan skipped, because one before it was already off."""
     starts_at = min((read.ordinal for read in journal.reads_for_run(run)), default=None)
     order = next(i for i, each in enumerate(journal.runs) if each is run)
@@ -304,53 +342,92 @@ def _unread_contact(journal: ScanRungWriteProjection, run: RungRun, name: str, v
     written = before[-1] if before else None
     if written is not None and value_changed(written.transition.to_value, value):
         written = None
-    return Read(
-        name,
-        value,
-        journal.scan_id,
-        None if written is None else written.ordinal,
-        resolved=name.startswith(("sys.", "rtc.")),
-    )
+    ordinal = None if written is None else written.ordinal
+    return Read(name, value, journal.scan_id, ordinal, name.startswith(("sys.", "rtc.")), edge)
 
 
-def _read_of(read: RungRead) -> Read:
+def _read_of(read: RungRead, edge: str | None = None) -> Read:
     source = read.occurrence.source
     return Read(
         read.occurrence.name,
         read.occurrence.value,
         read.scan_id,
         None if isinstance(source, str) else source.ordinal,
-        resolved=source == "resolved",
+        source == "resolved",
+        edge,
     )
 
 
 def operands(journal: ScanRungWriteProjection, write: RungWrite) -> list[Read]:
-    """Return what the instruction read before it stored the value."""
+    """Return what the instruction read to work out the value that it stored in the tag."""
     reads: dict[str, Read] = {}
     for read in journal.reads_observed_by_write(write):
-        reads.setdefault(read.occurrence.name, _read_of(read))
+        # The timers of the bench are not in the program.
+        if not (write.rung_id.subroutine == "plant" and read.occurrence.name.startswith("__")):
+            reads.setdefault(read.occurrence.name, _read_of(read))
+    if write.instruction is not None:
+        values = {name: read.value for name, read in reads.items()}
+        for name in _other_elements(
+            write.instruction.instruction, write.transition.tag_name, values
+        ):
+            reads.pop(name, None)
     return list(reads.values())
 
 
-def needs_last_scan(
-    journal: ScanRungWriteProjection, run: RungRun, write: RungWrite | None = None
-) -> bool:
-    """Return whether the run depends on an edge, a one-shot, a count or a system tag.
+def instruction_reads(journal: ScanRungWriteProjection, run: RungRun, instr: Any) -> list[Read]:
+    """Return what *instr* read in a run, whether or not the scan kept what it stored."""
+    return [
+        _read_of(read)
+        for read in journal.reads_for_run(run)
+        if read.instruction is not None and read.instruction.instruction is instr
+    ]
 
-    All but the system tags read the PLC's memory, which a dump of the tags lacks.  A timer
-    keeps only a part of a millisecond there.
+
+class _Values:
+    """A view of what an instruction read, to work out the ends of a range again."""
+
+    def __init__(self, values: Mapping[str, Any]) -> None:
+        self._values = values
+
+    def get_tag(self, name: str, default: Any = None) -> Any:
+        return self._values.get(name, default)
+
+    def get_memory(self, _key: str, default: Any = None) -> Any:
+        return default
+
+
+def _other_elements(instr: Any, tag_name: str, values: Mapping[str, Any]) -> set[str]:
+    """Return the elements that a Block Copy or a shift read for its other destinations.
+
+    A Block Copy stores each source element in the destination element at the same
+    position.  A shift moves each bit from the one before it.
     """
-    rows: list[RungRun] = []
-    row: RungRun | None = run
-    while row is not None:
-        rows.append(row)
-        row = journal.parent_run(row)
-    reads = [item for row in rows for item in row.body if isinstance(item, ReadOccurrence)]
-    if write is not None and write.instruction is not None:
-        timer = isinstance(write.instruction.instruction, (OnDelayInstruction, OffDelayInstruction))
-        reads += [
-            read
-            for read in write.instruction.direct_read_occurrences
-            if not (timer and read.domain == "memory")
-        ]
-    return any(read.domain == "memory" or read.source == "resolved" for read in reads)
+    from pyrung.core.instruction.operands import operand_object
+    from pyrung.core.instruction.resolvers import resolve_block_range_ctx
+
+    def names(span: Any) -> list[str]:
+        tags = resolve_block_range_ctx(operand_object(span), _Values(values)).tags()  # ty: ignore[invalid-argument-type]
+        return [tag.name for tag in tags]
+
+    try:
+        if isinstance(instr, BlockCopyInstruction):
+            source, dest, back = names(instr.source), names(instr.dest), 0
+        elif isinstance(instr, ShiftInstruction):
+            source = dest = names(instr.bit_range)
+            back = 1
+        else:
+            return set()
+    except (IndexError, TypeError, ValueError):
+        return set()
+    if tag_name not in dest or len(source) != len(dest):
+        return set()
+    position = dest.index(tag_name) - back
+    return set(source) - ({source[position]} if position >= 0 else set())
+
+
+def own_state(instr: Any) -> set[str]:
+    """Return the tags in which a timer, a counter or a drum keeps its own state."""
+    from pyrung.core.analysis.pdg import _extract_tag_names
+
+    fields = getattr(type(instr), "_exclusive_fields", ())
+    return set().union(*(_extract_tag_names(getattr(instr, each, None), {}) for each in fields))

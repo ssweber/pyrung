@@ -191,6 +191,30 @@ class TestWhyAborted:
         roots = {(r.tag_name, r.to_value, r.scan_id) for r in chain.conjunctive_roots}
         assert {("CmdAbort", True, 2), ("CmdChgRequest", True, 2)} <= roots
         assert "r9: copy(CtrlCmd) at scan 2, off now -- CmdAbort" in str(chain)
+        # The report leaves out the rungs that are not on the way to a command.
+        assert len(str(chain).splitlines()) < 15
+
+    def test_a_dump_names_the_abort_command_among_the_first(self):
+        from examples.packml_bench import CmdAbort, CmdChgRequest, logic
+        from pyrung.core.runner import PLC
+        from pyrung.core.state import SystemState
+
+        plc = PLC(logic, dt=0.010)
+        plc.step()
+        plc.patch({CmdAbort: True, CmdChgRequest: True})
+        plc.step()
+        plc.patch({CmdAbort: False, CmdChgRequest: False})
+        plc.step()
+        plc.step()
+        tags = dict(plc.current_state.tags)
+
+        chain = PLC(logic, initial_state=SystemState().with_tags(tags)).why("StateCurrent")
+        assert str(chain) == (
+            "StateCurrent = ABORTED  [why]\n"
+            "  could have set it: CmdChgRequest, CmdAbort, CmdStop, CmdClear, CmdReset,"
+            " CmdStart, CmdUnhold, CmdUnsuspend, and 6 more\n"
+            "  no rung is storing it now, so it keeps its value"
+        )
 
 
 class TestHowIntoModeDisabledState:

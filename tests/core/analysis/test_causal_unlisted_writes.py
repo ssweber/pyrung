@@ -60,6 +60,10 @@ def _uncertain(chain: CausalChain, tag_name: str | None = None) -> list[int]:
     ]
 
 
+def _starters(chain: CausalChain) -> list[str]:
+    return sorted(t.tag_name for t in chain.ambiguous_roots)
+
+
 def _text_without(chain: CausalChain, *pointers: str) -> str:
     """Return the report of *chain* without the pointer tags, which a listed write lacks."""
     return str(
@@ -123,12 +127,12 @@ def test_why_leaves_out_a_pointer_write_that_stored_elsewhere() -> None:
     plc.patch({"At": 6, "Source": 100, "Write": True, "Big5": 60})
     plc.step()
     assert plc.current_state.tags["Big6"] == 100
-    assert _writers(_snapshot_why(plc, HIGH), "Big5") == [0]
+    assert _starters(_snapshot_why(plc, HIGH)) == ["At", "Source", "Write"]
 
     chain = plc.why(HIGH)
     assert _writers(chain, "Big5") == []
     assert [t.tag_name for t in chain.conjunctive_roots] == ["Big5"]
-    assert "?" not in str(chain)
+    assert chain.confidence == 1.0
 
 
 def test_why_credits_an_earlier_pointer_write_that_stored_the_value() -> None:
@@ -225,7 +229,7 @@ def test_why_leaves_out_a_last_pointer_write_a_patch_overwrote() -> None:
     assert _writers(plc.why(HIGH), "Big5") == []
 
 
-def test_why_marks_a_pointer_write_older_than_the_history() -> None:
+def test_why_names_the_inputs_of_a_pointer_write_older_than_the_history() -> None:
     # The state says Big5 held 100 before the first scan, so no scan shows who stored it.
     prog, _big = _program()
     dump = {"Big5": 100, "At": 7, "Source": 3, "Write": True}
@@ -233,7 +237,8 @@ def test_why_marks_a_pointer_write_older_than_the_history() -> None:
     plc.step()
 
     chain = plc.why(HIGH)
-    assert _uncertain(chain) == [0]
+    assert "unchanged since before the recorded scans: Big5(100)" in str(chain)
+    assert _starters(chain) == ["At", "Source", "Write"]
     assert chain.confidence < 1.0
 
 
@@ -361,8 +366,9 @@ def test_why_does_not_credit_a_logger_with_the_element_after_the_one_it_wrote() 
 
     assert _writers(plc.why(HIGH), "Big6") == []
     with_no_history = _snapshot_why(plc, HIGH)
-    assert _writers(with_no_history, "Big6") == [0]
-    assert _uncertain(with_no_history, "Big6") == [0]
+    # The next scan stores 7 there, because Idx is 6 by now.
+    assert "the next scan stores High = False" in str(with_no_history)
+    assert with_no_history.confidence < 1.0
 
 
 def test_why_does_not_trust_a_pointer_a_later_rung_moves() -> None:
@@ -377,7 +383,10 @@ def test_why_does_not_trust_a_pointer_a_later_rung_moves() -> None:
     plc = _logged(prog, Big6=60)
 
     assert _writers(plc.why(HIGH), "Big6") == []
-    assert _uncertain(_snapshot_why(plc, HIGH), "Big6") == [0]
+    with_no_history = _snapshot_why(plc, HIGH)
+    # The next scan stores 7 there, because Idx is 6 by now.
+    assert "the next scan stores High = False" in str(with_no_history)
+    assert with_no_history.confidence < 1.0
 
 
 def test_why_does_not_trust_a_pointer_a_pending_force_moves() -> None:
@@ -413,25 +422,20 @@ def test_why_does_not_step_a_long_compiled_run_again() -> None:
     assert unrecorded
 
     chain = plc.why(HIGH)
-    assert _uncertain(chain) == [0]
+    assert _starters(chain) == ["At", "Source", "Write"]
+    assert "this run is long: cause(High) looks back further" in str(chain)
     assert plc._unrecorded_scans == unrecorded
 
 
-def test_why_with_no_recording_names_a_pointer_write_that_may_have_stored_the_value() -> None:
+def test_why_with_no_recording_names_the_inputs_of_a_pointer_write() -> None:
     prog, _big = _program()
     chain = _snapshot_why(_write_once(prog), HIGH, At=9)
 
-    (step,) = [s for s in chain.steps if s.transition.tag_name == "Big5"]
-    assert step.rung_index == 0
-    assert step.uncertain
-    assert step.instruction == "copy"
-    # The value may be one no rung stored, so the tag is a root that may not apply.
-    assert "Big5" in {t.tag_name for t in chain.ambiguous_roots}
-    assert "Big5" not in {t.tag_name for t in chain.conjunctive_roots}
+    assert _writers(chain, "Big5") == []
+    assert chain.conjunctive_roots == []
+    assert _starters(chain) == ["At", "Source", "Write"]
+    assert "no rung is storing this now, so it keeps its value: Big5" in str(chain)
     assert chain.confidence < 1.0
-    text = str(chain)
-    assert "r1: copy(Big5)?" in text
-    assert "r3" not in text
 
 
 def test_why_keeps_a_pointer_write_beside_a_listed_writer() -> None:
@@ -439,13 +443,13 @@ def test_why_keeps_a_pointer_write_beside_a_listed_writer() -> None:
     plc = _write_once(prog)
 
     # The listed rung stores 3.  So only the pointer write can have stored 100.
-    assert _writers(_snapshot_why(plc, HIGH, At=9), "Big5") == [1]
+    assert _starters(_snapshot_why(plc, "Big5", At=9)) == ["At", "Source", "Write"]
     # Either of them can have stored 3.
     chain = _snapshot_why(plc, "Big5", At=9, Big5=3)
-    assert _uncertain(chain, "Big5") == [0, 1]
+    assert _starters(chain) == ["At", "Set", "Source", "Write"]
 
 
-def test_why_puts_the_contacts_of_a_pointer_write_among_the_uncertain_roots() -> None:
+def test_why_does_not_credit_a_pointer_write_that_stores_elsewhere_now() -> None:
     prog, _big = _program()
     plc = PLC(prog, dt=0.01)
     plc.patch({"At": 5, "Source": 100, "Write": True})
@@ -680,7 +684,8 @@ def test_why_marks_a_blocked_pointer_write_its_own_rung_moves_first() -> None:
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _writers(chain, "Big5") == [0]
         assert _uncertain(chain, "Big5") == [0]
-        assert "copy(Big5)?" in str(chain)
+        assert " *r1: copy(Big5) -- blocked Write(False)" in str(chain)
+        assert chain.confidence == 0.5
 
 
 def test_why_leaves_the_plc_as_it_was_after_its_trial_scan() -> None:
@@ -790,8 +795,8 @@ def test_why_credits_a_write_that_stores_the_value_again_in_the_trial() -> None:
     # A pending patch would make the next scan store 7.  The trial leaves it out.
     plc.patch({"Source": 7})
     assert str(_snapshot_why(plc, HIGH)) == str(chain)
-    # Moved by hand, the state no longer says who stored 100.
-    assert _uncertain(_snapshot_why(plc, HIGH, Source=7)) == [0]
+    # Moved by hand, the source no longer holds the 100.
+    assert "the next scan stores High = False" in str(_snapshot_why(plc, HIGH, Source=7))
 
 
 def test_why_answers_without_a_trial_scan_that_raises() -> None:
@@ -816,8 +821,8 @@ def test_why_answers_without_a_trial_scan_that_raises() -> None:
     raising.append(True)
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
-        assert _uncertain(chain) == [1]
-        assert "copy(Big5)?" in str(chain)
+        assert _starters(chain) == ["At", "Source", "Write"]
+        assert "why() cannot step a scan here" in str(chain)
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +870,6 @@ def test_why_leaves_out_a_pointer_write_the_program_aims_elsewhere() -> None:
     for chain in (plc.why(HIT), _snapshot_why(plc, HIT)):
         assert [s.transition.tag_name for s in chain.steps] == ["Hit"]
         assert "Go" not in {t.tag_name for t in chain.ambiguous_roots + chain.conjunctive_roots}
-        assert "?" not in str(chain)
 
 
 # ---------------------------------------------------------------------------
@@ -896,16 +900,14 @@ def _order_program(*, big_first: bool) -> PLC:
 def test_why_finds_a_certain_root_whatever_the_contact_order() -> None:
     for big_first in (True, False):
         chain = _snapshot_why(_order_program(big_first=big_first), HIGH, At=9)
-        # High needs Mid, and Mid needs X, so X is certain.  The others sit under a write
-        # that may have stored elsewhere.
+        # High needs Mid, and Mid needs X.  The others could have stored the 100 in Big5.
         assert [t.tag_name for t in chain.conjunctive_roots] == ["X"], big_first
-        uncertain = sorted(t.tag_name for t in chain.ambiguous_roots)
-        assert uncertain == ["At", "Big5", "Source", "Write"]
-        assert chain.confidence == 0.25
+        assert _starters(chain) == ["At", "Source", "Write"]
+        assert chain.confidence == 1 / 3
         assert len([s for s in chain.steps if s.transition.tag_name == "Mid"]) == 1
 
 
-def test_why_counts_each_uncertain_root_once() -> None:
+def test_why_counts_each_input_once() -> None:
     big = Block("Big", TagType.INT, 1, 2000)
     other = Bool("W2", external=True)
     with Program(strict=False) as prog:
@@ -921,13 +923,12 @@ def test_why_counts_each_uncertain_root_once() -> None:
         plc.step()
 
     chain = _snapshot_why(plc, HIGH, At=9)
-    names = [t.tag_name for t in chain.ambiguous_roots]
-    assert sorted(names) == ["At", "Big5", "Big6", "Big7", "Source", "W2", "Write"]
-    assert chain.confidence == 1 / 7
+    assert _starters(chain) == ["At", "Source", "W2", "Write"]
+    assert chain.confidence == 0.25
 
 
 def test_why_keeps_every_trigger_that_may_have_set_a_latch() -> None:
-    # No pointer here.  Either A or B set L, so both stay ambiguous, as before.
+    # No pointer here.  Either A or B can have set L.
     a, b = Bool("A", external=True), Bool("B", external=True)
     latched, shown = Bool("L"), Bool("Out")
     with Program(strict=False) as prog:
@@ -945,18 +946,20 @@ def test_why_keeps_every_trigger_that_may_have_set_a_latch() -> None:
 
     # The recording shows which one it was.
     chain = plc.why(shown)
-    assert [(t.tag_name, t.to_value) for t in chain.conjunctive_roots] == [
+    assert {(t.tag_name, t.to_value) for t in chain.conjunctive_roots} == {
         ("B", False),
         ("B", True),
-    ]
+    }
     assert chain.ambiguous_roots == []
 
     chain = _snapshot_why(plc, shown)
-    assert [t.tag_name for t in chain.ambiguous_roots] == ["A", "B"]
+    # B is off now, which keeps Out on.  It can also have set L.
+    assert [t.tag_name for t in chain.conjunctive_roots] == ["B"]
+    assert _starters(chain) == ["A", "B"]
     assert chain.confidence == 0.5
 
 
-def test_why_counts_a_trigger_shared_by_two_latches_twice() -> None:
+def test_why_names_a_trigger_shared_by_two_latches_once() -> None:
     a, c, d = (Bool(name, external=True) for name in "ACD")
     first, second, shown = Bool("L1"), Bool("L2"), Bool("Out")
     with Program(strict=False) as prog:
@@ -980,8 +983,8 @@ def test_why_counts_a_trigger_shared_by_two_latches_twice() -> None:
     assert [t.tag_name for t in plc.why(shown).conjunctive_roots] == ["C", "D"]
 
     chain = _snapshot_why(plc, shown)
-    assert [t.tag_name for t in chain.ambiguous_roots] == ["A", "C", "A", "D"]
-    assert chain.confidence == 0.25
+    assert _starters(chain) == ["A", "C", "D"]
+    assert chain.confidence == 1 / 3
 
 
 # ---------------------------------------------------------------------------

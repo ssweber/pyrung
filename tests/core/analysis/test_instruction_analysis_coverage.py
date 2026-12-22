@@ -1248,9 +1248,14 @@ def test_causal_why_labels_instruction_writers(builder, target, state_tags, labe
     logic = builder()
     plc = PLC(logic=logic, initial_state=SystemState().with_tags(state_tags))
 
-    result = plc.why(target)
-    labels = {step.transition.tag_name: step.instruction for step in result.steps}
-    assert labels[target] == label
+    if label not in ("shift", "send", "receive"):
+        # Those three store once, so no rung holds their value in the scan after the dump.
+        (step,) = [s for s in plc.why(target).steps if s.transition.tag_name == target]
+        assert step.instruction == label
+    # A forced tag shows its rungs, whether or not they store anything.
+    plc.force(target, state_tags[target])
+    (step,) = [s for s in plc.why(target).steps if s.transition.tag_name == target]
+    assert step.instruction == label
 
 
 def test_causal_why_labels_child_writer_inside_forloop() -> None:

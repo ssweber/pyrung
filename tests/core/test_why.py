@@ -148,10 +148,7 @@ class TestStateless:
         assert "r0:" not in rendered
 
     def test_why_not_finds_blocker(self) -> None:
-        """OTE FALSE: attribute() finds the blocking contact (SERIES FALSE).
-
-        A is on, yet r1 has not turned B on.  So A may have changed since the scan.
-        """
+        """OTE FALSE: attribute() finds the blocking contact (SERIES FALSE)."""
         logic = _build_chain()
         state = SystemState().with_tags({"A": True, "B": False, "C": False, "Output": False})
         plc = PLC(logic=logic, initial_state=state)
@@ -160,10 +157,10 @@ class TestStateless:
         assert result.mode == "why"
         assert result.effect.to_value is False
 
-        root_tags = [r.tag_name for r in result.ambiguous_roots]
-        assert root_tags == ["A"]
-        assert result.conjunctive_roots == []
-        assert [s.transition.tag_name for s in result.steps if not s.uncertain] == ["Output", "C"]
+        root_tags = [r.tag_name for r in result.conjunctive_roots]
+        assert "A" in root_tags
+        # A has not reached Output yet.
+        assert "the next scan stores Output = True" in str(result)
 
     def test_or_only_true_branch_matters(self) -> None:
         """PARALLEL TRUE: only the TRUE branch is reported as root."""
@@ -700,7 +697,7 @@ class TestInstructionLabels:
 class TestKind:
     """Steps carry the correct kind annotation."""
 
-    def test_trigger_cleared_kind(self) -> None:
+    def test_a_latch_whose_set_rung_is_off_keeps_its_value(self) -> None:
         logic = _build_worked_example()
         state = SystemState().with_tags(
             {
@@ -716,11 +713,22 @@ class TestKind:
         plc = PLC(logic=logic, initial_state=state)
         result = plc.why("Sts_FaultTripped")
 
-        latch_step = next(
-            s
-            for s in result.steps
-            if s.transition.tag_name == "Sts_FaultTripped" and s.rung_index == 0
-        )
+        # No rung stores the bit now, and the state does not show which inputs set it.
+        assert [(end.tag_name, end.kind) for end in result.ends] == [("Sts_FaultTripped", "kept")]
+        assert [t.tag_name for t in result.ambiguous_roots] == [
+            "Sensor_Pressure",
+            "Permissive_OK",
+            "Faulted",
+        ]
+
+    def test_trigger_cleared_kind(self) -> None:
+        plc = PLC(logic=_build_worked_example())
+        plc.patch({"Sensor_Pressure": True, "Permissive_OK": True})
+        plc.step()
+        plc.patch({"Sensor_Pressure": False})
+        plc.step()
+
+        (latch_step,) = [s for s in plc.why("Sts_FaultTripped").steps if s.rung_index == 0]
         assert latch_step.kind == "trigger_cleared"
 
     def test_transient_kind(self) -> None:
@@ -823,9 +831,7 @@ class TestForced:
         text = str(chain)
         assert "Lamp is forced False" in text
         assert "no writer is firing now" not in text
-        # The force stores the value, so the rung below it explains nothing for certain.
-        assert "roots: Lamp(False) forced, Go? forced" in text
-        assert "  r1: out(Lamp)? -- Go" in text
+        assert "  r1: out(Lamp) -- Go" in text
 
     def test_a_tag_forced_on_with_its_rung_false_says_so(self) -> None:
         plc = self._plc()
@@ -837,7 +843,7 @@ class TestForced:
         assert "Lamp = True  [why]" in text
         assert "Lamp is forced True" in text
         assert "no writer is firing now" not in text
-        assert "  r1: out(Lamp)? -- Go(False)" in text
+        assert "  r1: out(Lamp) -- Go(False)" in text
 
     def test_a_forced_latch_is_not_called_blocked(self) -> None:
         plc = self._plc()
@@ -965,10 +971,16 @@ class TestFrontier:
         state = SystemState().with_tags({"A": True, "B": True, "C": True, "Output": True})
         plc = PLC(logic=logic, initial_state=state)
         pdg = build_program_graph(plc._program)
+        scans = plc._scans_for_why()
 
         # Default mode: walks through B and C to the external root A.
         default = why_cause(
-            logic=plc._logic, state=plc._state, tags=["Output"], pdg=pdg, program=plc._program
+            logic=plc._logic,
+            state=plc._state,
+            tags=["Output"],
+            pdg=pdg,
+            program=plc._program,
+            scans=scans,
         )
         assert [r.tag_name for r in default.conjunctive_roots] == ["A"]
         assert "B" in [s.transition.tag_name for s in default.steps]
@@ -981,6 +993,7 @@ class TestFrontier:
             tags=["Output"],
             pdg=pdg,
             program=plc._program,
+            scans=scans,
             frontier=lambda name: name == "B",
         )
         root_tags = [r.tag_name for r in result.conjunctive_roots]
@@ -999,6 +1012,7 @@ class TestFrontier:
         state = SystemState().with_tags({"A": True, "B": False, "C": False, "Output": False})
         plc = PLC(logic=logic, initial_state=state)
         pdg = build_program_graph(plc._program)
+        scans = plc._scans_for_why()
 
         with_kw = why_cause(
             logic=plc._logic,
@@ -1006,9 +1020,15 @@ class TestFrontier:
             tags=["Output"],
             pdg=pdg,
             program=plc._program,
+            scans=scans,
             frontier=None,
         )
         without_kw = why_cause(
-            logic=plc._logic, state=plc._state, tags=["Output"], pdg=pdg, program=plc._program
+            logic=plc._logic,
+            state=plc._state,
+            tags=["Output"],
+            pdg=pdg,
+            program=plc._program,
+            scans=scans,
         )
         assert with_kw.to_dict() == without_kw.to_dict()

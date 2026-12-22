@@ -81,6 +81,7 @@ from pyrung.core.system_points import (
     _BATTERY_PRESENT_KEY,
     _MODE_RUN_KEY,
     _SCAN_TIME_MIN_NAME,
+    HOOK_MEMORY_KEYS,
     READ_ONLY_SYSTEM_TAG_NAMES,
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
@@ -126,6 +127,9 @@ _HISTORY_BUDGET_BYTES_DEFAULT = 100 * 1024 * 1024  # 100 MB
 # present; the recent-state cache floor must not regress under budget pressure.
 _RECENT_STATE_CACHE_MIN_ENTRIES = 20
 
+#: why() steps a dump's scan again at most this many times to settle its edge memory.
+_TRIAL_SCANS = 4
+
 _T = TypeVar("_T")
 
 
@@ -162,6 +166,15 @@ def _estimate_state_bytes(state: SystemState) -> int:
     """
     entries = len(state.tags) + len(state.memory)
     return _STATE_BASE_BYTES + entries * _PER_PMAP_ENTRY_BYTES
+
+
+def _edge_memory(state: SystemState) -> dict[str, Any]:
+    """Return the memory that is set in *state*, without the clocks and part milliseconds."""
+    return {
+        key: value
+        for key, value in state.memory.items()
+        if value and key not in HOOK_MEMORY_KEYS and not key.startswith("_frac:")
+    }
 
 
 def _validate_assume(logic: list[Any], assume: dict[str, Any]) -> None:
@@ -1191,6 +1204,7 @@ class Epoch:
     edge_tag_names: frozenset[str]
     constrained_tags: Mapping[str, TagConstraint]
     causal_initial_tags: Mapping[str, Any]
+    carried_tags: frozenset[str] | None
     rtc_base: datetime
     rtc_base_sim_time: float
     keep_forces_on_run: bool
@@ -1263,6 +1277,7 @@ class Epoch:
             edge_tag_names=frozenset(plc._edge_tag_names),
             constrained_tags=MappingProxyType(dict(plc._constrained_tags)),
             causal_initial_tags=MappingProxyType(dict(plc._causal_initial_tags)),
+            carried_tags=plc._carried_tags,
             rtc_base=plc._rtc_base,
             rtc_base_sim_time=plc._rtc_base_sim_time,
             keep_forces_on_run=plc._keep_forces_on_run,
@@ -1324,6 +1339,7 @@ class EpochQuery:
         runner._node_firing_timelines = epoch.node_firing_timelines
         runner._unrecorded_scans = epoch.unrecorded_scans
         runner._causal_initial_tags = dict(epoch.causal_initial_tags)
+        runner._carried_tags = epoch.carried_tags
         runner._causal_lineage = CausalLineage(runner)
         runner._modbus_stubbed = epoch.modbus_stubbed
         runner._reconstructs_history = True
@@ -1829,6 +1845,9 @@ class PLC:
         # while sparse tags contribute only when their committed value changes.
         self._committed_tag_timelines: RungFiringTimelines[str] = RungFiringTimelines(capped=capped)
         self._causal_initial_tags = snapshot_dict(self._state.tags)
+        # The tags whose first value may be older than the history, as a retained tag's is
+        # after a restart.  None means every tag, as in a PLC that starts from a dump.
+        self._carried_tags: frozenset[str] | None = frozenset() if initial_state is None else None
         self._causal_rung_firing_timelines = _CausalRungFiringTimelines(self)
         # Node-level firing log, keyed by ``RungId`` (subroutine, rung_index).
         # Holds subroutine-rung firings the main-rung log can't represent;
@@ -2743,7 +2762,7 @@ class PLC:
         self._unrecorded_scans[:] = remaining
 
     def why(self, *tags: Tag | str) -> CausalChain:
-        """Explain how tags reached their current values.
+        """Explain why tags have their current values.
 
         Walks backward from each tag to the inputs. Each step names the contacts of
         its rung, and in ``reads`` the tags that the rung read to work out the value.
@@ -2752,10 +2771,11 @@ class PLC:
         When this PLC has scan history, the answer comes from the recorded scans. It
         shows the rung that stored each value and what that rung read at the time.
 
-        No history is required. A PLC that starts from a tag dump, or that has run too
-        many scans since its last recorded one, steps one scan on a throwaway copy. A
-        rung that stores the same values again there explains them. The answer marks
-        whatever neither that scan nor the tags prove as ``uncertain``.
+        No history is required. A PLC that starts from a tag dump, or whose run is too
+        long to step again, shows which rungs store the value again on each scan. It
+        steps a throwaway copy to see them, so a function that the program calls runs
+        a few more times. ``ambiguous_roots`` then names the inputs that could have
+        started what no input holds.
 
         Several tags produce one tree. It is a single explanation that is
         consistent with all observations.
@@ -2782,67 +2802,105 @@ class PLC:
             program=self._program,
             forces=self._forces,
             scans=self._scans_for_why(),
+            long_run=self._runs_too_long_for_why(),
         )
 
     def _scans_for_why(self, state: SystemState | None = None) -> RecordedScans | TrialScan | None:
-        """Return the scans that why() reads, or None when there are none.
+        """Return the scans that why() reads, or None when no scan can run.
 
-        They are the recorded scans when the history reaches the last one, and otherwise a
-        trial of the scan after *state* (the current one by default).
+        They are the recorded scans when the history reaches the last one.  Otherwise it is
+        one scan after *state* (the current one by default).
         """
         from pyrung.core.analysis.causal._scan_journal import RecordedScans, TrialScan
 
         last = self._state.scan_id
-        tags = self._ensure_pdg().tags
-        if state is None and self._program is not None:
-            asked = self._unrecorded_in(None, last)
-            if self._settle_cost(asked) <= WHY_SETTLE_SCAN_LIMIT:
-                self._settle_compiled_ranges(None, last)
-                scans = RecordedScans(
-                    last,
-                    tags,
-                    self._replay_rung_write_projection_at,
-                    self._causal_last_committed_transition_before,
-                    self._node_latest_firing_at_or_before,
-                )
-                if scans.reaches(last):
-                    return scans
+        if state is None and not self._runs_too_long_for_why():
+            self._settle_compiled_ranges(None, last)
+            scans = RecordedScans(
+                last,
+                self._ensure_pdg().tags,
+                journal_of=self._replay_rung_write_projection_at,
+                last_change=self._causal_last_committed_transition_before,
+                last_run_of=self._node_latest_firing_at_or_before,
+                last_outside_write=self._last_outside_write,
+                is_power_on_value=self._is_power_on_value,
+            )
+            if scans.last_journal() is not None:
+                return scans
         start = self._state if state is None else state
-        capture = self._trial_scan(start)
-        journal = self._projection_from_capture(start.scan_id, capture)
-        return None if journal is None else TrialScan(tags, journal)
+        journal = self._projection_from_capture(start.scan_id, self._trial_scan(start))
+        if journal is None:
+            return None
+        ran = (
+            state is not None or last > self._initial_scan_id or self._causal_lineage.sealed_epochs
+        )
+        return TrialScan(
+            start.scan_id, journal, lambda name: not ran and self._is_power_on_value(name)
+        )
+
+    def _runs_too_long_for_why(self) -> bool:
+        asked = self._unrecorded_in(None, self._state.scan_id)
+        return self._settle_cost(asked) > WHY_SETTLE_SCAN_LIMIT
+
+    def _is_power_on_value(self, tag_name: str) -> bool:
+        """Return whether the history starts at power-on, with the tag at its default."""
+        epochs = self._causal_lineage.sealed_epochs
+        carried = epochs[0].carried_tags if epochs else self._carried_tags
+        whole = not epochs or epochs[0].first_scan == epochs[0].initial_scan_id
+        return whole and carried is not None and tag_name not in carried
+
+    def _last_outside_write(self, tag_name: str, at_or_before: int) -> int | None:
+        """Return the last scan up to *at_or_before* that a patch or a force set the tag in."""
+        return self._causal_lineage.newest(
+            lambda epoch, last: epoch.scan_log.last_outside_write(tag_name, last),
+            at_or_before,
+            scan_of=int,
+        )
 
     def _trial_scan(self, start: SystemState) -> ConditionViewCapture | None:
         """Run the scan after *start* on a throwaway copy of this PLC, and return its journal.
 
+        A dump lacks the PLC's memory, so every input that is on would look as if it had just
+        turned on.  The copy therefore steps the same scan again, each time from the memory
+        that the scan before it left, until the memory no longer changes.  No edge, one-shot
+        or first scan is then left in it.
+
         The copy keeps the forces that *start* shows in effect.  It leaves out a pending force
         or patch, because that cannot explain a present value.  This PLC never sees the copy.
-        The method returns None when no scan can run here, or when the scan raises.
+        The method returns None when no scan can run here, when the scan raises, or when the
+        memory still changes after ``_TRIAL_SCANS`` scans.
         """
-        if self._program is None or not self._running or self._user_calls_running:
+        if not self._running or self._user_calls_running:
             return None
-        trial = self._fork_from_reconstructed_state(
-            start,
-            rtc_at_state=self._rtc_at_sim_time(start.timestamp),
-            forces={
-                name: value
-                for name, value in self._forces.items()
-                if not value_changed(start.tags.get(name), value)
-            },
-            replay_mode=False,
-        )
-        trial._last_step_time = self._last_step_time
+        forces = {
+            name: value
+            for name, value in self._forces.items()
+            if not value_changed(start.tags.get(name), value)
+        }
+        # Scan 0 comes before the first scan.
+        at = start.set(scan_id=max(start.scan_id, 1))
         captured: list[ConditionViewCapture] = []
-        try:
-            trial._run_single_scan(
-                consume_pause_request=False,
-                capture_execution=True,
-                capture_sink=lambda _scan_id, capture: captured.append(capture),
+        for _ in range(_TRIAL_SCANS):
+            trial = self._fork_from_reconstructed_state(
+                at,
+                rtc_at_state=self._rtc_at_sim_time(start.timestamp),
+                forces=forces,
+                replay_mode=False,
             )
-        except Exception:
-            # A function the program calls may raise.  why() then answers without the trial.
-            return None
-        return captured[0] if captured else None
+            trial._last_step_time = self._last_step_time
+            try:
+                trial._run_single_scan(
+                    consume_pause_request=False,
+                    capture_execution=True,
+                    capture_sink=lambda _scan_id, capture: captured.append(capture),
+                )
+            except Exception:
+                # A function the program calls may raise.
+                return None
+            if _edge_memory(at) == _edge_memory(trial._state):
+                return captured[-1]
+            at = at.set(memory=trial._state.memory)
+        return None
 
     def how(
         self,
@@ -3396,6 +3454,8 @@ class PLC:
         for name, value in tags.items():
             if at_initial or name not in self._causal_initial_tags:
                 self._causal_initial_tags[name] = value
+        if self._carried_tags is not None:
+            self._carried_tags |= tags.keys()
 
     def _note_plant_change(self) -> None:
         """Keep the plant that ran the scans so far, because it is about to be replaced.
@@ -3502,6 +3562,7 @@ class PLC:
             self._initial_scan_id = scan_id
             self._initial_state = new_floor_state
             self._causal_initial_tags = dict(new_floor_state.tags)
+            self._carried_tags = None
             self._causal_lineage = CausalLineage(self)
             while self._recent_state_cache:
                 oldest_sid = next(iter(self._recent_state_cache))
@@ -3935,6 +3996,7 @@ class PLC:
         self._state = state
         self._initial_state = state
         self._causal_initial_tags = dict(state.tags)
+        self._carried_tags = None
         replaced = self._recent_state_cache.pop(scan_id, None)
         if replaced is not None:
             self._recent_state_cache_bytes -= replaced[1]
@@ -4796,6 +4858,11 @@ class PLC:
         self._unrecorded_scans = []
         self._records_full = False
         self._causal_initial_tags = dict(self._state.tags)
+        self._carried_tags = frozenset(
+            name
+            for name, tag in self._known_tags_by_name.items()
+            if tag.retentive or value_changed(tag_values.get(name, tag.default), tag.default)
+        )
 
         if self._time_mode == TimeMode.REALTIME:
             self._last_step_time = time.perf_counter()

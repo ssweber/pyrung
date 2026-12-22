@@ -12,8 +12,9 @@ way.  They do this at these moments:
 A force comes before a write, because the next scan stores the force.  Inside a paused scan,
 the Tags pane and the watches show the scan's draft instead, which is what its next rung
 reads.  The last reader is a rung that copies Speed, read after the next scan.
-``why()`` explains the present state, so it leaves out a force or a write that still waits.  ``CompiledPLC`` has no debug session, so
-its own tests check its two writers before a scan and after a scan raises.
+``why()`` explains the present state, so it leaves out a force or a write that still waits.
+``CompiledPLC`` has no debug session, so its own tests check its two writers before a scan
+and after a scan raises.
 
 The tests named ``test_probe_*`` are the scenarios that review of this change ran by hand.
 """

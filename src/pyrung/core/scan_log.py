@@ -176,6 +176,22 @@ class ScanLog:
         """
         return _forces_at(self._force_changes_by_scan, scan_id)
 
+    def last_outside_write(self, tag_name: str, at_or_before: int) -> int | None:
+        """Return the last scan up to *at_or_before* that a patch or a force set the tag in."""
+        for scan_id in sorted(self._force_changes_by_scan, reverse=True):
+            if scan_id <= at_or_before and tag_name in self._force_changes_by_scan[scan_id]:
+                later = (s for s in self._force_changes_by_scan if scan_id < s <= at_or_before)
+                forced = min(later, default=at_or_before + 1) - 1
+                break
+        else:
+            forced = None
+        patched = (
+            scan_id
+            for scan_id, patches in self._patches_by_scan.items()
+            if scan_id <= at_or_before and tag_name in patches
+        )
+        return max((forced, *patched) if forced is not None else patched, default=None)
+
     def forced_names_between(self, first: int | None, last: int | None) -> set[str]:
         """Return the tags forced in the records from scan *first* through scan *last*.
 
