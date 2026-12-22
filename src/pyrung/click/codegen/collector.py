@@ -77,9 +77,26 @@ def _summarize_field_defaults(
 
     ``base`` is an ``AutoDefault`` for a clean arithmetic run, otherwise the
     scalar value the emitter should declare; ``overrides`` (1-based indices)
-    holds every slot the base does not reconstruct.  Retentive fields keep
-    slot-1 behaviour — their power-on defaults are moot in pyrung's model.
+    holds every slot the base does not reconstruct.  A default of None is a
+    retentive slot, which must get no default in the generated code.  A base that
+    declares no default needs no override there.
     """
+    blank = _type_default_value(type_name)
+    base, overrides = _base_and_overrides(defaults, type_name=type_name, retentive=retentive)
+    if base is None or base == blank:
+        base = blank
+        overrides = {
+            idx: value for idx, value in overrides.items() if value is not None and value != blank
+        }
+    return base, overrides
+
+
+def _base_and_overrides(
+    defaults: list[object],
+    *,
+    type_name: str,
+    retentive: bool,
+) -> tuple[object, dict[int, object]]:
     if not defaults:
         return None, {}
     if retentive or len(defaults) == 1:
@@ -434,10 +451,11 @@ def _enrich_with_ownership(
                     _keep_slot_setting(
                         si, fn, idx, "comment_extra", slot.comment_extra, field_slot_comment_extra
                     )
-            # A retentive slot has the type default, whatever its initial value.
+            # A default would turn a slot's retentive setting off, so a retentive slot gets none.
             blank = _type_default_value(type_name)
             slot_defaults = [
-                blank if slot.retentive or slot.default is None else slot.default for slot in slots
+                None if slot.retentive else blank if slot.default is None else slot.default
+                for slot in slots
             ]
             base_default, default_overrides = _summarize_field_defaults(
                 slot_defaults,

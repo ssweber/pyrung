@@ -251,12 +251,12 @@ def _saved_values(namespace: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_retentive_name_at_its_default_is_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
     namespace = _run(_generate(_tag_map_to(True)), monkeypatch)
-    assert namespace["_RET_DEFAULTS"]["Cq"] == 9
-    assert namespace["_b_Cb"][2] == 9
+    assert namespace["_RET_DEFAULTS"]["Cq"] == 0
+    assert namespace["_b_Cb"][2] == 0
     assert "Cq" not in _saved_values(namespace)
 
-    namespace["_b_Cb"][2] = 0
-    assert _saved_values(namespace)["Cq"] == {"type": "INT", "value": 0}
+    namespace["_b_Cb"][2] = 9
+    assert _saved_values(namespace)["Cq"] == {"type": "INT", "value": 9}
 
 
 def _mbap(pdu: bytes) -> bytes:
@@ -512,7 +512,7 @@ def test_a_retentive_name_loads_over_its_seed_after_a_restart(
     namespace["save_memory"]()
 
     restarted = _run(_generate(_tag_map_to(True)), monkeypatch)
-    assert restarted["_b_Cb"][2] == 9
+    assert restarted["_b_Cb"][2] == 0
     _attach_card(restarted, card)
     restarted["load_memory"]()
     assert restarted["_b_Cb"][2] == expected
@@ -579,7 +579,7 @@ def _interpreter_after_stop_run(program: Program) -> Any:
 
 
 def _written_through_a_pointer(slots: Block, addr: int, *rungs: Any) -> Program:
-    index = Int("Jx", default=addr, retentive=True)
+    index = Int("Jx", default=addr)
     with Program(strict=False) as program:
         with rung(Bool("Tr", retentive=False)):
             copy(7, slots[index])
@@ -680,7 +680,7 @@ def test_an_input_block_keeps_this_scans_read_at_stop_to_run(
     """The read comes before the reset, so a reset would blank the first RUN scan."""
     hw = P1AM()
     inputs = hw.slot(1, "P1-08SIM")
-    index = Int("Jx", default=2, retentive=True)
+    index = Int("Jx", default=2)
     with Program(strict=False) as program:
         with rung():
             copy(inputs[index], Bool("Seen", retentive=False))
@@ -709,7 +709,7 @@ def _output_slot_program(*, retentive: bool = False, default: bool = True) -> tu
     hw = P1AM()
     outputs = hw.slot(1, "P1-08TRS")
     outputs.slot(2, default=default, retentive=retentive)
-    index = Int("Jx", default=2, retentive=True)
+    index = Int("Jx", default=2)
     with Program(strict=False) as program:
         with rung(Bool("Tr", retentive=False)):
             copy(not default, outputs[index])

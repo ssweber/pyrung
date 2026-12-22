@@ -141,7 +141,7 @@ def _slot_is_retentive(block: Any, addr: int) -> bool:
         tag = block._mapped_tags.get(addr)
     if tag is not None:
         return tag.retentive
-    return block._slot_field(addr, "retentive", block.retentive)
+    return block._slot_retentive(addr)
 
 
 def _refusal(block: Any, addr: int) -> Exception | None:

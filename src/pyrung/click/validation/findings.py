@@ -61,6 +61,8 @@ CLK_FILL_REAL_PAST_RANGE = "CLK_FILL_REAL_PAST_RANGE"
 CLK_COPY_WIDE_CONSTANT = "CLK_COPY_WIDE_CONSTANT"
 CLK_COPY_RANGE_NOT_CONSECUTIVE = "CLK_COPY_RANGE_NOT_CONSECUTIVE"
 CLK_NOP_NO_COIL = "CLK_NOP_NO_COIL"
+# A default written on a retentive tag. A CLICK keeps the value and never loads it.
+CLK_RETENTIVE_INITIAL_VALUE = "CLK_RETENTIVE_INITIAL_VALUE"
 CLK_TXT_INITIAL_VALUE = "CLK_TXT_INITIAL_VALUE"
 # CLICK cannot take this TXT initial value, and pyclickplc refuses to write it, so the
 # ladder export refuses it even when allowed.
@@ -102,6 +104,7 @@ __all__ += [
     "CLK_COPY_WIDE_CONSTANT",
     "CLK_COPY_RANGE_NOT_CONSECUTIVE",
     "CLK_NOP_NO_COIL",
+    "CLK_RETENTIVE_INITIAL_VALUE",
     "CLK_TXT_INITIAL_VALUE",
     "CLK_TXT_INITIAL_REFUSED",
     "CLK_AS_DRAWN",
@@ -188,8 +191,11 @@ class ClickValidationReport:
 # The export writes a program with one of these findings, so warn mode reports each one
 # as a warning. CLICK keeps a NOP that no coil shares, and its Syntax Check warns about it.
 # CLICK saves an as_drawn() rung, and its Syntax Check refuses it.
+# CLICK keeps the initial value of a retentive address in the project and never loads it.
 # A missing hardware profile only skips the bank checks.
-_WARNINGS = frozenset({CLK_PROFILE_UNAVAILABLE, CLK_NOP_NO_COIL, CLK_AS_DRAWN})
+_WARNINGS = frozenset(
+    {CLK_PROFILE_UNAVAILABLE, CLK_NOP_NO_COIL, CLK_AS_DRAWN, CLK_RETENTIVE_INITIAL_VALUE}
+)
 
 
 # The codes of findings that the CLICK export refuses in every form, whatever allow= holds.

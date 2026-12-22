@@ -1,4 +1,4 @@
-"""Click validation for TXT initial values that a CLICK does not load as written."""
+"""Click validation for initial values that a CLICK does not load as written."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING
 
 from pyclickplc.addresses import AddressRecord, format_address_display
 
-from pyrung.click.tag_map._nickname_io import nickname_records, values_from_file
+from pyrung.click.tag_map._merge import _same_value
+from pyrung.click.tag_map._nickname_io import export_rows, values_from_file
 from pyrung.core.storage import TXT_CHARS, char_to_byte, code_point, holds_char
 
 from .findings import (
+    CLK_RETENTIVE_INITIAL_VALUE,
     CLK_TXT_INITIAL_REFUSED,
     CLK_TXT_INITIAL_VALUE,
     ClickFinding,
@@ -111,24 +113,53 @@ def _refuse_txt_initial_values(
         raise ValueError("\n".join(refused))
 
 
-def _evaluate_txt_initial_values(
+def _retentive_initial_value_finding(
+    record: AddressRecord, mode: ValidationMode, location: str
+) -> ClickFinding | None:
+    """Return the finding for a default written on *record*'s retentive tag, or None for zero."""
+    if _same_value(record.memory_type, record.initial_value, ""):
+        return None
+    address = format_address_display(record.memory_type, record.address)
+    named = f"{address} ({record.nickname})" if record.nickname else address
+    return ClickFinding(
+        code=CLK_RETENTIVE_INITIAL_VALUE,
+        severity=_route_severity(CLK_RETENTIVE_INITIAL_VALUE, mode),
+        message=(
+            f"{named} is retentive and has the initial value {record.initial_value}. "
+            "A CLICK never loads the initial value of a retentive address."
+        ),
+        location=location,
+        suggestion=(
+            "Remove retentive=True to load the value at each STOP to RUN, or remove the default."
+        ),
+    )
+
+
+def _evaluate_initial_values(
     program: Program,
     facts: ProgramFacts,
     tag_map: TagMap,
     mode: ValidationMode,
 ) -> list[ClickFinding]:
-    """Return a finding for each TXT initial value that a CLICK does not load as written.
+    """Return a finding for each initial value that a CLICK does not load as written.
 
-    A CLICK never loads the initial value of a retentive row, so such a row gets no
-    CLK_TXT_INITIAL_VALUE. It still gets CLK_TXT_INITIAL_REFUSED, because the export refuses
-    to write that value.
+    A CLICK never loads the initial value of a retentive row. The row gets
+    CLK_RETENTIVE_INITIAL_VALUE if the author wrote the value as a default. A value that only
+    the imported nickname file holds gets no finding.
+
+    A retentive row gets no CLK_TXT_INITIAL_VALUE. It still gets CLK_TXT_INITIAL_REFUSED,
+    because the export refuses to write that value.
     """
-    records = nickname_records(tag_map, blocks=_program_banks(program))
+    records, _, unloaded = export_rows(tag_map, blocks=_program_banks(program))
     in_file = values_from_file(tag_map, records)
     first_locations = _first_tag_locations(facts)
     found: list[ClickFinding] = []
     for key, record in sorted(records.items()):
         location = first_locations.get(record.nickname, "tag_map")
+        if key in unloaded:
+            never_loaded = _retentive_initial_value_finding(record, mode, location)
+            if never_loaded is not None:
+                found.append(never_loaded)
         finding = _txt_initial_value_finding(record, mode, location, in_file.get(key))
         if finding is None:
             continue
@@ -140,6 +171,6 @@ def _evaluate_txt_initial_values(
 
 __all__ = [
     "_TXT_INITIAL_LOADS",
-    "_evaluate_txt_initial_values",
+    "_evaluate_initial_values",
     "_refuse_txt_initial_values",
 ]

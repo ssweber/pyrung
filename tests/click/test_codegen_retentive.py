@@ -152,6 +152,11 @@ def _flat(bank: str, at: int, first: bool, second: bool) -> list[Row]:
     ]
 
 
+def _blank(rows: list[Row]) -> list[Row]:
+    """Clear the initial values, so only ``retentive=`` can say No in the generated code."""
+    return [(*row, "") for row in rows]
+
+
 def _block(bank: str, at: int, first: bool, second: bool) -> list[Row]:
     return [
         (_addr(bank, at), "", first, "<G:block> blank row"),
@@ -459,8 +464,8 @@ def _clear_clone_retentive(collection: Any) -> None:
 @pytest.mark.parametrize(
     ("rows", "rungs", "lose", "message"),
     [
-        (_flat("DS", 101, False, False), (), _clear_tag_retentive, "DS102"),
-        (_flat("DS", 101, False, False), (), _clear("unmapped_retentive"), "DS101"),
+        (_blank(_flat("DS", 101, False, False)), (), _clear_tag_retentive, "DS102"),
+        (_blank(_flat("DS", 101, False, False)), (), _clear("unmapped_retentive"), "DS101"),
         (_flat("C", 101, False, False), (), _clear("unmapped_defaults"), "C101"),
         (_block("DS", 101, False, True), (), _clear_block_retentive, r"DS101 \(G1\)"),
         (

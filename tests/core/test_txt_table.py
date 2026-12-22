@@ -392,12 +392,16 @@ def test_a_nickname_file_carries_a_control_character(tmp_path: Path) -> None:
     assert [f for f in found if f.code in (CLK_TXT_INITIAL_VALUE, CLK_TXT_INITIAL_REFUSED)] == []
 
 
-@pytest.mark.parametrize("default", ["", "\x00"], ids=repr)
-def test_a_nickname_file_writes_the_blank_as_an_empty_cell(default: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("default", ["", "\x00", None], ids=repr)
+def test_a_nickname_file_writes_the_blank_as_an_empty_cell(
+    default: str | None, tmp_path: Path
+) -> None:
+    """A blank that the author wrote turns retentive off, as any default does."""
     path = tmp_path / "nicknames.csv"
     tag = Char("Greeting", default=default)
     TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
-    assert path.read_bytes().split(b"\r\n")[1] == b'TXT1,TEXT,"Greeting",,Yes,""'
+    retentive = b"Yes" if default is None else b"No"
+    assert path.read_bytes().split(b"\r\n")[1] == b'TXT1,TEXT,"Greeting",,' + retentive + b',""'
 
 
 # --- send() and receive() ---------------------------------------------------------------
@@ -515,7 +519,7 @@ def test_the_ladder_export_refuses_a_line_break_initial_value(allow: tuple[str, 
     mapping = TagMap({tag: blocks.txt[1]}, include_system=False)
     with pytest.raises(LadderExportError) as refused:
         pyrung_to_ladder(logic, mapping, allow=allow)
-    assert _refused_message("\n", retentive=True) in str(refused.value)
+    assert _refused_message("\n") in str(refused.value)
     with pytest.raises(ValueError, match="allow= names CLK_TXT_INITIAL_REFUSED"):
         pyrung_to_ladder(logic, mapping, allow=(*allow, CLK_TXT_INITIAL_REFUSED))
 
@@ -531,7 +535,7 @@ def test_a_nickname_file_refuses_an_initial_value_that_click_cannot_take(
     with pytest.raises(ValueError) as refused:
         TagMap({tag: ClickBlocks().txt[1]}, include_system=False).to_nickname_file(path)
     assert str(refused.value) == (
-        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason, retentive=True)}\n --> tag_map"
+        f"[CLK_TXT_INITIAL_REFUSED] error\n  {_refused_message(default, reason)}\n --> tag_map"
     )
     assert not path.exists()
 

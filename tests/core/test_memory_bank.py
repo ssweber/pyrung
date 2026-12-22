@@ -183,7 +183,7 @@ class TestBlock:
         tag = DS[3]
         assert tag.name == "Speed_Command"
         assert tag.retentive is True
-        assert tag.default == 999
+        assert (tag.default, tag.initial_value) == (0, 999)
         assert tag.comment == "Speed command"
         assert tag.choices == {0: "Idle", 1: "Run"}
         assert tag.readonly is True
@@ -223,7 +223,7 @@ class TestBlock:
         tag = DS[4]
         assert tag.name == "ManualName"
         assert tag.retentive is True
-        assert tag.default == 999
+        assert (tag.default, tag.initial_value) == (0, 999)
         assert tag.comment == "Recipe"
         assert tag.choices == {0: "Idle"}
         assert tag.readonly is True
@@ -368,9 +368,9 @@ class TestBlock:
         Y.slot(2, retentive=True, default=True)
 
         assert X[1].retentive is True
-        assert X[1].default is True
+        assert (X[1].default, X[1].initial_value) == (False, True)
         assert Y[2].retentive is True
-        assert Y[2].default is True
+        assert (Y[2].default, Y[2].initial_value) == (False, True)
 
     def test_start_must_be_at_least_0(self):
         """start < 0 raises ValueError."""

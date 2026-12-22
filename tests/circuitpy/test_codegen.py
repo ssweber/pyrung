@@ -1255,7 +1255,7 @@ class TestPersistenceWatchdogAndDiagnostics:
         assert "os.rename(_MEMORY_PATH, _MEMORY_BAK_PATH)" in source_code
         assert "for _path in (_MEMORY_PATH, _MEMORY_TMP_PATH, _MEMORY_BAK_PATH):" in source_code
         assert "os.remove(_path)" in source_code
-        assert 'payload = {"schema": _RET_SCHEMA, "values": values}' in source_code
+        assert 'payload = {"values": values}' in source_code
         assert "_sd_error_code = 1" in source_code
         assert "_sd_error_code = 2" in source_code
         assert "_sd_error_code = 3" in source_code

@@ -22,6 +22,7 @@ from pyrung.click.validation.findings import (
     CLK_NESTED_CALL,
     CLK_NOP_NO_COIL,
     CLK_PTR_PAST_BANK,
+    CLK_RETENTIVE_INITIAL_VALUE,
     CLK_STEP_LIMIT,
     CLK_TEXT_PAST_BANK,
     CLK_TEXT_PAST_BLOCK,
@@ -78,6 +79,7 @@ class _ValidationMixin:
         # - A rung whose contacts feed only a NOP, because CLICK keeps it.
         # - A TXT initial value that a CLICK loads as a different character.  The nickname
         #   file keeps the character that the program shows.
+        # - A default on a retentive tag, which a CLICK keeps and never loads.
         # - A Fill of a real into TXTs, which a CLICK accepts and writes past its range.
         # - An as_drawn() rung, which CLICK saved although its Syntax Check refuses it.
         warn_only = (
@@ -88,6 +90,7 @@ class _ValidationMixin:
             CLK_TEXT_PAST_BLOCK,
             CLK_PTR_PAST_BANK,
             CLK_NOP_NO_COIL,
+            CLK_RETENTIVE_INITIAL_VALUE,
             CLK_TXT_INITIAL_VALUE,
         )
         # The step limit warns whatever *allow* holds.  The strict report ranks every

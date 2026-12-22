@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import hashlib
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -508,13 +507,6 @@ class CodegenContext:
             self.symbol_table[tag_name] = symbol
             self.scalar_tags[tag_name] = tag
 
-    def compute_retentive_schema_hash(self) -> str:
-        lines = [
-            f"{name}:{self.retentive_tags[name].type.name}" for name in sorted(self.retentive_tags)
-        ]
-        joined = "\n".join(lines).encode("utf-8")
-        return hashlib.sha256(joined).hexdigest()
-
     def mark_helper(self, helper_name: str) -> None:
         self.used_helpers.add(helper_name)
 
@@ -901,7 +893,7 @@ class CodegenContext:
         in address order and keeps the answer.  So a factory that counts gives each slot the
         value that stepping reads there, and an export changes no value that a later scan
         reads.  A slot that the factory raises for stays at zero, because the interpreter
-        cannot read it.
+        cannot read it.  A retentive slot also stays at zero, as in the simulation.
         """
         block = binding.block
         if block.default_factory is None:
@@ -911,9 +903,11 @@ class CodegenContext:
             if addr in answered:
                 continue
             try:
-                values[addr] = block._factory_default(addr)
+                value = block._factory_default(addr)
             except Exception:
                 continue
+            if not block._slot_retentive(addr):
+                values[addr] = value
         return values
 
     def block_power_on_literals(self, binding: BlockBinding) -> dict[int, str]:
@@ -929,11 +923,11 @@ class CodegenContext:
         holders = self._slot_holders(binding)
         # A system point powers on at zero, as the runtime does. Its default is for the export.
         configured = {
-            addr: block._slot_field(addr, "default", UNSET)
+            addr: block._effective_slot_policy(addr)[1]
             for addr in block._slot_config
             if addr not in block._system_names
+            and block._slot_field(addr, "default", UNSET) is not UNSET
         }
-        configured = {addr: value for addr, value in configured.items() if value is not UNSET}
         values = self._factory_power_on_values(binding, {*holders, *configured})
         values.update(configured)
         values.update((addr, tag.default) for addr, tag in holders.items())
@@ -950,10 +944,7 @@ class CodegenContext:
     def block_retentive_overrides(self, binding: BlockBinding) -> dict[int, bool]:
         """Return each slot whose retentive flag may differ from its block's, by address."""
         block = binding.block
-        overrides = {
-            addr: block._slot_field(addr, "retentive", block.retentive)
-            for addr in block._slot_config
-        }
+        overrides = {addr: block._slot_retentive(addr) for addr in block._slot_config}
         overrides.update((addr, tag.retentive) for addr, tag in self._slot_holders(binding).items())
         return overrides
 

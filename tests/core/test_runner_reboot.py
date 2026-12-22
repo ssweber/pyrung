@@ -86,7 +86,8 @@ def test_battery_default_is_present():
     assert _resolved(runner, system.sys.battery_present.name) is True
 
 
-def test_reboot_without_battery_uses_per_slot_defaults_regardless_of_retentive():
+def test_reboot_without_battery_starts_each_slot_again():
+    """A CLICK never loads the initial value of a retentive address, so slot 2 starts at 0."""
     regs = Block("RebootSlot", TagType.INT, 1, 2, retentive=False)
     regs.slot(1, retentive=False, default=10)
     regs.slot(2, retentive=True, default=20)
@@ -99,7 +100,7 @@ def test_reboot_without_battery_uses_per_slot_defaults_regardless_of_retentive()
     runner.reboot()
 
     assert runner.current_state.tags["RebootSlot1"] == 10
-    assert runner.current_state.tags["RebootSlot2"] == 20
+    assert runner.current_state.tags["RebootSlot2"] == 0
 
 
 def test_reboot_with_battery_keeps_retentive_slots_and_resets_the_rest():

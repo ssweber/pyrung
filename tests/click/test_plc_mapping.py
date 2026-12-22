@@ -48,7 +48,8 @@ def test_named_array_width_gt_one_resolves_instance_slots_only():
 def test_udt_and_named_array_csv_export_include_expected_slot_metadata(tmp_path):
     class AlarmType(UDT):
         id: int = Field(default=auto(), retentive=True)
-        val: int = 0
+        val: int = Field()
+        code: int = 0
 
     Alarm = AlarmType(count=2)
 
@@ -65,6 +66,7 @@ def test_udt_and_named_array_csv_export_include_expected_slot_metadata(tmp_path)
         [
             alarms.id.map_to(ds.select(3001, 3002)),
             alarms.val.map_to(ds.select(3003, 3004)),
+            alarms.code.map_to(ds.select(3005, 3006)),
             *alarm_ints.map_to(ds.select(4001, 4006)),
         ]
     )
@@ -79,6 +81,7 @@ def test_udt_and_named_array_csv_export_include_expected_slot_metadata(tmp_path)
     assert rows[get_addr_key("DS", 3002)].initial_value == "2"
     assert rows[get_addr_key("DS", 3003)].nickname == "Alarm1_val"
     assert rows[get_addr_key("DS", 3003)].retentive is True  # inherits Int default
+    assert rows[get_addr_key("DS", 3005)].retentive is False  # a written default
     assert rows[get_addr_key("DS", 3001)].comment == "<Alarm.id:udt>"
     assert rows[get_addr_key("DS", 3002)].comment == "</Alarm.id:udt>"
     assert rows[get_addr_key("DS", 4001)].nickname == "AlarmPacked1_id"
