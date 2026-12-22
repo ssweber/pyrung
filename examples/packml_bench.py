@@ -12,6 +12,7 @@ from pyrung import (
     And,
     Bool,
     BoolBlock,
+    Field,
     Int,
     IntBlock,
     NamedArray,
@@ -184,21 +185,21 @@ TaskTimer = Timer("TaskTimer")
 
 
 class TaskTemplateType(NamedArray, base_type=Int, stride=20):
-    xCall = 0
-    xInit = 0
-    xReset = 0
-    xPause = 0
-    Error = 0
-    ErrorStep = 0
-    Limit_Enable = 0
-    Limit_Ts = 0
-    ResetTmr = 0
-    Trans = 0
-    _CurStep = 0
-    _StoredStep = 0
-    _x = 0
-    _init = 0
-    _valstepisodd = 0
+    xCall = Field()
+    xInit = Field()
+    xReset = Field()
+    xPause = Field()
+    Error = Field()
+    ErrorStep = Field()
+    Limit_Enable = Field()
+    Limit_Ts = Field()
+    ResetTmr = Field()
+    Trans = Field()
+    _CurStep = Field()
+    _StoredStep = Field()
+    _x = Field()
+    _init = Field()
+    _valstepisodd = Field()
 
 
 Task1 = TaskTemplateType("Task", always_number=True)

@@ -136,7 +136,7 @@ Code generation writes `code.py`, plus `pyrung_rt.py` when the program needs the
 ### code.py structure
 
 1. **Imports** — `time`, `json`, `board`, `busio`, `P1AM`, `sdcardio`, `storage`, `microcontroller`, `pyrung_rt`
-2. **Configuration** — `TARGET_SCAN_MS`, `WATCHDOG_MS`, slot module list, retentive schema hash
+2. **Configuration** — `TARGET_SCAN_MS`, `WATCHDOG_MS`, slot module list
 3. **Hardware bootstrap** — `P1AM.Base()`, `rollCall()`, optional watchdog init
 4. **Tag declarations** — one variable per scalar tag, one list per block
 5. **Memory buffers** — edge-detection state, scan timing
@@ -147,10 +147,10 @@ Code generation writes `code.py`, plus `pyrung_rt.py` when the program needs the
 
 ### Retentive tag persistence
 
-Tags marked `retentive=True` are automatically persisted to an SD card:
+The generated code saves each retentive tag to an SD card. A tag is retentive as it is in pyrung, so `Int()` is saved and `Int(default=5)` starts at 5 on each power-up and each STOP->RUN.
 
 - **Storage path:** `/sd/memory.json` (atomic writes via temp file)
-- **Schema hash:** SHA-256 of tag names and types. On load, a schema mismatch (e.g. after a firmware change) skips the stale file and starts from defaults.
+- **After you regenerate the code:** each retentive tag loads the value saved under its name and type. A tag that the file doesn't hold starts at zero.
 - **NVM dirty flag:** `microcontroller.nvm[0]` is set to `1` before writing and cleared to `0` after. If the controller restarts mid-write, the dirty flag prevents loading a corrupt file.
 
 ### SD system command bits

@@ -87,7 +87,7 @@ PackedWord = Int()
 PackedDword = Dint()
 
 # Drum tags
-DrumStep = Int(default=1)
+DrumStep = Int()  # Retentive. The drum corrects step 0 to step 1.
 DrumJumpStep = Int(default=2)
 DrumAcc = Int()
 DrumDone = Bool()

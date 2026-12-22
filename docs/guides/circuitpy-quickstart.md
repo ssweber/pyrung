@@ -14,12 +14,12 @@ outputs = hw.slot(2, "P1-08TRS")   # 8-ch relay output
 
 Button = inputs[1]
 Light  = outputs[1]
-PressCount = Int(retentive=True)
+PressCount = Int()
 ```
 
 `hw.slot()` returns typed blocks matching the physical module. Slot numbers must be contiguous from 1, matching the wiring order on the DIN rail.
 
-`PressCount` is marked `retentive=True`, so its value persists to the SD card across power cycles.
+`PressCount` is an `Int()` with no default, so it is retentive. The generated code saves its value to the SD card, and the value survives a power cycle.
 
 ## Write logic
 

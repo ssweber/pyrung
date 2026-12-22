@@ -45,13 +45,19 @@ Plain annotations give you the type default (0 for `Int`, `False` for `Bool`, et
 
 ```python
 class AlarmType(UDT):
-    Id: Int = Field(default=100)
+    Priority: Int = Field(default=100)
     Active: Bool
-    Message: Char = Field(retentive=True)
+    TripCount: Int
+    Latched: Bool = Field(retentive=True)
 Alarm = AlarmType(count=3)
 ```
 
-`retentive=True` means the field survives a STOP→RUN transition. By default, UDT fields inherit the type's retentive policy.
+A retentive field keeps its value through STOP→RUN. A field is retentive as its type is (every type but `Bool`), with two exceptions:
+
+- A default turns retentive off, zero included. `Priority` goes back to 100 at each STOP→RUN, and `TripCount` keeps its count.
+- `retentive=` in the field decides, whatever the type or the default says.
+
+A field with both a default and `retentive=True` starts at zero, because a CLICK never loads the initial value of a retentive address. The same rules hold for tags, named arrays and block slots.
 
 You can also assign a plain literal as a default:
 
@@ -61,6 +67,8 @@ class ConfigType(UDT):
     Threshold: Real = 75.0
 Config = ConfigType()
 ```
+
+An operator's change to `Config.Threshold` lasts until the next STOP→RUN. To keep the change, declare the field without a default and set the first value from the HMI.
 
 ### Per-instance sequences with auto()
 
@@ -77,22 +85,22 @@ Alarm = AlarmType(count=3)
 # Alarm[3].Id defaults to 20
 ```
 
-`auto()` only works on numeric types: `Int`, `Dint`, `Word`.
+`auto()` only works on numeric types: `Int`, `Dint`, `Word`. It counts as a default, so the field is not retentive.
 
 ## Named arrays
 
 A named array is a structure whose fields all share one `TagType`. Subclass `NamedArray`, pass the type as `base_type`, and declare the fields as class attributes (not annotations):
 
 ```python
-from pyrung import NamedArray
+from pyrung import Field, Int, NamedArray
 
 class SensorType(NamedArray, base_type=Int):
-    Reading = 0
+    Reading = Field()
     Setpoint = 100
 Sensor = SensorType(count=4)
 ```
 
-This creates 4 instances, each with an `Int`-typed `Reading` and `Setpoint`. Access works the same as UDTs:
+This creates 4 instances, each with an `Int`-typed `Reading` and `Setpoint`. `Field()` declares a field with no default, so `Reading` is retentive. `Setpoint` goes back to 100 at each STOP→RUN. Access works the same as UDTs:
 
 ```python
 Sensor[1].Reading   # first sensor's reading
@@ -105,9 +113,9 @@ You can select one or more complete instances as a contiguous `BlockRange`. This
 
 ```python
 class RecipeProfileType(NamedArray, base_type=Int):
-    MixSeconds = 0
-    HoldSeconds = 0
-    TargetTemp = 0
+    MixSeconds = Field()
+    HoldSeconds = Field()
+    TargetTemp = Field()
 RecipeProfile = RecipeProfileType(count=3)
 
 RecipeProfile.instance(2)              # one complete profile
@@ -130,7 +138,7 @@ For sparse layouts the returned `BlockRange` spans the full stride (including ga
 ```python
 class DataPackType(NamedArray, base_type=Int, stride=4):
     Id = auto()
-    Value = 0
+    Value = Field()
 DataPack = DataPackType(count=2)
 ```
 
@@ -155,7 +163,7 @@ The call of a named array can also override the stride of its class:
 ```python
 class SlotType(NamedArray, base_type=Int, stride=3):
     Id = auto()
-    Value = 0
+    Value = Field()
 Slot = SlotType(count=2)
 WideSlot = SlotType(count=2, stride=5)
 ```
@@ -181,7 +189,7 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 
 class ChannelType(NamedArray, base_type=Int, stride=2):
     Id = auto()
-    Value = 0
+    Value = Field()
 Channel = ChannelType(count=3)
 
 entries = Channel.map_to(ds.select(101, 106))
@@ -214,12 +222,10 @@ ds[1].name   # "SpeedCommand"
 ds[2].name   # "SpeedFeedback"
 ds[3].name   # "DS3" (default)
 
-# Override the default value
+# Give a slot a default, which also makes it non-retentive
 ds.slot(10, default=999)
 
-# Retentive takes precedence over any default: a retentive register keeps its
-# last value across power cycles, so codegen omits default= and simulation uses
-# the type zero (0), not the default.
+# Keep a slot's value through STOP→RUN
 ds.slot(11, retentive=True)
 
 # Configure a range (retentive and default only)
@@ -239,7 +245,7 @@ ds[1].default   # 10
 ds[5].default   # 50
 ```
 
-Per-slot overrides from `slot()` take precedence over `default_factory`.
+Per-slot overrides from `slot()` take precedence over `default_factory`. On a block with `retentive=True`, every slot from the factory starts at the type's zero.
 
 ### Inspecting slots
 
@@ -250,7 +256,7 @@ sv = ds.slot(10)
 
 sv.name                 # Effective tag name
 sv.retentive            # Effective retentive policy
-sv.default              # Effective default value
+sv.default              # Default as written (a retentive slot starts at zero)
 sv.name_overridden      # True if name was overridden
 sv.retentive_overridden # True if retentive was overridden
 sv.default_overridden   # True if default was overridden
@@ -290,7 +296,7 @@ Tags carry flags that control validation and presentation. Three semantic flags 
 ### Semantic flags
 
 ```python
-SizeThreshold = Int(readonly=True)    # zero writers after startup
+SizeThreshold = Int(default=100, readonly=True)    # zero writers after startup
 HmiSetpoint   = Int(external=True)   # written outside the ladder
 FilteredVal   = Int(final=True)      # exactly one writer
 ```
