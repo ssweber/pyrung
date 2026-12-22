@@ -412,11 +412,11 @@ def test_an_import_and_export_keeps_each_stored_initial_value(tmp_path: Path) ->
 
 
 def _merged_export(
-    tmp_path: Path, declare: Callable[[ClickBlockSet, bool], TagMap]
+    tmp_path: Path, declare: Callable[[ClickBlockSet, bool], TagMap], rows: str = ROWS
 ) -> dict[int, AddressRecord]:
     """Export as ``project_to_csv.py`` does. ``declare`` is told if the author edited the code."""
     source, first, out = (tmp_path / name for name in ("nicknames.csv", "first.csv", "out.csv"))
-    source.write_text(ROWS, encoding="utf-8")
+    source.write_text(rows, encoding="utf-8")
     blocks = ClickBlocks()
     declare(blocks, False).to_nickname_file(first, blocks=blocks)
     blocks = ClickBlocks()
@@ -468,3 +468,138 @@ def test_the_export_keeps_a_stored_value_until_the_author_writes_one(
     row = _merged_export(tmp_path, declare)[get_addr_key("DS", 20)]
     assert (row.initial_value, row.retentive) == (exported, True)
     assert "DS20" not in capsys.readouterr().out
+
+
+def _field_rows(bank: str, data_type: str, *rows: tuple[str, str]) -> str:
+    """Return a nickname file that holds one UDT field, given as (initial value, Retentive)."""
+    marks = ["<Tank.Level:udt>", *[""] * (len(rows) - 2), "</Tank.Level:udt>"]
+    return "Address,Data Type,Nickname,Initial Value,Retentive,Address Comment\n" + "".join(
+        f'{bank}{101 + i},{data_type},"Tank{i + 1}_Level",{value},{retentive},"{mark}"\n'
+        for i, ((value, retentive), mark) in enumerate(zip(rows, marks, strict=True))
+    )
+
+
+# What 0.27.1 generated for a field whose first row is not retentive. Each case has the rows,
+# the field, and the settings of its slots.
+KEPT = {"retentive": True}
+CODE_0_27_1 = [
+    pytest.param(
+        ("C", "BIT", ("0", "No"), ("1", "Yes")), Bool, False, {2: KEPT}, id="bool-no-default"
+    ),
+    pytest.param(
+        ("DS", "INT", ("5", "No"), ("42", "Yes")),
+        Int,
+        lambda: Field(retentive=False, default=auto(start=5, step=-5)),
+        {2: KEPT},
+        id="int-auto",
+    ),
+    pytest.param(
+        ("DS", "INT", ("5", "No"), ("5", "No"), ("42", "Yes")),
+        Int,
+        lambda: Field(retentive=False, default=5),
+        {3: {**KEPT, "default": 0}},
+        id="int-zero-over-the-field",
+    ),
+    pytest.param(
+        ("DF", "FLOAT", ("1.5", "No"), ("2.5", "Yes")),
+        Real,
+        lambda: Field(retentive=False, default=1.5),
+        {2: {**KEPT, "default": 0.0}},
+        id="real-zero-over-the-field",
+    ),
+    pytest.param(
+        ("TXT", "TEXT", ("a", "No"), ("b", "Yes")),
+        Char,
+        lambda: Field(retentive=False, default="a"),
+        {2: {**KEPT, "default": ""}},
+        id="char-blank-over-the-field",
+    ),
+    pytest.param(
+        ("TXT", "TEXT", ("", "No"), ("b", "Yes")),
+        Char,
+        lambda: Field(retentive=False, default="\x00"),
+        {2: {**KEPT, "default": ""}},
+        id="char-blank-over-a-blank-field",
+    ),
+]
+
+
+@pytest.mark.parametrize("kind", ["udt", "named_array"])
+@pytest.mark.parametrize(("rows", "make", "value", "slots"), CODE_0_27_1)
+def test_code_that_0_27_1_generated_exports_the_imported_rows(
+    rows: tuple[Any, ...],
+    make: Any,
+    value: Any,
+    slots: dict[int, dict[str, Any]],
+    kind: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bank, count = rows[0], len(rows) - 2
+    text = _field_rows(*rows)
+    if kind == "named_array":
+        marker = f"Tank:named_array({count},1)"
+        text = text.replace("Tank.Level:udt", marker)
+
+    def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
+        level = value() if callable(value) else value
+        if kind == "udt":
+            fields = {"__annotations__": {"Level": make}, "Level": level}
+            tank: Any = type("TankType", (UDT,), fields)("Tank", count=count)
+        else:
+            tank = type(NamedArray)(
+                "TankType", (NamedArray,), {"Level": level}, base_type=make
+            )("Tank", count=count)
+        for index, settings in slots.items():
+            tank.Level.slot(index, **settings)
+        window = getattr(blocks, bank.lower()).select(101, 100 + count)
+        entries = tank.map_to(window) if kind == "named_array" else [tank.Level.map_to(window)]
+        return TagMap([*entries])
+
+    exported = _merged_export(tmp_path, declare, text)
+    assert exported == pyclickplc.read_csv(tmp_path / "nicknames.csv")
+    assert capsys.readouterr().out == ""
+
+
+def test_an_auto_field_that_0_27_1_generated_names_its_retentive_first_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """0.27.1 left ``retentive=`` out of this field, so the default now turns it off."""
+
+    def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
+        class TankType(UDT):
+            Level: Int = Field(default=auto(start=0, step=9)) if today else Field()
+
+        tank: Any = TankType("Tank", count=2)
+        tank.Level.slot(2, retentive=False, default=9)
+        return TagMap([tank.Level.map_to(blocks.ds.select(101, 102))])
+
+    _merged_export(tmp_path, declare, _field_rows("DS", "INT", ("0", "Yes"), ("9", "No")))
+    assert capsys.readouterr().out.splitlines() == [
+        "DS101 (Tank1_Level): Retentive is Yes in nicknames.csv and No in this export."
+    ]
+
+
+def test_a_default_written_on_a_retentive_slot_wins_over_the_stored_value(tmp_path: Path) -> None:
+    def declare(blocks: ClickBlockSet, today: bool) -> TagMap:
+        class TankType(UDT):
+            Level: Int = 5
+
+        tank: Any = TankType("Tank", count=2)
+        tank.Level.slot(2, retentive=True, **({"default": 7} if today else {}))
+        return TagMap([tank.Level.map_to(blocks.ds.select(101, 102))])
+
+    rows = _merged_export(tmp_path, declare, _field_rows("DS", "INT", ("5", "No"), ("42", "Yes")))
+    assert rows[get_addr_key("DS", 102)].initial_value == "7"
+
+
+def test_a_slot_that_is_made_retentive_takes_no_default_from_its_field() -> None:
+    class TankType(UDT):
+        Level: Int = 5
+
+    tank: Any = TankType("Tank", count=2)
+    tank.Level.slot(2, retentive=True)
+    assert (tank[1].Level.default, tank[1].Level.retentive) == (5, False)
+    kept = tank[2].Level
+    assert (kept.default, kept.initial_value, kept.has_explicit_default) == (0, 0, False)
+    assert tank.Level.slot(2).default == 0

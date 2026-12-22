@@ -694,6 +694,7 @@ class Block:
         """Return the default that the author wrote for a slot, or None without one.
 
         The slot, the tag mapped onto it or the block's ``default_factory`` can give it.
+        `_slot_takes_factory_default` says which slots the factory gives one.
         """
         if self._is_system_point(addr):
             # The tag here is a system tag, and it starts at the type's zero. Static facts
@@ -705,13 +706,24 @@ class Block:
             mapped = self._mapped_tags.get(addr)
             if mapped is not None:
                 return mapped.initial_value if mapped.has_explicit_default else None
-            if self.default_factory is None:
+            if not self._slot_takes_factory_default(addr):
                 return None
             default = self._factory_default(addr)
         if self.type is TagType.CHAR and default is not None:
             # A factory's default and a default from slot() meet the same rule as a tag's.
             default = char_default(default, f"Slot {self.name}[{addr}]")
         return default
+
+    def _slot_takes_factory_default(self, addr: int) -> bool:
+        """Return whether the block's ``default_factory`` gives a slot its default.
+
+        A structure's field uses the factory for the default of each instance. A slot that
+        sets ``retentive=True`` in a block that is not retentive takes no default from the
+        block. A CLICK would never load it, and the author did not write it for that slot.
+        """
+        if self.default_factory is None:
+            return False
+        return self.retentive or not self._slot_field(addr, "retentive", False)
 
     def _effective_slot_policy(self, addr: int) -> tuple[bool, Any]:
         """Return the retentive flag and the power-on value that the runtime gives a slot.
@@ -732,7 +744,7 @@ class Block:
         if self._is_system_point(addr):
             return self._slot_field(addr, "default", self._type_default())
         written = self._slot_written_default(addr)
-        if written is None and self.default_factory is None:
+        if written is None and not self._slot_takes_factory_default(addr):
             return self._type_default()
         return written
 
@@ -761,7 +773,7 @@ class Block:
     def _slot_asks_factory(self, addr: int) -> bool:
         """Return whether making this slot into a tag would ask the factory for its default."""
         return (
-            self.default_factory is not None
+            self._slot_takes_factory_default(addr)
             and addr not in self._tag_cache
             and addr not in self._mapped_tags
             and self._slot_field(addr, "default", UNSET) is UNSET

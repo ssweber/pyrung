@@ -89,7 +89,9 @@ def _import(
     if export == "single":
         code = ladder_to_pyrung(main, nickname_csv=nicknames)
     else:
-        code = ladder_to_pyrung_project(main, nickname_csv=nicknames)["src/plc/tags.py"]
+        files = ladder_to_pyrung_project(main, nickname_csv=nicknames)
+        code = files["src/plc/tags.py"]
+        (tmp_path / "first_export.csv").write_text(files["nicknames.pyrung.csv"], encoding="utf-8")
     namespace: dict[str, Any] = {}
     exec_with_source(code, namespace)
     return code, namespace, nicknames
@@ -118,8 +120,37 @@ def _check_every_row(namespace: dict[str, Any], nicknames: Path) -> None:
             assert bank.slot(row.address).comment == _comment(row), row
 
 
+def _stored(path: Path) -> dict[int, tuple[object, ...]]:
+    """Return the cells of each row. An empty initial value is the same value as a zero.
+
+    A row that only has the settings of its bank is left out, as the export does.
+    """
+    rows = {
+        key: (
+            row.nickname,
+            row.comment,
+            row.retentive,
+            PARSE[BANKS[row.memory_type][0]](row.initial_value),
+        )
+        for key, row in pyclickplc.read_csv(path).items()
+    }
+    return {
+        key: cells for key, cells in rows.items() if cells != ("", "", False, False)
+    }
+
+
 def _check_round_trip(namespace: dict[str, Any], nicknames: Path, tmp_path: Path) -> None:
-    """Export the tags as ``project_to_csv.py`` does, and compare each row."""
+    """Export the tags with and without the imported file, and compare each row.
+
+    ``project_to_csv.py`` passes the imported file, so its export must hold the same rows,
+    with the stored initial value of each retentive row.
+    """
+    kept = tmp_path / "kept.csv"
+    namespace["mapping"].to_nickname_file(
+        kept, blocks=namespace["blocks"], base=nicknames, base_export=tmp_path / "first_export.csv"
+    )
+    assert _stored(kept) == _stored(nicknames)
+
     out = tmp_path / "exported.csv"
     namespace["mapping"].to_nickname_file(out, blocks=namespace["blocks"])
     exported = pyclickplc.read_csv(out)
@@ -277,6 +308,23 @@ def test_project_export_keeps_every_row(
     tmp_path: Path, group: Group, bank: str, pair: tuple[bool, bool]
 ) -> None:
     rows = group(bank, _start(bank), *pair)
+    _, namespace, nicknames = _import(tmp_path, "project", rows)
+    _check_round_trip(namespace, nicknames, tmp_path)
+
+
+@pytest.mark.parametrize("loaded", ["", "other"])
+@pytest.mark.parametrize("pair", PAIRS)
+@pytest.mark.parametrize(("bank", "other"), [("C", "1"), ("DS", "5"), ("DF", "2.5"), ("TXT", "b")])
+@pytest.mark.parametrize("group", GROUPS)
+def test_project_export_keeps_the_stored_value_beside_other_defaults(
+    tmp_path: Path, group: Group, bank: str, other: str, pair: tuple[bool, bool], loaded: str
+) -> None:
+    """A structure's field takes its default from a row that a CLICK loads.
+
+    A retentive row beside it keeps its own stored value, which is the one in ``BANKS``.
+    """
+    value = other if loaded else ""
+    rows = [row if row[2] else (*row, value) for row in group(bank, 101, *pair)]
     _, namespace, nicknames = _import(tmp_path, "project", rows)
     _check_round_trip(namespace, nicknames, tmp_path)
 
@@ -475,7 +523,7 @@ def _clear_clone_retentive(collection: Any) -> None:
             r"DS102 \(Named\)",
         ),
         (
-            _udt("DS", 101, False, True),
+            [(*_udt("DS", 101, False, False)[i], value) for i, value in enumerate("5955")],
             (),
             _clear_structure("field_slot_default"),
             r"DS102 \(Named\)",

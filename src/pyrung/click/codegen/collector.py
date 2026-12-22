@@ -78,17 +78,15 @@ def _summarize_field_defaults(
     ``base`` is an ``AutoDefault`` for a clean arithmetic run, otherwise the
     scalar value the emitter should declare; ``overrides`` (1-based indices)
     holds every slot the base does not reconstruct.  A default of None is a
-    retentive slot, which must get no default in the generated code.  A base that
-    declares no default needs no override there.
+    retentive slot.  It gets no override, because its ``retentive=True`` already
+    keeps the field's default away from it.
     """
-    blank = _type_default_value(type_name)
     base, overrides = _base_and_overrides(defaults, type_name=type_name, retentive=retentive)
-    if base is None or base == blank:
-        base = blank
-        overrides = {
-            idx: value for idx, value in overrides.items() if value is not None and value != blank
-        }
-    return base, overrides
+    if base is None:
+        base = _type_default_value(type_name)
+    return base, {
+        idx: value for idx, value in overrides.items() if value is not None and value != base
+    }
 
 
 def _base_and_overrides(

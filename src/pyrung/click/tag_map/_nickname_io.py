@@ -1135,8 +1135,31 @@ def _made_name_too_long(tag: Tag, *, structure: bool) -> bool:
     return not structure or address != block.start
 
 
+def _wrote_default(tag: Tag) -> bool:
+    """Return whether the author wrote a default for the row of *tag*.
+
+    Code that pyrung 0.27.1 and earlier generated has ``slot(2, retentive=True, default=0)``
+    for a retentive row of a structure's field, if the field has another default. The
+    imported row can hold another value, so that zero does not count.
+    """
+    if not tag.has_explicit_default:
+        return False
+    runtime = getattr(tag, "_pyrung_structure_runtime", None)
+    if runtime is None:
+        return True
+    field_block = runtime._blocks[cast(str, tag._pyrung_structure_field)]
+    address = cast(int, tag._pyrung_structure_index)
+    own = field_block._slot_field(address, "default", None)
+    if field_block.retentive or own is None or tag.initial_value != field_block._type_default():
+        return True
+    # A blank Char is '' in that slot and a NUL in that field, so compare them as written.
+    return field_block._factory_default(address) in (None, own)
+
+
 class ExportRows(NamedTuple):
-    """The rows of ``nickname_records``, and the keys of the rows that need more care."""
+    """The rows of ``nickname_records``, the made-up nicknames, and the defaults that a CLICK
+    never loads.
+    """
 
     records: dict[int, AddressRecord]
     #: The rows whose nickname the block makes for a slot that no tag names, such as
@@ -1148,7 +1171,9 @@ class ExportRows(NamedTuple):
 
 
 def export_rows(self, *, blocks: Iterable[Any] | None = None) -> ExportRows:
-    """Return the rows of ``nickname_records`` and what the merge and validation need."""
+    """Return the rows of ``nickname_records``, with the made-up nicknames and the defaults
+    that a CLICK never loads.
+    """
     records: dict[int, AddressRecord] = {}
     made_up: set[int] = set()
     unloaded: set[int] = set()
@@ -1215,7 +1240,7 @@ def export_rows(self, *, blocks: Iterable[Any] | None = None) -> ExportRows:
             nickname = ""
         # The import gives each standalone tag its default, so that is not the author's.
         from_file = provenance is None and (memory_type, address) in self._source_rows
-        if entry.logical.retentive and entry.logical.has_explicit_default and not from_file:
+        if entry.logical.retentive and not from_file and _wrote_default(entry.logical):
             unloaded.add(get_addr_key(memory_type, address))
         records[get_addr_key(memory_type, address)] = AddressRecord(
             memory_type=memory_type,
@@ -1286,7 +1311,7 @@ def export_rows(self, *, blocks: Iterable[Any] | None = None) -> ExportRows:
             ):
                 effective_nickname = ""
 
-            if slot.retentive and slot.has_explicit_default:
+            if slot.retentive and _wrote_default(slot):
                 unloaded.add(get_addr_key(memory_type, hardware_addr))
             records[get_addr_key(memory_type, hardware_addr)] = AddressRecord(
                 memory_type=memory_type,
