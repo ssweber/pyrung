@@ -211,7 +211,7 @@ class CaptureBuffer:
         forces.  A command can come after the restart and before that scan commits.  The
         transcript then writes ``mode run`` before the command, so that the replay's restart
         does not drop what the command set.  It also ends in ``mode run`` when the recording
-        stops there, so that the replay leaves the PLC in RUN too.
+        stops there with no command, so that the replay leaves the PLC in RUN too.
         """
         start = self.start_state
         lines: list[str] = list(start.lines) if start is not None else []

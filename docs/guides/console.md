@@ -277,7 +277,7 @@ scan_times 0.0102 0.0097   # how long the next scans take
 
 - Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
 - A `run N` line ends at the scan in which a rung puts the PLC in STOP. The recording writes the scans after the restart as another `run N` line. It writes no `mode stop` line, because the same rung stops the PLC in the replay.
-- You can pause inside the first scan after such a restart and type a command there. The recording then writes `mode run` before your command, so that the replay restarts the PLC first. A recording that you stop there ends in `mode run`.
+- You can pause inside the first scan after such a restart and type a command there. The recording then writes `mode run` before your command, so that the replay restarts the PLC first. If you stop the recording there without typing a command, it ends in `mode run`.
 - A `step` or `run` that you type stays as you typed it, unless its replay could run a different number of scans. Then the recording writes a `run N` in its place. These cases do that:
     - A breakpoint or `stop` ended the command early.
     - The harness changed an input during the command.
