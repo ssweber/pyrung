@@ -250,10 +250,17 @@ class LiveRungs:
         Each rung has ``crumbs``, with a ``kind`` and a ``scan`` for each tag that it read.  The
         kind is ``changed`` if the tag got the value in this scan, and otherwise ``same``.  The
         scan is 0 when the tag got the value before the oldest scan of the history, and None when
-        no scan can be named.  A later read with another crumb has its own.
+        no scan can be named.  A later read with another crumb has its own.  Each entry of
+        ``effects`` has the ``crumb`` of an asked tag.
         """
         effects = [
-            {"tag": each.tag_name, "scan": self.scan_id, "from": None, "to": each.value}
+            {
+                "tag": each.tag_name,
+                "scan": self.scan_id,
+                "from": None,
+                "to": each.value,
+                "crumb": self.asked_crumbs.crumbs.get(each.tag_name),
+            }
             for each in self.asked
         ]
         rungs = [

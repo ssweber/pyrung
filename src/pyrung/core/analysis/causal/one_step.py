@@ -501,6 +501,7 @@ def step_cause(
         return None
     asked, write = [LiveValue(name, name, change.to_value)], now.last_writes.get(name)
     answer = StepCause(change.scan_id, asked, [], from_value=before)
+    answer.asked_crumbs.add(asked[0], {"scan": change.scan_id, "kind": "changed"})
     answer.ran, answer.whole_history = now.ran, crumbs.history.oldest_scan_id == 0
     answer.stored = not now.ran or bool(write and write.rung_id.subroutine not in ADDED_RUNGS)
     if first_scan:

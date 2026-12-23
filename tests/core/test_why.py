@@ -1249,7 +1249,9 @@ def test_an_earlier_scan_shows_its_own_values() -> None:
         "  off r1: latch(Request) -- *Go(False)",
     ]
     answer = plc.why(MOTOR, scan=1).to_dict()
-    assert answer["effect"] == {"tag": "Motor", "scan": 1, "from": None, "to": True}
+    crumb = {"scan": 1, "kind": "changed"}
+    expected = {"tag": "Motor", "scan": 1, "from": None, "to": True, "crumb": crumb}
+    assert answer["effect"] == expected
     assert (answer["stopped"], answer["force_pending"]) == (False, {})
 
 
@@ -1356,7 +1358,9 @@ def test_the_dict_holds_each_contact() -> None:
     answer = run(build, {"Go": True, "A": 5}).why(LAMP).to_dict()
     assert json.loads(json.dumps(answer)) == answer
     assert answer["mode"] == "why"
-    assert answer["effect"] == {"tag": "Lamp", "scan": 1, "from": None, "to": False}
+    crumb = {"scan": 0, "kind": "same"}
+    expected = {"tag": "Lamp", "scan": 1, "from": None, "to": False, "crumb": crumb}
+    assert answer["effect"] == expected
     (shown,) = answer["rungs"]
     assert shown["source_file"].endswith("test_why.py")
     assert (shown["subroutine"], shown["powered"], shown["writes"]) == (None, False, ["Lamp"])

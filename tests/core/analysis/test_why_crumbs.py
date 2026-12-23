@@ -89,6 +89,17 @@ def test_a_crumb_names_the_scan_that_set_the_value() -> None:
     assert _crumbs(plc, LAMP, scan=1) == [{"Go": _same(0)}]
 
 
+def test_the_data_has_the_crumb_of_each_asked_tag() -> None:
+    """No rung writes Go, so no rung of the answer has its crumb."""
+    plc = _run(_lamp_program(), {}, {"Go": True}, {})
+    answer = plc.why(GO, LAMP).to_dict()
+    assert [each["crumb"] for each in answer["effects"]] == [_same(2), _same(2)]
+    assert answer["effect"]["crumb"] == _same(2)
+    change = plc.cause(GO, scan=2)
+    assert change is not None
+    assert change.to_dict()["effect"]["crumb"] == _changed(2)
+
+
 def test_a_crumb_belongs_to_the_value_that_the_rung_read() -> None:
     """Motor turns on in scan 2, after its own contact and before the contact of the lamp."""
     plc = _run(_seal_in(), {}, {"Go": True})

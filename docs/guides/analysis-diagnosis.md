@@ -187,7 +187,7 @@ r2 {'Go': {'scan': 3, 'kind': 'changed'}, 'B': {'scan': 2, 'kind': 'same'}}
 r1 {'A': {'scan': 2, 'kind': 'same'}}
 ```
 
-`crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`.
+`crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`. Each entry in `effects` has the `crumb` of a tag that you asked about.
 
 - `0` means that the tag got its value before the oldest scan in the history. In a PLC that starts from a tag dump, that is so for every value of the dump.
 - `None` means that `why()` cannot name a scan. Clocks have none. Neither does a value that a rung replaced before the scan ended.

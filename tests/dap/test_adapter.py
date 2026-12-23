@@ -4975,7 +4975,9 @@ def test_pyrung_causal_recorded_cause(tmp_path: Path):
     assert body["ok"] is True
     chain = body["chain"]
     assert chain["mode"] == "cause"
-    assert chain["effect"] == {"tag": "Relay", "scan": 2, "from": False, "to": True}
+    crumb = {"scan": 2, "kind": "changed"}
+    expected = {"tag": "Relay", "scan": 2, "from": False, "to": True, "crumb": crumb}
+    assert chain["effect"] == expected
     assert chain["outside"] == {"Button": [False, True]}
     (rung,) = chain["rungs"]
     assert (rung["label"], rung["powered"], rung["ran"]) == ("r1", True, True)
