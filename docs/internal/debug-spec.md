@@ -301,7 +301,7 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 | Field | Meaning |
 |---|---|
 | `mode` | `"run"` or `"stop"` |
-| `rtc` | The PLC's date and time in whole seconds, such as `"2026-12-31T23:59:50"`. The `rtc.*` tags change only at the next scan, so a client that shows the clock in STOP reads this field. |
+| `rtc` | The PLC's date and time in whole seconds, such as `"2026-12-31T23:59:50"`. A frame leaves the `rtc.*` tags out of `tagValues`, and its trace shows what the last scan read. A client that shows the clock in STOP reads this field. |
 | `running` | Continue is executing |
 | `speed` | Requested pacing, `0` = unpaced |
 | `actualSpeed` | Measured simulation time / wall time while running, else `null` |

@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import MAXYEAR, datetime
 from typing import Any
 
 from pyrung.core import AvoidCheckError
@@ -495,6 +495,8 @@ def _parse_rtc(adapter: Any, text: str, now: datetime) -> datetime:
             given = datetime.strptime(text, form)
         except ValueError:
             continue
+        if given.year == MAXYEAR:
+            break  # The clock would run past the last date that Python can hold.
         return datetime.combine(
             given.date() if "%Y" in form else now.date(),
             given.time() if "%H" in form else now.time(),

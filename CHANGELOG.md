@@ -22,8 +22,7 @@
 - `why()` calls a `run_function()` function only if it is a plain calculation on its inputs (0.27.1 called any function for some writes through a pointer). For the others, it uses what they returned in the last scan.
 - The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`.
-- The console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`, `rtc 2026-12-31` or both, in RUN or in STOP. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
-- Every state frame (`pyrungScanFrame`) that the debugger sends now has the PLC's clock in its `rtc` field, for a client that shows the time.
+- The console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`, `rtc 2026-12-31` or both, in RUN or in STOP. Each state frame (`pyrungScanFrame`) of the debugger has the time in its `rtc` field. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
 
 ### Behaviour changes
 

@@ -273,7 +273,11 @@ def test_a_clock_that_runs_past_the_year_9999_keeps_the_session(tmp_path: Path):
     for name in ("day", "hour", "minute", "second"):
         source = source.replace(f"system.rtc.{name}", "1")
     adapter, out = _launch(tmp_path, source)
-    _request(adapter, out, "evaluate", {"expression": "rtc 9999-12-31 23:59:59"})
+    refused = _response(_request(adapter, out, "evaluate", {"expression": "rtc 9999-12-31"}))
+    assert not refused["success"]
+    # A program can still get there with set_rtc().
+    assert adapter._runner is not None
+    adapter._runner.set_rtc(datetime(9999, 12, 31, 23, 59, 59))
     messages = _request(adapter, out, "evaluate", {"expression": "run 2 s"})
     assert _response(messages)["success"], messages
     assert _events(messages, "pyrungScanFrame")[-1]["rtc"] == "9999-12-31T23:59:59"
