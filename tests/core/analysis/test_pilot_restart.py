@@ -232,7 +232,7 @@ def test_a_restart_is_not_tried_while_a_patch_waits(kind: str) -> None:
     assert plan.status is PlanStatus.STOPPED
     assert plan.restart.lines() == [
         "Restart: not tried, because the session's own patch on Bit still waits. "
-        "Run one scan, then call how() again to let it try a restart."
+        "how() can try a restart when no patch waits."
     ]
     assert plan.restart.lines()[0] in str(plan)
     assert dict(plc.pending_patches) == {"Bit": True}

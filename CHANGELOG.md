@@ -36,8 +36,8 @@
   Record the session again if its replay now fails.
 - A patch that waits when the PLC leaves STOP now applies in the first scan in RUN, whether you made it in STOP or just before. That covers `patch()`, a write from the VS Code Data View and a Modbus write. 0.27.1 dropped the patch at the restart. See [Auto-restart from STOP](https://pyrung.com/pyrung/guides/runner/#auto-restart-from-stop).
   If a test expects such a patch to be gone after the restart, remove the patch. Record a session again if a patch waited in STOP and its replay now fails.
-  `how()` no longer tries a restart while a patch waits. Run one scan first to let it try.
-- The Console's `replay` now first drops the patches that wait in your session, and its reply names their tags. In RUN, 0.27.1 applied them in the first scan of the replay. It still does for a recording from 0.27.0 or earlier.
+  `how()` no longer tries a restart while a patch waits. Run a scan first, so that the patch applies.
+- The Console's `replay` now first drops the patches that wait in your session, and its reply names their tags. In RUN, 0.27.1 applied them in the first scan of the replay. For a recording from 0.27.0 or earlier, a session in RUN still applies them.
   If the replay needs such a patch, make it before you start the recording or while you record.
 - A tag, block slot or structure field with a default is no longer retentive, even with a default of 0. It goes back to its default at each STOP to RUN, and the CLICK export writes Retentive No. A CLICK never loads the initial value of a retentive address.
   To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`. A P1AM tag that still held its old default starts at 0 once after this edit, so set it again before you run the machine.

@@ -40,7 +40,7 @@ from pyrung.dap.recording import (
     program_sha256,
     pyrung_version,
 )
-from pyrung.dap.start_state import START_PREFIX, StartState, _names, apply_start_values_locked
+from pyrung.dap.start_state import START_PREFIX, StartState, apply_start_values_locked
 from pyrung.dap.waiting import WaitingTable
 
 #: A CLICK keeps a Real to about 7 significant digits.  So ``assert`` treats two Reals
@@ -815,10 +815,11 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
                 else:
                     result = dispatch(adapter, cmd)
             except Exception as exc:
-                error = adapter.DAPAdapterError(
+                text = (
                     f"Replay error at line {lineno}: {exc}\n"
                     f"Executed {executed}/{len(commands)} command(s)"
                 )
+                error = adapter.DAPAdapterError("\n".join(filter(None, [text, dropped_note])))
                 error.stop_queued = getattr(exc, "stop_queued", False)
                 error.replay_line = lineno
                 error.replay_reason = str(exc)
@@ -882,7 +883,7 @@ def _drop_waiting_patches(adapter: Any) -> str | None:
     # A paused scan has applied them already, so it starts again without them.
     execution_flow.invalidate_mid_scan(adapter)
     runner._input_overrides.clear_patches()
-    return f"Note: the replay dropped the patches that waited in this session ({_names(names)})."
+    return f"Note: the replay dropped the patches that waited in this session ({', '.join(names)})."
 
 
 def _replay_modbus_write(adapter: Any, command: str) -> ConsoleResult:

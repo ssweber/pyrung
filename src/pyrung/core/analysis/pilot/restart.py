@@ -92,7 +92,7 @@ class RestartReport:
             verb = "waits" if len(self.waiting) == 1 else "wait"
             return [
                 f"Restart: not tried, because the session's own patch on {', '.join(self.waiting)} "
-                f"still {verb}. Run one scan, then call how() again to let it try a restart."
+                f"still {verb}. how() can try a restart when no patch waits."
             ]
         if self.no_answer:
             return ["Restart: how() ran out of time before it had an answer."]

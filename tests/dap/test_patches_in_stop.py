@@ -200,6 +200,16 @@ def test_a_file_with_no_start_lines_drops_the_patches_only_in_stop(tmp_path: Pat
     session.close()
 
 
+def test_a_replay_that_fails_names_every_patch_it_dropped(tmp_path: Path):
+    session = _Session(tmp_path, _PROGRAM)
+    (tmp_path / "typed.rec").write_text("frobnicate\n", encoding="utf-8")
+    _say("mode stop", "patch Start true Recipe 7")(session)
+    reply = session.request("evaluate", {"expression": "replay typed.rec", "context": "repl"})
+    assert reply["message"].startswith("Replay error at line 1: ")
+    assert reply["message"].endswith("that waited in this session (Start, Recipe).")
+    session.close()
+
+
 def test_a_replay_with_no_patch_waiting_says_nothing_of_patches(tmp_path: Path):
     session = _Session(tmp_path, _PROGRAM)
     (tmp_path / "typed.rec").write_text("mode stop\nstep 1\n", encoding="utf-8")
