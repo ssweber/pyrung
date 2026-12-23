@@ -121,7 +121,7 @@ class LiveRung:
     conditions: LiveGroup
     #: The pins of a box by name, such as reset and clock.
     pins: Mapping[str, LiveGroup]
-    #: Which run of the rung in the scan this is, from 1.  A subroutine can run more than once.
+    #: Which call of the subroutine ran the rung in the scan, from 1.  It is 1 in the main program.
     run: int = field(default=1, compare=False)
 
     @property

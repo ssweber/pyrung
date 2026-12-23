@@ -19,10 +19,12 @@ from pyrung import (
     Bool,
     Counter,
     Int,
+    ModbusTcpTarget,
     Or,
     Program,
     TagType,
     Timer,
+    Word,
     blockcopy,
     branch,
     break_loop,
@@ -30,12 +32,14 @@ from pyrung import (
     copy,
     count_up,
     fall,
+    fill,
     forloop,
     immediate,
     latch,
     math,
     on_delay,
     out,
+    receive,
     reset,
     return_early,
     rise,
@@ -44,6 +48,7 @@ from pyrung import (
     rung,
     shift,
     subroutine,
+    unpack_to_bits,
 )
 from pyrung.core.analysis.causal import LiveRungs
 from pyrung.core.state import SystemState
@@ -576,6 +581,156 @@ def test_writes_holds_only_what_the_rung_can_write() -> None:
         "  Motor is forced False: the scan discards every rung write to it",
         "  PE is forced True",
     ]
+
+
+def _once_in_the_first_pass() -> None:
+    with rung(), forloop(3) as each:
+        with rung(each.idx == 0), forloop(2):
+            copy(5, X)
+
+
+def _with_a_last_count_of_0() -> None:
+    with rung():
+        copy(2, COUNT)
+    with rung(), forloop(2):
+        with rung(), forloop(COUNT):
+            copy(5, X)
+        copy(0, COUNT)
+
+
+def _in_a_branch_of_a_rung_in_a_loop() -> None:
+    with rung(), forloop(3) as each, rung():
+        copy(1, STEP)
+        with branch(each.idx == 1), forloop(2):
+            copy(5, X)
+
+
+@pytest.mark.parametrize(
+    ("build", "inner", "shown"),
+    [
+        (
+            _once_in_the_first_pass,
+            "off forloop(2) -- *_forloop_idx(2) == 0",
+            "_forloop_idx(0) == 0",
+        ),
+        (_with_a_last_count_of_0, "on forloop(Count(0)) -- no condition", "no condition"),
+        (
+            _in_a_branch_of_a_rung_in_a_loop,
+            "off forloop(2) -- *_forloop_idx(2) == 1",
+            "_forloop_idx(1) == 1",
+        ),
+    ],
+)
+def test_an_instruction_shows_the_last_pass_that_reached_it(
+    build: Callable[[], None], inner: str, shown: str
+) -> None:
+    answer = [
+        " ".join(line.replace(" r1:", "").replace(" r2:", "").split())
+        for line in lines(run(build, {}).why(X))
+    ]
+    # The For has its own last pass, which did not reach the copy.
+    assert inner in answer
+    assert f"on copy(5, X) -- {shown}" in answer
+
+
+def test_a_loop_in_a_subroutine_shows_each_call() -> None:
+    def build() -> None:
+        for number in (1, 2):
+            with rung():
+                copy(number, COUNT)
+                call("Sub")
+        with subroutine("Sub"), rung(), forloop(2):
+            copy(COUNT, X)
+            with rung():
+                copy(COUNT, X)
+
+    entries = run(build, {}).why(X).to_dict()["rungs"]
+    found = [(each["run"], each["reads"][0]["value"]) for each in entries if "X" in each["writes"]]
+    assert found == [(1, 1), (2, 2), (1, 1), (2, 2)]
+
+
+def test_a_rung_has_the_number_of_the_call_that_reached_it() -> None:
+    def build() -> None:
+        with rung():
+            call("Sub")
+            copy(1, COUNT)
+            call("Sub")
+        with subroutine("Sub"):
+            with rung(COUNT == 0):
+                return_early()
+            with rung():
+                latch(LAMP)
+
+    entries = run(build, {}).why(LAMP).rungs
+    assert [each.run for each in entries if each.label == "Sub r2"] == [2]
+
+
+_INTS, _BITS, _CHARS = (
+    Block("Big", kind, 1, 3000) for kind in (TagType.INT, TagType.BOOL, TagType.CHAR)
+)
+_FEW, _TEXT = Block("Few", TagType.INT, 1, 3), Block("Text", TagType.CHAR, 1, 3)
+_FIXED: dict[str, tuple[Block, Callable[[], Any]]] = {
+    "blockcopy": (_INTS, lambda: blockcopy(_FEW.select(1, 3), _INTS.select(100, 102))),
+    "fill": (_INTS, lambda: fill(7, _INTS.select(100, 102))),
+    "receive": (
+        _INTS,
+        lambda: receive(
+            target=ModbusTcpTarget("peer", "127.0.0.1"),
+            remote_start="DS1",
+            dest=_INTS.select(100, 102),
+            receiving=MOTOR,
+            success=REQUEST,
+        ),
+    ),
+    "unpack_to_bits": (_BITS, lambda: unpack_to_bits(Word("Bits"), _BITS.select(100, 115))),
+    "shift": (_BITS, lambda: shift(_BITS.select(100, 107)).clock(PE).reset(JAM)),
+    "out": (_BITS, lambda: out(_BITS.select(100, 102))),
+    "latch": (_BITS, lambda: latch(_BITS.select(100, 102))),
+    "reset": (_BITS, lambda: reset(_BITS.select(100, 102))),
+    "fill of a text": (_CHARS, lambda: fill("a", _CHARS.select(100, 102))),
+    "blockcopy of a text": (
+        _CHARS,
+        lambda: blockcopy(_TEXT.select(1, 3), _CHARS.select(100, 102)),
+    ),
+}
+
+
+@pytest.mark.parametrize("in_a_rung", [False, True])
+@pytest.mark.parametrize("name", _FIXED)
+def test_an_instruction_leads_only_to_what_it_can_write(name: str, in_a_rung: bool) -> None:
+    block, fixed = _FIXED[name]
+
+    def build() -> None:
+        with rung(GO), forloop(2) as each:
+            window = block.select(each.idx + 1, each.idx + 16)
+            if block is _BITS:
+                unpack_to_bits(Word("Bits"), window)
+            else:
+                fill("a" if block is _CHARS else 7, window)
+            # The same block and the same rung, but the pointer reaches other elements.
+            if in_a_rung:
+                with rung():
+                    fixed()
+            else:
+                fixed()
+
+    plc = run(build, {})
+    shown = [rung for tag in ("Big1", "Big100") for rung in plc.why(tag).rungs]
+    of_fixed = [each for each in shown if "Big100" in each.instructions[0].text]
+    assert [each.leads_to[0] for each in of_fixed] == ["Big100"]
+    assert "Big100" in of_fixed[0].writes
+    assert "Big1" not in of_fixed[0].writes
+
+
+def test_two_pointers_into_one_block_lead_to_their_own_elements() -> None:
+    def build() -> None:
+        with rung(), forloop(2) as each:
+            copy(7, _INTS[each.idx + 1])
+            copy(8, _INTS[each.idx + 100])
+
+    plc = run(build, {})
+    assert [each.writes for each in plc.why("Big1").rungs][1:] == [("Big1", "Big2")]
+    assert [each.writes for each in plc.why("Big101").rungs][1:] == [("Big100", "Big101")]
 
 
 def test_two_asked_tags_can_share_a_rung() -> None:

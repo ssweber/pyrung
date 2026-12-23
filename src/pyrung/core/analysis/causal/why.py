@@ -21,6 +21,7 @@ from pyrung.core._messages import internal_error
 from pyrung.core.analysis.pdg import (
     _extract_instruction_writes,
     _extract_tag_names,
+    _UnlistedReach,
     resolve_rung,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
@@ -36,7 +37,12 @@ from pyrung.core.instruction.control import (
 )
 from pyrung.core.instruction.operands import operand_object
 from pyrung.core.instruction.resolvers import resolve_block_range_ctx, resolve_tag_or_value_ctx
-from pyrung.core.memory_block import BlockRange, IndirectBlockRange
+from pyrung.core.memory_block import (
+    BlockRange,
+    IndirectBlockRange,
+    IndirectExprRef,
+    IndirectRef,
+)
 from pyrung.core.rung import Rung, dsl_call
 from pyrung.core.site_memory import _is_power_field
 from pyrung.core.state import value_changed
@@ -112,8 +118,14 @@ class _Walk:
     def __init__(self, program: Program, pdg: ProgramGraph, scan: ScanRecord) -> None:
         self._program, self._pdg, self._scan = program, pdg, scan
         self._runs: dict[int, list[RungRun]] = {}
+        #: The number of the call of its subroutine that each run belongs to, from 1.
+        self._call_of: dict[int, int] = {}
+        calls: dict[str | None, dict[int | None, int]] = {}
         for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
+            numbers = calls.setdefault(run.rung_id.subroutine, {})
+            call = scan.journal._call_invocation_by_run.get(id(run))
+            self._call_of[id(run)] = numbers.setdefault(call, len(numbers) + 1)
         self._rows = [_rows_of(at, self._rung(at)) for at in range(len(pdg.rung_nodes))]
         self._returns = [
             index
@@ -128,6 +140,7 @@ class _Walk:
             stored = self._stored.setdefault(id(instruction_of(write)), set())
             stored.add(write.transition.tag_name)
         self._executed: dict[int, set[int]] = {}
+        self._reach = _UnlistedReach(program, pdg)
         #: The timers of a dump that a contact read after the trial scan had moved them on.
         self._moved: set[str] = set()
         self.rungs: list[LiveRung] = []
@@ -220,12 +233,12 @@ class _Walk:
         Return the rows in which there are some that no earlier goal led to, with their places.
         """
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
-        found = [
-            (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
-        ]
+        found = [(row, at) for row, at in every if self._leads(row.instructions[at], kind, name)]
         goal = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
         fresh: dict[_Row, list[int]] = {}
-        for row, at in found or every:
+        # The graph can list a pointer for more tags than the walk does.
+        pointed = [(row, at) for row, at in every if _pointers(row.instructions[at])]
+        for row, at in found or pointed or every:
             if at not in row.chosen:
                 fresh.setdefault(row, []).append(at)
             row.chosen.setdefault(at, []).append(goal)
@@ -234,20 +247,20 @@ class _Walk:
         return list(fresh.items())
 
     def _entries(self, row: _Row, places: list[int] | None = None) -> list[LiveRung]:
-        """Return how each run solved a rung, with the instructions at *places*, or all it chose.
+        """Return how each call of the subroutine solved a rung, or the only solve of a main rung.
 
-        A subroutine can run more than once.
+        An entry has the instructions at *places*, or all that the walk chose.  In a loop, it
+        shows the last pass that reached the rung.  A later pass can miss it, for example when
+        the loop is in another loop and its count is then 0.
         """
         places = sorted(row.chosen) if places is None else places
-        runs: list[RungRun | None] = [*self._runs_of(row.rung)]
-        if any(run is not None and run.kind == "loop_body" for run in runs):
-            runs = runs[-1:]
-        if row.alone is not None:
-            # A count of 0 or a break_loop() can skip an instruction of a loop that has power.
-            runs = [run if run and id(row.alone) in self._ran_in(run) else None for run in runs]
+        runs: dict[int, RungRun | None] = {}
+        for run in self._runs_of(row.rung):
+            if row.alone is None or id(row.alone) in self._ran_in(run):
+                runs[self._call_of[id(run)]] = run
         entries: list[LiveRung] = []
-        for number, run in enumerate(runs or [None], 1):
-            entry = replace(self._entry(row, places, run), run=number)
+        for call, run in (runs or {1: None}).items():
+            entry = replace(self._entry(row, places, run), run=call)
             entries += [] if entry in entries else [entry]
         return entries
 
@@ -271,29 +284,35 @@ class _Walk:
         if id(instr) not in self._written:
             written, _reads, faults = _extract_instruction_writes(instr, {})
             stored = self._stored.get(id(instr), set())
-            dests = [] if stored else instruction_write_targets(instr)
-            pointers = [dest for dest in dests if hasattr(dest, "block")]
+            pointers = [] if stored else _pointers(instr)
             self._written[id(instr)] = written | (stored - faults), faults, pointers
         return self._written[id(instr)]
 
-    def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
+    def _leads(self, instr: Any, kind: str, name: str | None) -> bool:
         if isinstance(instr, _LEAVES_A_PASS):
             # It can skip the rung in the loop that leads to the goal.
             return True
         if isinstance(instr, ForLoopInstruction) and any(
-            self._leads(each, index, kind, name) for each in instr.instructions
+            self._leads(each, kind, name) for each in instr.instructions
         ):
             return True
         if kind != "tag":
             called = isinstance(instr, CallInstruction) and instr.subroutine_name == name
             return called if kind == "call" else _returns(instr)
         assert name is not None
-        written, faults, _pointers = self._writes_of(instr)
+        written, faults, _aims = self._writes_of(instr)
         return name in written | faults or any(
-            index in self._pdg.pointer_writers_of(name, (dest.block,))
-            for dest in instruction_write_targets(instr)
-            if hasattr(dest, "block")
+            self._can_reach(instr, dest, name) for dest in _pointers(instr)
         )
+
+    def _can_reach(self, instr: Any, dest: Any, name: str) -> bool:
+        """Return whether the program can aim a pointer into a large block at a tag."""
+        if dest.block not in self._pdg.unlisted_writes:
+            # The graph lists what the instruction writes.
+            return False
+        places = {at for _block, at in self._pdg.tag_positions(name, (dest.block,))}
+        reach = self._reach.addresses(instr, dest) if places else places
+        return reach is None or not places.isdisjoint(reach)
 
     def _entry(self, row: _Row, places: list[int], run: RungRun | None) -> LiveRung:
         node, scan = self._pdg.rung_nodes[row.index], self._scan
@@ -491,6 +510,12 @@ def _nearest(rungs: Iterable[LiveRung]) -> list[LiveRung]:
 
 def _returns(instr: Any) -> bool:
     return isinstance(instr, ReturnInstruction)
+
+
+def _pointers(instr: Any) -> list[Any]:
+    """Return the destinations that a pointer picks."""
+    pointed = (IndirectRef, IndirectExprRef, IndirectBlockRange)
+    return [dest for dest in instruction_write_targets(instr) if isinstance(dest, pointed)]
 
 
 def _rows_of(index: int, rung: Rung) -> list[_Row]:
