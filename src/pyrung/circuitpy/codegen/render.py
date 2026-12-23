@@ -868,8 +868,6 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
     elif modbus_accessor_lines:
         lines.extend(modbus_protocol_lines)
 
-    lines.extend(["# Embedded function call targets.", "# None emitted in foundation step.", ""])
-
     # 9) compiled subroutine functions
     lines.extend(sub_fn_lines)
 

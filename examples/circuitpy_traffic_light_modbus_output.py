@@ -890,9 +890,6 @@ _rt._mb_buf = _mb_buf
 _rt._mb_pool = _mb_pool
 _rt._mb_client_jobs = _mb_client_jobs
 
-# Embedded function call targets.
-# None emitted in foundation step.
-
 # -- Ladder logic --------------------------------------------------------------
 def _run_main_rungs():
     global _b_Slot1, _b_Slot2, _mb_client_i12, _mem, _t_GreenTimer_Acc, _t_GreenTimer_Done, _t_GreenTimer_EN, _t_GreenTimer_TT, _t_RedTimer_Acc, _t_RedTimer_Done, _t_RedTimer_EN, _t_RedTimer_TT, _t_RxBusy, _t_RxErr, _t_RxExCode, _t_RxOk, _t_State, _t_WalkActive, _t_WalkRequest, _t_YellowTimer_Acc, _t_YellowTimer_Done, _t_YellowTimer_EN, _t_YellowTimer_TT, _t_fault_address_error, _t_fault_out_of_range
