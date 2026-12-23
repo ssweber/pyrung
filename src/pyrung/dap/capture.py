@@ -550,6 +550,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
             f"Already recording '{capture.action}'. Use 'record stop' first."
         )
 
+    from pyrung.dap.handlers.simulation import clock_locked
     from pyrung.dap.start_state import capture_start_locked
 
     action_name = sub
@@ -566,7 +567,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         scan_time=None if realtime else runner.dt,
         realtime=realtime,
         harness=adapter._harness is not None,
-        rtc=runner._rtc_at_sim_time(runner.current_state.timestamp),
+        rtc=clock_locked(adapter),
         keep_forces_on_run=runner.keep_forces_on_run,
     )
     capture.start(
@@ -918,11 +919,9 @@ def _apply_rtc(adapter: Any, header: RecordingHeader) -> None:
     """
     if header.rtc is None:
         return
-    from pyrung.dap import execution_flow
+    from pyrung.dap.handlers.simulation import set_clock_locked
 
-    adapter._require_runner_locked().set_rtc(header.rtc)
-    # A scan in progress may have read the old clock already.
-    execution_flow.invalidate_mid_scan(adapter)
+    set_clock_locked(adapter, header.rtc)
 
 
 def _scan_time_text(mode: TimeMode, dt: float) -> str:

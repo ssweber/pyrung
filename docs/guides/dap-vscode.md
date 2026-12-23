@@ -142,7 +142,7 @@ Wherever a console command takes a tag (`force`, `unforce`, `patch`, and the JSO
 
 Anyone can drive, and the last command wins. While Continue runs, a step, a `run` or a mode change from VS Code or `pyrung live` pauses Continue first and then executes.
 
-The Debug Console verbs `mode [run|stop]` and `speed [N|max]` set the PLC mode and the pacing. Going from STOP to RUN resets non-retentive tags, clears patches, and clears forces unless `keepForcesOnRun` is set.
+The Debug Console verbs `mode [run|stop]` and `speed [N|max]` set the PLC mode and the pacing. The verb `rtc` shows or sets [the PLC's clock](console.md#the-plcs-clock). Going from STOP to RUN resets non-retentive tags, clears patches, and clears forces unless `keepForcesOnRun` is set.
 
 ## Data View
 
