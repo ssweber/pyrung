@@ -231,12 +231,12 @@ class _Walk:
         Return the rows in which there are some that no earlier goal led to, with their places.
         """
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
-        found = [(row, at) for row, at in every if self._leads(row.instructions[at], kind, name)]
+        found = [
+            (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
+        ]
         goal = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
         fresh: dict[_Row, list[int]] = {}
-        # The graph can list a pointer for more tags than the walk does.
-        pointed = [(row, at) for row, at in every if _pointers(row.instructions[at])]
-        for row, at in found or pointed or every:
+        for row, at in found or every:
             if at not in row.chosen:
                 fresh.setdefault(row, []).append(at)
             row.chosen.setdefault(at, []).append(goal)
@@ -286,12 +286,12 @@ class _Walk:
             self._written[id(instr)] = written | (stored - faults), faults, pointers
         return self._written[id(instr)]
 
-    def _leads(self, instr: Any, kind: str, name: str | None) -> bool:
+    def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
         if isinstance(instr, _LEAVES_A_PASS):
             # It can skip the rung in the loop that leads to the goal.
             return True
         if isinstance(instr, ForLoopInstruction) and any(
-            self._leads(each, kind, name) for each in instr.instructions
+            self._leads(each, index, kind, name) for each in instr.instructions
         ):
             return True
         if kind != "tag":
@@ -299,19 +299,11 @@ class _Walk:
             return called if kind == "call" else _returns(instr)
         assert name is not None
         written, faults, _aims = self._writes_of(instr)
+        # A pointer counts for its whole block.  It can have stored the value in an earlier scan
+        # and moved on since, or a patch aimed it where the program does not.
         return name in written | faults or any(
-            self._can_reach(instr, dest, name) for dest in _pointers(instr)
+            index in self._pdg.pointer_writers_of(name, (dest.block,)) for dest in _pointers(instr)
         )
-
-    def _can_reach(self, instr: Any, dest: Any, name: str) -> bool:
-        """Return whether the program can aim a pointer into a large block at a tag."""
-        key = id(instr), id(dest)
-        if key not in self._pdg.unlisted_reach:
-            # The graph lists what this pointer reaches as writes of the rung.
-            return False
-        reach = self._pdg.unlisted_reach[key]
-        places = self._pdg.tag_positions(name, (dest.block,))
-        return any(reach is None or at in reach for _block, at in places)
 
     def _entry(self, row: _Row, places: list[int], run: RungRun | None) -> LiveRung:
         node, scan = self._pdg.rung_nodes[row.index], self._scan
@@ -324,9 +316,10 @@ class _Walk:
             writes |= written.union(*(aimed_at(dest, view) for dest in pointers))
         for at in places:
             instr, names = row.instructions[at], [n for n in row.chosen[at] if n not in _NO_TAG]
-            if not isinstance(instr, (ForLoopInstruction, *_LEAVES_A_PASS)):
-                # A fault flag is listed only when it leads to the answer.
-                writes.update(names)
+            # These are listed only when they lead to the answer: a fault flag, and a tag that a
+            # pointer can have written before this scan.
+            _written, faults, pointers = self._writes_of(instr)
+            writes.update(names if pointers else faults.intersection(names))
             tags, memory = self._read_by(run, instr)
             box = _View(tags, view, memory)
             own, on_pins = _own_state(instr), set()

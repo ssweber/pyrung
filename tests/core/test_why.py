@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any
 
@@ -723,15 +724,57 @@ def test_an_instruction_leads_only_to_what_it_can_write(name: str, in_a_rung: bo
     assert "Big1" not in of_fixed[0].writes
 
 
-def test_two_pointers_into_one_block_lead_to_their_own_elements() -> None:
+@pytest.mark.parametrize("in_a_loop", [False, True])
+def test_a_pointer_that_moved_on_still_shows(in_a_loop: bool) -> None:
+    """The value came from a pointer, and the rung is off now."""
+    load, at = Bool("Load", external=True), Int("At", external=True)
+
+    def build() -> None:
+        with rung(load):
+            with forloop(1) if in_a_loop else nullcontext():
+                copy(1, _INTS[40])
+                copy(7, _INTS[at + 0])
+
+    plc = run(build, {"Load": True, "At": 40})
+    plc.patch({"Load": False, "At": 3})
+    plc.step()
+
+    answer = str(plc.why("Big40"))
+    assert "copy(1, Big40)" in answer
+    assert "copy(7, Big[" in answer
+
+
+def test_a_pointer_past_its_bounds_still_shows() -> None:
+    load, at = Bool("Load", external=True), Int("At", min=1, max=20)
+    free = Int("Free")
+
+    def build() -> None:
+        with rung():
+            copy(40, at)
+        with rung(load):
+            copy(1, _INTS[40])
+            copy(7, _INTS[at])
+            copy(9, _INTS[free])
+
+    with pytest.warns(UserWarning, match="At=40"):
+        plc = run(build, {"Load": True})
+        plc.patch({"Load": False})
+        plc.step()
+
+    answer = str(plc.why("Big40"))
+    assert "copy(7, Big[At(40)])" in answer
+    assert "copy(40, At)" in answer
+
+
+def test_each_pointer_writes_only_what_it_stored() -> None:
     def build() -> None:
         with rung(), forloop(2) as each:
             copy(7, _INTS[each.idx + 1])
             copy(8, _INTS[each.idx + 100])
 
     plc = run(build, {})
-    assert [each.writes for each in plc.why("Big1").rungs][1:] == [("Big1", "Big2")]
-    assert [each.writes for each in plc.why("Big101").rungs][1:] == [("Big100", "Big101")]
+    pointers = plc.why("Big1").rungs[1:]
+    assert [each.writes for each in pointers] == [("Big1", "Big2"), ("Big100", "Big101")]
 
 
 def test_two_asked_tags_can_share_a_rung() -> None:

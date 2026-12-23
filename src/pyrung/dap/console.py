@@ -1453,7 +1453,10 @@ def _parse_tag_spec(spec: str) -> tuple[str, int | None, bool, Any]:
         try:
             scan = int(scan_s.strip())
         except ValueError as exc:
-            raise ValueError(f"scan after '@' must be an integer, got '{scan_s}'") from exc
+            raise ValueError(
+                f"scan after '@' must be an integer, got '{scan_s}'. "
+                "Put a name that holds an '@' in quotes."
+            ) from exc
         return (tag, scan, False, None)
     if rest.startswith(":"):
         return (tag, None, True, _parse_value(rest[1:]))
