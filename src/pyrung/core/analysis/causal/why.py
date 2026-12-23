@@ -21,7 +21,6 @@ from pyrung.core._messages import internal_error
 from pyrung.core.analysis.pdg import (
     _extract_instruction_writes,
     _extract_tag_names,
-    _UnlistedReach,
     resolve_rung,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
@@ -140,7 +139,6 @@ class _Walk:
             stored = self._stored.setdefault(id(instruction_of(write)), set())
             stored.add(write.transition.tag_name)
         self._executed: dict[int, set[int]] = {}
-        self._reach = _UnlistedReach(program, pdg)
         #: The timers of a dump that a contact read after the trial scan had moved them on.
         self._moved: set[str] = set()
         self.rungs: list[LiveRung] = []
@@ -307,12 +305,13 @@ class _Walk:
 
     def _can_reach(self, instr: Any, dest: Any, name: str) -> bool:
         """Return whether the program can aim a pointer into a large block at a tag."""
-        if dest.block not in self._pdg.unlisted_writes:
-            # The graph lists what the instruction writes.
+        key = id(instr), id(dest)
+        if key not in self._pdg.unlisted_reach:
+            # The graph lists what this pointer reaches as writes of the rung.
             return False
-        places = {at for _block, at in self._pdg.tag_positions(name, (dest.block,))}
-        reach = self._reach.addresses(instr, dest) if places else places
-        return reach is None or not places.isdisjoint(reach)
+        reach = self._pdg.unlisted_reach[key]
+        places = self._pdg.tag_positions(name, (dest.block,))
+        return any(reach is None or at in reach for _block, at in places)
 
     def _entry(self, row: _Row, places: list[int], run: RungRun | None) -> LiveRung:
         node, scan = self._pdg.rung_nodes[row.index], self._scan

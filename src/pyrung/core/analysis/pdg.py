@@ -198,6 +198,11 @@ class ProgramGraph:
     unlisted_writes: dict[Block, tuple[tuple[int, frozenset[int] | None], ...]] = field(
         default_factory=dict
     )
+    # The same addresses for each instruction and destination, by their ids.  ``why()`` asks
+    # which instruction of a rung can reach a tag.  The program keeps both objects alive.
+    unlisted_reach: dict[tuple[int, int], frozenset[int] | None] = field(
+        default_factory=dict, repr=False, compare=False
+    )
     # Every block that some rung writes through a pointer, whatever bounds the pointer
     # declares.  A patch can put a bounded pointer out of its bounds, and a rung can move
     # it out and back within one scan.  See ``may_write_in_any_scan``.
@@ -2496,6 +2501,7 @@ class _UnlistedReach:
         by_block: dict[Block, dict[int, set[int] | None]] = {}
         for node, instr, dest in writes:
             addresses = self.addresses(instr, dest)
+            self._graph.unlisted_reach[id(instr), id(dest)] = addresses
             by_node = by_block.setdefault(dest.block, {})
             known = by_node.get(node, set())
             by_node[node] = None if addresses is None or known is None else known | addresses

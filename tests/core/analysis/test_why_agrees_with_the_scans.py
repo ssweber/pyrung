@@ -699,6 +699,11 @@ class _Journal:
     def __init__(self, journal: Any) -> None:
         self.passes: dict[int, dict[int, tuple[Any, list[Any]]]] = {}
         self.stored: dict[int, set[str]] = {}
+        changes = [write.transition for write in journal.writes]
+        #: Each value that a tag had before or after a write.
+        self.values = {
+            (c.tag_name, repr(value)) for c in changes for value in (c.from_value, c.to_value)
+        }
         self._calls: Counts[str] = Counts()
         self._walk([run for run in journal.runs if journal.parent_run(run) is None], 1, [])
 
@@ -781,10 +786,16 @@ def _fault_of(shown: LiveRung, row: Drawn, journal: _Journal) -> str | None:
     read = {(r.name, repr(r.value)) for each in rungs for r in each.direct_read_occurrences}
     names = {name for name, _value in read}
     values = [value for contact in shown.conditions.contacts() for value in contact.values]
+    # The journal lists no read of a contact that decided nothing.  That contact can have read
+    # what a rung then replaced.  The index of a loop has to be that of the pass.
+    read |= {each for each in journal.values if not each[0].startswith("_forloop")}
     if alone is not None:
-        own = {(r.name, repr(r.value)) for r in item.direct_read_occurrences}
-        read, names = read | own, names | {name for name, _value in own}
-        values += shown.reads
+        # A one-shot that is done reads only its memory.
+        reads = [each for each in item.direct_read_occurrences if each.domain == "tag"]
+        own = {(each.name, repr(each.value)) for each in reads}
+        for value in shown.reads:
+            if own and (value.tag_name, repr(value.value)) not in own:
+                return f"it did not use {value.tag_name} as {value.value}"
     for value in values:
         if value.tag_name in names and (value.tag_name, repr(value.value)) not in read:
             return f"it did not read {value.tag_name} as {value.value}"

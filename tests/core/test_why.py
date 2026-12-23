@@ -716,7 +716,8 @@ def test_an_instruction_leads_only_to_what_it_can_write(name: str, in_a_rung: bo
 
     plc = run(build, {})
     shown = [rung for tag in ("Big1", "Big100") for rung in plc.why(tag).rungs]
-    of_fixed = [each for each in shown if "Big100" in each.instructions[0].text]
+    # The For and the pointer have the index in their text.
+    of_fixed = [each for each in shown if "forloop" not in each.instructions[0].text]
     assert [each.leads_to[0] for each in of_fixed] == ["Big100"]
     assert "Big100" in of_fixed[0].writes
     assert "Big1" not in of_fixed[0].writes
