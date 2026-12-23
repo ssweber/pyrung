@@ -8,7 +8,14 @@ name: CI
 on:
   pull_request:
     branches: ["main", "master"]
+    # The first three are GitHub's default. A draft runs no tests until it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# A new push stops the run of the commit that it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,6 +26,7 @@ jobs:
   # src/ (it holds Markdown package data), tests/ and .github/. docs/guides/console.md counts
   # as code too, because tests/dap/test_console.py compares it with the console's help text.
   changes:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
@@ -148,18 +156,24 @@ jobs:
   # as passing. This job passes when build and bytecode both succeeded. It also passes when
   # changes reported a docs-only PR and both test jobs were skipped. Every other result fails,
   # including a failed changes job. A new test job must go into needs and into the test below,
-  # or ci passes without it.
+  # or ci passes without it. On a draft this job fails on purpose. If it were skipped, main
+  # would count the draft as tested.
   ci:
     if: always()
     needs: [changes, build, bytecode]
     runs-on: ubuntu-latest
     steps:
       - env:
+          DRAFT: ${{ github.event.pull_request.draft }}
           CHANGES: ${{ needs.changes.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           BUILD: ${{ needs.build.result }}
           BYTECODE: ${{ needs.bytecode.result }}
         run: |
+          if [ "$DRAFT" = "true" ]; then
+            echo "::error::This is a draft, so no tests ran. Mark it ready for review to run them."
+            exit 1
+          fi
           test "$CHANGES" = "success" || exit 1
           if [ "$DOCS_ONLY" = "true" ]; then
             test "$BUILD" = "skipped" && test "$BYTECODE" = "skipped"

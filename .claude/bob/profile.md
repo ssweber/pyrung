@@ -24,6 +24,8 @@ Repo-specific rules for the bob plugin (`/bob:bob`). The plugin reads this file 
   reports against current main before acting on them. Leave shelved cases on the shelf.
 - Sam approved the first issue for this workflow (#235) and the first list of leftover issues
   (#239 to #242) on 2026-12-21.
+- CI runs no tests on a draft pull request, and its `ci` check fails until `gh pr ready <n>`. Sam needs the free action workers
+  for other work too, so keep at most one pull request ready at a time (user, 2026-12-23). The others wait as drafts.
 - Builder's local gate: `make lint` before the final commit, plus targeted tests. The queue runs
   the rest.
 
