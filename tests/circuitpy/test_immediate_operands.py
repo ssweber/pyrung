@@ -39,8 +39,6 @@ from pyrung.core import (
     pack_bits,
     pack_text,
     pack_words,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -342,36 +340,6 @@ def _search_at_least_an_immediate(wrap: Callable[[Any], Any] = immediate):
     return hw, prog, (), (result, found)
 
 
-def _double(a):
-    return {"o": a * 2}
-
-
-def _run_function_operands(wrap: Callable[[Any], Any] = immediate):
-    hw, _x, _y = _hardware()
-    src = Int("Src", default=21)
-    dest = Int("Dest")
-    with Program(strict=False) as prog:
-        with rung():
-            run_function(_double, ins={"a": wrap(src)}, outs={"o": wrap(dest)})
-    return hw, prog, (), (dest,)
-
-
-def _plus_one_when_enabled(enabled, a):
-    return {"o": a + 1 if enabled else 0}
-
-
-def _run_enabled_function_operands(wrap: Callable[[Any], Any] = immediate):
-    hw, x, _y = _hardware()
-    src = Int("Src", default=20)
-    dest = Int("Dest")
-    with Program(strict=False) as prog:
-        with rung(x[1]):
-            run_enabled_function(
-                _plus_one_when_enabled, ins={"a": wrap(src)}, outs={"o": wrap(dest)}
-            )
-    return hw, prog, (x[1],), (dest,)
-
-
 _CASES: dict[str, Case] = {
     "copy Real into Dint": _copy_real_into_dint,
     "copy Int into Int": _copy_int_into_int,
@@ -393,8 +361,6 @@ _CASES: dict[str, Case] = {
     "search for an immediate": _search_for_an_immediate,
     "search text for an immediate": _search_text_for_an_immediate,
     "search at least an immediate": _search_at_least_an_immediate,
-    "run_function operands": _run_function_operands,
-    "run_enabled_function operands": _run_enabled_function_operands,
 }
 
 
@@ -424,28 +390,6 @@ def test_immediate_operand_reads_as_the_plain_one(case):
     _hw, prog, inputs, watch = _CASES[case]()
     _hw, plain, plain_inputs, plain_watch = _CASES[case](wrap=lambda value: value)
     assert _interpreted(prog, inputs, watch) == _interpreted(plain, plain_inputs, plain_watch)
-
-
-def _plus_one(a):
-    return {"o": a + 1}
-
-
-def _function_out_from_an_input(wrap: Callable[[Any], Any]):
-    sel = Int("Sel", external=True, min=0, max=9)
-    dest = Int("Dest", min=0, max=20)
-    with Program(strict=False) as prog:
-        with rung():
-            run_function(_plus_one, ins={"a": sel}, outs={"o": wrap(dest)})
-    return prog, dest
-
-
-def test_a_value_written_through_an_immediate_function_out_lands():
-    """An immediate() out is still a write: with ``Sel = 6``, one scan writes 7 to Dest."""
-    prog, _dest = _function_out_from_an_input(immediate)
-    plc = PLC(prog)
-    plc.patch({"Sel": 6})
-    plc.step()
-    assert plc.current_state.tags["Dest"] == 7
 
 
 _PIN_CASES = [

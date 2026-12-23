@@ -18,7 +18,6 @@ from pyrung.core.instruction.control import (
     ReturnInstruction,
     iter_loop_body_rungs,
 )
-from pyrung.core.rung import dsl_call
 from pyrung.core.tag import Tag, TagType
 from pyrung.core.validation._common import rung_label
 from pyrung.core.validation.walker import ProgramLocation
@@ -31,7 +30,6 @@ from .findings import (
     CLK_FORLOOP_NESTING_DEPTH,
     CLK_FORLOOP_NOT_ALONE,
     CLK_FORLOOP_RETURN_INSIDE,
-    CLK_FUNCTION_CALL_NOT_PORTABLE,
     CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
     CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
     CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED,
@@ -599,24 +597,6 @@ def _evaluate_instruction_portability(
                     ),
                 )
             )
-
-    if instruction_type in {"FunctionCallInstruction", "EnabledFunctionCallInstruction"}:
-        location_text = _format_location(base_location)
-        findings.append(
-            ClickFinding(
-                code=CLK_FUNCTION_CALL_NOT_PORTABLE,
-                severity=_route_severity(CLK_FUNCTION_CALL_NOT_PORTABLE, mode),
-                message=(
-                    f"{dsl_call(instruction)} at {location_text} cannot run on a CLICK, "
-                    "because a CLICK cannot run Python code."
-                ),
-                location=location_text,
-                suggestion=(
-                    "Replace it with CLICK instructions such as copy(), math(), timers, "
-                    "counters, send() or receive()."
-                ),
-            )
-        )
 
     if (
         instruction_type in {"ModbusSendInstruction", "ModbusReceiveInstruction"}

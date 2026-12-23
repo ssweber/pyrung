@@ -96,8 +96,6 @@ _VERB: dict[str, str] = {
     "UnpackToBitsInstruction": "unpack_to_bits",
     "UnpackToWordsInstruction": "unpack_to_words",
     "ForLoopInstruction": "forloop",
-    "FunctionCallInstruction": "run_function",
-    "EnabledFunctionCallInstruction": "run_enabled_function",
 }
 
 

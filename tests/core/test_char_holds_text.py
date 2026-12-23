@@ -45,8 +45,6 @@ from pyrung.core import (
     copy,
     fill,
     out,
-    run_enabled_function,
-    run_function,
     rung,
     to_ascii,
     to_binary,
@@ -237,13 +235,7 @@ BUILDS_WITH_CHAR = {
     "CountDownInstruction.cd_bit",
     "CopyInstruction.dest",
     "FillInstruction.dest",
-    "FunctionCallInstruction._outs",
-    "EnabledFunctionCallInstruction._outs",
 }
-
-#: The fields whose write raises during the scan.  The walker's function returns 1, which a
-#: Char tag cannot hold.
-RAISES_AT_SCAN = {"FunctionCallInstruction._outs", "EnabledFunctionCallInstruction._outs"}
 
 
 def _char_destination(case: walker.Case) -> Any:
@@ -278,22 +270,7 @@ def test_a_char_destination_is_refused_or_holds_text(
             _build(lambda: case.build(destination), _compared(destination))
         return
     program = _build(lambda: case.build(destination), _compared(destination))
-    if case.id in RAISES_AT_SCAN:
-        _raises_on_every_backend(program, monkeypatch, TypeError, "returned 1 for 'result'")
-        return
     _holds_text(program, monkeypatch)
-
-
-def _raises_on_every_backend(
-    program: Program, monkeypatch: pytest.MonkeyPatch, error: type[Exception], message: str
-) -> None:
-    """Assert that the first scan raises *error* with *message* on every backend."""
-    for cls in (PLC, CompiledPLC):
-        plc = cls(program)
-        with pytest.raises(error, match=message):
-            plc.step()
-    with pytest.raises(error, match=message):
-        _generated_scans(program, monkeypatch, scans=1)
 
 
 # --- Every kind of source ---------------------------------------------------------------
@@ -731,70 +708,3 @@ def test_text_sent_to_a_soft_plc_receives_back(
         time.sleep(0.005)
     assert [provider.read(f"TXT{i}") for i in (1, 2, 3, 4)] == ["A", "B", "\xe9", "Z"]
     assert [plc.current_state.tags[f"R{i}"] for i in (1, 2, 3, 4)] == ["A", "B", "\xe9", "Z"]
-
-
-# --- run_function -----------------------------------------------------------------------
-
-
-# The generated code copies a function's source, so each function is a plain def.
-def _five(*_args: Any) -> dict[str, Any]:
-    return {"result": 5}
-
-
-def _true(*_args: Any) -> dict[str, Any]:
-    return {"result": True}
-
-
-def _letter(*_args: Any) -> dict[str, Any]:
-    return {"result": "A"}
-
-
-def _blank(*_args: Any) -> dict[str, Any]:
-    return {"result": ""}
-
-
-def _two(*_args: Any) -> dict[str, Any]:
-    return {"result": "AB"}
-
-
-def _euro(*_args: Any) -> dict[str, Any]:
-    return {"result": "\u20ac"}
-
-
-def _wide(*_args: Any) -> dict[str, Any]:
-    return {"result": "\u0100"}
-
-
-@pytest.mark.parametrize("enabled", [False, True], ids=["run_function", "run_enabled_function"])
-@pytest.mark.parametrize(
-    "fn, value",
-    [
-        (_five, 5),
-        (_true, True),
-        (_letter, "A"),
-        (_blank, ""),
-        (_two, "AB"),
-        (_euro, "\u20ac"),
-        (_wide, "\u0100"),
-    ],
-    ids=["5", "True", "'A'", "''", "'AB'", "euro", "U+0100"],
-)
-def test_a_function_result_into_a_char_tag_must_be_one_character(
-    fn: Callable[..., dict[str, Any]], value: Any, enabled: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    txt = _txt()
-
-    def write() -> None:
-        with rung():
-            if enabled:
-                run_enabled_function(fn, outs={"result": txt[1]})
-            else:
-                run_function(fn, outs={"result": txt[1]})
-
-    program = _build(write, txt[1])
-    if value in ("A", "", "\u20ac"):
-        _holds_text(program, monkeypatch)
-        return
-    error = ValueError if isinstance(value, str) else TypeError
-    message = f"returned {value!r} for 'result'. The Char tag T1 holds one Windows-1252"
-    _raises_on_every_backend(program, monkeypatch, error, message)

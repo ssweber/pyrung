@@ -40,20 +40,6 @@ WriteOccurrenceSink = Callable[
 _MISSING = object()
 
 
-def refused_inside_its_own_scan() -> RuntimeError:
-    """Return the error that a PLC raises for a call that only fits between scans.
-
-    A function that the PLC's own scan is calling made the call.
-    """
-    return RuntimeError(
-        "A run_function or run_enabled_function called step(), run(), run_for(), run_until(), "
-        "start(), stop() or reboot(), or set battery_present, on the PLC that is running it. "
-        "A PLC cannot do that in the middle of its own scan. "
-        "Set a tag through outs= and act on it from outside the scan. To scan from inside the "
-        "function, use another PLC or a CompiledPLC. You can make one with fork()."
-    )
-
-
 def same_stored_value(old: Any, new: Any) -> bool:
     """Return whether storing *new* over *old* leaves the same value, type and sign of zero.
 
@@ -329,8 +315,6 @@ class ScanContext:
         "_node_firings",
         "_node_firing_varied",
         "_runner",
-        "function_calls",
-        "_known_result",
         "_io_submit_staging",
         "_io_drain_staging",
         "_replay_io_submits",
@@ -360,9 +344,7 @@ class ScanContext:
                 :meth:`capturing_rung` drops writes to tags outside the
                 set — the firing log is consumed by the simulator's own
                 analysis APIs, which by definition don't ask about unread
-                tags.  ``None`` bypasses the filter (escape hatch).  It
-                also refuses to scan, stop, reboot or set its battery
-                during :meth:`call_user_function`.
+                tags.  ``None`` bypasses the filter (escape hatch).
             replay_io: When replaying, a pair of (submits, drains)
                 for this scan.  ``None`` during live execution.
         """
@@ -416,9 +398,6 @@ class ScanContext:
         self._node_firings: dict[RungId, dict[str, Any]] = {}
         self._node_firing_varied: dict[RungId, frozenset[str]] = {}
         self._runner = runner
-        #: Each function instruction that this scan ran, with what its function returned.
-        self.function_calls: list[tuple[Any, Any]] = []
-        self._known_result = getattr(runner, "_known_result", None)
         self._io_submit_staging: dict[str, IoSubmitRecord] = {}
         self._io_drain_staging: dict[str, IoResultRecord] = {}
         self._is_replay_io: bool = replay_io is not None
@@ -523,35 +502,6 @@ class ScanContext:
                 if summary[0] != value:
                     summary[1] = True
                 summary[0] = value
-
-    def call_user_function(self, instruction: Any, /, *args: Any, **kwargs: Any) -> Any:
-        """Call the function of a ``run_function`` instruction, and note what it returned.
-
-        In a scan that ``why()`` steps, the result can be known already.  The function is not
-        called then, because it may do something else the second time.
-
-        While the body runs, this scan's PLC refuses what only fits between scans.
-        The refusal lasts only for the call.  A paused ``scan_steps`` generator sits between
-        prepare and commit with no user code running, and stepping beside it is legal.  The
-        PLC keeps a count of running calls, because a body can resume a paused scan of its
-        PLC, and that scan can call another body.
-        """
-        if self._known_result is not None:
-            known = self._known_result(instruction)
-            if known is not None:
-                return known[0]
-        runner = self._runner
-        if runner is None:
-            return instruction._fn(*args, **kwargs)
-        runner._user_calls_running += 1
-        try:
-            result = instruction._fn(*args, **kwargs)
-        finally:
-            runner._user_calls_running -= 1
-        # The function can keep its dict and change it later.
-        kept = dict(result) if isinstance(result, dict) else result
-        self.function_calls.append((instruction, kept))
-        return result
 
     def set_tag(self, name: str, value: Any) -> None:
         """Set a tag value (batched, committed at end of scan).

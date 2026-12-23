@@ -19,7 +19,6 @@
 - `why()` now shows each rung that writes the tag, whole, as you would see it on the CLICK screen. Every contact has its value and a `*` if it passes no power. Then come the rungs that lead to those, back to the inputs. The text shows at most 15 rungs and counts the others. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
 - `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
-- `why()` calls a `run_function()` function only if it is a plain calculation on its inputs (0.27.1 called any function for some writes through a pointer). For the others, it uses what they returned in the last scan.
 - `why(tag, scan=12)` shows the rungs as they ran in scan 12, for any scan that the history can still repeat. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
 - The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`, for the last scan or an earlier one.
@@ -27,6 +26,8 @@
 
 ### Behaviour changes
 
+- `run_function()` and `run_enabled_function()` are gone. A rung can no longer call a Python function, and the `code.py` for a P1AM-200 can no longer contain one.
+  Use `math()` for a calculation. In a test or a simulation, change tags between scans with `patch()`, or simulate the plant with the [physical harness](https://pyrung.com/pyrung/guides/physical-harness/).
 - `run()`, `run_for()` and `run_until()` now end at the scan in which the PLC enters STOP, such as when a rung turns on `system.sys.cmd_mode_stop` (SC50). 0.27.1 kept running the rungs in STOP until the call ended. A CLICK in STOP does not run its rungs.
   If a call in one of your tests now ends early, check `plc.mode` after it. Make another call to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
 - The Console's `run` and `step`, the VS Code step buttons and Continue now also end at the scan in which a rung puts the PLC in STOP. The Console's reply ends in `(PLC in STOP)`, and VS Code shows `PLC in STOP` in the Call Stack view. `run until` fails if its condition is still false at that scan. 0.27.1 restarted the PLC and went on.

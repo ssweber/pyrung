@@ -8,7 +8,6 @@ inspect one generated file that includes:
 - timers/counters
 - event/time drum instructions
 - block/search/shift/pack/unpack instructions
-- function call embedding (run_function/run_enabled_function)
 """
 
 from pyrung import (
@@ -45,8 +44,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_enabled_function,
-    run_function,
     search,
     shift,
     subroutine,
@@ -81,7 +78,6 @@ Span = Int(default=2)
 LoopCount = Int(default=3)
 Source = Int()
 CalcOut = Int()
-FnOut = Int()
 FoundAddr = Int()
 PackedWord = Int()
 PackedDword = Dint()
@@ -105,15 +101,6 @@ DD = IntBlock(1, 20)
 TXT = CharBlock(1, 8)
 BITS = BoolBlock(1, 32)
 WORDS = IntBlock(1, 2)
-
-
-def plus_offset(value, offset):
-    return {"result": int(value) + int(offset)}
-
-
-def gated_scale(enabled, value, factor):
-    scaled = int(value) * int(factor)
-    return {"result": scaled if enabled else int(value)}
 
 
 with Program(strict=False) as logic:
@@ -189,14 +176,8 @@ with Program(strict=False) as logic:
         unpack_to_bits(PackedDword, BITS.select(1, 32))
         unpack_to_words(PackedDword, WORDS.select(1, 2))
 
-    # Function calls, for-loop, and subroutine call.
+    # For-loop and subroutine call.
     with rung(Running, AutoMode):
-        run_function(plus_offset, ins={"value": CalcOut, "offset": 5}, outs={"result": FnOut})
-        run_enabled_function(
-            gated_scale,
-            ins={"value": FnOut, "factor": 2},
-            outs={"result": FnOut},
-        )
         with forloop(LoopCount, oneshot=True) as loop:
             copy(loop.idx + Idx, DD[loop.idx + 1])
         call("service")
@@ -205,7 +186,7 @@ with Program(strict=False) as logic:
     with rung(Running):
         copy(Idx, DS[14])
         with branch(AutoMode):
-            copy(FnOut, DS[12])
+            copy(CalcOut, DS[12])
         with branch(Found, Ctu.Done):
             copy(FoundAddr + 1, DS[13])
         copy(Span + Idx, DS[15])
@@ -225,4 +206,4 @@ with Program(strict=False) as logic:
             return_early()
         with rung(And(Running, Found)):
             copy(DD[Idx], DS[10])
-            copy(FnOut + 1, DS[11])
+            copy(CalcOut + 1, DS[11])

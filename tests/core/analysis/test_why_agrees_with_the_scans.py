@@ -4,7 +4,6 @@ The programs hold what makes a dump misleading.  Some examples are a scratch tag
 later rung overwrites, a pulse that the last rung clears, rungs that hold each other on, a
 one-shot, a counter, a pointer and a pulse that clears a value and stores it again.  Some
 programs also have rungs with several instructions, which can include a call or an early return.
-Some call functions, and have rungs that limit or clear what a function returned.
 
 The last tests ask for each scan again when the run is over.  The answer has to be the one that
 why() gave right after that scan.
@@ -47,8 +46,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_enabled_function,
-    run_function,
     rung,
     subroutine,
 )
@@ -172,44 +169,8 @@ def _leave(pick: random.Random, leave: Callable[[], None], several: bool = False
         leave()
 
 
-def _plus_two(a: int) -> dict[str, int]:
-    return {"n": a % 100 + 2}
-
-
-class _Keeper:
-    """A function that keeps how often it was called."""
-
-    calls = 0
-
-    def __call__(self, *_enabled: bool, a: int) -> dict[str, int]:
-        self.calls += 1
-        return {"n": (a + self.calls) % 7}
-
-
-def _function(pick: random.Random, keeps_state: bool) -> None:
-    """Add a function, and often a rung that limits or clears what it returned."""
-    number, bit = pick.choice(NUMBERS), pick.choice(BITS)
-    ins, outs = {"a": pick.choice(INPUTS + NUMBERS)}, {"n": number}
-    with rung(*[_contact(pick)] * pick.randint(0, 1)):
-        if not keeps_state:
-            run_function(_plus_two, ins=ins, outs=outs, oneshot=pick.random() < 0.2)
-        elif pick.random() < 0.3:
-            run_enabled_function(_Keeper(), ins=ins, outs=outs)
-        else:
-            run_function(_Keeper(), ins=ins, outs=outs, oneshot=pick.random() < 0.2)
-    if pick.random() < 0.7:
-        with rung(pick.choice([number > 3, number == 5, number <= 2])):
-            latch(bit)
-            copy(pick.choice([0, 3]), number)
-
-
-def _program(
-    pick: random.Random, ends_early: bool, several: bool, functions: Sequence[bool] = ()
-) -> Program:
-    """Return a program, with a function for each of *functions*, which say if it keeps state."""
+def _program(pick: random.Random, ends_early: bool, several: bool) -> Program:
     with Program(strict=False) as program:
-        for keeps_state in functions[:1]:
-            _function(pick, keeps_state)
         with subroutine("Sub", strict=False):
             if ends_early:
                 _rung(pick, several)
@@ -227,8 +188,6 @@ def _program(
             out(HELD[0])
         for _ in range(pick.randint(3, 7)):
             _rung(pick, several)
-        for keeps_state in functions[1:]:
-            _function(pick, keeps_state)
         if ends_early and pick.random() < 0.7:
             _leave(pick, end_early, several)
             _rung(pick, several)
@@ -253,10 +212,6 @@ def _program(
 ENDS_EARLY = 200_000
 #: Those of these seeds can also have several instructions in a rung.
 SEVERAL = 400_000
-#: Those of these seeds also call functions that depend on nothing but their inputs.
-FUNCTIONS = 600_000
-#: Those of these seeds call functions that keep state, too.
-KEEPS_STATE = 800_000
 
 
 def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
@@ -265,13 +220,7 @@ def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
     The inputs do not change in the last *quiet_scans*.
     """
     pick = random.Random(seed)
-    functions = [seed >= KEEPS_STATE and pick.random() < 0.7 for _ in range(2)]
-    program = _program(
-        pick,
-        ends_early=seed >= ENDS_EARLY,
-        several=seed >= SEVERAL,
-        functions=functions if seed >= FUNCTIONS else (),
-    )
+    program = _program(pick, ends_early=seed >= ENDS_EARLY, several=seed >= SEVERAL)
     plc = PLC(program, dt=0.01)
     for _ in range(pick.randint(1, 6)):
         patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
@@ -478,42 +427,6 @@ def test_why_agrees_with_its_scan(seeds: Sequence[int]) -> None:
             assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
 
 
-_WITH_FUNCTIONS: list[Sequence[int]] = [
-    range(start, start + 25)
-    for first in (FUNCTIONS, KEEPS_STATE)
-    for start in range(first, first + 50, 25)
-]
-_WITH_FUNCTIONS.append([600265])
-
-
-@pytest.mark.parametrize("seeds", _WITH_FUNCTIONS, ids=lambda seeds: str(seeds[0]))
-def test_why_agrees_with_a_scan_that_called_functions(seeds: Sequence[int]) -> None:
-    for seed in seeds:
-        plc, _dump = _generated(seed)
-        # A repeated scan could call a function again, so this takes the journal of the real one.
-        captured: list[Any] = []
-        plc._run_single_scan(
-            consume_pause_request=False,
-            capture_execution=True,
-            capture_sink=lambda _scan_id, capture, to=captured: to.append(capture),
-        )
-        journal = plc._projection_from_capture(plc.current_state.scan_id, captured[0])
-        dump = PLC(
-            plc._program, dt=0.01, initial_state=SystemState().with_tags(dict(plc.state.tags))
-        )
-        functions = [getattr(each, "_fn", None) for each in walk_instructions(plc._program)]
-        keepers = [each for each in functions if isinstance(each, _Keeper)]
-        called = [each.calls for each in keepers]
-        for tag in written(plc):
-            answer = plc.why(tag)
-            assert answer.ran, (seed, tag)
-            assert check_rungs(plc, answer, journal) is None, (seed, tag)
-            assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
-            for each in (dump, plc.fork()):
-                assert check_nothing_is_left_out(plc, each.why(tag), tag) is None, (seed, tag)
-        assert [each.calls for each in keepers] == called, seed
-
-
 @pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))
 def test_a_settled_plc_names_what_can_change_the_tag(seeds: Sequence[int]) -> None:
     checked = 0
@@ -559,11 +472,9 @@ def _nested_loops(pick: random.Random, each: Any) -> None:
     blockcopy(TABLE.select(1, 3), LARGE.select(10, 12))
 
 
-def _timed_program(pick: random.Random, functions: Sequence[bool] = ()) -> Program:
+def _timed_program(pick: random.Random) -> Program:
     """Return a program with clocks, edges, a loop, a subroutine that runs twice and a stop."""
     with Program(strict=False) as program:
-        for keeps_state in functions:
-            _function(pick, keeps_state)
         with subroutine("Twice", strict=False):
             _rung(pick, several=True)
             _leave(pick, return_early)
@@ -675,8 +586,7 @@ _HISTORIES: list[dict[str, Any]] = [
 @pytest.mark.parametrize("seed", range(16))
 def test_an_earlier_scan_has_the_answer_that_it_gave(seed: int) -> None:
     pick = random.Random(seed)
-    program = _timed_program(pick, functions=(False,) * (seed % 2))
-    plc, kept = PLC(program, dt=0.01, **_HISTORIES[seed % 4]), {}
+    plc, kept = PLC(_timed_program(pick), dt=0.01, **_HISTORIES[seed % 4]), {}
     _run_on(plc, pick, 30, kept)
     if seed % 3 == 0 and plc.mode == "run":
         _stop_by_a_rung(plc, kept)
@@ -866,21 +776,3 @@ def test_asking_for_an_earlier_scan_changes_nothing(seed: int) -> None:
     for scan in asked.history.scan_ids():
         assert asked.history.at(scan).tags == left_alone.history.at(scan).tags
     assert str(asked.cause(SUM)) == str(left_alone.cause(SUM))
-
-
-@pytest.mark.parametrize("seed", range(6))
-def test_an_earlier_scan_calls_no_function_that_keeps_state(seed: int) -> None:
-    pick, kept = random.Random(seed), {}
-    program = _timed_program(pick, functions=(True, False))
-    plc = PLC(program, dt=0.01)
-    functions = [getattr(each, "_fn", None) for each in walk_instructions(program)]
-    keepers = [each for each in functions if isinstance(each, _Keeper)]
-    _run_on(plc, pick, 30, kept)
-    called = [each.calls for each in keepers]
-    last = plc.current_state.scan_id
-    for scan in range(plc.history.oldest_scan_id + 1, last + 1):
-        tags = plc.history.at(scan).tags
-        answer = plc.why(*_asked(plc), scan=scan)
-        assert answer.ran is (scan == last)
-        assert all(each.value == tags.get(each.tag_name, each.value) for each in answer.asked)
-    assert [each.calls for each in keepers] == called

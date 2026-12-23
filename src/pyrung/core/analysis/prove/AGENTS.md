@@ -116,7 +116,7 @@ A `For` loop whose count can pass `PROVE_FOR_ITERATION_CAP` ends the pipeline wi
 - `test_prove_timer_abstraction.py` — timers and counters in the facts (tag presets, accumulator thresholds, drums)
 - `test_prove_intractable_hints.py` — intractable tags and blocker hints
 - `test_prove_kernel_domains.py` — domains of the compiled kernel
-- `test_prove_coverage_misc.py` — edge conditions and annotated functions
+- `test_prove_coverage_misc.py` — edge conditions and annotated outputs
 - `test_prove_inputblock_tagmap_input_inference.py` — InputBlock and TagMap input inference
 - `test_prove_absorption_gap_regression_tests.py` — absorption regressions
 - `test_prove_simultaneous_edge_coverage_tests.py` — simultaneous edges and elision

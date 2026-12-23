@@ -37,7 +37,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_function,
     rung,
     subroutine,
 )
@@ -752,25 +751,19 @@ def _branch_lamp_above_its_writer() -> None:
     _timer()
 
 
-def _function_over_a_gated_blink(calls: list[int]) -> Body:
-    # The function moves the bit every scan. Only the plateau guard can see that.
-    def alternate() -> dict[str, bool]:
-        calls.append(1)
-        return {"v": len(calls) % 2 == 0}
-
-    def body() -> None:
-        _timer()
-        with rung(G):
-            call("Blink")
-        with subroutine("Blink"):
-            with rung(clk1s):
-                out(F)
-        with rung():
-            run_function(alternate, outs={"v": F})
-        with rung(F):
-            out(Lamp)
-
-    return body
+def _copy_over_a_gated_blink() -> None:
+    # The copy() moves the bit on every scan.
+    _timer()
+    with rung(G):
+        call("Blink")
+    with subroutine("Blink"):
+        with rung(clk1s):
+            out(F)
+    with rung():
+        math(N + 1, N)
+        copy(N % 2, F)
+    with rung(F):
+        out(Lamp)
 
 
 def _clock_over_a_counting_branch() -> None:
@@ -908,17 +901,8 @@ class TestWhatIsNotAnIndicator:
         _assert_exact(_branch_lamp_above_its_writer, patch={"Mode": True})
 
     def test_a_second_writer_stays_in_the_guard(self) -> None:
-        # Its moves are not a function of the clock. A probe scan shows them.
-        def run(jit: bool) -> tuple[int, dict[str, Any]]:
-            calls: list[int] = []
-            plc = _plc(_function_over_a_gated_blink(calls), None)
-            # A monitor on G changes nothing here. It tells --fold-check to leave this run
-            # alone, because a stepped twin would call the same function.
-            plc.monitor(G, lambda _cur, _prev: None)
-            plc.run_until(NEVER, max_cycles=700, jit=jit)
-            return len(calls), _state(plc)
-
-        assert run(True) == run(False)
+        # Its moves are not a function of the clock.
+        _assert_exact(_copy_over_a_gated_blink)
 
     @pytest.mark.parametrize("ptr", [1, 2])
     def test_read_through_a_pointer(self, ptr: int) -> None:

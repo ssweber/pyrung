@@ -422,16 +422,6 @@ def walk_rung_operands(
                 walk_value(getattr(instr, key))
         if hasattr(instr, "oneshot"):
             walk_value(instr.oneshot)
-        if hasattr(instr, "_ins"):
-            ins = instr._ins
-            if isinstance(ins, dict):
-                for key in sorted(ins, key=repr):
-                    walk_value(ins[key])
-        if hasattr(instr, "_outs"):
-            outs = instr._outs
-            if isinstance(outs, dict):
-                for key in sorted(outs, key=repr):
-                    walk_value(outs[key])
         child_instructions = getattr(instr, "instructions", None)
         if isinstance(child_instructions, list):
             for child in child_instructions:
@@ -576,18 +566,6 @@ class _Walker:
     ) -> None:
         class_name = type(instr).__name__
 
-        if class_name in {"FunctionCallInstruction", "EnabledFunctionCallInstruction"}:
-            self._walk_function_call_instruction(
-                instr,
-                scope,
-                subroutine,
-                rung_index,
-                branch_path,
-                instr_idx,
-                class_name,
-            )
-            return
-
         fields = _instruction_fields(instr)
 
         if fields is None:
@@ -667,76 +645,6 @@ class _Walker:
                     branch_path,
                     instr_idx,
                 )
-
-    def _walk_function_call_instruction(
-        self,
-        instr: Any,
-        scope: FactScope,
-        subroutine: str | None,
-        rung_index: int,
-        branch_path: tuple[int, ...],
-        instr_idx: int,
-        class_name: str,
-    ) -> None:
-        # Function object and optional enable condition are captured via field map.
-        fields = _instruction_fields(instr)
-        if fields is None:
-            raise RuntimeError(f"Missing declared fields for {class_name}")
-
-        for field_name in fields:
-            if field_name in {"_ins", "_outs"}:
-                continue
-            self._walk_value(
-                getattr(instr, field_name),
-                scope,
-                subroutine,
-                rung_index,
-                branch_path,
-                instr_idx,
-                class_name,
-                f"instruction.{field_name}",
-            )
-
-        # Dict entries are captured as explicit keyed paths for deterministic analysis.
-        ins = getattr(instr, "_ins", {})
-        if isinstance(ins, dict):
-            for key in sorted(ins):
-                self._walk_value(
-                    ins[key],
-                    scope,
-                    subroutine,
-                    rung_index,
-                    branch_path,
-                    instr_idx,
-                    class_name,
-                    f"instruction.ins[{key!r}]",
-                )
-
-        outs = getattr(instr, "_outs", {})
-        if isinstance(outs, dict):
-            for key in sorted(outs):
-                self._walk_value(
-                    outs[key],
-                    scope,
-                    subroutine,
-                    rung_index,
-                    branch_path,
-                    instr_idx,
-                    class_name,
-                    f"instruction.outs[{key!r}]",
-                )
-
-        if hasattr(instr, "oneshot"):
-            self._walk_value(
-                instr.oneshot,
-                scope,
-                subroutine,
-                rung_index,
-                branch_path,
-                instr_idx,
-                class_name,
-                "instruction.oneshot",
-            )
 
     # -- value classification + recursive descent --------------------------
 

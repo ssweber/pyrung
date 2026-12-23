@@ -174,8 +174,6 @@ PAGES: tuple[ReferencePage, ...] = (
             "pyrung.latch",
             "pyrung.reset",
             "pyrung.copy",
-            "pyrung.run_function",
-            "pyrung.run_enabled_function",
             "pyrung.blockcopy",
             "pyrung.fill",
             "pyrung.pack_bits",

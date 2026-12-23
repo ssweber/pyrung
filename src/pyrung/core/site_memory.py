@@ -244,16 +244,12 @@ def _contacts_text(conditions: Iterable[Any]) -> tuple[str, ...]:
 def _operand_text(value: Any) -> str:
     from pyrung.core.validation.render import operand_name
 
-    # Many fields hold parsed values, such as a Copy's source, a drum's outputs and the
-    # ins of a function.  The text names the tag or range inside each one.  operand_name()
-    # prints a tag in immediate() as the plain tag, so the text does not change.
+    # Many fields hold parsed values, such as a Copy's source and a drum's outputs.  The
+    # text names the tag or range inside each one.  operand_name() prints a tag in
+    # immediate() as the plain tag, so the text does not change.
     value = operand_object(value)
     if isinstance(value, (list, tuple)):
         return "(" + ", ".join(_operand_text(v) for v in value) + ")"
-    if isinstance(value, dict):
-        return "{" + ", ".join(f"{k}: {_operand_text(v)}" for k, v in value.items()) + "}"
-    if callable(value) and hasattr(value, "__qualname__"):
-        return str(value.__qualname__)
     try:
         return operand_name(value)
     except Exception:  # noqa: BLE001 - a fingerprint must never fail

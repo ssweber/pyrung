@@ -132,7 +132,7 @@ class rung:
         )
 ```
 
-Conditions (`rise()`, `fall()`, `Or()`, `And()`, tag/expression comparisons) and instruction emitters (`out()`, `latch()`, `copy()`, `run_function()`, `search()`, `call()`, etc.) capture source at construction time.
+Conditions (`rise()`, `fall()`, `Or()`, `And()`, tag/expression comparisons) and instruction emitters (`out()`, `latch()`, `copy()`, `search()`, `call()`, etc.) capture source at construction time.
 
 Builder flows also preserve original callsite metadata:
 

@@ -23,7 +23,6 @@ from pyrung import (
     on_delay,
     out,
     receive,
-    run_function,
     rung,
     system,
 )
@@ -36,13 +35,13 @@ from pyrung.core.analysis.pilot import pilot as pilot_module
 from pyrung.core.analysis.pilot.budget import SearchBudget
 from pyrung.core.analysis.pilot.causal import _shared_cause, action_caused_change
 from pyrung.core.analysis.pilot.working_theory import TheoryTermination
+from pyrung.core.instruction import Instruction
 from pyrung.core.rung_firings import SearchQuestionRefused, UnrecordedScansError
 from pyrung.core.synthesis import Synthesis
 
 Slow = Timer("Slow")
 Lamp = Bool("Lamp")
 y_Done = Bool("y_Done")
-Seen = Int("Seen")
 Never = Bool("Never")
 Busy = Bool("Busy")
 Got = Bool("Got")
@@ -135,71 +134,68 @@ class TestTheLoopDoesNotMoveTheLedger:
         )
 
 
-class _Stateful:
-    """A function that keeps state between calls, so no kernel may run its program.
-
-    What it says doesn't depend on that state, or a lockstep twin sharing it would differ.
-    """
+class _Counter(Instruction):
+    """Count the scans that run it.  No kernel has code for it, so no loop runs its program."""
 
     def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self) -> dict[str, int]:
+    def execute(self, ctx: Any, enabled: bool) -> None:
         self.calls += 1
-        return {"seen": 3}
 
 
 @pytest.fixture
 def most_calls(request: pytest.FixtureRequest) -> int:
-    """Return how many calls a search over 3000 scans may make to the function, one per scan.
+    """Return how many scans a search over 3000 scans may run.
 
-    Under lockstep, every coast's twin calls the function too, and so do the windows that are
-    stepped again to compare. That came to 21002 calls when measured. It is still far under the
-    120000 calls of a seek that ignores the ledger.
+    Under lockstep, every coast's twin runs scans too, and so do the windows that are
+    stepped again to compare. That came to 21002 scans when measured. It is still far under the
+    120000 scans of a seek that ignores the ledger.
     """
     return 3200 * (10 if request.config.getoption("fold_check", default=False) else 1)
 
 
-def _no_loop(preset_scans: int) -> tuple[PLC, _Stateful]:
-    function = _Stateful()
+def _no_loop(preset_scans: int) -> tuple[PLC, _Counter]:
+    counter = _Counter()
     with Program() as logic:
         with rung():
             on_delay(Slow, preset=preset_scans)
         with rung():
-            run_function(function, outs={"seen": Seen})
+            pass
         with rung(Slow.Done):
             out(Lamp)
+    logic.rungs[1].add_instruction(counter)
     plc = PLC(logic, dt=0.001)
     assert plc._compiled_replay_supported_kernel() is None
-    return plc, function
+    return plc, counter
 
 
 class TestASearchWithNoLoop:
     # Every scan is interpreted. max_scans is the number of scans that the search may run.
 
     def test_a_long_timer_stops_at_the_ledger(self, most_calls: int) -> None:
-        plc, function = _no_loop(120_000)
+        plc, counter = _no_loop(120_000)
         plan = plc.how(Lamp, max_scans=3000, wall_clock_s=None)
         assert plan.status is PlanStatus.STOPPED
         assert plan.reason.startswith("how() used up max_scans")
-        assert function.calls < most_calls
+        assert counter.calls < most_calls
 
     def test_it_stops_at_what_it_may_hold(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # This bounds memory, for when max_scans is no bound at all.
         monkeypatch.setattr(budget, "MAX_SEARCH_BLOCKS", 1_000)
         monkeypatch.setattr(budget, "_MOST_POLLS_PER_COUNT", 1)
-        plc, _function = _no_loop(1_000_000)
+        plc, _counter = _no_loop(1_000_000)
         plan = plc.how(Lamp, max_scans=10**9, wall_clock_s=None)
         assert plan.status is PlanStatus.STOPPED
         assert plan.reason.startswith("how() stopped because its search held about 1 GB")
         assert "physical link" not in plan.reason
 
     def test_the_ledger_does_not_stop_what_it_can_pay_for(self, most_calls: int) -> None:
-        plc, function = _no_loop(1000)
+        plc, counter = _no_loop(1000)
         plan = plc.how(Lamp, max_scans=3000, wall_clock_s=None)
         assert plan.status is PlanStatus.REACHED
         assert plan.fork.state.scan_id == 1000
-        assert function.calls < most_calls
+        assert counter.calls < most_calls
 
 
 def _unreachable(add_rungs: Callable[[], None] = lambda: None) -> PLC:
@@ -274,10 +270,11 @@ class TestAWaitNoLoopMayRun:
         )
         return stats
 
-    def test_a_call_in_the_overlay_that_keeps_state_pays_by_the_scan(self) -> None:
+    def test_an_overlay_that_no_kernel_can_run_pays_by_the_scan(self) -> None:
         with Program() as overlay:
             with rung():
-                run_function(_Stateful(), outs={"seen": Seen})
+                pass
+        overlay.rungs[0].add_instruction(_Counter())
         plc = _unreachable()
         plc._synthesis = Synthesis(plant=list(overlay.rungs))
         stats = self._out_of_work(plc)

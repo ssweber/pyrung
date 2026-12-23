@@ -10,14 +10,11 @@ reducing object allocation from O(instructions) to O(1) per scan.
 
 from __future__ import annotations
 
-import builtins
-import dis
-import inspect
 import logging
 import math
 import time
 import warnings
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import Token
@@ -26,8 +23,8 @@ from datetime import datetime, timedelta
 from itertools import count
 
 logger = logging.getLogger(__name__)
-from types import CodeType, MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, assert_never, cast
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast
 
 from pyrsistent import PMap, pmap
 
@@ -36,7 +33,7 @@ from pyrung.core.analysis.causal.models import Transition
 from pyrung.core.bounds import BoundsViolation, TagConstraint, build_constraint_index, check_bounds
 from pyrung.core.compiled_plc import CompiledPLC, absent_scalars
 from pyrung.core.condition_trace import ConditionTraceEngine
-from pyrung.core.context import ConditionView, RungId, ScanContext, refused_inside_its_own_scan
+from pyrung.core.context import ConditionView, RungId, ScanContext
 from pyrung.core.debug_trace import RungTrace, RungTraceEvent, TraceEvent
 from pyrung.core.debugger import PLCDebugger
 from pyrung.core.executor import (
@@ -53,16 +50,6 @@ from pyrung.core.input_overrides import (
     TagsKnownOrReached,
     TagsRungsReach,
     forces_meet_rung_writes,
-)
-from pyrung.core.instruction.operands import (
-    ConstArg,
-    ExprArg,
-    PointerArg,
-    PointerRangeArg,
-    RangeArg,
-    Span,
-    TagArg,
-    Value,
 )
 from pyrung.core.kernel import CompiledKernel
 from pyrung.core.live_binding import reset_active_runner, set_active_runner
@@ -92,7 +79,7 @@ from pyrung.core.system_points import (
 )
 from pyrung.core.time_mode import TimeMode, checked_scan_time, run_for_deadline
 from pyrung.core.trace_formatter import TraceFormatter
-from pyrung.core.validation._common import _collect_write_sites, walk_instructions
+from pyrung.core.validation._common import _collect_write_sites
 from pyrung.core.validation.readonly_write import _any_write_targets
 
 if TYPE_CHECKING:
@@ -595,214 +582,6 @@ def _program_writes_read_only_system_tags(program: Any) -> bool:
     return False
 
 
-def _global_names(code: CodeType) -> tuple[set[str], set[str]]:
-    """Return the global names that *code* and its nested code read, and the ones it binds."""
-    read: set[str] = set()
-    bound: set[str] = set()
-    for instruction in dis.get_instructions(code):
-        if instruction.opname in ("LOAD_GLOBAL", "LOAD_NAME"):
-            read.add(instruction.argval)
-        elif instruction.opname in ("STORE_GLOBAL", "DELETE_GLOBAL"):
-            bound.add(instruction.argval)
-    for constant in code.co_consts:
-        if isinstance(constant, CodeType):
-            inner_read, inner_bound = _global_names(constant)
-            read |= inner_read
-            bound |= inner_bound
-    return read, bound
-
-
-#: Builtins whose answer depends only on what they are handed, in any module.  Anything
-#: else (``globals``, ``eval``, ``vars``, ``getattr``, ``open``, ``print``...) can reach
-#: the function's module or the world, or is simply not worth the proof.
-_SELF_CONTAINED_BUILTINS = frozenset(
-    {
-        "abs",
-        "all",
-        "any",
-        "bin",
-        "bool",
-        "bytes",
-        "chr",
-        "complex",
-        "dict",
-        "divmod",
-        "enumerate",
-        "filter",
-        "float",
-        "frozenset",
-        "hex",
-        "int",
-        "isinstance",
-        "iter",
-        "len",
-        "list",
-        "map",
-        "max",
-        "min",
-        "next",
-        "oct",
-        "ord",
-        "pow",
-        "range",
-        "repr",
-        "reversed",
-        "round",
-        "set",
-        "slice",
-        "sorted",
-        "str",
-        "sum",
-        "tuple",
-        "zip",
-    }
-)
-
-#: Attributes that hand a function a frame, and through it the globals of its module.
-#: ``format`` and ``format_map`` are here for the same reason: they walk attributes named
-#: in a text that can be built while the function runs, so no constant can clear them.
-_ATTRIBUTES_PAST_ITS_SCOPE = frozenset(
-    {
-        "format",
-        "format_map",
-        "ag_frame",
-        "cr_frame",
-        "f_back",
-        "f_builtins",
-        "f_globals",
-        "f_locals",
-        "gi_frame",
-        "tb_frame",
-    }
-)
-
-
-def _is_self_contained_builtin(name: str) -> bool:
-    if name in _SELF_CONTAINED_BUILTINS:
-        return True
-    # Not a BaseException outside Exception: a batch that raises one of those is not undone.
-    builtin = getattr(builtins, name, None)
-    return isinstance(builtin, type) and issubclass(builtin, Exception)
-
-
-def _reaches_past_its_scope(code: CodeType) -> bool:
-    """Return whether *code* imports, sets an attribute, or asks for a dunder or a frame.
-
-    An import or an attribute of ``math`` shares state with every other call. A dunder
-    (``__globals__``, ``__defaults__``, ``__traceback__``), a frame or ``str.format``
-    (``"{0.__globals__}"``) gives code the function's own module. No global name shows
-    that route.
-    """
-    for instruction in dis.get_instructions(code):
-        if instruction.opname in ("IMPORT_NAME", "STORE_ATTR", "DELETE_ATTR"):
-            return True
-    for name in code.co_names:
-        if name.startswith("__") or name in _ATTRIBUTES_PAST_ITS_SCOPE:
-            return True
-    return any(
-        _reaches_past_its_scope(constant)
-        for constant in code.co_consts
-        if isinstance(constant, CodeType)
-    )
-
-
-def _is_immutable_constant(value: Any) -> bool:
-    if type(value) in (tuple, frozenset):
-        return all(_is_immutable_constant(item) for item in value)
-    return value is None or type(value) in (bool, int, float, complex, str, bytes)
-
-
-def _may_be_called_again(fn: Any) -> bool:
-    """Return whether a kernel may run *fn*, given that an undo calls it again.
-
-    A kernel calls the function itself, so it sees the same names, defaults and cells that
-    stepping sees. A kernel cannot promise one call per scan. If a batch raises or leaves
-    its bounds, the runner undoes the batch and steps it. That calls the function again for
-    scans it has already run. So a function runs stepped, once per scan, if it keeps
-    anything from one call to the next. It also runs stepped if it reaches past its own
-    frame to something that can keep state. That means a closure cell, a global, a mutable
-    default, an import, a dunder or a frame.
-    """
-    if not inspect.isfunction(fn) or fn.__closure__ or fn.__builtins__ is not vars(builtins):
-        return False
-    defaults = (*(fn.__defaults__ or ()), *(fn.__kwdefaults__ or {}).values())
-    if not all(_is_immutable_constant(default) for default in defaults):
-        return False
-    if _reaches_past_its_scope(fn.__code__):
-        return False
-    read, bound = _global_names(fn.__code__)
-    if bound:
-        return False
-    function_globals = fn.__globals__
-    for name in read:
-        if function_globals.get(name) is math:
-            continue  # The math module, under any name: nothing in it depends on a past call.
-        if name in function_globals or not _is_self_contained_builtin(name):
-            return False
-    return True
-
-
-def _hands_over_nothing_it_could_keep(value: Value | Span) -> bool:
-    """Return whether an ``ins`` value reaches the function fresh, or as one nothing can change.
-
-    A list that a function appends to is state, like a mutable default. So is any object
-    that the function can call.
-    """
-    match value:
-        case TagArg() | PointerArg() | ExprArg():
-            return True
-        case RangeArg(immediate=True):
-            # A range in immediate() passes and a plain range does not.  The function gets
-            # the same range object from both, so the two cases should agree.  Nobody has
-            # decided which answer is right.
-            return True
-        case RangeArg() | PointerRangeArg():
-            # The function gets the range object, and it can keep that.
-            return False
-        case ConstArg(value=constant):
-            return _is_immutable_constant(constant)
-        case _:
-            assert_never(value)
-
-
-def calls_that_depend_on_more_than_their_inputs(program: Any) -> list[tuple[Any, str]]:
-    """Return each ``run_function`` whose answer may not follow from its inputs, and why.
-
-    This is the only gate on calling a function outside its own scan. A kernel's undo calls
-    the function again, with inputs that no scan may ever give it.
-    """
-    from pyrung.core.instruction.control import (
-        EnabledFunctionCallInstruction,
-        FunctionCallInstruction,
-    )
-    from pyrung.core.program import Program
-
-    if not isinstance(program, Program):
-        return []
-    found: list[tuple[Any, str]] = []
-    for instruction in walk_instructions(program):
-        if not isinstance(instruction, FunctionCallInstruction | EnabledFunctionCallInstruction):
-            continue
-        if not _may_be_called_again(instruction._fn):
-            found.append(
-                (
-                    instruction,
-                    "it is not a plain def of its arguments: it is a callable object, or uses "
-                    "a closure, a global, a helper, a mutable default or an import",
-                )
-            )
-            continue
-        for key, value in instruction._ins.items():
-            if not _hands_over_nothing_it_could_keep(value):
-                found.append((instruction, f"ins[{key!r}] is an object it could change or keep"))
-                break
-    return found
-
-
-def _program_calls_what_a_kernel_may_not(program: Any) -> bool:
-    return bool(calls_that_depend_on_more_than_their_inputs(program))
-
-
 def _looks_like_compiled_replay_gap(exc: Exception) -> bool:
     if isinstance(exc, NotImplementedError | NameError | SyntaxError):
         return True  # A kernel that doesn't build is a kernel not used: the run steps.
@@ -829,11 +608,9 @@ class _DebugNamespace:
     # -- DebugRunner protocol (used by PLCDebugger) --
 
     def prepare_scan(self) -> tuple[ScanContext, float]:
-        self._plc._refuse_inside_a_call()
         return self._plc._prepare_scan()
 
     def commit_scan(self, ctx: ScanContext, dt: float) -> None:
-        self._plc._refuse_inside_a_call()
         self._plc._commit_scan(ctx, dt)
 
     def iter_top_level_rungs(self) -> Iterable[Rung]:
@@ -1803,11 +1580,6 @@ class PLC:
         self._state_tags_read_cache: dict[str, Any] | None = None
         self._state_tags_read_cache_state: SystemState | None = None
         self._running = True
-        # The number of this PLC's ``run_function`` bodies that are running now. None of them
-        # may scan, stop or reboot it, or set its battery (ScanContext.call_user_function).
-        # This counts running bodies, not open scans. A paused scan_steps generator has a scan
-        # open, and doing those things beside it is legal.
-        self._user_calls_running = 0
         self._battery_present = True
         self._keep_forces_on_run = bool(keep_forces_on_run)
         # Called after STOP -> RUN or a reboot clears the forces.  A debug session sets it, so
@@ -1898,11 +1670,6 @@ class PLC:
         # A runner that rebuilds recorded scans for cause() or the epoch does no Modbus I/O.
         # ScanContext.modbus_io reads both flags and ``_replay_mode``.
         self._reconstructs_history = False
-        # The last stepped scan, and what each function returned in it.  A compiled run does
-        # not update it.
-        self._last_function_calls: tuple[int, list[tuple[Any, Any]]] = (-1, [])
-        # why() sets this on the copy that steps its scan (ScanContext.call_user_function).
-        self._known_result: Callable[[Any], tuple[Any] | None] | None = None
         # Each live send()/receive() request in flight.  A fork starts with none, so it
         # can't collect a request its parent sent.
         self._modbus_requests: dict[int, Any] = {}
@@ -2774,14 +2541,10 @@ class PLC:
 
         The scan is the last one that this PLC ran. It is stepped again on a throwaway
         copy. A PLC that starts from a tag dump has run no scan. It steps one on a copy,
-        starting from the tags. Neither calls a function of the program again when that could
-        matter.
+        starting from the tags.
 
         *scan* asks for an earlier scan that the history still holds. The answer is the one
-        that this method gave right after that scan. What a ``run_function()`` function
-        returned is known for the last scan only. If such a function does more than calculate
-        from its inputs, the answer for an earlier scan shows the rungs with the values after
-        that scan.
+        that this method gave right after that scan.
 
         ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
@@ -2831,17 +2594,6 @@ class PLC:
         owner = self._causal_lineage.owner_at(scan)
         assert owner is not None
         runner = owner._runner()
-        kept = runner._recent_state_cache.keys() | runner._checkpoints.keys()
-        # A PLC made from a list of rungs does not know which functions its calls lead to.
-        if scan not in kept | {runner._state.scan_id} and (
-            runner._program is None
-            or _program_calls_what_a_kernel_may_not(runner._soft_exec_program())
-        ):
-            raise ValueError(
-                f"why() cannot show scan {scan}. Its values are no longer in memory, and "
-                "pyrung cannot run that scan again. The scans from "
-                f"{runner._cache_oldest_scan_id() or runner._state.scan_id} on are still in memory."
-            )
         state = runner._state_at(scan)
         return runner._fork_from_reconstructed_state(
             state,
@@ -2869,7 +2621,7 @@ class PLC:
             else:
                 journal = self._projection_from_capture(last, self._trial_scan(self._state))
         except Exception:
-            # A question must not fail because a rung or a function does in the repeated scan.
+            # A question must not fail because a rung does in the repeated scan.
             journal = None
         # The operator can put a clock among the tags of a dump, or call set_rtc().
         missing = frozenset() if has_run else NOT_IN_A_DUMP.difference(tags)
@@ -2890,60 +2642,13 @@ class PLC:
         )
 
     def _scan_again(self, scan: int, tags: Mapping[str, Any]) -> Any:
-        """Step *scan* again and return its journal, or None if it does not end in *tags*.
-
-        Each function returns what it returned in that scan.  Only a function that depends on
-        nothing but its inputs is called, for an earlier scan, after a compiled run or on a fork.
-        """
-        owner = self._causal_lineage.owner_at(scan)
-        if owner is None or self._program is None:
+        """Step *scan* again and return its journal, or None if it does not end in *tags*."""
+        if self._program is None:
             return None
-        runner = owner._runner()
-        at, calls = self._last_function_calls
-        if at == scan and calls:
-            left = iter(calls)
-
-            def known_result(instruction: Any) -> tuple[Any]:
-                made, result = next(left, (None, None))
-                if made is not instruction:
-                    raise LookupError("the scan did not make this call")
-                return (result,)
-
-            capture = runner._build_replay_capture_at(scan, known_result=known_result)
-            if next(left, None) is not None:
-                return None
-            journal = self._projection_from_capture(scan, capture)
-        elif at != scan and _program_calls_what_a_kernel_may_not(runner._soft_exec_program()):
-            return None
-        else:
-            journal = self._replay_rung_write_projection_at(scan)
+        journal = self._replay_rung_write_projection_at(scan)
         after = {} if journal is None else journal.exit_tags
         same = not any(value_changed(after.get(name), value) for name, value in tags.items())
         return journal if same else None
-
-    def _held_results(self, tags: Mapping[str, Any]) -> dict[int, tuple[Any]] | None:
-        """Return the results in *tags* of each function that a dump must not call.
-
-        None means that another instruction can write a result too, or that a pointer chooses
-        where it goes.  The tag may then hold something else than the function returned.
-        """
-        from pyrung.core.analysis.pdg import _extract_instruction_writes
-
-        program, pdg = self._soft_exec_program(), self._ensure_pdg()
-        writers = Counter(
-            name
-            for each in walk_instructions(program)
-            for name in _extract_instruction_writes(each, {})[0]
-        )
-        held: dict[int, tuple[Any]] = {}
-        for call, _reason in calls_that_depend_on_more_than_their_inputs(program):
-            outs = {key: to.tag for key, to in call._outs.items() if isinstance(to, TagArg)}
-            if len(outs) < len(call._outs) or any(
-                writers[tag.name] > 1 or pdg.pointer_writers_of(tag.name) for tag in outs.values()
-            ):
-                return None
-            held[id(call)] = ({key: tags.get(tag.name, tag.default) for key, tag in outs.items()},)
-        return held
 
     def _written_by(
         self, subroutine: str | None, first: int = 0, last: float = math.inf
@@ -2973,17 +2678,11 @@ class PLC:
         or first scan is then left in it.  A flasher() changes its memory for ever.  Then the
         method returns the scan that changed the fewest tags.
 
-        A function that can depend on more than its inputs is not called.  Its result is what
-        *start* holds.
-
         The copy keeps the forces that *start* shows in effect.  It leaves out a pending force
         or patch, because that cannot explain a present value.  This PLC never sees the copy.
         The method returns None when no scan can run here or when the scan raises.
         """
-        if self._program is None or self._user_calls_running:
-            return None
-        held = self._held_results(start.tags)
-        if held is None:
+        if self._program is None:
             return None
         forces = {
             name: value
@@ -3004,13 +2703,6 @@ class PLC:
                 replay_mode=False,
             )
             trial._last_step_time = self._last_step_time
-            left = dict(held)
-
-            def known_result(instruction: Any, left: dict[int, Any] = left) -> Any:
-                # A second call in the scan raises here, because the tags hold one result only.
-                return left.pop(id(instruction)) if id(instruction) in held else None
-
-            trial._known_result = known_result
             try:
                 trial._run_single_scan(
                     consume_pause_request=False,
@@ -3073,8 +2765,7 @@ class PLC:
                 one, and so do the first two scans and the last scan of each wait.  The
                 other scans of a wait count a hundredth each, so a long timer fits a small
                 budget.  A wait pyrung cannot run compiled counts one for every scan.  That
-                happens when the program writes a read-only system tag or has a
-                ``run_function()`` that keeps state between calls, or when a tag is forced.
+                happens when the program writes a read-only system tag or when a tag is forced.
             wall_clock_s: Seconds of real time before the search stops and says so, or
                 ``None`` for no limit.  A search this ends may have reached on a faster
                 machine.
@@ -3736,11 +3427,9 @@ class PLC:
 
         The unit is the user program, bracketed by the synthesis overlay (``plant`` +
         ``holds`` + user rungs).  Synthesis is *logic*, so replay re-derives it by compiling
-        it into the replay kernel.  Bool TON and TOF compile natively.  An opaque
-        ``run_function`` that may not be called again falls back to interpreted replay, which
-        re-installs synthesis via ``fork_onto``.  This is the *soft* root.  Deploy (Click /
-        CircuitPython) and ``prove`` compile the **bare** ``self._program`` instead, so the
-        brackets never reach a controller or the verifier.
+        it into the replay kernel.  Bool TON and TOF compile natively.  This is the *soft*
+        root.  Deploy (Click / CircuitPython) and ``prove`` compile the **bare**
+        ``self._program`` instead, so the brackets never reach a controller or the verifier.
 
         The method returns the bare program when no overlay is installed.  It caches the
         result, because the bracketing is a pure function of the program and the overlay rung
@@ -3790,9 +3479,7 @@ class PLC:
         if self._time_mode != TimeMode.FIXED_STEP or self._program is None:
             self._compiled_replay_kernel = False
             return None
-        if _program_writes_read_only_system_tags(
-            self._program
-        ) or _program_calls_what_a_kernel_may_not(self._soft_exec_program()):
+        if _program_writes_read_only_system_tags(self._program):
             self._compiled_replay_kernel = False
             return None
         # Compile the synthesis pre-pass (``plant`` + ``holds`` — the leading
@@ -4292,16 +3979,8 @@ class PLC:
             self._cached_replay_captures.popitem(last=False)
         return capture
 
-    def _build_replay_capture_at(
-        self,
-        target_scan_id: int,
-        *,
-        known_result: Callable[[Any], tuple[Any] | None] | None = None,
-    ) -> ConditionViewCapture | None:
-        """Build one exact historical capture without retaining it.
-
-        *known_result* gives the result of a function that the replay must not call.
-        """
+    def _build_replay_capture_at(self, target_scan_id: int) -> ConditionViewCapture | None:
+        """Build one exact historical capture without retaining it."""
         if self._program is None:
             return None
         if target_scan_id <= self._initial_scan_id or target_scan_id > self._state.scan_id:
@@ -4329,7 +4008,6 @@ class PLC:
             replay_mode=True,
         )
 
-        replay._known_result = known_result
         # Final scan: run the live program path with a capturing observer.
         self._apply_log_entries_for_scan(replay, target_scan_id, log, lifecycle_by_scan)
         capture = ConditionViewCapture()
@@ -4678,7 +4356,6 @@ class PLC:
 
     def stop(self) -> None:
         """Transition PLC to STOP mode."""
-        self._refuse_inside_a_call()
         if not self._running:
             return
         self._running = False
@@ -4702,7 +4379,6 @@ class PLC:
 
     @battery_present.setter
     def battery_present(self, value: bool) -> None:
-        self._refuse_inside_a_call()
         new_value = bool(value)
         if new_value == self._battery_present:
             return
@@ -4728,7 +4404,6 @@ class PLC:
         the post-reboot scan 0.  You cannot replay pre-reboot history.
         If you need it, call ``fork()`` before rebooting.
         """
-        self._refuse_inside_a_call()
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=self._battery_present)
         self._reset_runtime_scope(
             tag_values=tag_values,
@@ -4956,7 +4631,6 @@ class PLC:
         preserve_rtc_continuity: bool = True,
     ) -> None:
         self._epoch_caches.on_runtime_scope_reset()
-        self._last_function_calls = (-1, [])
         rtc_after_reset = (
             self._rtc_at_sim_time(self._state.timestamp)
             if preserve_rtc_continuity
@@ -5013,15 +4687,7 @@ class PLC:
         if not self._keep_forces_on_run and self._on_forces_cleared is not None:
             self._on_forces_cleared()
 
-    def _refuse_inside_a_call(self) -> None:
-        if self._user_calls_running:
-            raise refused_inside_its_own_scan()
-
     def _ensure_running(self) -> None:
-        # Every way into a scan comes through here first, ahead of anything it would move.
-        # Not through _refuse_inside_a_call: every scan pays for this line.
-        if self._user_calls_running:
-            raise refused_inside_its_own_scan()
         if not self._running and not self._walks_a_recording:
             if self._search_refuses_restart:
                 raise SearchStopped(self._state.scan_id)
@@ -5542,7 +5208,6 @@ class PLC:
             self._bounds_violations = {}
         new_state = self._state = ctx.commit(dt=dt)
         new_scan_id = new_state.scan_id
-        self._last_function_calls = (new_scan_id, ctx.function_calls)
         # Record the actual committed boundary, not attempted rung writes. This
         # is the cheap exactness index consumed by cause(): later same-scan
         # writers, synthesis, and forces have already won before this point.
@@ -5735,8 +5400,6 @@ class PLC:
             if ended:
                 break
 
-        # This generator can be resumed from anywhere, a callable included.
-        self._refuse_inside_a_call()
         self._commit_scan(ctx, dt)
 
     def _scan_steps_debug(self) -> Generator[ScanStep, None, None]:

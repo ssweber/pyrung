@@ -560,9 +560,7 @@ def _operands(instr: Any, view: Any) -> dict[str, Any]:
     todo = [getattr(instr, each) for each in (*type(instr)._reads, *type(instr)._exclusive_fields)]
     while todo:
         value = operand_object(todo.pop(0))
-        if isinstance(value, dict):
-            todo = [*value.values(), *todo]
-        elif isinstance(value, (list, tuple)):
+        if isinstance(value, (list, tuple)):
             todo = [*value, *todo]
         else:
             try:

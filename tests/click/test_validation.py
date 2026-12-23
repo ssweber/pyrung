@@ -13,7 +13,6 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = Click
 from pyrung.click.validation import (
     CLK_COPY_RANGE_NOT_CONSECUTIVE,
     CLK_EXPR_ONLY_IN_MATH,
-    CLK_FUNCTION_CALL_NOT_PORTABLE,
     CLK_IMMEDIATE_CONTEXT_NOT_ALLOWED,
     CLK_IMMEDIATE_EDGE_CONTACT_NOT_ALLOWED,
     CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED,
@@ -53,8 +52,6 @@ from pyrung.core.program import (
     out,
     reset,
     rise,
-    run_enabled_function,
-    run_function,
     rung,
 )
 from pyrung.core.validation.display import FindingDisplay, Frame
@@ -1446,43 +1443,6 @@ class TestFindingDisplay:
             assert [frame.location for frame in finding.display.frames] == [finding.location]
             assert finding.display.problem == finding.message
             assert finding.display.hint == (finding.suggestion or "")
-
-
-class TestFunctionCallPortability:
-    def test_run_function_warn_mode_finding(self):
-        Src = Tag("Src", TagType.INT)
-        Dest = Tag("Dest", TagType.INT)
-
-        def fn(src):
-            return {"dest": src}
-
-        def logic():
-            with rung():
-                run_function(fn, ins={"src": Src}, outs={"dest": Dest})
-
-        prog = _build_program(logic)
-        tag_map = TagMap(include_system=False)
-
-        report = validate_click_program(prog, tag_map, mode="warn")
-        assert any(f.code == CLK_FUNCTION_CALL_NOT_PORTABLE for f in report.hints)
-
-    def test_run_enabled_function_strict_mode_error(self):
-        Src = Tag("Src", TagType.INT)
-        Dest = Tag("Dest", TagType.INT)
-
-        def fn(enabled, src):
-            _ = enabled
-            return {"dest": src}
-
-        def logic():
-            with rung():
-                run_enabled_function(fn, ins={"src": Src}, outs={"dest": Dest})
-
-        prog = _build_program(logic)
-        tag_map = TagMap(include_system=False)
-
-        report = validate_click_program(prog, tag_map, mode="strict")
-        assert any(f.code == CLK_FUNCTION_CALL_NOT_PORTABLE for f in report.errors)
 
 
 # ---------------------------------------------------------------------------

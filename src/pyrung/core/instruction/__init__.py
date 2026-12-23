@@ -20,10 +20,8 @@ from .control import (
     BreakInstruction,
     CallInstruction,
     ContinueInstruction,
-    EnabledFunctionCallInstruction,
     EndInstruction,
     ForLoopInstruction,
-    FunctionCallInstruction,
     ReturnInstruction,
 )
 from .counters import CountDownInstruction, CountUpInstruction
@@ -79,12 +77,10 @@ __all__ = [
     "CountUpInstruction",
     "DebounceInstruction",
     "EventDrumInstruction",
-    "EnabledFunctionCallInstruction",
     "EndInstruction",
     "FillInstruction",
     "FlasherInstruction",
     "ForLoopInstruction",
-    "FunctionCallInstruction",
     "LatchInstruction",
     "CalcInstruction",
     "OffDelayInstruction",

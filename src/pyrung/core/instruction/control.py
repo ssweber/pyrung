@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.storage import CHAR_HOLDS, holds_char
 from pyrung.core.tag import Tag, TagType
 
 from .base import (
@@ -20,183 +19,26 @@ from .base import (
     OneShotMixin,
     SubroutineReturnSignal,
 )
-from .conversions import (
-    _store_copy_value_to_tag_type,
-)
-from .data_transfer import _dest_tag, _read
+from .data_transfer import _read
 from .operands import (
     ConstArg,
-    Dest,
-    EachOperand,
     ExprArg,
     NumberOperand,
     PointerArg,
-    PointerRangeArg,
-    RangeArg,
-    Span,
     TagArg,
     Value,
-    describe,
-    parse_value,
 )
 from .resolvers import (
-    _fn_name,
     _set_fault_address_error,
     _set_fault_out_of_range,
     reads_indexed_element,
 )
-from .utils import guard_oneshot_execution
 
 if TYPE_CHECKING:
     from pyrung.core.condition import Condition
     from pyrung.core.context import ScanContext
     from pyrung.core.memory_block import IndirectExprRef, IndirectRef
     from pyrung.core.rung import Rung
-
-
-def not_a_char_error(call: str, fn_name: str, key: str, target: Dest) -> tuple[str, str]:
-    """Return the text before and after the value in the error for a result no Char holds.
-
-    A function's result is known only at the scan.  The scan and the generated code both
-    raise this text, as ``TypeError`` for a value that is not a str and as ``ValueError``
-    for a str that is not one character.
-    """
-    match target:
-        case TagArg(tag=tag, immediate=immediate):
-            named = describe(tag) + (" in immediate()" if immediate else "")
-        case PointerArg(ref=ref):
-            named = describe(ref)
-        case _:
-            assert_never(target)
-    return (
-        f"{call}: {fn_name!r} returned ",
-        f" for {key!r}. {named[0].upper()}{named[1:]} holds {CHAR_HOLDS}. Return one "
-        f"for {key!r}, or '' for a blank.",
-    )
-
-
-def _store_result(
-    ctx: ScanContext, call: str, fn: Callable[..., Any], key: str, value: Any, target: Dest
-) -> None:
-    resolved = _dest_tag(target, ctx)
-    if resolved.type is TagType.CHAR and not holds_char(value):
-        before, after = not_a_char_error(call, _fn_name(fn), key, target)
-        error = ValueError if isinstance(value, str) else TypeError
-        raise error(before + repr(value) + after)
-    ctx.set_tag(resolved.name, _store_copy_value_to_tag_type(value, resolved))
-
-
-_OUTS = EachOperand(arg="outs")
-
-
-def parse_ins(call: str, ins: Any) -> dict[Any, Value | Span]:
-    """Return the ``ins`` of a function call with each value parsed.
-
-    The parse refuses no value.  The scan reads a tag, a pointer or an expression.  It
-    passes any other value, such as a constant or a range, to the function as it is.
-    The parse refuses *ins* only if it is not a mapping.
-    """
-    if not isinstance(ins, Mapping):
-        raise TypeError(f"{call} ins must be a dict, got {type(ins).__name__}")
-    return {key: parse_value(value) for key, value in ins.items()}
-
-
-def _read_in(value: Value | Span, ctx: ScanContext) -> Any:
-    """Return what the function gets for one of its ``ins`` on this scan."""
-    match value:
-        case TagArg() | PointerArg() | ExprArg() | ConstArg():
-            return _read(value, ctx)
-        case RangeArg(span=span) | PointerRangeArg(span=span):
-            # The function gets the range object.  The scan reads none of its tags.
-            return span
-        case _:
-            assert_never(value)
-
-
-class FunctionCallInstruction(OneShotMixin, Instruction):
-    """Stateless function call: copy-in / execute / copy-out."""
-
-    _reads = ("_ins",)
-    _writes = ("_outs",)
-    _conditions = ()
-    _structural_fields = ("_fn",)
-    _operands = {"_outs": _OUTS}
-
-    def __init__(
-        self,
-        fn: Callable[..., dict[str, Any]],
-        *,
-        ins: dict[str, Tag | IndirectRef | IndirectExprRef | Any] | None = None,
-        outs: dict[str, Tag | IndirectRef | IndirectExprRef] | None = None,
-        oneshot: bool = False,
-    ):
-        OneShotMixin.__init__(self, oneshot)
-        self._fn = fn
-        self._ins = parse_ins("run_function()", ins or {})
-        self._outs: dict[Any, Dest] = _OUTS.parse("run_function()", "outs", outs or {})
-
-    @guard_oneshot_execution
-    def execute(self, ctx: ScanContext, enabled: bool) -> None:
-        kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        result = ctx.call_user_function(self, **kwargs)
-        if not self._outs:
-            return
-        if result is None:
-            raise TypeError(
-                f"run_function: {_fn_name(self._fn)!r} returned None. "
-                "Return a dict with a key for each name in outs=."
-            )
-        for key, target in self._outs.items():
-            if key not in result:
-                raise KeyError(
-                    f"run_function: {_fn_name(self._fn)!r} returned no {key!r} key. "
-                    f"It returned the keys {sorted(result)}."
-                )
-            _store_result(ctx, "run_function", self._fn, key, result[key], target)
-
-
-class EnabledFunctionCallInstruction(Instruction):
-    """Always-execute function call with enabled flag."""
-
-    ALWAYS_EXECUTES = True
-    INERT_WHEN_DISABLED = False
-    _reads = ("_ins",)
-    _writes = ("_outs",)
-    _conditions = ("_enable_condition",)
-    _structural_fields = ("_fn",)
-    _operands = {"_outs": _OUTS}
-
-    def __init__(
-        self,
-        fn: Callable[..., dict[str, Any]],
-        *,
-        ins: dict[str, Tag | IndirectRef | IndirectExprRef | Any] | None = None,
-        outs: dict[str, Tag | IndirectRef | IndirectExprRef] | None = None,
-        enable_condition: Condition | None,
-    ):
-        self._fn = fn
-        self._ins = parse_ins("run_enabled_function()", ins or {})
-        self._outs: dict[Any, Dest] = _OUTS.parse("run_enabled_function()", "outs", outs or {})
-        self._enable_condition = enable_condition
-
-    def execute(self, ctx: ScanContext, enabled: bool) -> None:
-        kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        result = ctx.call_user_function(self, enabled, **kwargs)
-        if not self._outs:
-            return
-        if result is None:
-            raise TypeError(
-                f"run_enabled_function: {_fn_name(self._fn)!r} returned None. "
-                "Return a dict with a key for each name in outs=."
-            )
-        for key, target in self._outs.items():
-            if key not in result:
-                raise KeyError(
-                    "run_enabled_function: "
-                    f"{_fn_name(self._fn)!r} returned no {key!r} key. "
-                    f"It returned the keys {sorted(result)}."
-                )
-            _store_result(ctx, "run_enabled_function", self._fn, key, result[key], target)
 
 
 # This switch sets how many iterations a For runs with a count of 0.  The runtime, the

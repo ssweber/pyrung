@@ -4,7 +4,7 @@ Instruction classes declare ordinary destinations through ``_writes`` and
 runtime status destinations through ``_status_fields``.  Analysis consumers
 must read both declarations the same way:
 
-- a mapping contributes its values, and a sequence its elements;
+- a sequence contributes its elements;
 - a parsed operand contributes the tag, range or pointer inside it, without
   its ``immediate()``;
 - a dynamic destination stays unresolved, for its own consumer to resolve.
@@ -69,10 +69,6 @@ def _iter_target_leaves(value: Any) -> Iterator[Any]:
     """Yield declared destination leaves without resolving dynamic addresses."""
     value = operand_object(value)
     if value is None:
-        return
-    if isinstance(value, dict):
-        for key in sorted(value, key=repr):
-            yield from _iter_target_leaves(value[key])
         return
     if isinstance(value, (list, tuple)):
         for item in value:

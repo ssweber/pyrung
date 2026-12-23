@@ -1316,11 +1316,6 @@ def _extract_write_targets(
                 _record_range(ranges, current.block.name, tags)
             return
 
-        if isinstance(current, dict):
-            for key in sorted(current, key=repr):
-                walk_target(current[key])
-            return
-
         if isinstance(current, (list, tuple)):
             for item in current:
                 walk_target(item)

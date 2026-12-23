@@ -527,14 +527,7 @@ class _ValueSets:
 #: A guard's bounds on one tag, as its lowest and highest value.  Either may be open.
 _Bound = tuple[int | None, int | None]
 _GUARDED_TYPES = frozenset({TagType.INT, TagType.DINT, TagType.WORD})
-_CALLS = frozenset(
-    {
-        "CallInstruction",
-        "ForLoopInstruction",
-        "FunctionCallInstruction",
-        "EnabledFunctionCallInstruction",
-    }
-)
+_CALLS = frozenset({"CallInstruction", "ForLoopInstruction"})
 
 
 class _Guarded(Mapping[str, frozenset[Any] | None]):
@@ -585,10 +578,10 @@ def rung_guards(program: Any) -> dict[int, dict[str, _Bound]]:
     An instruction that does nothing while its row has no power
     (``is_inert_when_disabled()``) writes only when the row's conditions hold.  So an
     And-ed comparison of an integer tag with a constant (``Cmd >= 1``) holds when it
-    writes.  An instruction that writes on a false rung too, such as
-    ``run_enabled_function()`` or a timer, gets no bound.  An earlier write in the same
-    rung drops the bound on the tag it writes.  A call, or a write through a pointer,
-    drops every bound after it.  An Or bounds nothing, and neither does a For loop's rung.
+    writes.  An instruction that writes on a false rung too, such as a timer, gets no
+    bound.  An earlier write in the same rung drops the bound on the tag it writes.  A
+    call, or a write through a pointer, drops every bound after it.  An Or bounds nothing,
+    and neither does a For loop's rung.
 
     The instructions in a For loop's body get the bounds of its index instead
     (:func:`loop_index_bounds`).

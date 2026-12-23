@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from datetime import datetime
 
 import pytest
@@ -27,7 +26,6 @@ from pyrung.core import (
     on_delay,
     out,
     rise,
-    run_function,
     rung,
     search,
     shift,
@@ -1144,12 +1142,20 @@ def test_history_at_and_replay_range_use_compiled_path_when_supported(monkeypatc
     assert source.history.range(2, 5) == expected_range
 
 
-def test_replay_to_falls_back_for_unsupported_program() -> None:
-    enable = Bool("Enable")
-
+def _writes_a_read_only_system_tag(enable: Bool) -> Program:
+    """Return a program that no kernel may run, because of a rung that never turns on."""
+    count = Int("Count")
     with Program(strict=False) as program:
         with rung(enable):
-            run_function(time.time)
+            math(count + 1, count)
+        with rung(count < 0):
+            math(count + 7, system.sys.scan_time_max_ms)
+    return program
+
+
+def test_replay_to_falls_back_for_unsupported_program() -> None:
+    enable = Bool("Enable")
+    program = _writes_a_read_only_system_tag(enable)
 
     source = PLC(program, dt=0.01)
     source.patch({"Enable": True})
@@ -1190,18 +1196,14 @@ def test_a_math_write_to_a_read_only_system_tag_raises_in_a_run_as_in_stepping(
 
 def test_a_replay_of_a_world_the_kernel_cannot_run_lands_interpreted() -> None:
     enable = Bool("UnsupportedSeekEnable")
-
-    with Program(strict=False) as program:
-        with rung(enable):
-            run_function(time.time)
-
-    source = PLC(program, dt=0.01)
+    source = PLC(_writes_a_read_only_system_tag(enable), dt=0.01)
     source.patch({"UnsupportedSeekEnable": True})
     source.run(5)
 
     replay = source.replay_to(4)
 
     assert replay.state.scan_id == 4
+    assert replay.state.tags["Count"] == 4
     assert source._compiled_replay_supported_kernel() is None
 
 

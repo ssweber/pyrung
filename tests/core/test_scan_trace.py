@@ -49,7 +49,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_function,
     rung,
     shift,
     subroutine,
@@ -1287,25 +1286,6 @@ def test_force_declines_the_run(fine_loop: None) -> None:
     )
     assert counts["loop scans"] == 0
     assert counts["run declined: force"] >= 1
-
-
-def test_a_run_function_body_is_not_traced(fine_loop: None) -> None:
-    calls = {"count": 0}
-
-    def impure(value: int) -> dict[str, int]:
-        calls["count"] += 1
-        return {"out": value + 1}
-
-    def fill_program() -> None:
-        with rung():
-            run_function(impure, ins={"value": N}, outs={"out": N})
-
-    program = _build(fill_program)
-    plc = _plc(program, 0.01)
-    before = scan_trace.TOTALS["loop scans"]
-    plc.run_for(0.5)
-    assert scan_trace.TOTALS["loop scans"] == before
-    assert plc.state.tags["TrN"] == plc.state.scan_id
 
 
 # --- The system tag classification --------------------------------------------------
