@@ -282,7 +282,7 @@ class _Walk:
         if id(instr) not in self._written:
             written, _reads, faults = _extract_instruction_writes(instr, {})
             stored = self._stored.get(id(instr), set())
-            pointers = [] if stored else _pointers(instr)
+            pointers = [] if stored - faults else _pointers(instr)
             self._written[id(instr)] = written | (stored - faults), faults, pointers
         return self._written[id(instr)]
 

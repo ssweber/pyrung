@@ -777,6 +777,21 @@ def test_each_pointer_writes_only_what_it_stored() -> None:
     assert [each.writes for each in pointers] == [("Big1", "Big2"), ("Big100", "Big101")]
 
 
+def test_a_pointer_outside_its_block_still_lists_the_asked_tag() -> None:
+    at = Int("At", external=True)
+
+    def build() -> None:
+        with rung(GO):
+            copy(7, _INTS[at])
+
+    plc = run(build, {"Go": True, "At": 3})
+    plc.patch({"At": 0})
+    plc.step()
+
+    (shown,) = plc.why("Big3").rungs
+    assert (shown.powered, shown.writes) == (True, ("Big3",))
+
+
 def test_two_asked_tags_can_share_a_rung() -> None:
     def build() -> None:
         with rung(GO):
