@@ -1188,8 +1188,8 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
         or old.type != new.type
     }
 
-    # committed state: the new program starts from the committed tags. Forces and waiting
-    # patches move separately.
+    # Forces and waiting patches move separately.
+    # committed state: the new program starts from the committed tags.
     patched_tags = {k: v for k, v in old_state.tags.items() if k not in tags_to_drop}
     # Site memory (one-shots, drum and shift edges, edge contacts) is keyed by
     # site, and site keys are ordinal.  Carry each site's memory to the site of

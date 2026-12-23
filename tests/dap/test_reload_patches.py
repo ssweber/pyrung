@@ -163,7 +163,10 @@ def test_autoreload_keeps_a_patch_and_names_the_one_it_drops(
             id="gone",
         ),
         pytest.param(
-            [('Int("Recipe", retentive=True)', 'Bool("Recipe")'), ("recipe: ds[1]", "recipe: c[1]")],
+            [
+                ('Int("Recipe", retentive=True)', 'Bool("Recipe")'),
+                ("recipe: ds[1]", "recipe: c[1]"),
+            ],
             "Dropped the patch on Recipe because Recipe is a Bool in the new program.",
             {},
             id="another type",
@@ -212,7 +215,9 @@ def test_a_modbus_write_to_an_address_that_no_rung_uses_stays(session: _Session)
 
 def test_a_program_with_no_tag_map_keeps_a_patch(tmp_path: Path):
     session = _Session(tmp_path, _PROGRAM)
-    _edit(session, ("mapping = TagMap({start: x[1], recipe: ds[1], spare: ds[2], seen: ds[3]})", ""))
+    _edit(
+        session, ("mapping = TagMap({start: x[1], recipe: ds[1], spare: ds[2], seen: ds[3]})", "")
+    )
     session.say("reload")
     session.say("patch Start true Recipe 7")
     _edit(session, ('Int("Recipe"', 'Int("Batch"'))
