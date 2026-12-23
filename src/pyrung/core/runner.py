@@ -81,6 +81,7 @@ from pyrung.core.system_points import (
     _MODE_RUN_KEY,
     _SCAN_TIME_MIN_NAME,
     HOOK_MEMORY_KEYS,
+    MODE_TAG_NAMES,
     NOT_IN_A_DUMP,
     READ_ONLY_SYSTEM_TAG_NAMES,
     RTC_FIELD_TAG_NAMES,
@@ -4682,7 +4683,8 @@ class PLC:
             return
         self._running = False
         self._state = self._apply_runtime_memory_flags(
-            self._state,
+            # Before the first scan, the state can still hold the mode of a dump.
+            without_derived_points(self._state, MODE_TAG_NAMES),
             mode_run=False,
             battery_present=self._battery_present,
         )
@@ -4706,7 +4708,7 @@ class PLC:
             return
         self._battery_present = new_value
         self._state = self._apply_runtime_memory_flags(
-            self._state,
+            without_derived_points(self._state, frozenset({"sys.battery_present"})),
             mode_run=self._running,
             battery_present=self._battery_present,
         )

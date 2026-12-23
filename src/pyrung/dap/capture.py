@@ -669,7 +669,8 @@ def _live_state_locked(adapter: Any, expression: str) -> SystemState:
     """Return the state with each tag that *expression* names at the value ``get`` shows.
 
     That is the value the next scan reads.  It counts the forces, the pending patches and
-    the system tags, which the committed state does not hold.
+    the system tags, which the committed state does not hold.  Before the first scan of a PLC
+    that starts from a dump, a clock shows the dump's value, and the scan reads the PLC's own.
     """
     runner = adapter._require_runner_locked()
     overlay = runner._live_overlay()

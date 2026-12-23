@@ -358,6 +358,8 @@ SCAN_DERIVED_TAG_NAMES = frozenset(
     }
 )
 
+MODE_TAG_NAMES = frozenset({system.sys.mode_run.name, system.sys.mode_switch_run.name})
+
 # The wall-clock fields, all whole seconds or coarser.
 RTC_FIELD_TAG_NAMES = frozenset(
     {

@@ -711,8 +711,8 @@ class InputOverrideManager:
         """Return the value that a read of *name* sees now, from *state* and the overrides.
 
         The order is a force, then a pending patch, then the tag in *state*, then a
-        system value from *resolve*.  A rung reads in the same order.  A force comes before a patch because the next scan's
-        force pass stores the force over the patch.
+        system value from *resolve*.  A force comes before a patch because the next scan's
+        force pass stores the force over the patch.  A rung reads in the same order.
         """
         if name in self._forces:
             return self._forces[name]

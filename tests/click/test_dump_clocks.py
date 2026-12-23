@@ -165,6 +165,17 @@ def test_set_rtc_replaces_the_date_of_a_dump() -> None:
     assert plc.replay_to(1).state == plc.state
 
 
+def test_a_change_before_the_first_scan_shows_at_once() -> None:
+    names = [
+        point.name
+        for point in (system.sys.mode_run, system.sys.mode_switch_run, system.sys.battery_present)
+    ]
+    plc = PLC(LOGIC, dt=0.01, initial_state=SystemState().with_tags(dict.fromkeys(names, True)))
+    plc.stop()
+    plc.battery_present = False
+    assert [plc.live_value(name) for name in names] == [False, False, False]
+
+
 @pytest.mark.parametrize("how", ["run_for", "run", "run_until"])
 def test_a_compiled_run_equals_stepping(how: str) -> None:
     data = {**DUMP, **DATE, **TIME, "SC7": True}
