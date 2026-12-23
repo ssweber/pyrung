@@ -486,15 +486,8 @@ test("a cause step lists its triggers and enablers under the Console's rung numb
     forkButtons: () => "",
   }, "renderStep");
 
-  // One step of plc.cause("Motor").to_dict(), from a rung in a subroutine.
-  const step = {
-    transition: { tag: "Motor", scan: 3, from: false, to: true, occurrence: 4 },
-    rung_index: 0,
-    triggers: [{ tag: "Start", scan: 3, from: false, to: true, occurrence: 0 }],
-    enablers: [{ tag: "Guard", value: true, held_since_scan: 1 }],
-    subroutine: "Drive",
-    caller_rung_index: 1,
-  };
+  // tests/dap/test_chain_tab_data.py checks that cause() still gives this step.
+  const step = require("./causeStep.json");
   const html = render(step);
 
   assert.match(html, />Rung Drive:1</);
@@ -502,6 +495,22 @@ test("a cause step lists its triggers and enablers under the Console's rung numb
   assert.match(html, /Enablers \(1\)<.*data-seek-scan="1".*Guard:<\/span> = true.*since #1</);
   assert.match(render({ ...step, subroutine: undefined }), />Rung 1</);
   assert.match(render({ ...step, subroutine: "plant" }), />Rung plant:0</);
+});
+
+test("a blocker has the Console's rung number", async () => {
+  const render = await webviewFunction("rungLabel", "renderChainBody", {
+    esc: escapeHtml,
+    formatValue: (_tag, value) => String(value),
+  }, "renderBlocker");
+
+  const html = render({
+    rung_index: 1,
+    blocked_tag: "Ack",
+    needed_value: true,
+    reason: "NO_OBSERVED_TRANSITION",
+  });
+
+  assert.match(html, />Rung 2<.*Ack<\/span> = true/);
 });
 
 test("the Chain tab asks why with the tag alone", async () => {

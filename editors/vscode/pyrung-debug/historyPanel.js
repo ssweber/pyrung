@@ -1430,7 +1430,7 @@ class PyrungHistoryPanelProvider {
     );
   }
 
-  // The number that the Console prints. The rungs that the harness and how() add count from 0.
+  // The harness and how() add rungs of their own, and the Console numbers those from 0.
   function rungLabel(index, subroutine) {
     if (subroutine === "plant" || subroutine === "PILOT") return subroutine + ":" + index;
     return (subroutine ? subroutine + ":" : "") + (index + 1);
