@@ -274,7 +274,7 @@ def test_a_clock_that_runs_past_the_year_9999_keeps_the_session(tmp_path: Path):
         source = source.replace(f"system.rtc.{name}", "1")
     adapter, out = _launch(tmp_path, source)
     refused = _response(_request(adapter, out, "evaluate", {"expression": "rtc 9999-12-31"}))
-    assert not refused["success"]
+    assert (refused["success"], refused["message"]) == (False, "rtc cannot set the year 9999")
     # A program can still get there with set_rtc().
     assert adapter._runner is not None
     adapter._runner.set_rtc(datetime(9999, 12, 31, 23, 59, 59))

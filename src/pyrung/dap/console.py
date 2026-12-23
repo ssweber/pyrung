@@ -496,7 +496,8 @@ def _parse_rtc(adapter: Any, text: str, now: datetime) -> datetime:
         except ValueError:
             continue
         if given.year == MAXYEAR:
-            break  # The clock would run past the last date that Python can hold.
+            # The clock would run past the last date that Python can hold.
+            raise adapter.DAPAdapterError(f"rtc cannot set the year {MAXYEAR}")
         return datetime.combine(
             given.date() if "%Y" in form else now.date(),
             given.time() if "%H" in form else now.time(),
