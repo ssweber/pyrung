@@ -576,6 +576,16 @@ class TestCausalVerbs:
         reason = "Light did not change in the scans that the history holds."
         assert resp["body"]["result"] == resp["body"]["reason"] == reason
         assert resp["body"]["cause"] is None
+        reasons = {
+            "cause sys.clock_1s": "sys.clock_1s is set by the PLC, not by a rung.",
+            "cause sys.first_scan@1": "sys.first_scan is set by the PLC, not by a rung.",
+            "cause rtc.second": "rtc.second is set by the PLC, not by a rung.",
+            # A rung can write this one.
+            "cause rtc.new_hour": "rtc.new_hour did not change in the scans that the history holds.",
+            "cause sys.clock": "The program has no tag named sys.clock.",
+        }
+        for seq, (line, reason) in enumerate(reasons.items(), 20):
+            assert _repl(adapter, out, line, seq=seq)[0]["body"]["result"] == reason
 
     def test_cause_missing_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

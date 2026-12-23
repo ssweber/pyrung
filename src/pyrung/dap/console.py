@@ -19,6 +19,7 @@ from typing import Any
 from pyrung.core import AvoidCheckError
 from pyrung.core.analysis.graph import NO_NEXT_STEP
 from pyrung.core.state import value_changed
+from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME, WRITABLE_SYSTEM_TAG_NAMES
 from pyrung.core.time_mode import run_for_deadline
 from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_ended_body
 
@@ -849,8 +850,14 @@ def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
 
 def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
     """Say why ``cause()`` has no answer about *tag*."""
-    if runner._tag_known_or_reached(tag) is None:
+    system = tag in SYSTEM_TAGS_BY_NAME
+    if not system and runner._tag_known_or_reached(tag) is None:
         return f"The program has no tag named {tag}."
+    # committed state: the history records a tag only if a scan stored it.
+    stored = tag in WRITABLE_SYSTEM_TAG_NAMES or tag in runner.current_state.tags
+    if system and not stored:
+        # The PLC works out a clock or a date when a rung reads it. The history lacks both.
+        return f"{tag} is set by the PLC, not by a rung."
     if scan is None:
         return f"{tag} did not change in the scans that the history holds."
     oldest, newest = runner.history.oldest_scan_id, runner.history.newest_scan_id

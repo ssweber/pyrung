@@ -5119,6 +5119,7 @@ def test_pyrung_causal_recorded_cause_miss_returns_null_chain(tmp_path: Path):
         "Nonexistent": "The program has no tag named Nonexistent.",
         "Relay@3": "Relay did not change in scan 3.",
         "Relay@9": "cause can answer for the scans 1 to 3, not for scan 9.",
+        "rtc.second": "rtc.second is set by the PLC, not by a rung.",
     }
     for seq, (asked, reason) in enumerate(reasons.items(), 10):
         messages = _send_request(

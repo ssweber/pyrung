@@ -1,7 +1,6 @@
 """Recorded, projected, and snapshot causal analysis.
 
-The public :class:`~pyrung.core.runner.PLC` methods select one of three
-evidence models:
+The public :class:`~pyrung.core.runner.PLC` methods read different evidence:
 
 - ``cause()`` shows how the scan that changed a tag differs from the scan before it.
 - Recorded ``effect()`` and ``_deep_cause()``, which only ``how()`` uses, start from

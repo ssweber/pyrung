@@ -16,8 +16,10 @@ from pyrung import (
     Block,
     Bool,
     Counter,
+    Harness,
     Int,
     Or,
+    Physical,
     Program,
     TagType,
     Timer,
@@ -28,6 +30,7 @@ from pyrung import (
     forloop,
     latch,
     math,
+    off_delay,
     on_delay,
     out,
     reset,
@@ -35,7 +38,9 @@ from pyrung import (
     rise,
     rung,
     subroutine,
+    system,
 )
+from pyrung.core.synthesis import Synthesis, copy_hold_rung
 
 Scan = dict[str, Any] | Callable[[PLC], None]
 
@@ -221,6 +226,7 @@ def test_a_scratch_tag() -> None:
           from outside the program: A True->False
           (* = passes no power)
           off r3: out(Lamp) -- *M(5->0) == 5    [was on]
+                changed by a rung after this rung read it: M
           off r2: copy(5, M) -- *A(True->False)    [was on]
     """)
 
@@ -242,6 +248,7 @@ def test_a_fault_summary_bit() -> None:
           from outside the program: X True->False
           (* = passes no power)
           on  r3: out(Run) -- ~Summary(True->False), A(True)    [was off]
+                changed by a rung after this rung read it: Summary
                 same in scan 2: A (since scan 1)
           off r1: latch(Summary) -- *X(True->False)    [was on]
     """)
@@ -260,6 +267,7 @@ def test_a_total_with_a_reset_above_it() -> None:
           from outside the program: Stop True->False
           (* = passes no power)
           on  r2: math((Total(0->1) + 1), Total) -- A(True)
+                changed by a rung after this rung read it: Total
                 same in scan 3: A (since scan 1)
           off r1: copy(0, Total) -- *Stop(True->False)    [was on]
     """)
@@ -283,6 +291,12 @@ def test_a_recipe_through_a_pointer() -> None:
           from outside the program: At 3->4
           on  r1: out(Lamp) -- Recipe[At(3->4)] > 5 with Recipe4(7, before Recipe3(0))    [was off]
                 same in scan 2: Recipe4 (since scan 1)
+    """)
+    plc = _run(program, {"At": 3}, {}, {"Recipe4": 7, "At": 4})
+    assert str(plc.cause(Lamp)) == _text("""
+        Lamp False->True at scan 3  [cause]
+          from outside the program: At 3->4, Recipe4 0->7
+          on  r1: out(Lamp) -- Recipe[At(3->4)] > 5 with Recipe4(7, before Recipe3(0))    [was off]
     """)
 
 
@@ -309,6 +323,7 @@ def test_a_force_that_holds_a_tag_and_one_that_ended() -> None:
           off r2: out(Lamp) -- *Run(True->False), B(True)    [was on]
                 same in scan 3: B (since scan 3)
           off r1: out(Run) -- *A(False)    [stored Run only in this scan]
+                same in scan 3: A (since the start)
     """)
 
 
@@ -401,6 +416,176 @@ def test_packml_after_an_abort() -> None:
           on  r17: copy(1, StateCompleteBool) -- StateCurrent(STOPPED->ABORTING) == S.ABORTING(8)    [was off]
                 changed in scan 2, after this rung read it: StateCurrent
           off sm_map_cmd2_val r9: copy(8, CtrlCmd) -- *CmdAbort(True->False)    [was on]
+    """)
+
+
+# -- A rung that is off now ---------------------------------------------------------------
+
+
+def test_an_off_delay_that_times_out() -> None:
+    wait, stopped = Timer("Wait"), Bool("Stopped")
+    with Program(strict=False) as program:
+        with rung(Go):
+            off_delay(wait, preset=20)
+        with rung(~wait.Done):
+            out(stopped)
+    plc = _run(program, {}, {"Go": True}, {"Go": False}, {})
+    assert str(plc.cause(stopped)) == _text("""
+        Stopped False->True at scan 4  [cause]
+          (* = passes no power)
+          on  r2: out(Stopped) -- ~Wait.Done(True->False)    [was off]
+          off r1: off_delay(Wait, preset=20) -- *Go(False); reads Wait.Acc(10->20)
+                same in scan 3: Go (since scan 3)
+    """)
+
+
+def test_a_subroutine_called_again_after_its_input_turned_off() -> None:
+    with Program(strict=False) as program:
+        with subroutine("Zone"):
+            with rung(A):
+                out(Run)
+        with rung(Go):
+            call("Zone")
+    plc = _run(program, {}, {"Go": True, "A": True}, {"Go": False, "A": False}, {}, {"Go": True})
+    assert str(plc.cause(Run)) == _text("""
+        Run True->False at scan 5  [cause]
+          from outside the program: Go False->True
+          (* = passes no power)
+          off Zone r1: out(Run) -- *A(False)    [was not run]
+                same in scan 4: A (since scan 3)
+          on  r1: call("Zone") -- Go(False->True)    [was off]
+    """)
+
+
+def test_a_long_or_that_stayed_off_names_its_last_change_first() -> None:
+    wait, stopped = Timer("Wait"), Bool("Stopped")
+    with Program(strict=False) as program:
+        with rung(Or(*(_input(f"Fault{at}") for at in range(1, 13)))):
+            off_delay(wait, preset=20)
+        with rung(~wait.Done):
+            out(stopped)
+    plc = _run(program, {}, {"Fault11": True}, {"Fault11": False}, {})
+    assert str(plc.cause(stopped)) == _text("""
+        Stopped False->True at scan 4  [cause]
+          (* = passes no power)
+          on  r2: out(Stopped) -- ~Wait.Done(True->False)    [was off]
+          off r1: off_delay(Wait, preset=20) -- Or(12 contacts that stayed off); reads Wait.Acc(10->20)
+                same in scan 3: Fault11 (since scan 3), Fault1 (since the start), Fault2 (since the start), Fault3 (since the start), Fault4 (since the start), Fault5 (since the start), Fault6 (since the start), Fault7 (since the start), and 4 more
+    """)
+
+
+def test_a_contact_beside_one_that_passes_power_keeps_nothing_off() -> None:
+    with Program(strict=False) as program:
+        with rung(Or(A, B), Go):
+            out(Lamp)
+    plc = _run(program, {"B": True, "Go": True}, {}, {"Go": False})
+    assert str(plc.cause(Lamp)) == _text("""
+        Lamp True->False at scan 3  [cause]
+          from outside the program: Go True->False
+          (* = passes no power)
+          off r1: out(Lamp) -- Or(*A(False), B(True)), *Go(True->False)    [was on]
+                same in scan 2: B (since scan 1)
+    """)
+
+
+def test_a_bit_that_the_last_rung_resets() -> None:
+    with Program(strict=False) as program:
+        with rung(Go):
+            out(Lamp)
+        with rung():
+            reset(Go)
+    plc = _run(program, {}, {"Go": True}, {})
+    assert str(plc.cause(Lamp)) == _text("""
+        Lamp True->False at scan 3  [cause]
+          (* = passes no power)
+          off r1: out(Lamp) -- *Go(True->False)    [was on]
+                changed by a rung after this rung read it: Go
+    """)
+    # Scan 2 ended with the value of Go that it started with, so it has no answer.
+    assert plc.cause(Go, scan=2) is None
+
+
+# -- Values that no rung of the program stored --------------------------------------------
+
+
+def _valve() -> PLC:
+    valve = Bool("Valve")
+    lim = Physical("Lim", on_delay="20ms", off_delay="20ms")
+    opened = Bool("Opened", external=True, physical=lim, link="Valve")
+    with Program(strict=False) as program:
+        with rung(Go):
+            out(valve)
+        with rung(opened):
+            out(Lamp)
+    plc = PLC(program, dt=0.01)
+    Harness(plc).install()
+    plc.step()
+    plc.patch({"Go": True})
+    plc.run(8)
+    return plc
+
+
+def test_a_feedback_of_the_physical_harness() -> None:
+    plc = _valve()
+    assert str(plc.cause(Lamp)) == _text("""
+        Lamp False->True at scan 4  [cause]
+          the physical harness stored Opened, driven by Valve (since scan 2)
+          from outside the program: Opened False->True
+          on  r2: out(Lamp) -- Opened(False->True)    [was off]
+    """)
+    answer = plc.cause("Opened", scan=4)
+    assert str(answer) == _text("""
+        Opened False->True at scan 4  [cause]
+          the physical harness stored Opened, driven by Valve (since scan 2)
+    """)
+    assert answer.to_dict()["harness"] == {"Opened": {"Valve": 2}}
+    assert "from outside the program: Go False->True" in str(plc.cause("Valve", scan=2))
+
+
+def test_a_patch_that_replaces_a_feedback() -> None:
+    plc = _valve()
+    plc.patch({"Opened": False})
+    plc.step()
+    assert str(plc.cause("Opened")) == _text("""
+        Opened True->False at scan 10  [cause]
+          no rung stored this value, so it came from outside the program
+    """)
+
+
+def test_a_value_that_how_holds() -> None:
+    with Program(strict=False) as program:
+        with rung(Go):
+            out(Lamp)
+    plc = PLC(program, dt=0.01)
+    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Go, guard=A)])
+    plc.step()
+    plc.patch({"A": True})
+    plc.run(2)
+    assert str(plc.cause(Go)) == _text("""
+        Go False->True at scan 3  [cause]
+          no rung stored this value, so it came from outside the program
+    """)
+
+
+def test_a_fault_flag_that_no_scan_set() -> None:
+    with Program(strict=False) as program:
+        with rung(system.fault.division_error):
+            out(Lamp)
+    assert _run(program, {}, {}).cause(system.fault.division_error) is None
+
+
+def test_a_plc_made_from_rungs_says_that_it_cannot_compare() -> None:
+    with Program(strict=False) as program:
+        with rung(Go):
+            out(Lamp)
+    plc = PLC(list(program.rungs), dt=0.01)
+    plc.step()
+    plc.patch({"Go": True})
+    plc.step()
+    assert str(plc.cause(Lamp)) == _text("""
+        Lamp False->True at scan 2  [cause]
+          cause() cannot repeat these scans, so it cannot compare them (it never can for a PLC made from a list of rungs)
+          on  r1: out(Lamp) -- Go(True)
     """)
 
 

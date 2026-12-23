@@ -20,7 +20,7 @@ from pyrung.core.state import value_changed
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 
 from ._scan_record import instruction_of
-from .live_rungs import LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue, _few
+from .live_rungs import _MOST_ITEMS, LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue, _few
 from .why import _distance, _Goal, _own_state, _Row, _Walk
 
 if TYPE_CHECKING:
@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from ._scan_record import ScanRecord
     from .models import Transition
 
-#: The rungs that the bench and how() run at the start of a scan.  The program lacks them.
-_NOT_IN_THE_PROGRAM = ("plant", "PILOT")
+#: The rungs that the physical harness and how() add to a scan.  They are not in the program.
+_ADDED_RUNGS = ("plant", "PILOT")
 
 
 @dataclass
@@ -45,7 +45,7 @@ class RungStep:
     crumbs: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The crumbs of later reads of a tag that differ from its first one, by the id of the value.
     later: dict[int, dict[str, Any]] = field(default_factory=dict)
-    #: The tags with a crumb in the text.  A contact that passed no power in both scans has none.
+    #: The tags with a crumb in the text.  A contact that stayed off has one if it keeps the rung off.
     told: set[str] = field(default_factory=set)
     #: Which of its tags the rung stored in only one of the scans, with the same power in both.
     stored: str = ""
@@ -73,8 +73,10 @@ class StepCause(LiveRungs):
     force_ended: dict[str, Any] = field(default_factory=dict)
     #: True when the answer holds a rung in a loop.
     looped: bool = False
-    #: False when no rung stored the new value.
+    #: False when no rung of the program stored the new value.
     stored: bool = True
+    #: The scan of the crumb of each tag that drives a tag that the physical harness stored.
+    harness: dict[str, dict[str, int | None]] = field(default_factory=dict)
     #: Returns the question about a tag at an earlier scan, for a reader who can type it.
     question: Callable[[str, int], str] | None = None
     #: The value that each new value replaced, by the id of the new one.
@@ -114,6 +116,7 @@ class StepCause(LiveRungs):
             "not_compared": self.not_compared,
             "outside": {name: list(values) for name, values in self.outside.items()},
             "force_ended": self.force_ended,
+            "harness": self.harness,
         }
 
     def _heading(self, shown: Sequence[LiveRung]) -> list[str]:
@@ -125,7 +128,10 @@ class StepCause(LiveRungs):
         lines += self._force_lines()
         for each, forced in self.force_ended.items():
             lines.append(f"  {each} was forced {self._label(each, forced)} in the scan before")
-        if not self.stored and name not in self.forced:
+        for each, by in self.harness.items():
+            drivers = [driver + self._since(driver, scan, "same") for driver, scan in by.items()]
+            lines.append(f"  the physical harness stored {each}, driven by {', '.join(drivers)}")
+        if not self.stored and name not in {**self.forced, **self.harness}:
             lines.append("  no rung stored this value, so it came from outside the program")
         if changes := [
             f"{each} {self._label(each, old)}->{self._label(each, new)}"
@@ -165,6 +171,13 @@ class StepCause(LiveRungs):
         rest = f"and {count} more that stayed off" if shown else f"{count} contacts that stayed off"
         return shown, rest if count else ""
 
+    def _keep_off(self, group: LiveGroup) -> Iterator[LiveContact]:
+        """Yield the contacts that keep a group off, except where the text shows some and counts them."""
+        many = group.any_of and len(group.parts) > _MOST_ITEMS + 2
+        for part in many and self._pick(group)[0] or group.parts:
+            if part.on is False:
+                yield from self._keep_off(part) if isinstance(part, LiveGroup) else (part,)
+
     def _notes(self, rung: LiveRung) -> list[str]:
         """Return how the power of a rung differs, or an empty text, and then the crumbs."""
         at = next(at for at, each in enumerate(self.rungs) if each is rung)
@@ -178,13 +191,14 @@ class StepCause(LiveRungs):
             was = "was not run"
         elif step.before.powered == rung.powered:
             was = step.stored
-        found: dict[str, list[str]] = {"late": [], "same": [], "changed": []}
-        for name, crumb in step.crumbs.items():
-            if name in step.told:
-                found[crumb["kind"]].append(name + self._since(name, **crumb))
-        late, same = _few(found["late"]), _few(found["same"])
-        notes = [f"changed in scan {last}, after this rung read it: {late}"] if late else []
-        return [was, *notes, *([f"same in scan {last}: {same}"] if same else [])]
+        found: dict[str, list[str]] = {}
+        for name, crumb in sorted(step.crumbs.items(), key=lambda each: -(each[1]["scan"] or 0)):
+            if name in step.told and crumb["kind"] != "changed":
+                when = "by a rung" if crumb["scan"] is None else f"in scan {last},"
+                late = f"changed {when} after this rung read it"
+                head = late if crumb["kind"] == "late" else f"same in scan {last}"
+                found.setdefault(head, []).append(name + self._since(name, **crumb))
+        return [was, *(f"{head}: {_few(names)}" for head, names in sorted(found.items()))]
 
     def _since(self, name: str, scan: int | None, kind: str) -> str:
         if scan is None:
@@ -361,13 +375,8 @@ class _Compare:
         """Return what to look for next: the values that differ, and what skipped the rung."""
         moved, (now, old) = _moved(pair) | self._read_in_loop(pair), pair.entries
         both = zip(self._walks, pair.entries, strict=True)
-        return [
-            goal
-            for goal in dict.fromkeys(
-                goal for walk, each in both for goal in walk._leads_back(each)
-            )
-            if (goal[1] in moved if goal[0] == "tag" else now.ran != old.ran)
-        ]
+        goals = dict.fromkeys(goal for walk, each in both for goal in walk._leads_back(each))
+        return [g for g in goals if (g[1] in moved if g[0] == "tag" else now.ran != old.ran)]
 
     # -- One shown rung ------------------------------------------------------------------
 
@@ -378,23 +387,38 @@ class _Compare:
         if now.ran and old.ran and now.powered == old.powered:
             stored = [{w.transition.tag_name for w in self._writes(at, pair)} for at in (0, 1)]
             for where, at in ("this scan", 0), ("the scan before", 1):
-                only = [name for name in now.leads_to if name in stored[at] - stored[1 - at]]
-                if only:
+                if only := [n for n in now.leads_to if n in stored[at] - stored[1 - at]]:
                     names = _few([self._walks[0]._name(name) for name in only])
                     step.stored = f"stored {names} only in {where}"
-        for value, was, by, matters in _values(pair):
-            name, crumb = value.tag_name, self._crumb(pair, value, was, by)
+        values = [(*each, self._crumb(pair, *each[:3])) for each in _values(pair)]
+        for value, _was, _by, matters, _crumb in values:
             if not matters and id(value) not in self._answer._old:
                 self._answer._stayed_off.add(id(value))
+        off = {id(v) for each in self._answer._keep_off(now.conditions) for v in each.values}
+        for value, was, _by, matters, crumb in values:
+            name = value.tag_name
             if step.crumbs.setdefault(name, crumb) != crumb:
                 step.later[id(value)] = crumb
-            constant = getattr(self._pdg.tags.get(name), "readonly", False) or self._derived(name)
+            constant = getattr(self._pdg.tags.get(name), "readonly", False)
+            matters = (matters and not constant or id(value) in off) and not self._derived(name)
             # The rung may have read another tag before, because a pointer moved.
             unsure = name != was.tag_name and crumb["scan"] in (None, self._answer.scan_id - 1)
-            known = crumb["scan"] is not None
-            if known if crumb["kind"] == "late" else matters and not constant and not unsure:
+            known = crumb["scan"] is not None or name in self._scans[1].journal._writes_by_tag
+            if known if crumb["kind"] == "late" else matters and not unsure:
                 step.told.add(name)
         return step
+
+    def note_harness(self, name: str, value: Any) -> None:
+        """Note the tags that drive a value, if the physical harness stored it in this scan."""
+        write, answer = self._scans[0].last_writes.get(name), self._answer
+        if write is None or value_changed(write.transition.to_value, value):
+            return
+        if write.rung_id.subroutine == "plant":
+            reads = self._scans[0].journal.reads_for_run(write.run)
+            read = {r.occurrence.name: r.occurrence.value for r in reads if not r.instruction}
+            # The harness keeps its own state in tags whose names start with two underscores.
+            drivers = {n: v for n, v in read.items() if not n.startswith("__")}
+            answer.harness[name] = {n: self._since(n, drivers[n], answer.scan_id) for n in drivers}
 
     def _derived(self, name: str) -> bool:
         """Return whether the system computes a tag, such as a clock, instead of storing it."""
@@ -413,7 +437,7 @@ class _Compare:
         writes = [
             write.transition
             for write in scan.journal._writes_by_tag.get(name, ())
-            if write.ordinal < end and write.rung_id.subroutine not in _NOT_IN_THE_PROGRAM
+            if write.ordinal < end and write.rung_id.subroutine not in _ADDED_RUNGS
         ]
         derived = self._derived(name)
         before = value.value if derived else entry[name] if name in entry else self._start_of(name)
@@ -422,8 +446,9 @@ class _Compare:
         if moved:
             self._answer._old[id(value)] = was
         came_in = moved and derived or value_changed(before, value.value)
-        if moved and came_in and not writes and not other_tag:
-            self._answer.outside.setdefault(name, (was.value, value.value))
+        if moved and came_in and not writes:
+            left = before if other_tag else was.value
+            self._answer.outside.setdefault(name, (left, value.value))
 
         here = derived or came_in or any(value_changed(w.to_value, value.value) for w in writes)
         if here and (moved or at) or moved and not other_tag:
@@ -438,8 +463,7 @@ class _Compare:
     def _since(self, name: str, value: Any, scan: int) -> int | None:
         """Return the scan since which a tag has had a value, without reading the scans between.
 
-        Return 0 if that scan is not in the history, and None if a rung has stored another value
-        since.  A rung may then have read that one.
+        Return 0 for a scan that is not in the history, and None if a rung stored another value since.
         """
         history, oldest = self._history, self._history.oldest_scan_id
         change = history._last_committed_transition_before(name, scan)
@@ -532,16 +556,19 @@ def step_cause(
     before = start_of(name) if change.from_value is None else change.from_value
     if not value_changed(before, change.to_value):
         return None
-    asked = [LiveValue(name, name, change.to_value)]
+    asked, write = [LiveValue(name, name, change.to_value)], now.last_writes.get(name)
     answer = StepCause(change.scan_id, asked, [], from_value=before)
-    answer.ran, answer.stored = now.ran, name in now.last_writes or not now.ran
-    answer.whole_history = history.oldest_scan_id == 0
+    answer.ran, answer.whole_history = now.ran, history.oldest_scan_id == 0
+    answer.stored = not now.ran or bool(write and write.rung_id.subroutine not in _ADDED_RUNGS)
     if first_scan:
         answer.not_compared = "it is the first scan, so there is no scan before to compare with"
     elif old is None:
         answer.not_compared = "the history no longer holds the scan before to compare with"
     elif not (now.ran and old.ran):
-        answer.not_compared = "cause() cannot repeat these scans, so it cannot compare them"
+        answer.not_compared = (
+            "cause() cannot repeat these scans, so it cannot compare them"
+            " (it never can for a PLC made from a list of rungs)"
+        )
     if answer.not_compared:
         walk = _Walk(program, pdg, now)
         walk.run([name])
@@ -554,6 +581,8 @@ def step_cause(
             answer.rungs.append(entry if entry.ran else replace(was, ran=False, powered=False))
             answer.steps.append(compare.step(pair))
             answer.looped |= bool(pair.rows[0].loop)
+        for tag, (_old, new) in {name: (before, change.to_value), **answer.outside}.items():
+            compare.note_harness(tag, new)
     for tag in dict.fromkeys([*answer.tags(), *answer.outside]):
         if tag in forces[0]:
             answer.forced[tag] = forces[0][tag]

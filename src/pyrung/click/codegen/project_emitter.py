@@ -1242,8 +1242,8 @@ name from `src/plc/tags.py` instead.
 | `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
 | `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
-| `cause ExampleOutput to=false` | Finds what would have to change for the tag to reach that value. |
-| `effect ExampleInput from=false` | Shows what a change to the tag would reach. |
+| `cause ExampleOutput:false` | Finds what would have to change for the tag to reach that value. |
+| `effect ExampleInput:false` | Shows what a change to the tag would reach. |
 | `recovers ExampleLatch` | Checks whether a latched bit has a path that clears it. |
 | `how ExampleState == 6` | Looks for input changes that reach the target. Add `avoid ExampleState == 3` to keep the path out of a state. |
 

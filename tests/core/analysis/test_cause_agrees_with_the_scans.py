@@ -4,7 +4,8 @@ The checks read the printed text.  They get the truth from the journal of each s
 states in the history and from the same scan run again with other inputs.  They use no code that
 builds the answer.
 
-Set ``PYRUNG_CAUSE_SEEDS=300`` to check that many programs of each kind.  It takes minutes.
+Set ``PYRUNG_CAUSE_SEEDS=300`` to check that many programs of each kind.  It takes minutes.  With it
+set, an input that the answer leaves out fails the test only in the programs of ``KNOWN_MISSES``.
 """
 
 from __future__ import annotations
@@ -370,6 +371,30 @@ class Check:
             found.append((len(self.faults), len(found), self.faults, self.crumbs))
         _count, _at, best, self.crumbs = min(found)
         self.faults = others + best
+        if rung.ran and not rung.powered:
+            self._goes_on(rung.conditions, line)
+
+    def _goes_on(self, group: Any, line: str) -> None:
+        """Check that each contact that keeps a rung off tells the reader where to look next."""
+        first, *notes = line.split("\n        ")
+        for part in group.parts:
+            if part.on is not False:
+                continue
+            if not hasattr(part, "values"):
+                self._goes_on(part, line)
+                continue
+            for value in part.values:
+                changed = rf"(?<![\w.]){re.escape(value.text)}\((\S+->|\S+, before )"
+                crumb = rf": (.*, )?{re.escape(value.tag_name)}( \(|,|$)|, and \d+ more$"
+                if not (
+                    re.search(changed, first)
+                    or any(re.search(crumb, note) for note in notes)
+                    # The text of a long Or counts the contacts that stayed off.
+                    or re.search(r"and \d+ more that stayed off", first)
+                    # No rung or input sets a clock, so there is no scan to go on to.
+                    or value.tag_name.startswith(("sys.", "rtc."))
+                ):
+                    self.fault("missing crumb", f"{value.tag_name}: {line}")
 
     def _check_rung(self, line: str, now: Scan, old: Scan, ran_now: Any, ran_old: Any) -> None:
         first, *notes = line.split("\n        ")
@@ -441,6 +466,10 @@ class Check:
 
     def _note(self, note: str, ran_now: Any, ran_old: Any) -> None:
         head, _, items = note.partition(": ")
+        if head == "changed by a rung after this rung read it":
+            for name in items.split(", "):
+                self._put_back(name, ran_now, ran_old, note)
+            return
         late = head.startswith("changed in scan")
         if not re.fullmatch(
             rf"same in scan {self.number - 1}"
@@ -455,6 +484,21 @@ class Check:
             name, _, since = item.partition(" (")
             text = f"since scan {self.number - 1}" if late else since.removesuffix(")")
             self._crumb(name, text, late, ran_now, ran_old, note)
+
+    def _put_back(self, name: str, ran_now: Any, ran_old: Any, note: str) -> None:
+        """Check a value that a rung stored in the scan before without a change of that scan."""
+        now, old = self.case.scan(self.number), self.case.scan(self.number - 1)
+        start = old.spans[id(ran_old[1])][0]
+        stored = [v for at, n, v, in_a_rung in old.writes if in_a_rung and n == name and at > start]
+        left = now.value(name, 0)
+        if (
+            not stored
+            or not same(stored[-1], left)
+            or text_of(left) not in self._could_read(now, ran_now, name, False)
+        ):
+            self.fault("late crumb", note)
+        if self.case.plc.cause(name, scan=self.number - 1) is not None:
+            self.fault("late crumb without its scan", note)
 
     def _crumb(
         self, name: str, since: str, late: bool, ran_now: Any, ran_old: Any, note: str

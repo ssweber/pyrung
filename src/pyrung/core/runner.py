@@ -2276,7 +2276,8 @@ class PLC:
         The answer holds each rung that leads to the tag and differs between the two scans, with
         the old and the new values. It does not say which difference is the cause. A value that
         did not differ comes with the scan in which it last changed. Ask about that tag and
-        scan next to go further back. ``why()`` shows the rungs of one scan whole.
+        scan next to go further back. ``why()`` shows every rung that leads to a tag, as one
+        scan ran it.
 
         With *to*, the method looks ahead from the current state instead, for a path that would
         drive the tag to that value. It then returns a ``CausalChain`` with ``mode='projected'``,
@@ -2329,6 +2330,7 @@ class PLC:
         if change is None or change.scan_id <= history.oldest_scan_id:
             return None
         scans, oldest = (change.scan_id, change.scan_id - 1), history.oldest_scan_id
+        known = self._tag_known_or_reached
         return step_cause(
             self._shown_program(),
             self._ensure_pdg(),
@@ -2337,7 +2339,7 @@ class PLC:
             [self._forces_held_at(at) for at in scans],
             history=history,
             timelines=self._causal_rung_firing_timelines,
-            start_of=lambda name: getattr(self._tag_known_or_reached(name), "default", None),
+            start_of=lambda n: getattr(SYSTEM_TAGS_BY_NAME.get(n, known(n)), "default", None),
             first_scan="_dt" not in history.at(scans[1]).memory,
         )
 
