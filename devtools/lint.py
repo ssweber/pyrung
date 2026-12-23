@@ -58,6 +58,8 @@ def main() -> int:
         errcount += run(["node", "-c", str(js_file)])
 
     errcount += run(["node", str(PROJECT_ROOT / "devtools" / "check_webview_scripts.js")])
+    js_tests = sorted(VSCODE_JS_DIR.glob("test/*.test.js"))
+    errcount += run(["node", "--test", *map(str, js_tests)])
 
     print()
 
