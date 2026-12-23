@@ -386,6 +386,8 @@ The `evaluate` response for the console `reload` carries a `carried` list next t
 
 A force or link follows the tag name. A force or bench change whose tag no rung uses after the reload waits at the tag's old address. Without a TagMap, it waits under the tag's name. It applies when a rung of the new program uses that address. If the new program gives the address another name, the force or bench change applies to that tag.
 
+A patch that waits for the next scan follows the tag name too. If no rung uses that tag, the patch goes to the tag that a rung uses at the same address. If there is none, the patch stays on its own tag, or is dropped when that tag is gone. `carried` has no entry for a patch. The text in `result` names each patch that moved or was dropped. A [plan](#planned-reload) does not move patches.
+
 Each `reason` means:
 
 | Reason | Meaning |
