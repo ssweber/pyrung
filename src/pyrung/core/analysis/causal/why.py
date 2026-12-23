@@ -281,8 +281,9 @@ class _Walk:
             subroutine=node.subroutine,
             rung_index=node.rung_index,
             branch_path=node.branch_path,
-            source_file=node.source_file,
-            source_line=node.source_line,
+            # The graph gives a rung in a loop the line of the rung around the loop.
+            source_file=row.rung.source_file or node.source_file,
+            source_line=row.rung.source_line or node.source_line,
             powered=conditions.on if run is None else scan.state(run),
             ran=run is not None or not scan.ran,
             leads_to=tuple(row.leads_to),

@@ -428,6 +428,17 @@ def test_a_rung_shows_each_instruction_that_leads_to_the_tag(case: str) -> None:
         assert lines(each.why(LAMP))[2:] == expected
 
 
+def test_the_rungs_of_a_loop_have_their_own_lines() -> None:
+    answer = run(_two_rungs_in_a_loop, {"Go": True}).why(MOTOR, REQUEST)
+    first = _two_rungs_in_a_loop.__code__.co_firstlineno
+    found = {each["instructions"][0]: each["source_line"] for each in answer.to_dict()["rungs"]}
+    assert found == {
+        "forloop(2)": first + 1,
+        "latch(Motor)": first + 3,
+        "latch(Request)": first + 5,
+    }
+
+
 def test_two_asked_tags_can_share_a_rung() -> None:
     def build() -> None:
         with rung(GO):

@@ -197,6 +197,13 @@ class LiveRungs:
         return list(dict.fromkeys(names))
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the answer as data.
+
+        Each branch has its own entry in ``rungs``.  Its ``branch`` tells it from the rung and
+        from the other branches.  It is ``[]`` for the rung and ``[0]`` for the first branch.
+        The ``contacts`` of a branch start with those of the rung.  Rungs in a loop differ in
+        ``source_line``.
+        """
         effects = [
             {"tag": each.tag_name, "scan": self.scan_id, "from": None, "to": each.value}
             for each in self.asked

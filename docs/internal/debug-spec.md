@@ -330,6 +330,7 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `links` | `{bench, revision, links}`, the body that `pyrungListLinks` returns. `links bench` and `links enable` or `disable` return it after their change. |
 | `reload` | `{carried}` |
 | `speed` | `{speed}` |
+| `why` | `{why}`, the answer of [`plc.why()`](../guides/analysis-diagnosis.md) as data (`to_dict()`). An infinite or NaN value is the string `"inf"`, `"-inf"` or `"nan"`. |
 | `monitor` | `{id, tag, enabled}`. `pyrungAddMonitor` returns the same fields. |
 | `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. `pyrungRemoveMonitor` returns the same fields. |
 

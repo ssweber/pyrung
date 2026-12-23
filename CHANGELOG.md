@@ -19,6 +19,8 @@
 - `why()` now shows each rung that writes the tag, whole, as you would see it on the CLICK screen. Every contact has its value and a `*` if it passes no power. Then come the rungs that lead to those, back to the inputs. The text shows at most 15 rungs and counts the others. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
 - `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
+- `why()` never calls the functions of your `run_function()` instructions. It uses the results that their tags hold (0.27.1 called them for some writes through a pointer).
+- The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`.
 
 ### Behaviour changes
@@ -38,8 +40,6 @@
   Read `rungs` in place of `steps`. Call `cause()` to see what changed a tag.
 - The JSON of a `why` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`.
   If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
-- `why()` now runs the functions that your program calls with `run_function()`, and can run them several times from a tag dump. 0.27.1 ran them only for some writes through a pointer.
-  If a `run_function()` function writes to a file or a device, call `why()` on a PLC whose program has a stand-in for it.
 
 ### Fixes
 
