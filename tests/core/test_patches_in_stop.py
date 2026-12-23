@@ -120,6 +120,15 @@ def test_the_patches_apply_once() -> None:
     assert _values(plc.state.tags) == {"Start": False, "Recipe": 7, "Motor": False}
 
 
+@pytest.mark.parametrize("kind", [PLC, CompiledPLC])
+def test_a_reboot_drops_the_patches(kind: type) -> None:
+    plc = _patched_in_stop(kind)
+    plc.reboot()
+    assert dict(plc.pending_patches) == {}
+    plc.step()
+    assert _values(plc.current_state.tags) == {"Start": False, "Recipe": 0, "Motor": False}
+
+
 def test_history_a_replay_and_a_fork_show_the_same_first_scan() -> None:
     plc = _patched_in_stop()
     plc.run(5)
