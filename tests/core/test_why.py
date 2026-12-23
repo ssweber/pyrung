@@ -889,28 +889,40 @@ def test_why_after_a_compiled_run_shows_the_scan_that_ran() -> None:
         assert f"X(10) > 3, {'' if on else '*'}sys.clock_1s({on})" in str(answer)
 
 
-@pytest.mark.parametrize("keeps_state", [False, True])
-def test_a_plc_that_kept_no_earlier_scan_shows_the_present_values(keeps_state: bool) -> None:
-    count = _counting([])
+@pytest.mark.parametrize("interval", [1, 5])
+def test_a_plc_that_keeps_little_history_shows_its_last_scan(interval: int) -> None:
+    calls: list[int] = []
 
     def build() -> None:
-        if keeps_state:
-            with rung():
-                run_function(count, outs={"n": X})
-        with rung(GO, system.sys.scan_counter > 3):
+        with rung():
+            run_function(_counting(calls), outs={"n": X})
+        with rung(GO, X > 3):
             out(LAMP)
 
     with Program(strict=False) as logic:
         build()
-    plc = PLC(logic, dt=0.01, history=0, checkpoint_interval=5)
+    plc = PLC(logic, dt=0.01, history=0, checkpoint_interval=interval)
     plc.patch({"Go": True})
-    plc.run(5)
-    for _ in range(12):
-        answer = str(plc.why(LAMP))
-        # This is no tag dump, so the PLC knows its scan counter.
-        assert "not in the dump" not in answer
-        assert "on  r" in answer
+    for scan in range(1, 40):
         plc.step()
+        answer = plc.why(LAMP)
+        assert answer.ran
+        assert f"X({scan}) > 3" in str(answer)
+    assert len(calls) == 39
+
+
+def test_a_reloaded_plc_knows_its_clocks() -> None:
+    def build() -> None:
+        with rung(GO, system.sys.clock_1s, system.sys.scan_counter > 3):
+            out(LAMP)
+
+    plc = run(build, {"Go": True}, *[{}] * 60)
+    on = plc.state.tags["Lamp"]
+    assert plc._program is not None
+    answer = PLC(plc._program, dt=0.01, initial_state=plc.state).why(LAMP)
+    assert not answer.ran
+    assert "not in the dump" not in str(answer)
+    assert answer.rungs[0].powered is on
 
 
 def test_why_answers_when_a_pointer_no_longer_fits() -> None:

@@ -462,12 +462,12 @@ def test_why_agrees_with_its_scan(seeds: Sequence[int]) -> None:
             assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
 
 
-_WITH_FUNCTIONS = [
+_WITH_FUNCTIONS: list[Sequence[int]] = [
     range(start, start + 25)
     for first in (FUNCTIONS, KEEPS_STATE)
     for start in range(first, first + 50, 25)
 ]
-_WITH_FUNCTIONS += [[600265]]
+_WITH_FUNCTIONS.append([600265])
 
 
 @pytest.mark.parametrize("seeds", _WITH_FUNCTIONS, ids=lambda seeds: str(seeds[0]))
