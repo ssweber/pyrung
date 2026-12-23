@@ -694,7 +694,7 @@ def _tank(calls: list[bool]) -> Callable[[], None]:
     return build
 
 
-PRESENT = "  why() cannot run a scan here, so it reads the rungs with the present values"
+PRESENT = "  why() cannot repeat a scan here, so it reads the rungs with the present values"
 
 
 @pytest.mark.parametrize("scans", [3, 60])

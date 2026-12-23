@@ -247,7 +247,7 @@ class LiveRungs:
         lines[0] += "  [why]" + ("  (the PLC is in STOP)" if self.stopped else "")
         if not self.ran:
             lines.append(
-                "  why() cannot run a scan here, so it reads the rungs with the present values"
+                "  why() cannot repeat a scan here, so it reads the rungs with the present values"
             )
         written = {name for rung in self.rungs for name in rung.writes}
         for name, value in self.forced.items():
