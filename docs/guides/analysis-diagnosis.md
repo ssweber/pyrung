@@ -25,7 +25,7 @@ plc = PLC(logic, initial_state=SystemState().with_tags(tags))
 
 ## `why()` — what's blocking this?
 
-`why()` walks backward from a tag to the inputs and explains the value that the tag has now. It needs no scan history. From a tag dump, it shows [what holds the value now](#from-a-tag-dump). When the PLC has scan history, it shows [how the value got there](#with-scan-history).
+`why()` says why a tag has the value that it has now. It reads one scan, and shows what each rung that writes the tag did in it. Then it goes on from the tags that those rungs read, back to the inputs.
 
 ```python
 from pyrung import Bool, And, PLC, Program, SystemState, rung, out, latch, reset
@@ -63,31 +63,33 @@ ConveyorMotor = True  [why]
  *r3: reset(Running) -- blocked EstopOK
 ```
 
-The `roots` line names the inputs to check. The rung that stores the tag comes next, and the rungs that explain its contacts follow. Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
+The `roots` line names the inputs to check. The rung that stored the tag comes next, and the rungs that explain its contacts follow. Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
 
-Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change.
+A step marked `*` did not store the value. `blocked` names the contacts that keep its rung off. If they changed, the rung would store something else.
 
-A step marked `*` can also be a rung that is on:
+Some steps have a word after the instruction:
 
-- `waiting` means that the rung has not changed the tag yet. A drum waits for its last step, a debounce for its time and a shift for its clock. A one-shot waits until its rung turns off and on again.
-- `overwritten` means that a later rung replaced the value in the same scan.
+- `waiting`: the rung is on, but has not changed the tag yet. A drum waits for its last step, a debounce for its time and a shift for its clock.
+- `overwritten`: a later rung replaced the value in the same scan.
+- `not reached`: the scan ended, or the subroutine returned, before this rung.
+- `stores elsewhere`: the pointer of the rung picks another tag now.
 
 This timer drum is on its first step. `DrumDone` turns on after the last one:
 
 ```
 CycleLamp = False  [why]
-  roots: Go, Reset(False)
+  roots: Go, Reset(False) blocks reset
   r2: out(CycleLamp) -- DrumDone(False)
- *r1: time_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(10)
+  r1: time_drum(DrumDone), waiting -- Go, reads DrumStep(1), Reset(False), DrumTime(10)
 ```
 
-`why()` works in both directions with the same call and the same format. It answers "why is this ON?" and "why is this OFF?". When only blocked rungs explain the value, the per-rung detail collapses to a summary. This is a state machine that has waited in `IDLE` since power-on:
+### Which scan it reads
 
-```
-State = IDLE  [why]
-  roots: CmdStart(False), Fault(False)
-  no writer is firing now (3 blocked): r1, r3, r4
-```
+`why()` runs the last scan of the PLC again, on a throwaway copy. Every line says what happened in that scan. A PLC that starts from a tag dump has run no scan, so `why()` runs one on a copy that starts from the dump. The PLC itself does not change, and a PLC in STOP stays in STOP. `why()` can also run the functions that your program calls with `run_function()`, and from a tag dump it can run them several times. If a function returns another result than it did in the real scan, the lines show the new result.
+
+One scan does not show how a value came about earlier. [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) does. It reads the scan history and explains the last change of a tag.
+
+If a function of your program raises an error, `why()` cannot run the scan. The first line then says that `why()` reads the rungs with the present values.
 
 ### Copied and calculated values
 
@@ -98,18 +100,15 @@ A    = Int(external=True)
 B    = Int()
 C    = Int()
 Go   = Bool(external=True)
-Lamp = Bool()
 
 with Program() as logic:
     with rung():
         copy(A, B)
     with rung(Go):
         math(B + 1, C)
-    with rung(B > 3):
-        out(Lamp)
 
 plc = PLC(logic)
-plc.patch({"A": 5, "Go": True})
+plc.patch({A: 5, Go: True})
 plc.step()
 plc.why(C)
 ```
@@ -121,111 +120,78 @@ C = 6  [why]
   r1: copy(B) -- reads A(5)
 ```
 
-`reads` lists the tags that the rung read to work out the value. They come after the contacts. What a rung reads depends on its instruction:
+`reads` comes after the contacts. It lists the tags that the instruction read, such as the source of a copy or the preset of a timer. `reads N before the write` marks a rung that reads the tag it writes, as `math(N + 1, N)` does. `no condition` marks a rung with nothing on its rail.
 
-- A copy or a calculation reads its operands.
-- A copy through a pointer reads the pointer and the element that it picks.
-- A block copy reads the element at the same position.
-- A timer or counter reads its preset, its accumulator and its reset.
+### Values that no rung stores now
 
-Two steps need other words:
-
-- `no condition` marks a rung with nothing on its rail that stores a constant or turns on a coil.
-- `reads N before the write` marks a rung that reads the tag it writes, as `math(N + 1, N)` does.
-
-A list shows its first eight names and counts the rest. An answer of more than 12 steps prints only the rungs on the shortest way to each root, and counts the others. The object that `why()` returns has every step in `steps`. Each step has its sources in `reads`.
-
-### With scan history
-
-`why()` finds the last rung that stored each value, and shows what it read in that scan. That rung counts even when the tag already had the value. Turn `Go` off and set `A` to 7. `C` keeps its 6:
+Turn `Go` off and set `A` to 7. `C` keeps its 6:
 
 ```
 C = 6  [why]
-  roots: Go at scan 1, A(5) at scan 1
-  r2: math(C) at scan 1, off now -- Go, reads B(5)
-  r1: copy(B) at scan 1 -- reads A(5)
+  roots: Go(False)
+  could have set it: Go (r2), A (r1)
+  no rung is storing it now, so it keeps its value
+ *r2: math(C) -- blocked Go(False)
 ```
 
-`at scan 1` marks a value or a rung from an earlier scan. `off now` marks a rung that stored the value and has turned off since.
+The `could have` line names the inputs that can have set the value, each with the rung that reads it. An input on this line may have done nothing.
 
-`cause()` and `why()` answer different questions. [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) explains the last change of a tag. `why()` explains its present value, and also shows what blocks a change now.
-
-A line under the roots says what the answer leaves out:
-
-- `earlier counts are not shown: Box_Acc`: the counter had counted before. The answer shows only the last count, and other inputs can have made the ones before it. You see the same line for a total such as `math(Total + A, Total)`.
-- `not followed further back: State`: a sequence went round more often than the answer shows.
-
-A patch or a force can set a tag that rungs also write. The root then reads `Step(2) set by a patch or a force at scan 3`.
-
-The trail can reach the start of the history. A PLC that started from a dump, or a tag that kept its value over a restart, has a past that no scan shows. The answer then says `unchanged since before the recorded scans: B(5)`.
-
-A long run is recorded as a few saved states, and `why()` must step the scans between them again. When that takes too many scans, `why()` answers as it does from a tag dump. The last line then tells you that `cause()` looks back further.
-
-`why()` runs the program's rungs again for the scans that it shows. A function that your program calls with `run_function()` runs again too.
-
-### From a tag dump
-
-A dump shows the last value of each tag, and not how the value got there. So `why()` answers a different question: what holds this value now? It steps a throwaway copy of the PLC from the dump. The rungs that store the value again on each scan hold it. The PLC itself does not change. A PLC in STOP gets the same kind of answer, and it stays in STOP.
-
-Take a motor with an auxiliary relay:
+Rungs that hold each other on get the same line. This motor has an auxiliary relay:
 
 ```python
-Start = Bool(external=True)
-Stop  = Bool(external=True)
-Motor = Bool()
-Aux   = Bool()
-
 with Program() as logic:
     with rung(Or(Start, Aux), ~Stop):
         out(Motor)
     with rung(Motor):
         out(Aux)
-
-tags = {"Motor": True, "Aux": True}
-plc = PLC(logic, initial_state=SystemState().with_tags(tags))
-plc.why(Motor)
 ```
 
 ```
 Motor = True  [why]
   roots: Stop(False)
-  could have turned it on: Start
+  could have turned it on: Start (r1)
   r1: out(Motor) -- Aux, Stop(False)
   r2: out(Aux) -- Motor
 ```
 
-The two rungs hold each other on, and `Stop` would break the loop. No input holds the motor on by itself. The `could have` line therefore names the inputs that can have started it. It lists the nearest input first. An input on this line may have done nothing. `Level (as it was then)` on this line means that another value of `Level` can have started it. The roots show its present value.
-
-A latch whose set rung is off gets the same line. No rung is storing it, so it keeps its value:
-
-```
-Motor = True  [why]
-  roots: Stop(False) blocks reset
-  could have turned it on: Start
-  no rung is storing it now, so it keeps its value
- *r2: reset(Motor) -- blocked Stop(False)
-```
-
-More than four inputs would not tell you where to look. The answer then names the rungs that can store the value, with what each of them needs. This is the state of a machine that can be aborted, stopped or reset by many commands:
+When there are too many inputs for one line, `can be set by` names up to four rungs instead, with what each one needs. It also names rungs when the program does not say which inputs matter, as with a value read through a pointer. This is the first part of an answer about a state machine:
 
 ```
 StateCurrent = ABORTED  [why]
+  roots: CmdChgRequest(False), CmdReset(False), CmdStart(False), CmdStop(False), CmdHold(False), CmdUnhold(False), CmdSuspend(False), CmdUnsuspend(False), and 3 more
   no rung is storing it now, so it keeps its value
   can be set by:
     sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent) -- needs StateEnableYes == 1, StateRequested == ABORTED
 ```
 
-A rung under `can be set by` may not be the one that did it. For an `out()` that stored False, `off unless` lists what its rung needs to be on. The answer shows up to four such rungs and counts the rest. It also names rungs when the program does not say which inputs matter, as with a value read through a pointer or received from another PLC.
+A rung in this list may not be the one that did it.
 
-When the inputs hold the value by themselves, there is no `could have` line. Another input may still have stored the same value first.
+Other lines say what one scan cannot show:
 
-An input can change just before the dump. The rungs have then not caught up, and the first line says what the next scan stores, as in `the next scan stores Lamp = False`.
+- `earlier counts are not shown: Box_Acc(3)`: earlier scans made a part of the count or the total.
+- `a rung read what an earlier scan stored: C(8)`: a rung read the tag before another rung changed it.
 
-The tags of a pyrung PLC do not hold the clocks, the scan counter or the date. A contact on one of them reads `sys.clock_1s (not in the dump)`, and the answer does not say whether it was on. A rung with such a contact may have changed another tag just before the dump. A rung that reads that tag shows `X(5) (may have been different)`.
+### Rungs that are only counted
 
-`why()` uses these values when you give them. Put `sys.clock_1s` or `rtc.hour` in the dump, or call `set_rtc()` for the date and time before you ask. `load_snapshot()` leaves out a clock that is off, unless you pass `skip_default=False`.
+A rung that is off and cannot matter now gets no step. The answer counts it and prints its number:
 
-`why()` steps the copy up to four times. A function that your program calls with `run_function()` runs each time.
+- `2 more rungs wait for another value of Step: r2, r3`: these rungs need another step of the sequence.
+- `1 more rung would store the same value in Fault: r1`.
+
+An answer has at most about 15 lines. The tag that you asked about comes first. The last line then counts the rungs that did not fit, as in `and 57 more rungs about StateRequested, CtrlCmd`. The object that `why()` returns has every rung in `steps`.
+
+### Clocks and tag dumps
+
+A tag dump from pyrung does not hold the clocks, the scan counter or the date. The answer does not guess them:
+
+```
+Beacon = False  [why]
+  r1: out(Beacon) -- sys.clock_1s (not in the dump)
+```
+
+A rung that such a contact may turn on or skip shows `may be on`. A tag that the rung may have changed shows `X(5) (may have been different)`. To get a certain answer, put `sys.clock_1s` or `rtc.hour` in the dump, or call `set_rtc()` before you ask. `load_snapshot()` leaves out a clock that is off, unless you pass `skip_default=False`.
+
+An input can change just before the dump. The first line then says what the rungs do with it, as in `these values do not last: one scan from them stores Lamp = False`.
 
 ### Multiple tags
 
@@ -239,9 +205,9 @@ When tags share upstream structure (common in fault cascades), the walk merges a
 
 ### Confidence
 
-The object that `why()` returns has a `confidence`. It is 1.0 when every path in the answer ends at an input, a constant or a value that the tag has had since power-on. Otherwise it is 1 divided by the number of inputs that could have set the value, and at most 0.5. `ambiguous_roots` holds those inputs, also when the answer names rungs instead. From a dump, 1.0 means that the roots hold the value now.
+The object that `why()` returns has a `confidence`. It is 1.0 when every path in the answer ends at an input or a constant. Otherwise it is 1 divided by the number of inputs that could have set the value, and at most 0.5. `ambiguous_roots` holds those inputs. `held` holds each value that no rung stores now, with the rungs that can have set it.
 
-`why()` doesn't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) shows which contact changed.
+`why()` doesn't tell the contact that changed from the ones that were already on. If you have scan history, [`cause()`](analysis-causal.md#recorded-cause-what-caused-this) shows which contact changed.
 
 ## Force and re-query
 

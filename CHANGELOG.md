@@ -16,11 +16,11 @@
 ### What's new
 
 - An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
-- `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 named only the contacts). See [Copied and calculated values](https://pyrung.com/pyrung/guides/analysis-diagnosis/#copied-and-calculated-values).
-- `why()` now reads the scan history when there is some. It shows the last rung that stored each value and what that rung read then, as in `r1: latch(Motor) at scan 1, off now -- Start`. 0.27.1 answered from the present values.
-- From a tag dump, `why()` now shows which rungs hold the present value. If no input holds it, the line `could have turned it on: Start` names the inputs that can have started it. With more than four such inputs, `can be set by` names the rungs that can store the value and what each one needs. See [From a tag dump](https://pyrung.com/pyrung/guides/analysis-diagnosis/#from-a-tag-dump).
-- `why()` now marks a rung that is on but has not changed the tag yet, such as a running drum or a debounce, with `waiting`.
-- `why()` now prints the inputs to check first, then the rung that stores the tag. A long answer prints only the rungs that lead to those inputs.
+- `why()` now shows what each rung that writes the tag did in the last scan. A PLC that starts from a tag dump steps one scan on a copy first. 0.27.1 worked from the present values. It could say that no rung was on when a later rung had changed the contact. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
+- `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 named only the contacts).
+- When no rung stores a value now, `why()` names what can have set it, as in `could have turned it on: Start (r1)`. With many inputs, `can be set by` names the rungs and what each one needs. Use `cause()` to see what did set it.
+- `why()` now marks a rung that is on but has not changed the tag yet, such as a running drum, with `waiting`.
+- `why()` now prints at most about 15 lines, with the tag that you asked about first. The last line counts the rungs that did not fit.
 
 ### Behaviour changes
 
@@ -35,8 +35,10 @@
   Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.
 - A tag with both a default and `retentive=True` now starts at its type's zero, as on a CLICK (0.27.1 started it at the default). The CLICK check warns about it with `CLK_RETENTIVE_INITIAL_VALUE`.
   Remove `retentive=True` if the tag must start at its default.
-- The object that `why()` returns has new contents. `ambiguous_roots` holds the inputs that could have set the value, each one once. `confidence` is 1.0 only when every path in the answer ends at an input, a constant or a power-on value. From a tag dump, a latch whose set rung is off has no `trigger_cleared` step.
-  If a script reads these fields, read `setters` for the rungs that can store the value. Read `complete` to see whether the answer is certain.
+- The object that `why()` returns has new contents. `ambiguous_roots` holds the inputs that can have set a value, each one once. `confidence` is 1.0 only when every path in the answer ends at an input or a constant. The step kinds `trigger_cleared` and `reset_inconsistent` are gone.
+  If a script reads these fields, read `held` for the values that no rung stores now. Read `complete` to see whether the answer is certain.
+- `why()` can now run the functions that your program calls with `run_function()` (0.27.1 did not run them).
+  If a `run_function()` function writes to a file or a device, call `why()` on a PLC whose program has a stand-in for it.
 
 ### Fixes
 
@@ -44,7 +46,7 @@
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
-- `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now goes on from `Level` to its inputs (0.27.1 stopped at it). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
+- `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
 
 ## v0.27.1 (2026-12-18)

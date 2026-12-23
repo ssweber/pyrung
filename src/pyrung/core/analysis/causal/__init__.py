@@ -11,8 +11,8 @@ evidence models:
 - Projected ``cause(to=...)`` and ``effect(from_=...)`` reason from the current
   snapshot and static program graph.  They return ``mode="projected"`` for a
   viable path or ``mode="unreachable"`` with blocking evidence.
-- ``why()`` performs a structural backward explanation from a snapshot when no
-  scan history is available and returns ``mode="why"``.
+- ``why()`` explains the present values from the record of one scan and returns
+  ``mode="why"``.
 
 Recorded evidence is layered.  Committed history owns transition endpoints.
 When interpreted replay is available, its ordered rung-run journal identifies
@@ -25,7 +25,7 @@ selection, not the committed historical result.
 
 Implementation modules are split by responsibility: :mod:`recorded` owns the
 historical walks, :mod:`projected` owns what-if reachability, :mod:`why` owns
-snapshot-only explanations, :mod:`history` resolves transitions, and
+the walk over one scan, :mod:`history` resolves transitions, and
 :mod:`models` defines the shared result objects.
 """
 

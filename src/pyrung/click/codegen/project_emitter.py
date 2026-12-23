@@ -1171,7 +1171,7 @@ paths from the same point. Use `with` on the copy to read and write its tags.
 You can write and run these tests without the engineer. You need a debug
 session only to look at a running program together.
 
-When a test fails, `print(plc.why(ExampleOutput))` prints how the tag got its
+When a test fails, `print(plc.why(ExampleOutput))` prints why the tag has its
 value. The `why` command in "Inspect a running program" prints the same text.
 
 When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
