@@ -1430,7 +1430,13 @@ class PyrungHistoryPanelProvider {
     );
   }
 
-  function renderProximateCause(t) {
+  // The number that the Console prints. The rungs that the harness and how() add count from 0.
+  function rungLabel(index, subroutine) {
+    if (subroutine === "plant" || subroutine === "PILOT") return subroutine + ":" + index;
+    return (subroutine ? subroutine + ":" : "") + (index + 1);
+  }
+
+  function renderTrigger(t) {
     return (
       '<li class="proximate-item" data-seek-scan="' +
       esc(t.scan) +
@@ -1440,7 +1446,7 @@ class PyrungHistoryPanelProvider {
     );
   }
 
-  function renderEnabling(ec) {
+  function renderEnabler(ec) {
     const held =
       ec.held_since_scan === null || ec.held_since_scan === undefined
         ? ""
@@ -1464,30 +1470,26 @@ class PyrungHistoryPanelProvider {
 
   function renderStep(step) {
     const t = step.transition;
-    const proximate = (step.proximate_causes || [])
-      .map(renderProximateCause)
-      .join("");
-    const proximateHtml = proximate
-      ? '<div><span class="cause-label">Proximate</span><ul class="cause-list">' +
-        proximate +
+    const triggers = step.triggers.map(renderTrigger).join("");
+    const triggersHtml = triggers
+      ? '<div><span class="cause-label">Triggers</span><ul class="cause-list">' +
+        triggers +
         "</ul></div>"
       : "";
-    const enabling = (step.enabling_conditions || [])
-      .map(renderEnabling)
-      .join("");
-    const enablingHtml = enabling
-      ? '<details class="enabling-details"><summary>Enabling (' +
-        (step.enabling_conditions || []).length +
+    const enablers = step.enablers.map(renderEnabler).join("");
+    const enablersHtml = enablers
+      ? '<details class="enabling-details" open><summary>Enablers (' +
+        step.enablers.length +
         ')</summary><ul class="enabling-list">' +
-        enabling +
+        enablers +
         "</ul></details>"
       : "";
     return (
       '<div class="chain-step">' +
       '<div class="chain-step-header">' +
       '<div class="chain-step-meta">' +
-      '<span class="rung-tag">Rung #' +
-      esc(step.rung_index) +
+      '<span class="rung-tag">Rung ' +
+      esc(rungLabel(step.rung_index, step.subroutine)) +
       "</span>" +
       "<span>" +
       formatTransition(t) +
@@ -1496,8 +1498,8 @@ class PyrungHistoryPanelProvider {
       forkButtons(t.scan) +
       "</div>" +
       '<div class="chain-step-body">' +
-      proximateHtml +
-      enablingHtml +
+      triggersHtml +
+      enablersHtml +
       "</div>" +
       "</div>"
     );
@@ -1532,8 +1534,8 @@ class PyrungHistoryPanelProvider {
     const subsHtml = subs ? '<div class="sub-blockers">' + subs + "</div>" : "";
     return (
       '<div class="blocker">' +
-      '<div><span class="rung-tag">Rung #' +
-      esc(blocker.rung_index) +
+      '<div><span class="rung-tag">Rung ' +
+      esc(rungLabel(blocker.rung_index)) +
       "</span> needs " +
       '<span class="change-tag">' +
       esc(blocker.blocked_tag) +

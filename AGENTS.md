@@ -8,7 +8,7 @@ GitHub issues track current work. Read the issue with `gh issue view N`. The pul
 
 - `make install` — install deps (`uv sync --locked --all-extras --dev`)
 - `make` — install, then lint, test, test-conformance, test-hypothesis and docs-check
-- `make lint` — ruff (fixes and formats files), `devtools/semantic_lint.py`, ty, and a syntax check of the extension's JS
+- `make lint` — ruff (fixes and formats files), `devtools/semantic_lint.py`, ty, and a syntax check and the tests of the extension's JS
 - `make test` — pytest without the integration, hypothesis, fuzz, tumbler and conformance markers (run the whole suite through make, never a bare `uv run pytest`). It, `make test-pilot` and `make test-fold` run on `PYTEST_WORKERS` xdist workers (default 6; `PYTEST_WORKERS=0` for one process, a file stays on one worker)
 - `make test-prove` — the static fact tests (`analysis/prove/`) that how() and validation read, and `tests/facts`, which checks those facts against real runs
 - `make test-pilot` — pilot (`how()` planner) tests

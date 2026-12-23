@@ -428,14 +428,15 @@ test("a window renders as a range, explains nothing and forks at its two ends", 
   );
 });
 
-// Return a function of the webview's script. *names* are the globals that it uses.
-async function webviewFunction(name, next, names) {
+// Return the function *wanted* from the part of the webview's script that starts at *name* and
+// ends before *next*. *names* are the globals that it uses.
+async function webviewFunction(name, next, names, wanted = name) {
   const { provider } = await stoppedPanelWith(() => ({ entries: [] }));
   const source = provider._html();
   const begin = source.indexOf("function " + name + "(");
   const end = source.indexOf("function " + next + "(");
   assert.ok(begin > 0 && end > begin);
-  return new Function(...Object.keys(names), source.slice(begin, end) + "\nreturn " + name + ";")(
+  return new Function(...Object.keys(names), source.slice(begin, end) + "\nreturn " + wanted + ";")(
     ...Object.values(names)
   );
 }
@@ -475,6 +476,32 @@ test("a why answer draws every rung with its power, contacts and pins", async ()
   assert.match(html, /<div>PE\(True\)<\/div><div>reset: \*Stop\(False\)<\/div>/);
   assert.match(html, /<div>&lt;b&gt;X&lt;\/b&gt;\(5\) &gt; 3<\/div>/);
   assert.doesNotMatch(html, /<b>/);
+});
+
+test("a cause step lists its triggers and enablers under the Console's rung number", async () => {
+  const render = await webviewFunction("rungLabel", "renderRootGroup", {
+    esc: escapeHtml,
+    formatTransition: (t) => t.tag + " " + t.from + "->" + t.to,
+    formatValue: (_tag, value) => String(value),
+    forkButtons: () => "",
+  }, "renderStep");
+
+  // One step of plc.cause("Motor").to_dict(), from a rung in a subroutine.
+  const step = {
+    transition: { tag: "Motor", scan: 3, from: false, to: true, occurrence: 4 },
+    rung_index: 0,
+    triggers: [{ tag: "Start", scan: 3, from: false, to: true, occurrence: 0 }],
+    enablers: [{ tag: "Guard", value: true, held_since_scan: 1 }],
+    subroutine: "Drive",
+    caller_rung_index: 1,
+  };
+  const html = render(step);
+
+  assert.match(html, />Rung Drive:1</);
+  assert.match(html, /Triggers<.*data-seek-scan="3"[^>]*>Start false->true</);
+  assert.match(html, /Enablers \(1\)<.*data-seek-scan="1".*Guard:<\/span> = true.*since #1</);
+  assert.match(render({ ...step, subroutine: undefined }), />Rung 1</);
+  assert.match(render({ ...step, subroutine: "plant" }), />Rung plant:0</);
 });
 
 test("the Chain tab asks why with the tag alone", async () => {
