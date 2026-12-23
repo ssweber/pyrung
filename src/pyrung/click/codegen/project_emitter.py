@@ -1171,8 +1171,9 @@ paths from the same point. Use `with` on the copy to read and write its tags.
 You can write and run these tests without the engineer. You need a debug
 session only to look at a running program together.
 
-When a test fails, `print(plc.why(ExampleOutput))` prints why the tag has its
-value. The `why` command in "Inspect a running program" prints the same text.
+When a test fails, `print(plc.why(ExampleOutput))` prints each rung that writes
+the tag, with the value of each contact. The `why` command in "Inspect a running
+program" prints the same text.
 
 When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
 that no test with the `plc` fixture fired.
@@ -1237,7 +1238,7 @@ name from `src/plc/tags.py` instead.
 | `get ExampleState ExampleOutput` | Reads tag values. |
 | `patch ExampleInput true` | Sets a value once. The program runs normally after that. |
 | `force ExampleInput false` | Holds a value across scans, like a stuck sensor. |
-| `why ExampleFault` | Explains how a tag got its value. Each rung shows its contacts, and `*` marks a blocked path. Name several tags to explain them together. |
+| `why ExampleFault` | Shows each rung that writes a tag, then the rungs that lead to those. Each contact shows its value, and `*` marks a contact that passes no power. Name several tags to see them together. |
 | `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
 | `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
@@ -1262,7 +1263,7 @@ itself.
 
 ### Start a session from a PLC data file
 
-A session on `run.py` starts every tag at its default, so `why` explains the
+A session on `run.py` starts every tag at its default, so `why` shows the
 defaults and not the machine. To start from a PLC data file, replace
 `runner = PLC(logic)` in `run.py` with these lines:
 

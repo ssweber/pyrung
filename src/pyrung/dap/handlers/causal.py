@@ -12,7 +12,7 @@ Query grammar:
 - ``effect:Tag@N``        — recorded forward walk from scan N
 - ``effect:Tag:value``    — projected what-if
 - ``recovers:Tag``        — bool + witness/blockers chain
-- ``why:Tag``             — backward reachability from snapshot
+- ``why:Tag``             — the rungs that lead to the tag, with live values
 - ``why:Tag1,Tag2``       — multi-tag why (comma-separated)
 - ``how:Tag``             — forward reachability path to target
 - ``how:Tag1,Tag2``       — multi-tag how (comma-separated, implicit AND)
@@ -28,7 +28,8 @@ Response envelope::
         "query": "<echoed query>",
         "command": "cause"|"effect"|"recovers"|"why"|"how",
         "ok":   <bool — chain found / path reachable>,
-        "chain": <CausalChain.to_dict() or null>,  (cause/effect/recovers/why)
+        "chain": <CausalChain.to_dict() or null>,  (cause/effect/recovers)
+        "chain": <LiveRungs.to_dict()>,             (why)
         "path":  <str — Path description>,          (how)
     }
 """
