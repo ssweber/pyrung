@@ -207,11 +207,11 @@ class CaptureBuffer:
         lines with the time each scan took, unless every one of those scans took the
         header's fixed scan time.
 
-        The next scan of a PLC in STOP restarts it.  The restart drops the patches and the
-        forces.  A command can come after the restart and before that scan commits.  The
+        The next scan of a PLC in STOP restarts it.  The restart drops the forces and keeps
+        the patches.  A command can come after the restart and before that scan commits.  The
         transcript then writes ``mode run`` before the command, so that the replay's restart
-        does not drop what the command set.  It also ends in ``mode run`` when the recording
-        stops there with no command, so that the replay leaves the PLC in RUN too.
+        does not drop a force that the command set.  It also ends in ``mode run`` when the
+        recording stops there with no command, so that the replay leaves the PLC in RUN too.
         """
         start = self.start_state
         lines: list[str] = list(start.lines) if start is not None else []
@@ -785,8 +785,16 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
     adapter._waiting = WaitingTable()
     _configure_replay_harness(adapter, harness_mode)
     # A recording from 0.27.0 or earlier has no `keep forces on run` line and no start lines,
-    # so it keeps the session's bench links as it did.
-    if harness_mode == "current" and header.keep_forces_on_run is not None:
+    # so it keeps the session's queued patches and bench links as it did.
+    has_start_lines = header.keep_forces_on_run is not None
+    if has_start_lines:
+        from pyrung.dap import execution_flow
+
+        # The recording's lines queue its patches again.  A patch from this session would
+        # reach the recording's first scan.
+        execution_flow.invalidate_mid_scan(adapter)
+        adapter._require_runner_locked()._input_overrides.clear_patches()
+    if harness_mode == "current" and has_start_lines:
         from pyrung.dap.links import sync_harness_locked
 
         # The recording's link lines make its bench links again, from no bench link.

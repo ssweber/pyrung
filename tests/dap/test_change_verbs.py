@@ -368,10 +368,8 @@ def test_a_recorded_patch_of_several_tags_replays_to_the_same_scans(tmp_path: Pa
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("typed", "pending"), [("stop", {"Level": 2}), ("run", {})])
-def test_mode_reports_the_mode_forces_and_patches(
-    console: _Session, typed: str, pending: dict[str, Any]
-):
+@pytest.mark.parametrize("typed", ["stop", "run"])
+def test_mode_reports_the_mode_forces_and_patches(console: _Session, typed: str):
     if typed == "run":
         console.say("mode stop")
     console.say("patch Level 2")
@@ -379,7 +377,7 @@ def test_mode_reports_the_mode_forces_and_patches(
         "mode": typed,
         "forces": {},
         "waitingForces": [],
-        "pendingPatches": pending,
+        "pendingPatches": {"Level": 2},
         "unreached": [],
         "unknown": [],
     }

@@ -34,6 +34,10 @@
   Run another command or press Continue to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/console/#a-rung-that-stops-the-plc).
 - A replay of an older recording can now run fewer scans than the session did, if the PLC went through STOP. A `run N` line now ends when a rung stops the PLC. A `run` for a time, such as `run 2 s`, now counts from the restart when the PLC starts in STOP.
   Record the session again if its replay now fails.
+- A patch that you make in STOP now waits, and the first scan in RUN applies it. That covers `patch()`, a write from the VS Code Data View and a Modbus write. 0.27.1 dropped it at the restart. See [Auto-restart from STOP](https://pyrung.com/pyrung/guides/runner/#auto-restart-from-stop).
+  If a test patches a tag in STOP and expects its default after the restart, remove that patch. Record a session again if it patches in STOP and its replay now fails.
+- The Console's `replay` now drops the patches that wait in the session before it starts. In RUN, 0.27.1 applied them in the first scan of the replay.
+  If the replay needs such a patch, record it as part of the session.
 - A tag, block slot or structure field with a default is no longer retentive, even with a default of 0. It goes back to its default at each STOP to RUN, and the CLICK export writes Retentive No. A CLICK never loads the initial value of a retentive address.
   To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`. A P1AM tag that still held its old default starts at 0 once after this edit, so set it again before you run the machine.
   Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.

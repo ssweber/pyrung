@@ -65,7 +65,7 @@ def test_step_after_stop_performs_stop_to_run_transition_and_resets_runtime_scop
     assert _resolved(runner, system.sys.mode_run.name) is True
     assert runner.current_state.scan_id == 1
     assert runner.current_state.timestamp == pytest.approx(0.010)
-    assert runner.current_state.tags[retentive_tag.name] == 7
+    assert runner.current_state.tags[retentive_tag.name] == 9  # patched before the STOP
     assert runner.current_state.tags[non_retentive_tag.name] is False
     assert runner.current_state.tags[first_scan_latched.name] is True
     assert "UnknownAdHoc" not in runner.current_state.tags
@@ -215,7 +215,7 @@ def test_mode_and_start_transition_without_scanning(runner_factory):
     assert dict(runner.pending_patches) == {}
 
 
-def test_forces_and_patches_cleared_on_stop_to_run_by_default(runner_factory):
+def test_stop_to_run_clears_forces_and_keeps_patches_by_default(runner_factory):
     program, button, _lamp, level = _mode_program()
     runner = runner_factory(program)
     assert runner.keep_forces_on_run is False
@@ -224,7 +224,7 @@ def test_forces_and_patches_cleared_on_stop_to_run_by_default(runner_factory):
     runner.patch({level: 3})
     runner.step()
     assert dict(runner.forces) == {}
-    assert runner.current_state.tags[level.name] == 0
+    assert runner.current_state.tags[level.name] == 3
 
 
 def test_keep_forces_on_run_keeps_forces_but_still_resets(runner_factory):
@@ -239,10 +239,11 @@ def test_keep_forces_on_run_keeps_forces_but_still_resets(runner_factory):
 
     runner.start()
     assert dict(runner.forces) == {button.name: True}
-    assert dict(runner.pending_patches) == {}
+    assert dict(runner.pending_patches) == {level.name: 9}
     assert runner.current_state.tags[level.name] == 0  # non-retentive reset
     runner.step()
     assert runner.current_state.tags[lamp.name] is True
+    assert runner.current_state.tags[level.name] == 9
 
 
 def test_keep_forces_on_run_applies_to_implicit_restart_and_not_to_reboot():

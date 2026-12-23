@@ -191,11 +191,15 @@ def try_release(
 
 
 def _restarted(plc: Any, writes: Mapping[str, Any] | None = None) -> Any:
-    """Return a fork of *plc* after STOP -> RUN, with *writes* made while stopped."""
+    """Return a fork of *plc* after STOP -> RUN, with *writes* made while stopped.
+
+    The patches that wait on *plc* wait on the fork too, because a restart keeps them.
+    """
     fork = fork_with_pilot_rungs(plc, (), keep_overrides=False)
     fork.stop()
     if writes:
         fork._state = fork._state.with_tags(dict(writes))
+    fork.patch_as_recorded(session_overrides(plc).patches)
     fork.start()
     return fork
 

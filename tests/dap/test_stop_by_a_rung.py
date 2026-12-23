@@ -254,7 +254,7 @@ class TestConsole:
         session = _Session(tmp_path, _STOPS_AT_ONCE)
         for _ in range(3):
             assert session.say("run 10") == "Ran 2 scan(s), now at scan 2 (PLC in STOP)"
-        session.runner.patch({"sys.cmd_mode_stop": True})  # A restart drops this patch.
+        session.runner.patch({"sys.cmd_mode_stop": True})  # The rung sets the same bit.
         assert session.say("step") == "Stepped 1 scan(s), now at scan 1"
         session.runner.patch({"sys.cmd_mode_stop": True})
         assert session.say("run 10") == "Ran 1 scan(s), now at scan 2 (PLC in STOP)"
@@ -482,8 +482,8 @@ class TestRecordings:
     def test_a_change_in_the_first_scan_after_the_restart(
         self, tmp_path: Path, committed: dict[int, list[Scan]]
     ):
-        # The restart drops the force and the patch made in STOP.  The ones made in the
-        # paused first scan stay, so the replay has to restart the PLC before them.
+        # The restart drops the force made in STOP.  A force made in the paused first scan
+        # stays, so the replay has to restart the PLC before it.
         def drive(session: _Session) -> None:
             session.say("run 200")
             session.say("force Level 8")
