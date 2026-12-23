@@ -2761,7 +2761,7 @@ class PLC:
                 remaining.append((last + 1, end))
         self._unrecorded_scans[:] = remaining
 
-    def why(self, *tags: Tag | str) -> LiveRungs:
+    def why(self, *tags: Tag | str, scan: int | None = None) -> LiveRungs:
         """Show the rungs that write *tags*, whole, with the value that each contact read.
 
         The answer goes on to the rungs that lead to those, back to the inputs. It shows one
@@ -2772,13 +2772,21 @@ class PLC:
         starting from the tags. Neither calls a function of the program again when that could
         matter.
 
+        *scan* asks for an earlier scan that the history still holds. The answer is the one
+        that this method gave right after that scan. What a ``run_function()`` function
+        returned is known for the last scan only. If such a function does more than calculate
+        from its inputs, the answer for an earlier scan shows the rungs with the values after
+        that scan.
+
         ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
         Raises:
-            ValueError: No tags are given.
+            TypeError: *scan* is not an int.
+            ValueError: No tags are given, or the history does not hold *scan*.
         """
         if not tags:
             raise ValueError("why() requires at least one tag")
+        after = self if scan is None else self._plc_after(scan)
 
         from pyrung.core.analysis.causal import why_rungs
         from pyrung.core.program import Program
@@ -2788,32 +2796,71 @@ class PLC:
             program = Program.__new__(Program)
             program.rungs, program.subroutines = list(self._logic), {}
         answer = why_rungs(
-            self._scan_for_why(),
-            self._state,
+            self._scan_for_why(after),
+            after._state,
             [self._normalize_tag_name(t, method="why") for t in tags],
             self._ensure_pdg(),
             program,
-            self._forces,
+            after._forces,
         )
-        answer.stopped = not self._running
+        answer.stopped = not after._running
+        answer.names_scan = scan is not None
         return answer
 
-    def _scan_for_why(self) -> ScanRecord:
-        """Return the record of the last scan.
+    def _plc_after(self, scan: int) -> PLC:
+        """Return a copy of this PLC as *scan* left it, or this PLC itself for its last scan.
+
+        The copy has the tags, the forces and the clock of that time, but no history.
+        """
+        if isinstance(scan, bool) or not isinstance(scan, int):
+            raise TypeError(f"why() scan must be an int or None, got {type(scan).__name__}")
+        last = self._state.scan_id
+        if "_dt" not in self._state.memory:
+            raise ValueError("why() has no scan to show, because this PLC has not run one yet")
+        # A scan is stepped again from the state before it, and the oldest state has none.
+        first = min(self.history.oldest_scan_id + 1, last)
+        if not first <= scan <= last:
+            raise ValueError(f"why() can show scans {first} to {last}, got scan {scan}")
+        if scan == last:
+            return self
+        owner = self._causal_lineage.owner_at(scan)
+        assert owner is not None
+        runner = owner._runner()
+        kept = runner._recent_state_cache.keys() | runner._checkpoints.keys()
+        # A PLC made from a list of rungs does not know which functions its calls lead to.
+        if scan not in kept | {runner._state.scan_id} and (
+            runner._program is None
+            or _program_calls_what_a_kernel_may_not(runner._soft_exec_program())
+        ):
+            raise ValueError(
+                f"why() cannot show scan {scan}. Its values are no longer in memory, and "
+                "pyrung cannot run that scan again. The scans from "
+                f"{runner._cache_oldest_scan_id() or runner._state.scan_id} on are still in memory."
+            )
+        state = runner._state_at(scan)
+        return runner._fork_from_reconstructed_state(
+            state,
+            rtc_at_state=owner.rtc_at(state),
+            forces=owner.forces_at(scan),
+            replay_mode=True,
+        )
+
+    def _scan_for_why(self, after: PLC) -> ScanRecord:
+        """Return the record of the scan that *after* ran last.  See :meth:`_plc_after`.
 
         A PLC that starts from a dump has no last scan.  Its record is that of a trial scan that
         starts from the present tags.  When neither can be stepped exactly, the record holds only
-        the present tags.
+        the tags of *after*.
         """
         from pyrung.core.analysis.causal._rung_writes import ScanRungWriteProjection
         from pyrung.core.analysis.causal._scan_record import ScanRecord
 
-        last, tags = self._state.scan_id, self._state.tags
+        last, tags = after._state.scan_id, after._state.tags
         # Every scan stores its length, and no tag dump holds it.
-        has_run = "_dt" in self._state.memory
+        has_run = "_dt" in after._state.memory
         try:
             if has_run:
-                journal = self._last_scan_again()
+                journal = self._scan_again(last, tags)
             else:
                 journal = self._projection_from_capture(last, self._trial_scan(self._state))
         except Exception:
@@ -2831,41 +2878,40 @@ class PLC:
             written_by=self._written_by,
             ran=journal is not None,
             system=ScanContext(
-                self._state,
-                resolver=self._system_runtime.resolve,
-                read_only_tags=self._system_runtime.read_only_tags,
+                after._state,
+                resolver=after._system_runtime.resolve,
+                read_only_tags=after._system_runtime.read_only_tags,
             ),
         )
 
-    def _last_scan_again(self) -> Any:
-        """Step the last scan again and return its journal, or None if it is not the same scan.
+    def _scan_again(self, scan: int, tags: Mapping[str, Any]) -> Any:
+        """Step *scan* again and return its journal, or None if it does not end in *tags*.
 
         Each function returns what it returned in that scan.  Only a function that depends on
-        nothing but its inputs is called, after a compiled run or on a fork.
+        nothing but its inputs is called, for an earlier scan, after a compiled run or on a fork.
         """
-        last, tags = self._state.scan_id, self._state.tags
-        owner = self._causal_lineage.owner_at(last)
+        owner = self._causal_lineage.owner_at(scan)
         if owner is None or self._program is None:
             return None
         runner = owner._runner()
         at, calls = self._last_function_calls
-        if at == last and calls:
+        if at == scan and calls:
             left = iter(calls)
 
             def known_result(instruction: Any) -> tuple[Any]:
                 made, result = next(left, (None, None))
                 if made is not instruction:
-                    raise LookupError("the last scan did not make this call")
+                    raise LookupError("the scan did not make this call")
                 return (result,)
 
-            capture = runner._build_replay_capture_at(last, known_result=known_result)
+            capture = runner._build_replay_capture_at(scan, known_result=known_result)
             if next(left, None) is not None:
                 return None
-            journal = self._projection_from_capture(last, capture)
-        elif at != last and _program_calls_what_a_kernel_may_not(runner._soft_exec_program()):
+            journal = self._projection_from_capture(scan, capture)
+        elif at != scan and _program_calls_what_a_kernel_may_not(runner._soft_exec_program()):
             return None
         else:
-            journal = self._replay_rung_write_projection_at(last)
+            journal = self._replay_rung_write_projection_at(scan)
         after = {} if journal is None else journal.exit_tags
         same = not any(value_changed(after.get(name), value) for name, value in tags.items())
         return journal if same else None

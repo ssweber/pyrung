@@ -5223,6 +5223,44 @@ def test_pyrung_causal_why_multi_tag(tmp_path: Path):
     assert {"Light", "Relay"} <= effect_tags
 
 
+def _ask_causal(tmp_path: Path, query: str) -> dict[str, Any]:
+    adapter, out_stream = _causal_adapter(tmp_path)
+    return _single_response(
+        _send_request(
+            adapter, out_stream, seq=10, command="pyrungCausal", arguments={"query": query}
+        )
+    )
+
+
+@pytest.mark.parametrize("query", ["why:Light@1", "why:Light@1, Relay@1", "why:Light,Relay@1"])
+def test_pyrung_causal_why_of_an_earlier_scan(tmp_path: Path, query: str):
+    chain = _ask_causal(tmp_path, query)["body"]["chain"]
+    assert {each["scan"] for each in chain["effects"]} == {1}
+    assert " at scan 1  [why]" in chain["heading"][0]
+
+
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ("why:Light@1,Relay@2", "why shows one scan at a time"),
+        ("why:Light@99", "why() can show scans 1 to "),
+        ("why:Light@x", "scan after '@' must be an integer"),
+        ("why:@1", "Write the tag right before the '@'"),
+        ("why:Light:true@1", "why takes no value"),
+    ],
+)
+def test_pyrung_causal_why_refuses_a_scan_it_cannot_show(tmp_path: Path, query: str, message: str):
+    response = _ask_causal(tmp_path, query)
+    assert response["success"] is False
+    assert message in response["message"]
+
+
+@pytest.mark.parametrize("query", ['why:"Mot@or"', 'why:"Mot@or"@1', 'why:Light@1,"Mot@or"'])
+def test_pyrung_causal_why_reads_a_quoted_name(tmp_path: Path, query: str):
+    effects = _ask_causal(tmp_path, query)["body"]["chain"]["effects"]
+    assert effects[-1]["tag"] == "Mot@or"
+
+
 def test_console_why_carries_the_answer_as_data(tmp_path: Path):
     out_stream = io.BytesIO()
     adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)

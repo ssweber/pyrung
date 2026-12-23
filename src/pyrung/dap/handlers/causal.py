@@ -14,6 +14,8 @@ Query grammar:
 - ``recovers:Tag``        — bool + witness/blockers chain
 - ``why:Tag``             — the rungs that lead to the tag, with live values
 - ``why:Tag1,Tag2``       — multi-tag why (comma-separated)
+- ``why:Tag@N``           — the same rungs as they ran in scan N.  A name that holds ``@`` or
+  ``:`` needs quotes, as in ``why:"Mot@or"@5``
 - ``how:Tag``             — forward reachability path to target
 - ``how:Tag1,Tag2``       — multi-tag how (comma-separated, implicit AND)
 - ``how:Tag == value``    — expression with comparison (==, !=, <, >, <=, >=)
@@ -177,10 +179,12 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
                 "changes": dict(path.changes),
             }, []
         elif pq.command == "why":
-            tags = [t.strip() for t in pq.tag.split(",") if t.strip()]
+            from pyrung.dap.console import why_question
+
+            tags, scan = why_question([t.strip() for t in pq.tag.split(",") if t.strip()])
             if not tags:
                 raise adapter.DAPAdapterError("why requires at least one tag")
-            chain = runner.why(*tags)
+            chain = runner.why(*tags, scan=scan)
             chain_dict = chain.to_dict() if chain is not None else None
             return {
                 "query": parsed_args.query,

@@ -520,7 +520,8 @@ class PyrungHistoryPanelProvider {
     flex: 1;
     min-width: 0;
   }
-  .composer-row.hidden {
+  .composer-row.hidden,
+  .composer-value.hidden {
     display: none;
   }
   .composer-preview {
@@ -1334,11 +1335,12 @@ class PyrungHistoryPanelProvider {
     const cmd = chainCmd.value;
     const tag = chainTag.value.trim();
     if (!tag) return "";
-    if (cmd === "recovers" || cmd === "why") {
+    if (cmd === "recovers") {
       return cmd + ":" + tag;
     }
     const scan = chainScan.value.trim();
-    const value = chainValue.value.trim();
+    // The composer hides the value for why, so a value typed before does not count.
+    const value = cmd === "why" ? "" : chainValue.value.trim();
     // DAP grammar accepts @scan OR :value, not both. Scan wins when both set.
     if (scan) return cmd + ":" + tag + "@" + scan;
     if (value) return cmd + ":" + tag + ":" + value;
@@ -1347,7 +1349,8 @@ class PyrungHistoryPanelProvider {
 
   function renderComposer() {
     const cmd = chainCmd.value;
-    chainArgsRow.classList.toggle("hidden", cmd === "recovers" || cmd === "why");
+    chainArgsRow.classList.toggle("hidden", cmd === "recovers");
+    chainValue.classList.toggle("hidden", cmd === "why");
     const query = buildCausalQuery();
     chainPreview.textContent = query || "\u2014";
     chainRun.disabled = !query;

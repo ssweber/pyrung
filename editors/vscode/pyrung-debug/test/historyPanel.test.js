@@ -513,14 +513,37 @@ test("a blocker has the Console's rung number", async () => {
   assert.match(html, />Rung 2<.*Ack<\/span> = true/);
 });
 
-test("the Chain tab asks why with the tag alone", async () => {
+test("the Chain tab asks why with the scan and without the value", async () => {
   const field = (value) => ({ value });
+  const chainScan = field("5");
   const query = await webviewFunction("buildCausalQuery", "renderComposer", {
     chainCmd: field("why"),
     chainTag: field(" Lamp "),
-    chainScan: field("5"),
+    chainScan,
     chainValue: field("true"),
   });
 
+  assert.equal(query(), "why:Lamp@5");
+  chainScan.value = "";
   assert.equal(query(), "why:Lamp");
+});
+
+test("the Chain tab hides the value for why and keeps the scan", async () => {
+  const hidden = {};
+  const row = (name) => ({ classList: { toggle: (_class, on) => (hidden[name] = on) } });
+  const chainCmd = { value: "why" };
+  const render = await webviewFunction("renderComposer", "formatValue", {
+    chainCmd,
+    chainArgsRow: row("row"),
+    chainValue: row("value"),
+    chainPreview: {},
+    chainRun: {},
+    buildCausalQuery: () => "",
+  });
+
+  render();
+  assert.deepEqual(hidden, { row: false, value: true });
+  chainCmd.value = "cause";
+  render();
+  assert.deepEqual(hidden, { row: false, value: false });
 });

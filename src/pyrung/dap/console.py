@@ -878,13 +878,43 @@ def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
     return ConsoleResult(text)
 
 
-@register("why", usage="why <tag> [tag2 ...]", group="analysis")
+def why_question(words: list[str]) -> tuple[list[str], int | None]:
+    """Return the tags of a ``why`` question and the scan that any of its words names.
+
+    Each word is ``Tag`` or ``Tag@12``.  A name that holds ``@`` or ``:`` needs quotes.
+    """
+    tags: list[str] = []
+    scans: set[int] = set()
+    for word in words:
+        tag, scan, has_value, _value = _parse_tag_spec(word)
+        if has_value or (":" in tag and quoted_name(word) is None):
+            raise ValueError(
+                "why takes no value. Write the tag alone or with a scan, as in why Motor@12. "
+                "Put a name that holds a ':' in quotes."
+            )
+        if not tag:
+            raise ValueError("Write the tag right before the '@', as in why Motor@12.")
+        tags.append(tag)
+        if scan is not None:
+            scans.add(scan)
+    if len(scans) > 1:
+        first, second, *_rest = sorted(scans)
+        raise ValueError(
+            f"why shows one scan at a time, and this question names scans {first} and "
+            f"{second}. Ask about each scan in a question of its own."
+        )
+    return tags, next(iter(scans), None)
+
+
+@register("why", usage="why <tag> [tag2 ...][@scan]", group="analysis")
 def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
-    tags = tag_arguments(expression)
-    if not tags:
-        raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...]")
-    runner = adapter._require_runner_locked()
-    answer = runner.why(*tags)
+    try:
+        tags, scan = why_question(name_words(expression)[1:])
+        if not tags:
+            raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...][@scan]")
+        answer = adapter._require_runner_locked().why(*tags, scan=scan)
+    except ValueError as exc:
+        raise adapter.DAPAdapterError(str(exc)) from exc
     return ConsoleResult(str(answer), body={"why": answer.to_dict()})
 
 
@@ -1423,7 +1453,10 @@ def _parse_tag_spec(spec: str) -> tuple[str, int | None, bool, Any]:
         try:
             scan = int(scan_s.strip())
         except ValueError as exc:
-            raise ValueError(f"scan after '@' must be an integer, got '{scan_s}'") from exc
+            raise ValueError(
+                f"scan after '@' must be an integer, got '{scan_s}'. "
+                "Put a name that holds an '@' in quotes."
+            ) from exc
         return (tag, scan, False, None)
     if rest.startswith(":"):
         return (tag, None, True, _parse_value(rest[1:]))

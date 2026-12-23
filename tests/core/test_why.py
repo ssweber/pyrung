@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -18,10 +20,12 @@ from pyrung import (
     Bool,
     Counter,
     Int,
+    ModbusTcpTarget,
     Or,
     Program,
     TagType,
     Timer,
+    Word,
     blockcopy,
     branch,
     break_loop,
@@ -29,12 +33,14 @@ from pyrung import (
     copy,
     count_up,
     fall,
+    fill,
     forloop,
     immediate,
     latch,
     math,
     on_delay,
     out,
+    receive,
     reset,
     return_early,
     rise,
@@ -43,6 +49,7 @@ from pyrung import (
     rung,
     shift,
     subroutine,
+    unpack_to_bits,
 )
 from pyrung.core.analysis.causal import LiveRungs
 from pyrung.core.state import SystemState
@@ -311,9 +318,10 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "X = 7  [why]",
             "  on  r1: copy(0, X) -- no condition",
+            "  on  r2: forloop(3) -- Go(True)",
+            "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)",
             # The last pass added 3 to the 4 that was there.
-            "  on  r2: forloop(3), copy(Q[(_forloop_idx(2) + 1)], Picked),"
-            " math((X(4) + Picked(3)), X) -- Go(True); reads Q3(3)",
+            "  on  r2: math((X(4) + Picked(3)), X) -- Go(True)",
         ],
     ),
     "a register that a later rung uses": (
@@ -433,10 +441,355 @@ def test_the_rungs_of_a_loop_have_their_own_lines() -> None:
     first = _two_rungs_in_a_loop.__code__.co_firstlineno
     found = {each["instructions"][0]: each["source_line"] for each in answer.to_dict()["rungs"]}
     assert found == {
-        "forloop(2)": first + 1,
+        "forloop(2)": first + 2,
         "latch(Motor)": first + 3,
         "latch(Request)": first + 5,
     }
+
+
+COUNT, TOTAL = Int("Count"), Int("Total")
+
+
+def _loop_of_plain_instructions() -> None:
+    table, picked = Block("Q", TagType.INT, 1, 3), Int("Picked")
+    with rung(GO), forloop(A) as each:
+        copy(table[each.idx + 1], picked)
+        with rung(PE):
+            break_loop()
+        math(X + picked, X)
+        with forloop(2):
+            math(COUNT + 1, COUNT)
+        copy(X, TOTAL)
+    with rung(TOTAL > 3, COUNT > 0):
+        out(LAMP)
+
+
+def _loop_lines(**inputs: Any) -> list[str]:
+    plc = run(_loop_of_plain_instructions, {"Q1": 4, "Q2": 5, **inputs})
+    return [line.split(" -- ")[0] for line in lines(plc.why(LAMP))[2:]]
+
+
+def test_each_instruction_directly_in_a_loop_has_its_own_entry() -> None:
+    plc = run(_loop_of_plain_instructions, {"Q1": 4, "Q2": 5, "Go": True, "A": 2})
+    first = _loop_of_plain_instructions.__code__.co_firstlineno
+    shown = plc.why(LAMP).to_dict()["rungs"][1:]
+    # They stay in the order of the program, though the walk met them in another one.
+    assert [(rung["instructions"], rung["source_line"] - first) for rung in shown] == [
+        (["forloop(A)"], 2),
+        (["copy(Q[(_forloop_idx + 1)], Picked)"], 3),
+        (["break_loop()"], 4),
+        (["math((X + Picked), X)"], 6),
+        (["forloop(2)"], 7),
+        (["math((Count + 1), Count)"], 8),
+        (["copy(X, Total)"], 9),
+    ]
+    assert [rung["others"] for rung in shown] == [0] * 7
+    assert [rung["writes"] for rung in shown] == [
+        ["_forloop_idx"],
+        ["Picked"],
+        [],
+        ["X"],
+        ["_forloop_idx2"],
+        ["Count"],
+        ["Total"],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("inputs", "states"),
+    [
+        ({"Go": True, "A": 2}, ["on", "on", "off", "on", "on", "on", "on"]),
+        # The break ends the first pass.  The instructions below it never ran.
+        ({"Go": True, "A": 2, "PE": True}, ["on", "on", "on", *["not run"] * 4]),
+        ({"Go": True, "A": 0}, ["on", *["not run"] * 6]),
+        ({"A": 2}, ["off", *["not run"] * 6]),
+    ],
+)
+def test_an_instruction_of_a_loop_says_if_it_ran(inputs: dict[str, Any], states: list[str]) -> None:
+    shown = _loop_lines(**inputs)
+    assert [line.split(" r1: ")[0].strip() for line in shown] == states
+
+
+def test_a_loop_stays_in_one_place_among_other_rungs() -> None:
+    def build() -> None:
+        with rung(GO), forloop(2):
+            with rung(PE):
+                latch(LAMP)
+            copy(A, X)
+            with rung(X > 3):
+                latch(LAMP)
+        with rung(JAM):
+            latch(LAMP)
+
+    answer = run(build, {"Go": True, "Jam": True, "A": 5}).why(LAMP)
+    assert [line.split(" -- ")[0] for line in lines(answer)[1:]] == [
+        "  on  r1: forloop(2)",
+        "  off r1: latch(Lamp)",
+        "  on  r1: copy(A(5), X)",
+        "  on  r1: latch(Lamp)",
+        "  on  r2: latch(Lamp)",
+    ]
+
+
+def test_a_call_in_a_loop_shows_the_loop() -> None:
+    def build() -> None:
+        with rung(GO), forloop(A):
+            call("Sub")
+        with subroutine("Sub"), rung(PE):
+            latch(LAMP)
+
+    # The count is 0, so the call did not run.
+    assert lines(run(build, {"Go": True, "PE": True}).why(LAMP))[1:] == [
+        "  not run Sub r1: latch(Lamp) -- PE(True)",
+        "  on  r1: forloop(A(0)) -- Go(True)",
+        '  not run r1: call("Sub") -- Go(True)',
+    ]
+
+
+def test_writes_holds_only_what_the_rung_can_write() -> None:
+    big = Block("Big", TagType.INT, 1, 2000)
+    fault = system.fault.division_error
+
+    def build() -> None:
+        with rung(), forloop(3) as each:
+            with rung(GO):
+                latch(MOTOR)
+                with branch(PE):
+                    latch(REQUEST)
+                copy(5, STEP)
+            with rung(JAM):
+                math(10 / A, X)
+            copy(each.idx, big[each.idx + 1])
+        with rung(MOTOR, REQUEST, X > 0, fault, big[2] > 0):
+            out(LAMP)
+
+    plc = run(build, {"Go": True, "Jam": True, "A": 2})
+    shown = plc.why(LAMP).rungs
+    assert [(rung.instructions[0].text.split("(")[0], rung.writes) for rung in shown[1:]] == [
+        ("forloop", ("_forloop_idx",)),
+        ("latch", ("Motor", "Step")),
+        ("latch", ("Request",)),
+        # The flag leads to the lamp, so the calculation lists it.
+        ("math", ("X", "fault.division_error")),
+        # Each pass stored in another element.
+        ("copy", ("Big1", "Big2", "Big3")),
+    ]
+    # The heading still finds the rung in the loop that writes a forced tag.
+    plc.force(MOTOR, False)
+    plc.force(PE, True)
+    plc.step()
+    assert [line for line in lines(plc.why(LAMP)) if "forced" in line] == [
+        "  Motor is forced False: the scan discards every rung write to it",
+        "  PE is forced True",
+    ]
+
+
+def _once_in_the_first_pass() -> None:
+    with rung(), forloop(3) as each:
+        with rung(each.idx == 0), forloop(2):
+            copy(5, X)
+
+
+def _with_a_last_count_of_0() -> None:
+    with rung():
+        copy(2, COUNT)
+    with rung(), forloop(2):
+        with rung(), forloop(COUNT):
+            copy(5, X)
+        copy(0, COUNT)
+
+
+def _in_a_branch_of_a_rung_in_a_loop() -> None:
+    with rung(), forloop(3) as each, rung():
+        copy(1, STEP)
+        with branch(each.idx == 1), forloop(2):
+            copy(5, X)
+
+
+@pytest.mark.parametrize(
+    ("build", "inner", "shown"),
+    [
+        (
+            _once_in_the_first_pass,
+            "off forloop(2) -- *_forloop_idx(2) == 0",
+            "_forloop_idx(0) == 0",
+        ),
+        (_with_a_last_count_of_0, "on forloop(Count(0)) -- no condition", "no condition"),
+        (
+            _in_a_branch_of_a_rung_in_a_loop,
+            "off forloop(2) -- *_forloop_idx(2) == 1",
+            "_forloop_idx(1) == 1",
+        ),
+    ],
+)
+def test_an_instruction_shows_the_last_pass_that_reached_it(
+    build: Callable[[], None], inner: str, shown: str
+) -> None:
+    answer = [
+        " ".join(line.replace(" r1:", "").replace(" r2:", "").split())
+        for line in lines(run(build, {}).why(X))
+    ]
+    # The For has its own last pass, which did not reach the copy.
+    assert inner in answer
+    assert f"on copy(5, X) -- {shown}" in answer
+
+
+def test_a_loop_in_a_subroutine_shows_each_call() -> None:
+    def build() -> None:
+        for number in (1, 2):
+            with rung():
+                copy(number, COUNT)
+                call("Sub")
+        with subroutine("Sub"), rung(), forloop(2):
+            copy(COUNT, X)
+            with rung():
+                copy(COUNT, X)
+
+    entries = run(build, {}).why(X).to_dict()["rungs"]
+    found = [(each["run"], each["reads"][0]["value"]) for each in entries if "X" in each["writes"]]
+    assert found == [(1, 1), (2, 2), (1, 1), (2, 2)]
+
+
+def test_a_rung_has_the_number_of_the_call_that_reached_it() -> None:
+    def build() -> None:
+        with rung():
+            call("Sub")
+            copy(1, COUNT)
+            call("Sub")
+        with subroutine("Sub"):
+            with rung(COUNT == 0):
+                return_early()
+            with rung():
+                latch(LAMP)
+
+    entries = run(build, {}).why(LAMP).rungs
+    assert [each.run for each in entries if each.label == "Sub r2"] == [2]
+
+
+_INTS, _BITS, _CHARS = (
+    Block("Big", kind, 1, 3000) for kind in (TagType.INT, TagType.BOOL, TagType.CHAR)
+)
+_FEW, _TEXT = Block("Few", TagType.INT, 1, 3), Block("Text", TagType.CHAR, 1, 3)
+_FIXED: dict[str, tuple[Block, Callable[[], Any]]] = {
+    "blockcopy": (_INTS, lambda: blockcopy(_FEW.select(1, 3), _INTS.select(100, 102))),
+    "fill": (_INTS, lambda: fill(7, _INTS.select(100, 102))),
+    "receive": (
+        _INTS,
+        lambda: receive(
+            target=ModbusTcpTarget("peer", "127.0.0.1"),
+            remote_start="DS1",
+            dest=_INTS.select(100, 102),
+            receiving=MOTOR,
+            success=REQUEST,
+        ),
+    ),
+    "unpack_to_bits": (_BITS, lambda: unpack_to_bits(Word("Bits"), _BITS.select(100, 115))),
+    "shift": (_BITS, lambda: shift(_BITS.select(100, 107)).clock(PE).reset(JAM)),
+    "out": (_BITS, lambda: out(_BITS.select(100, 102))),
+    "latch": (_BITS, lambda: latch(_BITS.select(100, 102))),
+    "reset": (_BITS, lambda: reset(_BITS.select(100, 102))),
+    "fill of a text": (_CHARS, lambda: fill("a", _CHARS.select(100, 102))),
+    "blockcopy of a text": (
+        _CHARS,
+        lambda: blockcopy(_TEXT.select(1, 3), _CHARS.select(100, 102)),
+    ),
+}
+
+
+@pytest.mark.parametrize("in_a_rung", [False, True])
+@pytest.mark.parametrize("name", _FIXED)
+def test_an_instruction_leads_only_to_what_it_can_write(name: str, in_a_rung: bool) -> None:
+    block, fixed = _FIXED[name]
+
+    def build() -> None:
+        with rung(GO), forloop(2) as each:
+            window = block.select(each.idx + 1, each.idx + 16)
+            if block is _BITS:
+                unpack_to_bits(Word("Bits"), window)
+            else:
+                fill("a" if block is _CHARS else 7, window)
+            # The same block and the same rung, but the pointer reaches other elements.
+            if in_a_rung:
+                with rung():
+                    fixed()
+            else:
+                fixed()
+
+    plc = run(build, {})
+    shown = [rung for tag in ("Big1", "Big100") for rung in plc.why(tag).rungs]
+    # The For and the pointer have the index in their text.
+    of_fixed = [each for each in shown if "forloop" not in each.instructions[0].text]
+    assert [each.leads_to[0] for each in of_fixed] == ["Big100"]
+    assert "Big100" in of_fixed[0].writes
+    assert "Big1" not in of_fixed[0].writes
+
+
+@pytest.mark.parametrize("in_a_loop", [False, True])
+def test_a_pointer_that_moved_on_still_shows(in_a_loop: bool) -> None:
+    """The value came from a pointer, and the rung is off now."""
+    load, at = Bool("Load", external=True), Int("At", external=True)
+
+    def build() -> None:
+        with rung(load):
+            with forloop(1) if in_a_loop else nullcontext():
+                copy(1, _INTS[40])
+                copy(7, _INTS[at + 0])
+
+    plc = run(build, {"Load": True, "At": 40})
+    plc.patch({"Load": False, "At": 3})
+    plc.step()
+
+    answer = str(plc.why("Big40"))
+    assert "copy(1, Big40)" in answer
+    assert "copy(7, Big[" in answer
+
+
+def test_a_pointer_past_its_bounds_still_shows() -> None:
+    load, at = Bool("Load", external=True), Int("At", min=1, max=20)
+    free = Int("Free")
+
+    def build() -> None:
+        with rung():
+            copy(40, at)
+        with rung(load):
+            copy(1, _INTS[40])
+            copy(7, _INTS[at])
+            copy(9, _INTS[free])
+
+    with pytest.warns(UserWarning, match="At=40"):
+        plc = run(build, {"Load": True})
+        plc.patch({"Load": False})
+        plc.step()
+
+    answer = str(plc.why("Big40"))
+    assert "copy(7, Big[At(40)])" in answer
+    assert "copy(40, At)" in answer
+
+
+def test_each_pointer_writes_only_what_it_stored() -> None:
+    def build() -> None:
+        with rung(), forloop(2) as each:
+            copy(7, _INTS[each.idx + 1])
+            copy(8, _INTS[each.idx + 100])
+
+    plc = run(build, {})
+    pointers = plc.why("Big1").rungs[1:]
+    assert [each.writes for each in pointers] == [("Big1", "Big2"), ("Big100", "Big101")]
+
+
+def test_a_pointer_outside_its_block_still_lists_the_asked_tag() -> None:
+    at = Int("At", external=True)
+
+    def build() -> None:
+        with rung(GO):
+            copy(7, _INTS[at])
+
+    plc = run(build, {"Go": True, "At": 3})
+    plc.patch({"At": 0})
+    plc.step()
+
+    (shown,) = plc.why("Big3").rungs
+    assert (shown.powered, shown.writes) == (True, ("Big3",))
 
 
 def test_two_asked_tags_can_share_a_rung() -> None:
@@ -1051,6 +1404,116 @@ def test_two_tags_share_one_answer() -> None:
     assert [each.tag_name for each in answer.asked] == ["Motor", "Request"]
     assert [rung.label for rung in answer.rungs] == ["r2", "r3", "r1"]
     assert lines(answer)[:2] == ["Motor = True  [why]", "Request = True"]
+
+
+def test_an_earlier_scan_shows_its_own_values() -> None:
+    plc = run(latched_motor, {"Go": True}, {"Go": False, "Jam": True}, {"Stop": True})
+    plc.force(MOTOR, True)
+    plc.stop()
+    assert str(plc.why(MOTOR, REQUEST, scan=2)).splitlines() == [
+        "Motor = True at scan 2  [why]",
+        "Request = True",
+        "  (* = passes no power)",
+        "  off r2: latch(Motor) -- Request(True), *~Jam(True)",
+        "  off r3: reset(Request), reset(Motor) -- *Stop(False)",
+        "  off r1: latch(Request) -- *Go(False)",
+    ]
+    answer = plc.why(MOTOR, scan=1).to_dict()
+    assert answer["effect"] == {"tag": "Motor", "scan": 1, "from": None, "to": True}
+    assert (answer["stopped"], answer["force_pending"]) == (False, {})
+
+
+def test_the_last_scan_can_be_named() -> None:
+    plc = run(sealed_motor, *push("Go"))
+    plc.force(MOTOR, False)
+    plc.stop()
+    named, plain = str(plc.why(MOTOR, scan=2)), str(plc.why(MOTOR))
+    assert named.startswith("Motor = True at scan 2  [why]  (the PLC is in STOP)\n")
+    assert named.replace(" at scan 2", "") == plain
+
+
+def test_an_earlier_scan_has_the_forces_that_it_held() -> None:
+    plc = run(_relay, {})
+    plc.force(MOTOR, True)
+    plc.step()
+    plc.unforce(MOTOR)
+    plc.step()
+    found = [plc.why(MOTOR, scan=scan) for scan in (1, 2, 3)]
+    assert [each.forced for each in found] == [{}, {"Motor": True}, {}]
+    assert [each.force_pending for each in found] == [{}, {}, {}]
+
+
+def test_an_earlier_scan_reads_the_clock_of_its_time() -> None:
+    def build() -> None:
+        with rung(system.rtc.minute == 30):
+            out(LAMP)
+
+    plc = run(build)
+    plc.set_rtc(datetime(2026, 1, 1, 7, 30))
+    plc.step()
+    plc.set_rtc(datetime(2026, 1, 1, 7, 45))
+    plc.step()
+    assert "*rtc.minute(45) == 30" in str(plc.why(LAMP))
+    assert "on  r1: out(Lamp) -- rtc.minute(30) == 30" in str(plc.why(LAMP, scan=1))
+    # A list of rungs cannot repeat a scan.  The clock still belongs to it.
+    assert plc._program is not None
+    rungs = PLC(list(plc._program.rungs), dt=0.01)
+    rungs.set_rtc(datetime(2026, 1, 1, 7, 30))
+    rungs.step()
+    rungs.set_rtc(datetime(2026, 1, 1, 7, 45))
+    rungs.step()
+    answer = rungs.why(LAMP, scan=1)
+    assert not answer.ran
+    assert "on  r1: out(Lamp) -- rtc.minute(30) == 30" in str(answer)
+
+
+def test_an_earlier_scan_does_not_call_a_function_that_keeps_state() -> None:
+    calls: list[bool] = []
+    with Program(strict=False) as logic:
+        _tank(calls)()
+    for source in (logic, list(logic.rungs)):
+        plc = PLC(source, dt=0.01, cache=0)
+        plc.patch({"Go": True})
+        levels = {}
+        for scan in range(1, 61):
+            plc.step()
+            levels[scan] = plc.state.tags["X"]
+        called = len(calls)
+        for each in (plc, plc.fork()):
+            answer = each.why(LAMP, scan=50)
+            assert not answer.ran
+            assert str(answer).splitlines()[1] == (
+                "  why() cannot repeat this scan, so it reads the rungs with the values after it"
+            )
+            assert f"X({levels[50]}) >= 30" in str(answer)
+            # The history dropped this state.  Only the function could bring it back.
+            with pytest.raises(ValueError, match="scan 5. .* The scans from 40 on are still"):
+                each.why(LAMP, scan=5)
+        assert len(calls) == called
+
+
+def test_why_says_which_scans_it_can_show() -> None:
+    plc = run(sealed_motor, *[{}] * 5)
+    for scan in (-1, 0, 6):
+        with pytest.raises(ValueError, match=f"can show scans 1 to 5, got scan {scan}$"):
+            plc.why(MOTOR, scan=scan)
+    wrong: list[Any] = [True, 2.0, "2"]
+    for each in wrong:
+        with pytest.raises(TypeError, match="scan must be an int or None"):
+            plc.why(MOTOR, scan=each)
+    for new in (run(sealed_motor), dump(plc)):
+        with pytest.raises(ValueError, match="has not run one yet"):
+            new.why(MOTOR, scan=0)
+    assert plc._program is not None
+    short = PLC(plc._program, dt=0.01, history=0, checkpoint_interval=5)
+    for _ in range(23):
+        short.step()
+    oldest = short.history.oldest_scan_id
+    assert oldest > 0
+    assert short.why(MOTOR, scan=oldest + 1).ran
+    # The state before the oldest one is gone, so that scan cannot run again.
+    with pytest.raises(ValueError, match=f"can show scans {oldest + 1} to 23, got scan {oldest}$"):
+        short.why(MOTOR, scan=oldest)
 
 
 def test_why_needs_a_tag() -> None:
