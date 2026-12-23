@@ -33,12 +33,12 @@ with PLC(logic) as plc:
     dv.inputs()                   # what the program reads
     dv.upstream("MotorOut")       # everything that feeds MotorOut
 
-    chain = plc.cause(Running)    # why did Running turn on?
+    print(plc.cause(Running))     # what changed when Running turned on?
     plc.query.cold_rungs()        # which rungs never fired?
 ```
 
 - **`plc.dataview`** — chainable queries over the program's dependency graph. Filter by role, name, or upstream/downstream slice.
-- **`plc.cause()` / `plc.effect()`** — causal chain analysis. What caused a transition, what it caused downstream, and what-if projections with `assume=`.
+- **`plc.cause()` / `plc.effect()`** — what differed in the scan that changed a tag, what a change caused downstream, and what-if projections with `assume=`.
 - **`plc.query`** — test coverage surveys. Cold rungs, hot rungs, stranded bits with blocker diagnostics. Merge across a test suite with the pytest plugin.
 
 [Ladder lints](ladder-lints.md) run when you call `logic.check()`. By default they cover contradictory rungs, conflicting outputs, readonly writes and suspicious comparisons. The stuck-coil checks (`COIL_STUCK_*`) and the `PHYS_*` checks are opt-in (`extend_select=`).

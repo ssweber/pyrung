@@ -4974,12 +4974,13 @@ def test_pyrung_causal_recorded_cause(tmp_path: Path):
     assert body["command"] == "cause"
     assert body["ok"] is True
     chain = body["chain"]
-    assert chain["mode"] == "recorded"
-    assert chain["effect"]["tag"] == "Relay"
-    assert chain["effect"]["to"] is True
-    # Button is the proximate cause of Relay latching.
-    root_tags = {t["tag"] for t in chain["conjunctive_roots"] + chain["ambiguous_roots"]}
-    assert "Button" in root_tags
+    assert chain["mode"] == "cause"
+    assert chain["effect"] == {"tag": "Relay", "scan": 2, "from": False, "to": True}
+    assert chain["outside"] == {"Button": [False, True]}
+    (rung,) = chain["rungs"]
+    assert (rung["label"], rung["powered"], rung["ran"]) == ("r1", True, True)
+    assert rung["lines"] == ["latch(Relay)", "Button(False->True)", "was off"]
+    assert rung["crumbs"] == {"Button": {"scan": 2, "kind": "changed"}}
 
 
 def test_pyrung_causal_recorded_effect(tmp_path: Path):
@@ -5000,7 +5001,7 @@ def test_pyrung_causal_recorded_effect(tmp_path: Path):
 
 
 def test_pyrung_causal_branch_reads_trunk_contact_on_trunk_row(tmp_path: Path):
-    """cause() names the contact A as a trigger of Y, not the reset of A.
+    """cause() shows the contact A as the branch read it, before the reset of A.
 
     The rung resets A above its branch.  The branch still has the power that A gave the trunk.
     """
@@ -5045,13 +5046,9 @@ def test_pyrung_causal_branch_reads_trunk_contact_on_trunk_row(tmp_path: Path):
     response = _single_response(messages)
     assert response["success"] is True
     chain = response["body"]["chain"]
-    assert chain["mode"] == "recorded"
-    (step,) = chain["steps"]
-    assert {(t["tag"], t["from"], t["to"]) for t in step["triggers"]} == {
-        ("A", False, True),
-        ("B", False, True),
-    }
-    assert step["enablers"] == []
+    branch, *_rest = chain["rungs"]
+    assert branch["label"] == "r1 branch 1"
+    assert branch["lines"] == ["out(Y)", "A(False->True), B(False->True)", "was off"]
 
 
 def test_pyrung_causal_cause_at_scan(tmp_path: Path):
@@ -5116,23 +5113,25 @@ def test_pyrung_causal_recovers_false(tmp_path: Path):
 
 
 def test_pyrung_causal_recorded_cause_miss_returns_null_chain(tmp_path: Path):
-    """Button's most recent transition is TRUE; there is no FALSE→TRUE for Light
-    to search for either, but this test targets a tag that has simply never
-    transitioned in history (Light stays TRUE after scan 2 latch)."""
+    """The answer says why there is no chain, and the Chain tab shows that text."""
     adapter, out_stream = _causal_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "cause:Nonexistent"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["ok"] is False
-    assert body["chain"] is None
+    reasons = {
+        "Nonexistent": "The program has no tag named Nonexistent.",
+        "Relay@3": "Relay did not change in scan 3.",
+        "Relay@9": "cause can answer for the scans 1 to 3, not for scan 9.",
+    }
+    for seq, (asked, reason) in enumerate(reasons.items(), 10):
+        messages = _send_request(
+            adapter,
+            out_stream,
+            seq=seq,
+            command="pyrungCausal",
+            arguments={"query": f"cause:{asked}"},
+        )
+        response = _single_response(messages)
+        assert response["success"] is True
+        body = response["body"]
+        assert (body["ok"], body["chain"], body["reason"]) == (False, None, reason)
 
 
 def test_pyrung_causal_empty_query_fails(tmp_path: Path):

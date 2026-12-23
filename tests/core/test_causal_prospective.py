@@ -1425,7 +1425,7 @@ class TestProjectedCauseWithAssume:
         runner.step()
 
         with pytest.raises(ValueError, match="projected mode"):
-            runner.cause("Sts_FaultTripped", assume={"Cmd_Reset": True})
+            runner.cause("Sts_FaultTripped", assume={"Cmd_Reset": True})  # ty: ignore[no-matching-overload]
 
 
 class TestProjectedCauseStructural:

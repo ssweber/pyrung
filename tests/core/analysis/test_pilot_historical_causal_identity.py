@@ -93,7 +93,7 @@ def test_recorded_startup_cause_survives_later_pilot_overlay() -> None:
     plc.step()
     trip_scan = plc.state.scan_id
 
-    original = plc.cause(trip, scan=trip_scan, deep=True)
+    original = plc._deep_cause(trip, scan=trip_scan)
     assert original is not None
     assert original.effect == Transition(trip.name, trip_scan, False, True, 18)
     assert original.steps[0].triggers == (
@@ -149,7 +149,7 @@ def test_recorded_startup_cause_survives_later_pilot_overlay() -> None:
     executed._clear_retained_debug_trace_caches()
     child._clear_retained_debug_trace_caches()
 
-    recalled = state.work.cause(trip, scan=trip_scan, deep=True)
+    recalled = state.work._deep_cause(trip, scan=trip_scan)
     assert recalled is not None
     assert recalled.effect.occurrence_ordinal == original.effect.occurrence_ordinal
     assert _identity(recalled) == original_identity
@@ -168,7 +168,7 @@ def test_deep_cause_resolves_synthetic_rung_in_its_executing_overlay_epoch() -> 
     assert parent.state.tags[parent_seen.name] is True
     assert parent.state.tags[later.name] is False
 
-    establishing_cause = parent.cause(parent_seen, scan=establishing_scan, deep=True)
+    establishing_cause = parent._deep_cause(parent_seen, scan=establishing_scan)
     assert establishing_cause is not None
     establishing_step = next(
         step for step in establishing_cause.steps if step.transition.tag_name == held.name
@@ -206,7 +206,7 @@ def test_deep_cause_resolves_synthetic_rung_in_its_executing_overlay_epoch() -> 
     assert owner.epoch.synthesis is not None
     assert owner.epoch.synthesis.holds[0] is parent_synthetic_rung
     assert owner.resolve_node_rung(RungId("PILOT", 0), establishing_scan) is parent_synthetic_rung
-    cause = child.cause(later, scan=child.state.scan_id, deep=True)
+    cause = child._deep_cause(later, scan=child.state.scan_id)
     assert cause is not None
     inherited_step = next(step for step in cause.steps if step.transition.tag_name == held.name)
     assert (
@@ -284,7 +284,7 @@ def test_inherited_history_is_clamped_at_a_historical_fork_boundary() -> None:
     grandchild.step()
     assert grandchild.state.tags[seen.name] is False
     assert grandchild.history.previous_transition(seen) is None
-    assert grandchild.cause(seen, scan=grandchild.state.scan_id, deep=True) is None
+    assert grandchild._deep_cause(seen, scan=grandchild.state.scan_id) is None
 
 
 def test_fork_without_log_inheritance_keeps_history_local() -> None:
@@ -363,7 +363,7 @@ def test_child_causal_history_is_independent_of_later_parent_mutation(mutation: 
     parent.step()
     child = parent.fork()
     expected_states = tuple(child.history.range(0, child.state.scan_id + 1))
-    expected_cause = child.cause(seen, scan=1, deep=True)
+    expected_cause = child._deep_cause(seen, scan=1)
     assert expected_cause is not None
 
     if mutation == "reboot":
@@ -375,7 +375,7 @@ def test_child_causal_history_is_independent_of_later_parent_mutation(mutation: 
         parent._trim_history_before(parent.state.scan_id)
 
     assert tuple(child.history.range(0, child.state.scan_id + 1)) == expected_states
-    assert child.cause(seen, scan=1, deep=True) == expected_cause
+    assert child._deep_cause(seen, scan=1) == expected_cause
 
 
 def test_fork_from_inherited_scan_discards_descendant_suffix() -> None:
@@ -392,7 +392,7 @@ def test_fork_from_inherited_scan_discards_descendant_suffix() -> None:
 
     assert tuple(historical.history.scan_ids()) == (0, 1)
     assert historical.state == root.history.at(1)
-    cause = historical.cause(seen, scan=1, deep=True)
+    cause = historical._deep_cause(seen, scan=1)
     assert cause is not None
     assert cause.effect.scan_id == 1
 

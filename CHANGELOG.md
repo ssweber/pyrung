@@ -20,7 +20,8 @@
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
 - `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
 - `why(tag, scan=12)` shows the rungs as they ran in scan 12, for any scan that the history can still repeat. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
-- The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
+- `cause()` now shows what differed between the scan that changed the tag and the scan before it. It prints each rung that differs, with the old and the new values. For a value that did not change, it names the scan to ask about next, so you can go back step by step. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
+- The console commands `why` and `cause` now also send their answer as data, in the `why` or `cause` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`, for the last scan or an earlier one.
 - The console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`, `rtc 2026-12-31` or both, in RUN or in STOP. Each state frame (`pyrungScanFrame`) of the debugger has the time in its `rtc` field. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
 
@@ -46,13 +47,17 @@
   Remove `retentive=True` if the tag must start at its default.
 - `why()` now returns a `LiveRungs` (0.27.1 returned a `CausalChain`), and prints another text. It names no triggers, roots or confidence, because it does not say how a value came about.
   Read `rungs` in place of `steps`. Call `cause()` to see what changed a tag.
-- The JSON of a `why` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`.
+- `cause()` now returns a `StepCause` (0.27.1 returned a `CausalChain`), and prints another text. It names no triggers, roots or confidence, because it does not pick one cause. `cause(to=...)`, `effect()` and `recovers()` have not changed.
+  Read `rungs` in place of `steps`. Each rung's `crumbs` name the scan to ask about next, so call `cause(tag, scan)` again to go further back.
+- `cause()` no longer takes `deep=` and `since=`.
+  Remove them. The answer always covers one scan, and a further call covers an earlier one.
+- The JSON of a `why` or `cause` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`. A `cause` about a value, such as `cause:Lamp:true`, still has `steps`.
   If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
 
 ### Fixes
 
 - The Console's `run 2 s` and `run until ... within 2 s` now count their time from the restart when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so `run 2 s` on a PLC that stopped at 0.5 s ran for 2.5 s.
-- The Chain tab of the VS Code History panel now lists the triggers and enablers of each step of a `cause` or `effect` answer (it showed only the steps). It numbers the rungs as the Console does.
+- The Chain tab of the VS Code History panel now lists the triggers and enablers of each step of an `effect` answer (it showed only the steps). It numbers the rungs as the Console does.
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.

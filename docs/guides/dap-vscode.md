@@ -200,7 +200,7 @@ why:MotorOut
 why:MotorOut@12
 ```
 
-The result renders inline as chain steps with triggers, enablers and fidelity indicators. A `why` answer shows every rung that leads to the tag, with its power, contacts and pins. With `@12`, it shows them as they ran in scan 12. The tab runs the same `plc.cause()`, `plc.effect()`, `plc.recovers()` and `plc.why()` a test calls.
+A `why` answer shows every rung that leads to the tag, with its power, contacts and pins. With `@12`, it shows them as they ran in scan 12. A `cause` answer shows the rungs that differ between the scan that changed the tag and the scan before. For a value that did not change, it names the scan to ask about next. An `effect` answer, or a `cause` with a value, shows steps with triggers and enablers. The tab runs the same `plc.cause()`, `plc.effect()`, `plc.recovers()` and `plc.why()` a test calls.
 
 ## Graph View
 

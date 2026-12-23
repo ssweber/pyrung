@@ -6,8 +6,8 @@ and dispatches to ``runner.cause`` / ``runner.effect`` / ``runner.recovers``
 
 Query grammar:
 
-- ``cause:Tag``           — latest recorded transition
-- ``cause:Tag@N``         — transition at scan N
+- ``cause:Tag``           — what differed in the last scan that changed the tag
+- ``cause:Tag@N``         — what differed in scan N
 - ``cause:Tag:value``     — projected ("how could this reach value")
 - ``effect:Tag@N``        — recorded forward walk from scan N
 - ``effect:Tag:value``    — projected what-if
@@ -30,8 +30,10 @@ Response envelope::
         "query": "<echoed query>",
         "command": "cause"|"effect"|"recovers"|"why"|"how",
         "ok":   <bool — chain found / path reachable>,
-        "chain": <CausalChain.to_dict() or null>,  (cause/effect/recovers)
+        "chain": <CausalChain.to_dict() or null>,  (effect/recovers, cause:Tag:value)
+        "chain": <StepCause.to_dict() or null>,    (cause:Tag, cause:Tag@N)
         "chain": <LiveRungs.to_dict()>,             (why)
+        "reason": <str — why cause has no chain>,
         "path":  <str — Path description>,          (how)
     }
 """
@@ -223,9 +225,14 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
 
     chain_dict = chain.to_dict() if chain is not None else None
     ok = chain is not None and getattr(chain, "mode", None) != "unreachable"
-    return {
+    answer = {
         "query": parsed_args.query,
         "command": pq.command,
         "ok": bool(ok),
         "chain": chain_dict,
-    }, []
+    }
+    if pq.command == "cause" and chain is None:
+        from pyrung.dap.console import why_no_change
+
+        answer["reason"] = why_no_change(runner, pq.tag, pq.scan)
+    return answer, []

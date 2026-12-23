@@ -123,13 +123,15 @@ class LiveRung:
     pins: Mapping[str, LiveGroup]
     #: Which call of the subroutine ran the rung in the scan, from 1.  It is 1 in the main program.
     run: int = field(default=1, compare=False)
+    #: What tells the calls of a rung apart in ``cause()``, such as ``called by r2``.
+    place: str = field(default="", compare=False)
 
     @property
     def label(self) -> str:
         """The rung as the text names it, such as ``r1`` or ``Mixer r2 branch 1``."""
         parts = [] if self.subroutine is None else [self.subroutine]
         parts += [f"r{self.rung_index + 1}", *(f"branch {i + 1}" for i in self.branch_path)]
-        return " ".join(parts)
+        return " ".join(parts) + (f" ({self.place})" if self.place else "")
 
     @property
     def reads(self) -> list[LiveValue]:
@@ -259,19 +261,28 @@ class LiveRungs:
                 if self.names_scan
                 else "  why() cannot repeat a scan here, so it reads the rungs with the present values"
             )
-        written = {name for rung in self.rungs for name in rung.writes}
+        lines += self._force_lines()
+        if self.changing:
+            stores = [f"{each.tag_name} = {self._value(each)}" for each in self.changing]
+            lines.append(f"  these values do not last: one scan from them stores {_few(stores)}")
+        lines += self._marks(shown)
+        return lines if shown else [*lines, "  no rung writes it"]
+
+    def _force_lines(self) -> list[str]:
+        lines, written = [], {name for rung in self.rungs for name in rung.writes}
         for name, value in self.forced.items():
             discards = ": the scan discards every rung write to it" if name in written else ""
             lines.append(f"  {name} is forced {self._label(name, value)}{discards}")
         for name, value in self.force_pending.items():
             lines.append(f"  {name} is forced {self._label(name, value)} from the next scan")
-        if self.changing:
-            stores = [f"{each.tag_name} = {self._value(each)}" for each in self.changing]
-            lines.append(f"  these values do not last: one scan from them stores {_few(stores)}")
+        return lines
+
+    @staticmethod
+    def _marks(shown: Sequence[LiveRung]) -> list[str]:
+        """Return the line that explains the marks which *shown* need."""
         states = {each.on for rung in shown for each in rung.contacts()}
         marks = ["* = passes no power"] * (False in states) + ["? = cannot tell"] * (None in states)
-        lines += [f"  ({', '.join(marks)})"] if marks else []
-        return lines if shown else [*lines, "  no rung writes it"]
+        return [f"  ({', '.join(marks)})"] if marks else []
 
     def _label(self, name: str, value: Any) -> str:
         return self.choice_labels.get(name, {}).get(value, repr(value))
@@ -285,10 +296,14 @@ class LiveRungs:
 
     def _rung(self, rung: LiveRung) -> str:
         state = {True: "on ", False: "off", None: "?  "}[rung.powered]
-        boxes, *parts = self._lines(rung)
+        boxes, *parts = self._parts(rung)
         return f"  {state if rung.ran else 'not run'} {rung.label}: {boxes} -- {'; '.join(parts)}"
 
     def _lines(self, rung: LiveRung) -> list[str]:
+        """Return the lines of a rung for a reader that draws them."""
+        return self._parts(rung)
+
+    def _parts(self, rung: LiveRung) -> list[str]:
         """Return the instructions, the contacts, each pin and the other operands as text."""
         shown = list(rung.instructions)
         if len(shown) > _MOST_ITEMS:
@@ -318,19 +333,22 @@ class LiveRungs:
         return [*parts, f"reads {_few(rest)}"] if rest else parts
 
     def _group(self, group: LiveGroup) -> str:
-        parts = list(group.parts)
-        count = len(parts)
-        if count > _MOST_ITEMS + 2:
-            # The contacts that decide a long row come first.
-            parts.sort(key=lambda part: part.on is not group.any_of)
-            parts = parts[:_MOST_ITEMS]
+        parts, rest = list(group.parts), ""
+        if len(parts) > _MOST_ITEMS + 2:
+            parts, rest = self._pick(group)
         shown = [
             self._contact(each)
             if isinstance(each, LiveContact)
             else f"{'Or' if each.any_of else 'And'}({self._group(each)})"
             for each in parts
         ]
-        return ", ".join([*shown, *([f"and {count - len(parts)} more"] * (count > len(parts)))])
+        return ", ".join([*shown, rest] if rest else shown)
+
+    def _pick(self, group: LiveGroup) -> tuple[list[Any], str]:
+        """Return the parts of a long group that the text shows, and the text for the others."""
+        # The contacts that decide a long row come first.
+        parts = sorted(group.parts, key=lambda part: part.on is not group.any_of)
+        return parts[:_MOST_ITEMS], f"and {len(parts) - _MOST_ITEMS} more"
 
     def _contact(self, contact: LiveContact) -> str:
         text, rest = self._with_values(contact.text, contact.values)

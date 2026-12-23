@@ -60,7 +60,7 @@ def test_cause_of_scan_endpoint_selects_final_write() -> None:
     )
     assert writes == (1, 2)
 
-    cause = plc.cause(tags["state"], scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(tags["state"], scan=plc.state.scan_id)
     assert cause is not None
     # The public effect remains the committed scan-boundary transition, while
     # its writer attribution must select the final in-scan writer.
@@ -72,7 +72,7 @@ def test_cause_of_reader_uses_previous_in_scan_occurrence() -> None:
     program, tags = _multiple_writer_program()
     plc = _run(program, tags)
 
-    cause = plc.cause(tags["last"], scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(tags["last"], scan=plc.state.scan_id)
     assert cause is not None
     state_step = next(
         step for step in cause.steps if step.transition.tag_name == tags["state"].name
@@ -95,7 +95,7 @@ def test_aged_cause_reconstructs_exact_fire_time_occurrence() -> None:
     plc.run(40)
 
     assert not plc._state_in_cache(causal_scan)
-    cause = plc.cause(tags["last"], scan=causal_scan, deep=True)
+    cause = plc._deep_cause(tags["last"], scan=causal_scan)
     assert cause is not None
     state_step = next(
         step for step in cause.steps if step.transition.tag_name == tags["state"].name
@@ -221,7 +221,7 @@ def test_cause_distinguishes_repeated_subroutine_occurrences() -> None:
     program, tags = _repeated_subroutine_program()
     plc = _run(program, tags)
 
-    cause = plc.cause(tags["last"], scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(tags["last"], scan=plc.state.scan_id)
     assert cause is not None
     transitions = {
         step.transition.tag_name: (
@@ -358,7 +358,7 @@ def test_cause_uses_data_read_after_an_earlier_same_rung_write() -> None:
     plc.patch({trigger.name: True})
     plc.step()
 
-    cause = plc.cause(result, scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(result, scan=plc.state.scan_id)
     assert cause is not None
     assert any(
         step.transition.tag_name == source.name
@@ -387,7 +387,7 @@ def test_cause_scopes_data_reads_to_the_selected_writer_instruction() -> None:
     plc.patch({trigger.name: True})
     plc.step()
 
-    cause = plc.cause(result, scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(result, scan=plc.state.scan_id)
     assert cause is not None
     causal_tags = {step.transition.tag_name for step in cause.steps}
     assert final_source.name in causal_tags
@@ -409,6 +409,6 @@ def test_cause_follows_the_write_a_continued_rung_reads() -> None:
     plc = PLC(program)
     plc.step()
 
-    cause = plc.cause(observed, scan=plc.state.scan_id, deep=True)
+    cause = plc._deep_cause(observed, scan=plc.state.scan_id)
     assert cause is not None
     assert any(trigger.tag_name == state.name for step in cause.steps for trigger in step.triggers)

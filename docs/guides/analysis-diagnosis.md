@@ -153,23 +153,22 @@ C = 6  [why]
   on  r1: copy(A(7), B) -- no condition
 ```
 
-[`cause()`](analysis-causal.md#recorded-cause-what-caused-this) reads the scan history and shows how `C` became 6:
+[`cause()`](analysis-causal.md#recorded-cause-what-changed) reads the scan history. It shows what differed in the scan that changed `C`. Turn `Go` on again, and ask:
 
 ```python
+plc.patch({Go: True})
+plc.step()
 print(plc.cause(C))
 ```
 
 ```
-C 0->6 at scan 1  [recorded]
-  Rung 2: C -> 6
-    trigger:  Go False->True
-    trigger:  B 0->5
-  Rung 1: B -> 5
-    trigger:  A 0->5
-  roots:
-    A = 5  [external, last moved at scan 1]
-    Go = True  [external, last moved at scan 1]
+C 6->8 at scan 3  [cause]
+  from outside the program: Go False->True
+  on  r2: math((B(7) + 1), C) -- Go(False->True)    [was off]
+        same in scan 2: B (since scan 2)
 ```
+
+`plc.cause(B, scan=2)` then shows how `B` became 7.
 
 ### Which scan it reads
 

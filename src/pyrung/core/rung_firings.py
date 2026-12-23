@@ -20,6 +20,8 @@ from typing import Any, ClassVar, Generic, TypeVar
 
 from pyrsistent import PMap, pmap
 
+from pyrung.core.state import value_changed
+
 K = TypeVar("K")
 
 # The most scans that one question may step again to get records for scans that have none.
@@ -39,8 +41,7 @@ class UnrecordedScansError(ValueError):
             f"checkpoint. A question may step at most {SETTLE_SCAN_LIMIT} scans. "
             "A question keeps the records of the scans it steps. So ask first about a scan nearer "
             "the start of that range for cause, or nearer its end for effect. Then ask again. "
-            "From Python, cause() also takes since=. A run with jit=False and history= records "
-            "every scan in its history= window."
+            "A run with jit=False and history= records every scan in its history= window."
         )
         self.first = first
         self.last = last
@@ -854,6 +855,23 @@ class RungFiringTimelines(Generic[K]):
             and _wrote_at(self._value_timelines.get((rung, tag_name), ()), scan_id)
             for rung in self._writers_by_tag.get(tag_name, ())
         )
+
+    def only_wrote(self, tag_name: str, value: Any, first: int, last: int) -> bool:
+        """Return whether every rung write to a tag in *first*..*last* stored *value*.
+
+        A value that the column gave up on counts as another value.
+        """
+        for rung in self._writers_by_tag.get(tag_name, ()):
+            key = (rung, tag_name)
+            if next(_expanded(self._varied_ranges.get(key, ()), first, last), None) is not None:
+                return False
+            for range_ in _expanded(self._value_timelines.get(key, ()), first, last):
+                low, high = max(first, range_.start_scan_id), min(last, range_.end_scan_id)
+                # Two scans in a row show every value of a range, or that it counts.
+                seen = {_value_at(range_, scan) for scan in range(low, min(low + 1, high) + 1)}
+                if any(v is not _MISSING_WRITE and value_changed(v, value) for v in seen):
+                    return False
+        return True
 
     def varied_scans(
         self, rung_indices: frozenset[K], tag_name: str, scan_ids: tuple[int, ...]

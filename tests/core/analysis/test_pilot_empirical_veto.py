@@ -235,7 +235,7 @@ def test_explicit_scan_cause_is_shared_across_investigation_passes(
     plc.patch({"Lever": True})
     plc.step()
     scan = plc.state.scan_id
-    original = plc.cause
+    original = plc._deep_cause
     calls = 0
 
     def counted_cause(*args, **kwargs):
@@ -243,7 +243,7 @@ def test_explicit_scan_cause_is_shared_across_investigation_passes(
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(plc, "cause", counted_cause)
+    monkeypatch.setattr(plc, "_deep_cause", counted_cause)
 
     first = _shared_cause(plc, "Out", scan)
     second = _shared_cause(plc, "Out", scan)
@@ -276,7 +276,7 @@ def test_explicit_scan_cause_is_shared_by_sibling_counterfactual_worlds(
     assert owner is not None
     assert right._causal_owner_at(scan) is owner
 
-    original = owner.cause
+    original = owner.deep_cause
     calls = 0
 
     def counted_cause(*args, **kwargs):
@@ -284,7 +284,7 @@ def test_explicit_scan_cause_is_shared_by_sibling_counterfactual_worlds(
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(owner, "cause", counted_cause)
+    monkeypatch.setattr(owner, "deep_cause", counted_cause)
 
     first = _shared_cause(left, "Out", scan)
     second = _shared_cause(right, "Out", scan)
@@ -312,7 +312,7 @@ def test_explicit_scan_cause_reuses_ancestor_owner_in_grandchild(
     assert owner is not None
     assert grandchild._causal_owner_at(scan) is owner
 
-    original = owner.cause
+    original = owner.deep_cause
     calls = 0
 
     def counted_cause(*args, **kwargs):
@@ -320,7 +320,7 @@ def test_explicit_scan_cause_reuses_ancestor_owner_in_grandchild(
         calls += 1
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(owner, "cause", counted_cause)
+    monkeypatch.setattr(owner, "deep_cause", counted_cause)
 
     first = _shared_cause(child, "Out", scan)
     second = _shared_cause(grandchild, "Out", scan)

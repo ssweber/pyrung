@@ -36,7 +36,7 @@ pip install pyrung
 
 ## What you can ask
 
-**Why a tag changed.** `plc.cause(Running)` walks backward through scan history and names the triggers.
+**Why a tag changed.** `plc.cause(Running)` shows what differed between the scan that changed the tag and the scan before it. From there you can go further back.
 
 **What's blocking, on a dead machine.** `plc.why(Alarm)` shows the rungs that write the tag, with the value of each contact. A tag dump is enough.
 

@@ -101,6 +101,7 @@ def _read(plc: PLC, tag: str, scan: int) -> tuple[Any, ...]:
         {rung: dict(writes) for rung, writes in plc.rung_firings(scan).items()},
         plc.history.previous_transition(tag, at_or_before=scan),
         str(plc.cause(tag, scan)),
+        str(plc._deep_cause(tag, scan)),
     )
 
 

@@ -541,14 +541,41 @@ class TestCausalVerbs:
         _repl(adapter, out, "step", seq=11)
         resp, _ = _repl(adapter, out, "cause Light", seq=12)
         assert resp["success"] is True
-        result = resp["body"]["result"]
-        assert "Light" in result
+        body = resp["body"]
+        assert body["result"].startswith("Light False->True at scan ")
+        assert body["cause"]["mode"] == "cause"
+        assert body["cause"]["rungs"][0]["label"] == "r1"
 
-    def test_cause_no_chain(self, tmp_path: Path):
+    def test_a_crumb_of_cause_is_the_line_to_type_next(self, tmp_path: Path):
+        adapter, out = _setup(tmp_path)
+        program = (
+            "from pyrung.core import Bool, PLC, Program, out, rung\n"
+            "enable, go = Bool('Main Enable', external=True), Bool('Go', external=True)\n"
+            "with Program(strict=False) as prog:\n"
+            "    with rung(enable, go):\n"
+            "        out(Bool('Lamp'))\n"
+            "runner = PLC(prog, dt=0.010)\n"
+        )
+        script = _write_script(tmp_path, "crumbs.py", program)
+        _send_request(adapter, out, seq=4, command="launch", arguments={"program": str(script)})
+        _drain_messages(out)
+        lines = ("step", "patch 'Main Enable' true", "step", "patch Go true", "step")
+        for seq, line in enumerate(lines, 10):
+            _repl(adapter, out, line, seq=seq)
+        body = _repl(adapter, out, "cause Lamp@3", seq=20)[0]["body"]
+        crumb = 'same in scan 2: Main Enable (cause "Main Enable"@2)'
+        assert crumb in body["result"]
+        assert crumb in body["cause"]["rungs"][0]["lines"]
+        back = _repl(adapter, out, 'cause "Main Enable"@2', seq=21)[0]["body"]
+        assert back["result"].startswith("Main Enable False->True at scan 2  [cause]")
+
+    def test_cause_says_why_it_has_no_answer(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         resp, _ = _repl(adapter, out, "cause Light")
         assert resp["success"] is True
-        assert "No causal chain" in resp["body"]["result"]
+        reason = "Light did not change in the scans that the history holds."
+        assert resp["body"]["result"] == resp["body"]["reason"] == reason
+        assert resp["body"]["cause"] is None
 
     def test_cause_missing_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

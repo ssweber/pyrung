@@ -239,7 +239,7 @@ def test_pdg_filter_preserves_fired_status_when_all_writes_filtered() -> None:
     assert len(firings[0]) == 0, "all writes were filtered out"
 
     # cause() still finds the writer via the PDG fallback.
-    chain = runner.cause("TerminalA")
+    chain = runner._deep_cause("TerminalA")
     assert chain is not None
     assert len(chain.steps) >= 1
     assert chain.steps[0].rung_index == 0

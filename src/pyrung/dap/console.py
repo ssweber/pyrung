@@ -839,8 +839,34 @@ def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
     except ValueError as exc:  # e.g. too many unrecorded scans to settle
         raise adapter.DAPAdapterError(str(exc)) from exc
     if chain is None:
-        return ConsoleResult(f"No causal chain found for {tag}")
-    return ConsoleResult(str(chain))
+        reason = why_no_change(runner, tag, scan)
+        return ConsoleResult(reason, body={"cause": None, "reason": reason})
+    if has_value:
+        return ConsoleResult(str(chain))
+    chain.question = _cause_question
+    return ConsoleResult(str(chain), body={"cause": chain.to_dict()})
+
+
+def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
+    """Say why ``cause()`` has no answer about *tag*."""
+    if runner._tag_known_or_reached(tag) is None:
+        return f"The program has no tag named {tag}."
+    if scan is None:
+        return f"{tag} did not change in the scans that the history holds."
+    oldest, newest = runner.history.oldest_scan_id, runner.history.newest_scan_id
+    if oldest < scan <= newest:
+        return f"{tag} did not change in scan {scan}."
+    if oldest == newest:
+        return f"The history holds no scan to compare with scan {scan}."
+    return f"cause can answer for the scans {oldest + 1} to {newest}, not for scan {scan}."
+
+
+def _cause_question(name: str, scan: int) -> str:
+    """Return the console line that asks why a tag got its value in *scan*."""
+    word = quote_name(name)
+    if word == name and ("@" in name or ":" in name):
+        word = f'"{name}"'
+    return f"cause {word}@{scan}"
 
 
 @register("effect", usage="effect <tag>[@scan|:value]", group="analysis")

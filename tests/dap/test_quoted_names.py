@@ -171,7 +171,7 @@ def test_dataview_reads_a_quoted_name(session: _Session, line: str, expected: st
 def test_cause_reads_a_scan_after_a_quoted_name(session: _Session):
     session.say("patch 'Start PB' true")
     session.say("step 2")
-    assert "No causal chain" not in session.say('cause "Motor Run"@1')
+    assert session.say('cause "Motor Run"@1').startswith("Motor Run False->True at scan 1  [cause]")
 
 
 def test_run_until_reads_a_quoted_name(session: _Session):

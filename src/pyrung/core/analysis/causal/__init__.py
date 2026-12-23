@@ -3,11 +3,11 @@
 The public :class:`~pyrung.core.runner.PLC` methods select one of three
 evidence models:
 
-- Recorded ``cause()`` and ``effect()`` start from a committed historical
-  transition and return ``mode="recorded"``.  ``cause()`` walks backward,
-  separating transitions that triggered a writer from steady conditions that
-  enabled it; a deep walk also classifies terminal :class:`RootCause` objects.
-  ``effect()`` walks forward through downstream reads and writes.
+- ``cause()`` shows how the scan that changed a tag differs from the scan before it.
+- Recorded ``effect()`` and ``_deep_cause()``, which only ``how()`` uses, start from
+  a committed transition.  ``effect()`` walks forward through downstream reads and
+  writes.  The deep walk goes backward, separates triggers from steady enablers, and
+  classifies terminal :class:`RootCause` objects.
 - Projected ``cause(to=...)`` and ``effect(from_=...)`` reason from the current
   snapshot and static program graph.  They return ``mode="projected"`` for a
   viable path or ``mode="unreachable"`` with blocking evidence.
@@ -25,8 +25,8 @@ selection, not the committed historical result.
 
 Implementation modules are split by responsibility: :mod:`recorded` owns the
 historical walks, :mod:`projected` owns what-if reachability, :mod:`why` owns
-the live rungs, :mod:`history` resolves transitions, and :mod:`models` defines
-the shared result objects.
+the live rungs, :mod:`one_step` compares two scans, :mod:`history` resolves
+transitions, and :mod:`models` defines the shared result objects.
 """
 
 from .live_rungs import (
@@ -48,6 +48,7 @@ from .models import (
     RootCause,
     Transition,
 )
+from .one_step import RungStep, StepCause, step_cause
 from .projected import projected_cause, projected_effect
 from .recorded import recorded_cause, recorded_effect
 from .why import why_rungs
@@ -67,8 +68,11 @@ __all__ = [
     "LiveRungs",
     "LiveValue",
     "RootCause",
+    "RungStep",
+    "StepCause",
     "Transition",
     "why_rungs",
+    "step_cause",
     "projected_cause",
     "projected_effect",
     "recorded_cause",

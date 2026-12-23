@@ -445,8 +445,8 @@ function escapeHtml(value) {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-test("a why answer draws every rung with its power, contacts and pins", async () => {
-  const render = await webviewFunction("renderWhy", "renderChainResult", { esc: escapeHtml });
+test("a why or cause answer draws every rung with its power, contacts and pins", async () => {
+  const render = await webviewFunction("renderRungs", "renderChainResult", { esc: escapeHtml });
 
   const html = render({
     heading: ["Lamp = False  [why]", "(* = passes no power)"],
@@ -478,7 +478,20 @@ test("a why answer draws every rung with its power, contacts and pins", async ()
   assert.doesNotMatch(html, /<b>/);
 });
 
-test("a cause step lists its triggers and enablers under the Console's rung number", async () => {
+test("the Chain tab shows why cause has no answer", async () => {
+  const chainContent = {};
+  const reason = "Lamp did not change in scan 3.";
+  const render = await webviewFunction("renderChainResult", "renderMode", {
+    esc: escapeHtml,
+    chainContent,
+    document: { getElementById: () => null },
+    state: { chainResult: { command: "cause", ok: false, chain: null, reason } },
+  });
+  render();
+  assert.match(chainContent.innerHTML, /Lamp did not change in scan 3\./);
+});
+
+test("an effect step lists its triggers and enablers under the Console's rung number", async () => {
   const render = await webviewFunction("rungLabel", "renderRootGroup", {
     esc: escapeHtml,
     formatTransition: (t) => t.tag + " " + t.from + "->" + t.to,
@@ -486,7 +499,7 @@ test("a cause step lists its triggers and enablers under the Console's rung numb
     forkButtons: () => "",
   }, "renderStep");
 
-  // tests/dap/test_chain_tab_data.py checks that cause() still gives this step.
+  // tests/dap/test_chain_tab_data.py checks that effect() still gives this step.
   const step = require("./causeStep.json");
   const html = render(step);
 

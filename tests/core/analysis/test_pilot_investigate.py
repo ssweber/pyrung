@@ -468,7 +468,7 @@ class TestPreciseCauses:
             _make_ctx(prog, plc, steerable=frozenset({"OutCut_Door"})),
         )
 
-        chain = plc.cause("OutCut_State", scan=scan)
+        chain = plc._deep_cause("OutCut_State", scan=scan)
         assert chain is not None
         assert any(
             step.transition.tag_name == "OutCut_Image" and step.transition.to_value is False

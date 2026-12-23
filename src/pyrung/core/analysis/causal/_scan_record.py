@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from pyrung.core.context import RungId
     from pyrung.core.executor import RungRun
 
-    from ._rung_writes import RungWrite, ScanRungWriteProjection
+    from ._rung_writes import RungRead, RungWrite, ScanRungWriteProjection
 
 
 class ScanRecord:
@@ -200,6 +200,6 @@ def aimed_at(dest: Any, view: Any) -> list[str]:
     return [] if element is None else [element.name]
 
 
-def instruction_of(write: RungWrite) -> Any:
-    """Return the instruction that made the write, or None if the journal does not say."""
-    return None if write.instruction is None else write.instruction.instruction
+def instruction_of(event: RungWrite | RungRead) -> Any:
+    """Return the instruction that read or wrote, or None if the journal does not say."""
+    return None if event.instruction is None else event.instruction.instruction

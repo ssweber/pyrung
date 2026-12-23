@@ -301,8 +301,7 @@ gives.
 A question that would step more than 250,000 scans raises `UnrecordedScansError` and names
 the range. Scans that a question has stepped keep their records. To get an answer, ask
 first about a scan nearer the start of that range for `cause`, or nearer its end for
-`effect`. Then ask again, from Python or the debugger. From Python, `cause()` also takes
-`since=`.
+`effect`. Then ask again, from Python or the debugger.
 
 A run with `jit=False` and `history` records every scan in the window.
 

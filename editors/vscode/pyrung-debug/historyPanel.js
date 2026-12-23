@@ -1577,8 +1577,8 @@ class PyrungHistoryPanelProvider {
     return steps + footer;
   }
 
-  // A why() answer holds whole rungs and not the steps of a chain.
-  function renderWhy(answer) {
+  // A why() or cause() answer holds whole rungs and not the steps of a chain.
+  function renderRungs(answer) {
     const rows = (lines) => lines.map((line) => "<div>" + esc(line) + "</div>").join("");
     const rungs = answer.rungs.map((rung) => {
       const power = { true: "on", false: "off", null: "?" }[rung.powered];
@@ -1631,7 +1631,7 @@ class PyrungHistoryPanelProvider {
       const msg =
         command === "recovers"
           ? "No clear path reachable from current state."
-          : "No chain found for this query.";
+          : result.reason || "No chain found for this query.";
       chainContent.innerHTML =
         '<div class="panel-message">' + esc(msg) + "</div>";
       return;
@@ -1647,8 +1647,8 @@ class PyrungHistoryPanelProvider {
     chainContent.innerHTML =
       '<div class="chain">' +
       banner +
-      (command === "why"
-        ? renderWhy(chain)
+      (chain.rungs
+        ? renderRungs(chain)
         : renderEffectCard(chain, command) + renderChainBody(chain)) +
       "</div>";
   }
