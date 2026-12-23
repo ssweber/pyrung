@@ -383,8 +383,10 @@ def _own_state(instr: Any) -> set[str]:
 
 
 def _operands(instr: Any, view: Any) -> dict[str, Any]:
-    """Return the tags that an instruction would read on *view* to work out what it stores."""
+    """Return the tags that say on *view* what an instruction would store and where."""
     reader = Reader(view)
+    for dest in instruction_write_targets(instr):
+        aimed_at(dest, reader)
     todo = [getattr(instr, each) for each in (*type(instr)._reads, *type(instr)._exclusive_fields)]
     while todo:
         value = operand_object(todo.pop(0))

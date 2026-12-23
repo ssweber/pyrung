@@ -229,10 +229,10 @@ class LiveRungs:
         shown = self.rungs
         if len(shown) > _MOST_RUNGS:
             shown = shown[: _MOST_RUNGS - 1]
-        rungs = [self._rung(each) for each in shown]
-        if any("*" in each for each in rungs):
-            lines.append("  (* = passes no power)")
-        lines += rungs
+        states = {each.on for rung in shown for each in rung.contacts()}
+        marks = ["* = passes no power"] * (False in states) + ["? = cannot tell"] * (None in states)
+        lines += [f"  ({', '.join(marks)})"] if marks else []
+        lines += [self._rung(each) for each in shown] or ["  no rung writes it"]
         if rest := self.rungs[len(shown) :]:
             lines.append(
                 f"  and {len(rest)} more rungs for {_few([each.leads_to for each in rest])}:"

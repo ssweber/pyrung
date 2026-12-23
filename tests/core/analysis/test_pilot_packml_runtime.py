@@ -154,13 +154,13 @@ class TestHowCompletedFromColdStart:
 
 
 class TestWhyAborted:
-    """``why(StateCurrent)`` at ABORTED must name the rung that stores a state.
+    """``why(StateCurrent)`` at ABORTED must show the rungs that store a state.
 
-    ``StateRequested`` holds 0 again when the scan ends, so the tags do not show the abort
-    command.  One scan is all that ``why()`` reads.  ``cause()`` follows the history."""
+    ``StateRequested`` holds 0 again when the scan ends, so the scan does not show the abort
+    command at work.  ``cause()`` follows the history."""
 
     @pytest.mark.parametrize("scans_later", [1, 50])
-    def test_why_names_the_rung_that_can_store_the_state(self, scans_later):
+    def test_why_shows_the_rungs_that_can_store_the_state(self, scans_later):
         from examples.packml_bench import CmdAbort, CmdChgRequest, logic
         from pyrung.core.runner import PLC
         from pyrung.core.state import SystemState
@@ -174,20 +174,17 @@ class TestWhyAborted:
         for _ in range(scans_later):
             plc.step()
 
-        chain = plc.why("StateCurrent")
-        lines = str(chain).splitlines()
-        assert (
-            "    sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent)"
-            " -- needs StateEnableYes == 1, StateRequested == ABORTED"
-        ) in lines
-        assert "CmdAbort" in [t.tag_name for t in chain.ambiguous_roots]
-        # The report prints the first rungs, and gives the numbers of some others.
-        assert len(chain.steps) > 50
-        assert len(lines) < 40
+        answer = plc.why("StateCurrent")
+        assert [rung.label for rung in answer.rungs[:2]] == ["r1", "sm_copy_or_jump_state r10"]
+        assert not answer.rungs[1].ran
+        # The text leaves CmdAbort out, and the object holds it.
+        assert "CmdAbort" in answer.tags()
+        assert len(answer.rungs) > 50
+        assert len(str(answer).splitlines()) < 20
 
         tags = dict(plc.current_state.tags)
         dump = PLC(logic, initial_state=SystemState().with_tags(tags))
-        assert str(dump.why("StateCurrent")) == str(chain)
+        assert str(dump.why("StateCurrent")) == str(answer)
 
 
 class TestHowIntoModeDisabledState:

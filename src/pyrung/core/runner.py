@@ -2769,7 +2769,6 @@ class PLC:
         ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
         Raises:
-            KeyError: A named tag is not a tag of this program.
             ValueError: No tags are given.
         """
         if not tags:
