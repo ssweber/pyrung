@@ -1246,7 +1246,7 @@ def test_sp_values_cover_literal_tag_fill_reset_latch_and_calc_priors() -> None:
 )
 def test_why_shows_the_instruction_that_writes_the_tag(builder, target, state_tags, label) -> None:
     plc = PLC(logic=builder(), initial_state=SystemState().with_tags(state_tags))
-    (shown,) = [rung for rung in plc.why(target).rungs if rung.leads_to == target]
+    (shown,) = [rung for rung in plc.why(target).rungs if rung.leads_to == (target,)]
     (instruction,) = shown.instructions
     assert instruction.text.startswith(f"{label}(")
 

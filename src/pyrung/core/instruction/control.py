@@ -89,9 +89,12 @@ def _store_result(
 def _store_held_results(ctx: ScanContext, outs: Mapping[Any, Dest]) -> bool:
     """Store what *outs* hold already and return True, if this scan must not call a function."""
     held = ctx.held_results
-    for tag in (_dest_tag(target, ctx) for target in outs.values()) if held is not None else ():
+    if held is None:
+        return False
+    for target in outs.values():
+        tag = _dest_tag(target, ctx)
         ctx.set_tag(tag.name, held.get(tag.name, tag.default))
-    return held is not None
+    return True
 
 
 _OUTS = EachOperand(arg="outs")
