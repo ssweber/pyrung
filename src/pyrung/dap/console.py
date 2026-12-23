@@ -878,13 +878,23 @@ def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
     return ConsoleResult(text)
 
 
-@register("why", usage="why <tag> [tag2 ...]", group="analysis")
+@register("why", usage="why <tag> [tag2 ...][@scan]", group="analysis")
 def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
-    tags = tag_arguments(expression)
-    if not tags:
-        raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...]")
+    from pyrung.dap.handlers.causal import one_scan
+
+    words = name_words(expression)[1:]
+    if not words:
+        raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...][@scan]")
     runner = adapter._require_runner_locked()
-    answer = runner.why(*tags)
+    try:
+        asked = [
+            _parse_tag_spec(word) if "@" in word else (unquote_name(word), None) for word in words
+        ]
+        if not all(name for name, *_rest in asked):
+            raise ValueError("Write the tag right before the '@', as in why Motor@12.")
+        answer = runner.why(*(each[0] for each in asked), scan=one_scan(each[1] for each in asked))
+    except ValueError as exc:
+        raise adapter.DAPAdapterError(str(exc)) from exc
     return ConsoleResult(str(answer), body={"why": answer.to_dict()})
 
 

@@ -129,6 +129,11 @@ def test_a_verb_that_names_a_tag_reads_a_quoted_name(session: _Session, line: st
     assert expected in session.say(line)
 
 
+def test_why_reads_a_scan_behind_a_quoted_name(session: _Session):
+    session.say("step 2")
+    assert session.say('why "Motor Run"@1').startswith("Motor Run = False at scan 1  [why]")
+
+
 def test_a_watch_expression_reads_a_quoted_name(session: _Session):
     session.say("patch \"Line Speed\" 5 'Start PB' true")
     session.say("step")

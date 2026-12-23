@@ -197,9 +197,10 @@ effect:StartBtn@1
 recovers:FaultLatch
 cause:Running:True
 why:MotorOut
+why:MotorOut@12
 ```
 
-The result renders inline as chain steps with triggers, enablers and fidelity indicators. A `why` answer shows every rung that leads to the tag, with its power, contacts and pins. The tab runs the same `plc.cause()`, `plc.effect()`, `plc.recovers()` and `plc.why()` a test calls.
+The result renders inline as chain steps with triggers, enablers and fidelity indicators. A `why` answer shows every rung that leads to the tag, with its power, contacts and pins. With `@12`, it shows them as they ran in scan 12. The tab runs the same `plc.cause()`, `plc.effect()`, `plc.recovers()` and `plc.why()` a test calls.
 
 ## Graph View
 

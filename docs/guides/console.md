@@ -54,7 +54,7 @@ analysis:
   cause <tag>[@scan|:value]
   effect <tag>[@scan|:value]
   recovers <tag>
-  why <tag> [tag2 ...]
+  why <tag> [tag2 ...][@scan]
   how <expression>[, <expression>...] [avoid <expression>[, <expression>...]]  (runs planner)
 
   simplified [tag]
@@ -193,12 +193,13 @@ effect Button              # what did Button's last change cause?
 effect Button:true         # what would happen if Button became true?
 recovers Light             # can Light return to its resting value?
 why Light Button           # show the rungs that write these tags, with live values
+why Light Button@5         # show them as they ran in scan 5
 how Running                # find a verified input-change sequence
 how State == HELD avoid State == FAULTED
 how Burner avoid ProdMode, MaintFault
 ```
 
-`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session.
+`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. That is the last scan, unless you add `@scan` behind a tag. One `@scan` counts for all the tags of the question.
 
 `how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
 

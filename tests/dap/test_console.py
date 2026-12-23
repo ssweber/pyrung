@@ -6,6 +6,8 @@ import io
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from pyrung.core import AvoidCheckError
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.protocol import read_message
@@ -592,6 +594,33 @@ class TestCausalVerbs:
         assert resp["success"] is True
         result = resp["body"]["result"]
         assert "Light" in result
+
+    @pytest.mark.parametrize("line", ["why Light Button@1", "why Light@1 Button@1"])
+    def test_why_shows_an_earlier_scan(self, tmp_path: Path, line: str):
+        adapter, out = _setup(tmp_path)
+        for seq, command in enumerate(("patch Button true", "step", "patch Button false", "step")):
+            _repl(adapter, out, command, seq=10 + seq)
+        now = _repl(adapter, out, "why Light Button", seq=20)[0]["body"]
+        then = _repl(adapter, out, line, seq=21)[0]["body"]
+        assert now["result"].startswith("Light = False  [why]\nButton = False\n")
+        assert then["result"].startswith("Light = True at scan 1  [why]\nButton = True\n")
+        assert (now["why"]["effect"]["scan"], then["why"]["effect"]["scan"]) == (2, 1)
+
+    @pytest.mark.parametrize(
+        ("line", "message"),
+        [
+            ("why Light@1 Button@2", "why shows one scan at a time, and this question names scans"),
+            ("why Light@99", "why() can show scans 1 to 1, got scan 99"),
+            ("why Light@", "scan after '@' must be an integer"),
+            ("why Light @1", "Write the tag right before the '@'"),
+        ],
+    )
+    def test_why_refuses_a_scan_it_cannot_show(self, tmp_path: Path, line: str, message: str):
+        adapter, out = _setup(tmp_path)
+        _repl(adapter, out, "step", seq=11)
+        resp, _ = _repl(adapter, out, line, seq=12)
+        assert resp["success"] is False
+        assert message in resp["message"]
 
     def test_how_single_tag(self, tmp_path: Path):
         adapter, out = _setup_how(tmp_path)

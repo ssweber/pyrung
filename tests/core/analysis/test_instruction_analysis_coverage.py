@@ -1263,11 +1263,9 @@ def test_why_shows_an_instruction_inside_a_forloop() -> None:
     state = SystemState().with_tags({"WhyLoopEnable": True, "WhyLoopSource": 8, "WhyLoopDest": 8})
     plc = PLC(logic=logic, initial_state=state)
 
-    (shown,) = plc.why("WhyLoopDest").rungs
-    assert [each.text for each in shown.instructions] == [
-        "forloop(2)",
-        "copy(WhyLoopSource, WhyLoopDest)",
-    ]
+    loop, shown = plc.why("WhyLoopDest").rungs
+    assert [each.text for each in loop.instructions] == ["forloop(2)"]
+    assert [each.text for each in shown.instructions] == ["copy(WhyLoopSource, WhyLoopDest)"]
     assert [(each.tag_name, each.value) for each in shown.reads] == [("WhyLoopSource", 8)]
 
 

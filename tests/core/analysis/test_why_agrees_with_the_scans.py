@@ -5,12 +5,16 @@ later rung overwrites, a pulse that the last rung clears, rungs that hold each o
 one-shot, a counter, a pointer and a pulse that clears a value and stores it again.  Some
 programs also have rungs with several instructions, which can include a call or an early return.
 Some call functions, and have rungs that limit or clear what a function returned.
+
+The last tests ask for each scan again when the run is over.  The answer has to be the one that
+why() gave right after that scan.
 """
 
 from __future__ import annotations
 
 import random
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -31,6 +35,8 @@ from pyrung import (
     copy,
     count_up,
     end_early,
+    fall,
+    forloop,
     latch,
     math,
     on_delay,
@@ -509,3 +515,178 @@ def test_a_settled_plc_names_what_can_change_the_tag(seeds: Sequence[int]) -> No
                 assert check_inputs(plc, plc.why(tag), tag) is None, (seed, tag)
                 assert check_dump(plc, dump, tag) is None, (seed, tag)
     assert checked > len(seeds) // 2
+
+
+#: What each scan answered, by scan and asked tags.
+Answers = dict[int, dict[tuple[str, ...], dict[str, Any]]]
+SUM, BIG = Int("Sum"), Bool("Big")
+LARGE = Block("Large", TagType.INT, 1, 2000)
+
+
+def _timed_program(pick: random.Random, functions: Sequence[bool] = ()) -> Program:
+    """Return a program with clocks, edges, a loop, a subroutine that runs twice and a stop."""
+    with Program(strict=False) as program:
+        for keeps_state in functions:
+            _function(pick, keeps_state)
+        with subroutine("Twice", strict=False):
+            _rung(pick, several=True)
+            _leave(pick, return_early)
+            with rung(fall(pick.choice(SWITCHES))):
+                math(SUM + 1, SUM)
+        with rung(SWITCHES[0]):
+            on_delay(TIMER, 30, "ms")
+        with rung(Or(rise(pick.choice(SWITCHES)), system.sys.clock_10ms)):
+            count_up(COUNTER, 3).reset(pick.choice(SWITCHES))
+        with rung():
+            call("Twice")
+        with rung(_contact(pick)), forloop(pick.choice([3, INPUTS[0]])) as each:
+            math(SUM + INPUTS[1], SUM)
+            with rung(_contact(pick)):
+                latch(BIG)
+                _some(pick, True)
+            copy(SUM, LARGE[each.idx + 1])
+        with rung(LARGE[2] > 9, system.rtc.second > 5):
+            reset(BIG)
+        for _ in range(3):
+            _rung(pick, several=True)
+        with rung(_contact(pick)):
+            call("Twice")
+        with rung(SWITCHES[1], SWITCHES[2], INPUTS[0] == 0, INPUTS[1] == 5):
+            out(system.sys.cmd_mode_stop)
+    return program
+
+
+def _asked(plc: PLC) -> list[str]:
+    return [*written(plc), SUM.name, BIG.name]
+
+
+def _data(answer: LiveRungs) -> dict[str, Any]:
+    """Return an answer as data, with its text and without the scan that its first line names."""
+    first, *rest = str(answer).splitlines()
+    data = answer.to_dict()
+    data["heading"] = data["heading"][1:]
+    return data | {"text": [first.replace(f" at scan {answer.scan_id}  [why]", "  [why]"), *rest]}
+
+
+def _ask_now(plc: PLC, kept: Answers) -> None:
+    """Keep the answers for all tags together and for one tag, another in each scan."""
+    scan, tags = plc.current_state.scan_id, _asked(plc)
+    questions = [tuple(tags), (tags[scan % len(tags)],)]
+    kept[scan] = {asked: _data(plc.why(*asked)) for asked in questions}
+
+
+def _run_on(plc: PLC, pick: random.Random, scans: int, kept: Answers) -> None:
+    """Run *plc* with inputs that change between its scans, and keep each scan's answers."""
+    for _ in range(scans):
+        if pick.random() < 0.6:
+            patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
+            patch |= {tag.name: pick.random() < 0.5 for tag in SWITCHES}
+            plc.patch({**patch, "Ptr": pick.randint(1, 3)})
+        kind = pick.randrange(8)
+        if kind == 0:
+            plc.force(pick.choice([*BITS, *SWITCHES]), pick.random() < 0.5)
+        elif kind == 1:
+            plc.force(pick.choice(NUMBERS), pick.choice([0, 5]))
+        elif kind == 2:
+            plc.clear_forces()
+        elif kind == 3:
+            plc.set_rtc(datetime(2026, 1, 1, 12, 0, pick.randrange(60)))
+        elif kind == 4 and pick.random() < 0.3:
+            plc.stop()
+        if plc.mode == "stop":
+            # The next scan restarts the PLC, and the history starts again.
+            kept.clear()
+        if kind == 5:
+            plc.run_for(pick.choice([0.05, 0.4]))
+        else:
+            plc.step()
+        _ask_now(plc, kept)
+
+
+def _stop_by_a_rung(plc: PLC, kept: Answers) -> None:
+    """Patch the inputs that turn the last rung on.  The PLC enters STOP in the scan after it."""
+    plc.clear_forces()
+    plc.patch({"Stop": True, "Mode": True, "A": 0, "D": 5})
+    while plc.mode == "run":
+        plc.step()
+        _ask_now(plc, kept)
+
+
+def _check_each_scan(plc: PLC, kept: Answers) -> int:
+    """Ask *plc* for each kept scan that its history holds, and return how many answers it gave."""
+    scans = [scan for scan in kept if scan > plc.history.oldest_scan_id]
+    state, forces = plc.current_state, dict(plc._forces)
+    for scan in reversed(scans):
+        for asked, answer in kept[scan].items():
+            again = plc.why(*asked, scan=scan)
+            assert f" at scan {scan}  [why]" in str(again).splitlines()[0]
+            assert again.ran and _data(again) == answer, (scan, asked)
+    assert plc.current_state is state and dict(plc._forces) == forces
+    return sum(len(kept[scan]) for scan in scans)
+
+
+_HISTORIES: list[dict[str, Any]] = [
+    {},
+    {"history": 0, "checkpoint_interval": 5},
+    {"history": 12, "checkpoint_interval": 4},
+    {"cache": 0, "checkpoint_interval": 50},
+]
+
+
+@pytest.mark.parametrize("seed", range(16))
+def test_an_earlier_scan_has_the_answer_that_it_gave(seed: int) -> None:
+    pick = random.Random(seed)
+    program = _timed_program(pick, functions=(False,) * (seed % 2))
+    plc, kept = PLC(program, dt=0.01, **_HISTORIES[seed % 4]), {}
+    _run_on(plc, pick, 30, kept)
+    if seed % 3 == 0 and plc.mode == "run":
+        _stop_by_a_rung(plc, kept)
+    fork, inherited = plc.fork(), dict(kept)
+    last = plc.current_state.scan_id
+    _check_each_scan(plc, {last: kept[last]})
+    # Nothing that happens after the last scan belongs to an earlier one.
+    plc.force("Motor", True)
+    plc.patch({"A": 9})
+    plc.set_rtc(datetime(2030, 5, 5))
+    checked = _check_each_scan(plc, {scan: kept[scan] for scan in [*kept][:-1]})
+    _run_on(fork, pick, 10, inherited)
+    checked += _check_each_scan(fork, inherited)
+    assert checked > 0
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_asking_for_an_earlier_scan_changes_nothing(seed: int) -> None:
+    def ran(asks: bool) -> tuple[PLC, Answers]:
+        pick, kept = random.Random(seed), {}
+        plc = PLC(_timed_program(pick), dt=0.01, **_HISTORIES[seed])
+        plc.set_rtc(datetime(2026, 1, 1))
+        for _ in range(6):
+            _run_on(plc, pick, 5, kept)
+            if asks:
+                _check_each_scan(plc, kept)
+        return plc, kept
+
+    (asked, after), (left_alone, expected) = ran(True), ran(False)
+    assert after == expected
+    assert asked.current_state.tags == left_alone.current_state.tags
+    for scan in asked.history.scan_ids():
+        assert asked.history.at(scan).tags == left_alone.history.at(scan).tags
+    assert str(asked.cause(SUM)) == str(left_alone.cause(SUM))
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_an_earlier_scan_calls_no_function_that_keeps_state(seed: int) -> None:
+    pick, kept = random.Random(seed), {}
+    program = _timed_program(pick, functions=(True, False))
+    plc = PLC(program, dt=0.01)
+    functions = [getattr(each, "_fn", None) for each in walk_instructions(program)]
+    keepers = [each for each in functions if isinstance(each, _Keeper)]
+    _run_on(plc, pick, 30, kept)
+    called = [each.calls for each in keepers]
+    last = plc.current_state.scan_id
+    for scan in range(plc.history.oldest_scan_id + 1, last + 1):
+        tags = plc.history.at(scan).tags
+        answer = plc.why(*_asked(plc), scan=scan)
+        assert answer.ran is (scan == last)
+        assert all(each.value == tags[each.tag_name] for each in answer.asked)
+    assert [each.calls for each in keepers] == called

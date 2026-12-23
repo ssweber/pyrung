@@ -26,6 +26,7 @@ from pyrung.core.analysis.pdg import (
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
 from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_written_tags
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
+from pyrung.core.executor import InstructionRun, LoopIterationRun
 from pyrung.core.instruction.control import (
     BreakInstruction,
     CallInstruction,
@@ -88,10 +89,18 @@ _Goal = tuple[str, str | None, int]
 
 @dataclass(eq=False)
 class _Row:
-    """A rung, or a rung in the body of a loop, with what the walk found in it."""
+    """A rung as CLICK draws it, with what the walk found in it.
+
+    A loop has several.  They are the For, each instruction directly in its body and each rung
+    in its body.
+    """
 
     index: int
     rung: Rung
+    #: The outermost loop that the row belongs to.
+    loop: ForLoopInstruction | None = None
+    #: The For or the instruction directly in a loop, which has no rung of its own in the program.
+    alone: Any = None
     instructions: list[Any] = field(default_factory=list)
     #: The instructions that lead to a goal, by place, with those goals.
     chosen: dict[int, list[str]] = field(default_factory=dict)
@@ -105,14 +114,20 @@ class _Walk:
         self._runs: dict[int, list[RungRun]] = {}
         for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
+        self._rows = [_rows_of(at, self._rung(at)) for at in range(len(pdg.rung_nodes))]
         self._returns = [
             index
-            for index in range(len(pdg.rung_nodes))
-            if any(_returns(instr) for _row, instr in _outputs(self._rung(index)))
+            for index, rows in enumerate(self._rows)
+            if any(_returns(instr) for row in rows for instr in row.instructions)
         ]
         self._seen: set[_Goal] = set()
-        self._rows: dict[int, list[_Row]] = {}
-        self._written: dict[int, set[str]] = {}
+        self._written: dict[int, tuple[set[str], set[str], list[Any]]] = {}
+        #: The tags in which each instruction stored in the scan.
+        self._stored: dict[int, set[str]] = {}
+        for write in scan.journal.writes:
+            stored = self._stored.setdefault(id(instruction_of(write)), set())
+            stored.add(write.transition.tag_name)
+        self._executed: dict[int, set[int]] = {}
         #: The timers of a dump that a contact read after the trial scan had moved them on.
         self._moved: set[str] = set()
         self.rungs: list[LiveRung] = []
@@ -124,7 +139,7 @@ class _Walk:
         power comes first, and then the ones that need the fewest contacts to change.
 
         One rung can hold instructions for several goals.  It has one place in the answer, the
-        first, and shows them all.
+        first, and shows them all.  So does a loop, and its rungs stay in their order.
         """
         groups: list[list[_Row]] = []
         todo: deque[_Goal] = deque(("tag", name, 0) for name in tags)
@@ -142,10 +157,20 @@ class _Walk:
                     found += self._entries(row, places)
             groups.append(group)
             todo += [back for rung in _nearest(found) for back in self._leads_back(rung)]
+        loops: set[int] = set()
         for group in groups:
-            self.rungs += _nearest(
-                [rung for row in group for rung in self._entries(row, sorted(row.chosen))]
-            )
+            blocks: list[list[LiveRung]] = []
+            for row in group:
+                rows = [row]
+                if row.loop is not None:
+                    if id(row.loop) in loops:
+                        continue
+                    loops.add(id(row.loop))
+                    rows = [each for each in self._rows[row.index] if each.loop is row.loop]
+                shown = [r for each in rows if each.chosen for r in self._entries(each)]
+                blocks += [shown] if row.loop is not None else [[rung] for rung in shown]
+            blocks.sort(key=lambda block: min(map(_distance, block)))
+            self.rungs += [rung for block in blocks for rung in block]
 
     def _leading_to(self, kind: str, name: str | None, before: int) -> list[int]:
         """Return the rungs that reach a goal."""
@@ -194,11 +219,6 @@ class _Walk:
 
         Return the rows in which there are some that no earlier goal led to, with their places.
         """
-        if index not in self._rows:
-            rows: dict[int, _Row] = {}
-            for rung, instr in _outputs(self._rung(index)):
-                rows.setdefault(id(rung), _Row(index, rung)).instructions.append(instr)
-            self._rows[index] = list(rows.values())
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
         found = [
             (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
@@ -213,35 +233,63 @@ class _Walk:
                 row.leads_to.append(goal)
         return list(fresh.items())
 
-    def _entries(self, row: _Row, places: list[int]) -> list[LiveRung]:
-        """Return how each run solved a rung, with the instructions at *places*.
+    def _entries(self, row: _Row, places: list[int] | None = None) -> list[LiveRung]:
+        """Return how each run solved a rung, with the instructions at *places*, or all it chose.
 
         A subroutine can run more than once.
         """
-        runs = self._runs_of(row.rung)
-        if any(run.kind == "loop_body" for run in runs):
+        places = sorted(row.chosen) if places is None else places
+        runs: list[RungRun | None] = [*self._runs_of(row.rung)]
+        if any(run is not None and run.kind == "loop_body" for run in runs):
             runs = runs[-1:]
+        if row.alone is not None:
+            # A count of 0 or a break_loop() can skip an instruction of a loop that has power.
+            runs = [run if run and id(row.alone) in self._ran_in(run) else None for run in runs]
         entries: list[LiveRung] = []
         for number, run in enumerate(runs or [None], 1):
             entry = replace(self._entry(row, places, run), run=number)
             entries += [] if entry in entries else [entry]
         return entries
 
+    def _ran_in(self, run: RungRun) -> set[int]:
+        """Return the id of each instruction that a run of a rung reached, those in a loop too."""
+        if id(run) not in self._executed:
+            todo: list[Any] = [*run.body]
+            for item in todo:
+                if isinstance(item, (InstructionRun, LoopIterationRun)):
+                    todo += item.body
+            ran = {id(item.instruction) for item in todo if isinstance(item, InstructionRun)}
+            self._executed[id(run)] = ran
+        return self._executed[id(run)]
+
+    def _writes_of(self, instr: Any) -> tuple[set[str], set[str], list[Any]]:
+        """Return the tags that an instruction names or stored in, and its fault flags.
+
+        The program does not name the tags that a pointer into a large block can reach.  The
+        last item lists the pointers of an instruction that stored nothing.
+        """
+        if id(instr) not in self._written:
+            written, _reads, faults = _extract_instruction_writes(instr, {})
+            stored = self._stored.get(id(instr), set())
+            dests = [] if stored else instruction_write_targets(instr)
+            pointers = [dest for dest in dests if hasattr(dest, "block")]
+            self._written[id(instr)] = written | (stored - faults), faults, pointers
+        return self._written[id(instr)]
+
     def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
+        if isinstance(instr, _LEAVES_A_PASS):
+            # It can skip the rung in the loop that leads to the goal.
+            return True
+        if isinstance(instr, ForLoopInstruction) and any(
+            self._leads(each, index, kind, name) for each in instr.instructions
+        ):
+            return True
         if kind != "tag":
             called = isinstance(instr, CallInstruction) and instr.subroutine_name == name
             return called if kind == "call" else _returns(instr)
         assert name is not None
-        if isinstance(instr, _LEAVES_A_PASS):
-            # It can skip the rung in the loop that writes the tag.
-            return True
-        if isinstance(instr, ForLoopInstruction):
-            # The loop goes with what its body writes.
-            return any(self._leads(each, index, kind, name) for each in instr.instructions)
-        if id(instr) not in self._written:
-            written, _reads, faults = _extract_instruction_writes(instr, {})
-            self._written[id(instr)] = written | faults
-        return name in self._written[id(instr)] or any(
+        written, faults, _pointers = self._writes_of(instr)
+        return name in written | faults or any(
             index in self._pdg.pointer_writers_of(name, (dest.block,))
             for dest in instruction_write_targets(instr)
             if hasattr(dest, "block")
@@ -252,10 +300,15 @@ class _Walk:
         view: Any = _View(scan.tags, scan.system) if run is None else run.view
         pins: dict[str, LiveGroup] = {}
         boxes = []
-        # The graph does not list where a pointer into a large block stores.
-        writes = {*node.writes, *(goal for goal in row.leads_to if goal not in _NO_TAG)}
+        writes: set[str] = set()
+        for instr in row.instructions:
+            written, _faults, pointers = self._writes_of(instr)
+            writes |= written.union(*(aimed_at(dest, view) for dest in pointers))
         for at in places:
             instr, names = row.instructions[at], [n for n in row.chosen[at] if n not in _NO_TAG]
+            if not isinstance(instr, (ForLoopInstruction, *_LEAVES_A_PASS)):
+                # A fault flag is listed only when it leads to the answer.
+                writes.update(names)
             tags, memory = self._read_by(run, instr)
             box = _View(tags, view, memory)
             own, on_pins = _own_state(instr), set()
@@ -280,13 +333,14 @@ class _Walk:
         tree = row.rung.sp_tree() if run is None else run.sp_tree()
         view_of = (lambda _: view) if run is None else run.condition_view
         conditions = self._group(tree, view_of)
+        source = row.alone or row.rung
         return LiveRung(
             subroutine=node.subroutine,
             rung_index=node.rung_index,
             branch_path=node.branch_path,
             # The graph gives a rung in a loop the line of the rung around the loop.
-            source_file=row.rung.source_file or node.source_file,
-            source_line=row.rung.source_line or node.source_line,
+            source_file=source.source_file or node.source_file,
+            source_line=source.source_line or node.source_line,
             powered=conditions.on if run is None else scan.state(run),
             ran=run is not None or not scan.ran,
             leads_to=tuple(row.leads_to),
@@ -426,23 +480,40 @@ _NO_TAG = ("a call", "a return")
 _COMPARISON = re.compile(r"(.+?) (==|!=|<=|>=|<|>) (.+)")
 
 
+def _distance(rung: LiveRung) -> tuple[bool, bool, int]:
+    """Return the sort key that puts the rungs that ran, had power or lack little first."""
+    return not rung.ran, rung.powered is not True, rung.conditions.missing()
+
+
 def _nearest(rungs: Iterable[LiveRung]) -> list[LiveRung]:
-    return sorted(rungs, key=lambda r: (not r.ran, r.powered is not True, r.conditions.missing()))
+    return sorted(rungs, key=_distance)
 
 
 def _returns(instr: Any) -> bool:
     return isinstance(instr, ReturnInstruction)
 
 
-def _outputs(row: Rung, body: Sequence[Any] | None = None) -> Iterator[tuple[Rung, Any]]:
-    """Yield each instruction with its rung, and those in the body of a loop."""
-    for item in row._instructions if body is None else body:
-        if isinstance(item, Rung):
-            yield from _outputs(item, item._execution_items)
-            continue
-        yield row, item
-        if isinstance(item, ForLoopInstruction):
-            yield from _outputs(row, item.body)
+def _rows_of(index: int, rung: Rung) -> list[_Row]:
+    """Return the rungs that CLICK draws for a rung of the program, in their order."""
+    rows: list[_Row] = []
+
+    def add(holder: Rung, items: Iterable[Any], loop: Any, directly: bool) -> None:
+        own = _Row(index, holder, loop)
+        for item in items:
+            if isinstance(item, Rung):
+                add(item, item._execution_items, loop, False)
+            elif isinstance(item, ForLoopInstruction):
+                rows.append(_Row(index, holder, loop or item, item, [item]))
+                add(holder, item.body, loop or item, True)
+            elif directly:
+                rows.append(_Row(index, holder, loop, item, [item]))
+            else:
+                if not own.instructions:
+                    rows.append(own)
+                own.instructions.append(item)
+
+    add(rung, rung._instructions, None, False)
+    return rows
 
 
 def _pins(instr: Any) -> Iterator[tuple[str, Any]]:

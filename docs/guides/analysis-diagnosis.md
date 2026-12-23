@@ -30,7 +30,7 @@ plc = PLC(logic, initial_state=SystemState().with_tags(tags))
 ```python
 from pyrung import (
     And, Bool, Counter, Int, PLC, Program, SystemState,
-    copy, count_up, latch, math, out, reset, rung, system,
+    copy, count_up, forloop, latch, math, out, reset, rung, system,
 )
 
 StartBtn    = Bool(external=True)
@@ -178,6 +178,53 @@ C 0->6 at scan 1  [recorded]
 `why()` calls the function of a `run_function()` or `run_enabled_function()` only if it is a plain calculation on its inputs. For the others, it uses what they returned in the last scan. From a tag dump, it uses the results that the tags hold.
 
 Sometimes `why()` cannot repeat the last scan. For example, a fork does not know what a function that keeps state returned. From a tag dump, it cannot tell what such a function returned if another rung can change the result, or if the function runs more than once in a scan. The answer then says so, and shows the rungs with the present values.
+
+### An earlier scan
+
+Name a scan to see the rungs as they ran then. This goes on with `C`, `Go` and `A` from the example above. `Go` was still on in scan 1:
+
+```python
+print(plc.why(C, scan=1))
+```
+
+```
+C = 6 at scan 1  [why]
+  on  r2: math((B(5) + 1), C) -- Go(True)
+  on  r1: copy(A(5), B) -- no condition
+```
+
+The answer is the one that `why(C)` gave right after scan 1. The values, the forces and the clock are those of that scan.
+
+`why()` runs a scan again from the values before it, so it needs those in the history. A new PLC keeps them for every scan from scan 1 on. A PLC with a `history` limit drops its oldest scans. If you ask for a scan that `why()` cannot show, it raises a `ValueError` that names the scans you can ask for. After a restart from STOP, the history starts again at scan 1.
+
+If your program has a `run_function()` that is not a plain calculation on its inputs, `why()` cannot repeat an earlier scan. The answer says so, and shows the rungs with the values after that scan. If those values are no longer in memory, `why()` raises a `ValueError`.
+
+### Loops
+
+`why()` shows a loop as CLICK draws it. The `forloop()` has a line of its own, and so does each instruction directly in its body:
+
+```python
+Sum  = Int()
+Last = Int()
+
+with Program() as logic:
+    with rung(), forloop(3):
+        math(Sum + 1, Sum)
+        copy(Sum, Last)
+
+plc = PLC(logic)
+plc.step()
+print(plc.why(Last))
+```
+
+```
+Last = 3  [why]
+  on  r1: forloop(3) -- no condition
+  on  r1: math((Sum(2) + 1), Sum) -- no condition
+  on  r1: copy(Sum(3), Last) -- no condition
+```
+
+All lines of a loop have the number of the rung that holds it. Each line shows the last pass that reached it.
 
 ### Clocks and tag dumps
 
@@ -373,11 +420,12 @@ plc.how(Running == False, avoid=StopA)   # clear the latch via the other stop
 
 ## In a debug session
 
-`why` takes space-separated tag names. `how` takes one or more conditions separated by commas, then optionally `avoid` and more conditions.
+`why` takes space-separated tag names. Add `@12` behind a tag to see scan 12. `how` takes one or more conditions separated by commas, then optionally `avoid` and more conditions.
 
 ```
 > why Alarm_Horn
 > why FaultAlarm MotorStall
+> why FaultAlarm@12
 > how StateCurrent == 6
 > how Running
 ```
