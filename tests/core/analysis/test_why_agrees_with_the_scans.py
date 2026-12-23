@@ -330,6 +330,7 @@ def settled(plc: PLC) -> bool:
 
 #: Longer searches found faults in these programs.
 _FOUND = [10113, 10148, 10223, 30073, 30132, 40008, 60028, 80080, 80234, 80235, 90034, 90078]
+_FOUND += [300199, 300262, 300434]
 _SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
 _SEEDS += [range(start, start + 25) for start in range(ENDS_EARLY, ENDS_EARLY + 50, 25)]
 

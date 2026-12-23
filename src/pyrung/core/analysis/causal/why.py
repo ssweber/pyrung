@@ -5,8 +5,8 @@ screen does.  It reads the exact record of one scan and claims nothing about ear
 
 The walk shows every rung that writes an asked tag, and then the same for each tag that such a
 rung leads back to.  A rung leads back to each tag that it names, except a contact on a path
-that passes no power while the rung has power.  A rung in a subroutine leads back to the calls
-too, and a rung that the scan did not reach to the ``return_early()`` that skipped it.
+that passes no power while the rung has power.  It also leads back to what decides whether the
+scan reaches it, which is each call of its subroutine and each early return above it.
 """
 
 from __future__ import annotations
@@ -25,7 +25,13 @@ from pyrung.core.analysis.pdg import (
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
-from pyrung.core.instruction.control import CallInstruction, ForLoopInstruction, ReturnInstruction
+from pyrung.core.instruction.control import (
+    BreakInstruction,
+    CallInstruction,
+    ContinueInstruction,
+    ForLoopInstruction,
+    ReturnInstruction,
+)
 from pyrung.core.instruction.operands import operand_object
 from pyrung.core.instruction.resolvers import resolve_block_range_ctx, resolve_tag_or_value_ctx
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange
@@ -74,13 +80,18 @@ def why_rungs(
     return answer
 
 
+#: What to look for: the writers of a tag, or the calls of a subroutine, or the early returns from
+#: one.  None is the main program.  The number is the rung that the returns come before.
+_Goal = tuple[str, str | None, int]
+
+
 class _Walk:
     def __init__(self, program: Program, pdg: ProgramGraph, scan: ScanRecord) -> None:
         self._program, self._pdg, self._scan = program, pdg, scan
         self._runs: dict[int, list[RungRun]] = {}
         for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
-        self._seen: set[tuple[str, str | None]] = set()
+        self._seen: set[_Goal] = set()
         self.rungs: list[LiveRung] = []
 
     def run(self, tags: Sequence[str]) -> None:
@@ -90,7 +101,7 @@ class _Walk:
         contacts to change.
         """
         shown: set[int] = set()
-        todo: deque[tuple[str, str | None]] = deque(("tag", name) for name in tags)
+        todo: deque[_Goal] = deque(("tag", name, 0) for name in tags)
         while todo:
             goal = todo.popleft()
             if goal in self._seen:
@@ -100,13 +111,13 @@ class _Walk:
             for index in self._leading_to(*goal):
                 if index not in shown:
                     shown.add(index)
-                    found += self._entries(index, *goal)
+                    found += self._entries(index, *goal[:2])
             found.sort(key=lambda rung: (rung.powered is not True, rung.conditions.missing()))
             self.rungs += found
             todo += [back for rung in found for back in self._leads_back(rung)]
 
-    def _leading_to(self, kind: str, name: str | None) -> list[int]:
-        """Return the rungs that write a tag, call a subroutine or return from one early."""
+    def _leading_to(self, kind: str, name: str | None, before: int) -> list[int]:
+        """Return the rungs that reach a goal."""
         pdg, scan = self._pdg, self._scan
         if kind == "call":
             return [site.node_index for site in pdg.call_sites() if site.callee == name]
@@ -115,8 +126,8 @@ class _Walk:
                 index
                 for index, node in enumerate(pdg.rung_nodes)
                 if node.subroutine == name
-                and any(_returns(instr) for instr in self._rung(index)._instructions)
-                and any(scan.state(run) is not False for run in self._runs_of(self._rung(index)))
+                and node.rung_index < before
+                and any(_returns(instr) for _row, instr in _outputs(self._rung(index)))
             ]
         assert name is not None
         # A patch or a force can aim a pointer where the program does not.
@@ -128,15 +139,14 @@ class _Walk:
         }
         return sorted(pdg.all_writers_of(name) | aimed)
 
-    def _leads_back(self, rung: LiveRung) -> Iterator[tuple[str, str | None]]:
+    def _leads_back(self, rung: LiveRung) -> Iterator[_Goal]:
         if rung.subroutine is not None:
-            yield "call", rung.subroutine
-        if not rung.ran or rung.powered is None:
-            yield "return", rung.subroutine
+            yield "call", rung.subroutine, 0
+        yield "return", rung.subroutine, rung.rung_index
         contacts = [*rung.conditions.contacts(passing=rung.powered is True)]
         contacts += [each for pin in rung.pins.values() for each in pin.contacts()]
         for value in (*(v for contact in contacts for v in contact.values), *rung.reads):
-            yield "tag", value.tag_name
+            yield "tag", value.tag_name, 0
 
     def _rung(self, index: int) -> Rung:
         node = self._pdg.rung_nodes[index]
@@ -156,7 +166,7 @@ class _Walk:
     def _entries(self, index: int, kind: str, name: str | None) -> list[LiveRung]:
         """Return how each run solved a rung.  A subroutine can run more than once."""
         rung = self._rung(index)
-        outputs = list(_outputs(rung, rung._instructions))
+        outputs = list(_outputs(rung))
         found = [each for each in outputs if self._leads(each[1], index, kind, name)] or outputs
         entries: list[LiveRung] = []
         # The body of a loop can hold rungs of its own.
@@ -176,6 +186,9 @@ class _Walk:
             called = isinstance(instr, CallInstruction) and instr.subroutine_name == name
             return called if kind == "call" else _returns(instr)
         assert name is not None
+        if isinstance(instr, _LEAVES_A_PASS):
+            # It can skip the rung in the loop that writes the tag.
+            return True
         if isinstance(instr, ForLoopInstruction):
             # The loop goes with what its body writes.
             return any(self._leads(each, index, kind, name) for each in instr.instructions)
@@ -248,7 +261,7 @@ class _Walk:
 
     def _text(self, instr: Any, name: str | None, view: Any) -> str:
         """Return an instruction as its author wrote it, without its pins."""
-        if name is None:
+        if name is None or isinstance(instr, _LEAVES_A_PASS):
             call = isinstance(instr, CallInstruction)
             return f'call("{instr.subroutine_name}")' if call else dsl_call(instr)
         text = render_instruction(instr, self._name(name))[0]
@@ -317,7 +330,7 @@ class _Walk:
             LiveValue(name, self._name(name), write.transition.to_value)
             for name, write in scan.last_writes.items()
             if scan.trial
-            and ("tag", name) in self._seen
+            and ("tag", name, 0) in self._seen
             and name not in scan.unknown | _own_state(instruction_of(write))
             and value_changed(write.transition.to_value, self.present(name).value)
         ]
@@ -345,6 +358,7 @@ class _View:
 
 
 _EDGES: dict[type, str] = {RisingEdgeCondition: "rise", FallingEdgeCondition: "fall"}
+_LEAVES_A_PASS = (BreakInstruction, ContinueInstruction)
 _COMPARISON = re.compile(r"(.+?) (==|!=|<=|>=|<|>) (.+)")
 
 
@@ -352,9 +366,9 @@ def _returns(instr: Any) -> bool:
     return isinstance(instr, ReturnInstruction)
 
 
-def _outputs(row: Rung, items: Sequence[Any]) -> Iterator[tuple[Rung, Any]]:
+def _outputs(row: Rung, body: Sequence[Any] | None = None) -> Iterator[tuple[Rung, Any]]:
     """Yield each instruction with its rung, and those in the body of a loop."""
-    for item in items:
+    for item in row._instructions if body is None else body:
         if isinstance(item, Rung):
             yield from _outputs(item, item._execution_items)
             continue

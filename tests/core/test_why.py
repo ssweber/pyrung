@@ -23,6 +23,7 @@ from pyrung import (
     TagType,
     Timer,
     branch,
+    break_loop,
     call,
     copy,
     count_up,
@@ -256,6 +257,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
             "Lamp = False  [why]",
             "  not run Fill r2: latch(Lamp) -- PE(True)",
             '  off r1: call("Fill") -- *Go(False)',
+            "  not run Fill r1: return_early() -- *Jam(False)",
         ],
     ),
     "a rung that return_early skips": (
@@ -267,6 +269,17 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
             "  not run Fill r2: latch(Lamp) -- PE(True)",
             '  on  r1: call("Fill") -- Go(True)',
             "  on  Fill r1: return_early() -- Jam(True)",
+        ],
+    ),
+    "a rung that return_early can skip": (
+        called,
+        [{"PE": True, "Go": True}],
+        "Lamp",
+        [
+            "Lamp = True  [why]",
+            "  on  Fill r2: latch(Lamp) -- PE(True)",
+            '  on  r1: call("Fill") -- Go(True)',
+            "  off Fill r1: return_early() -- *Jam(False)",
         ],
     ),
     "a value read through a pointer": (
@@ -500,6 +513,22 @@ def test_a_rung_in_a_loop_shows_its_last_pass() -> None:
     assert lines(run(build, {"Go": True, "PE": True}).why(LAMP))[1:] == [
         "  on  r1: forloop(2) -- Go(True)",
         "  off r1: latch(Lamp) -- Go(True), *~Lamp(True), PE(True)",
+    ]
+
+
+def test_a_break_that_can_skip_a_rung_is_shown() -> None:
+    def build() -> None:
+        with rung(GO):
+            with forloop(2):
+                with rung(JAM):
+                    break_loop()
+                with rung(PE):
+                    latch(LAMP)
+
+    assert lines(run(build, {"Go": True, "PE": True, "Jam": True}).why(LAMP))[1:] == [
+        "  on  r1: forloop(2) -- Go(True)",
+        "  on  r1: break_loop() -- Go(True), Jam(True)",
+        "  not run r1: latch(Lamp) -- Go(True), PE(True)",
     ]
 
 
