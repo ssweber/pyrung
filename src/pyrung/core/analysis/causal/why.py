@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core._messages import internal_error
@@ -115,8 +115,17 @@ def why_cause(
         if choices:
             choice_labels[name] = dict(choices.items())
 
+    # What can have set a held value names some of these rungs already.
+    named = {held.tag_name: held.rungs() for held in walk.held}
+    folded = []
+    for each in walk.folded:
+        rungs = each.rungs
+        if each.kind == "same":
+            rungs = tuple(rung for rung in rungs if rung not in named.get(each.tag_name, ()))
+        if rungs:
+            folded.append(replace(each, rungs=rungs))
+
     starters = dict.fromkeys(name for held in walk.held for name in held.inputs)
-    held_names = {held.tag_name for held in walk.held}
     chain = CausalChain(
         effect=explained[0],
         mode="why",
@@ -127,8 +136,7 @@ def why_cause(
         choice_labels=choice_labels,
         resets=[each for name, each in walk.resets.items() if name not in walk.roots],
         held=walk.held,
-        # The rungs that would store a held value are in the list of what can have set it.
-        folded=[f for f in walk.folded if f.kind == "waits" or f.tag_name not in held_names],
+        folded=folded,
         ends=list(walk.ends),
         complete=not walk.ends,
     )
@@ -262,6 +270,8 @@ class _Walk:
             self._runs.setdefault(id(run.rung), []).append(run)
         self._branches = {id(resolver.resolve(n)): n.branch_path for n in pdg.rung_nodes}
         self._asked: set[str] = set()
+        # An element behind a pointer can be missing from both the graph and the state.
+        self._read_values: dict[str, Any] = {}
         self._nodes: dict[Any, _Node] = {}
         self._story: list[Any] = []
         self._others: list[tuple[str, int, bool]] = []
@@ -307,7 +317,7 @@ class _Walk:
 
     def _default(self, name: str) -> Any:
         tag = self._pdg.tags.get(name)
-        return None if tag is None else tag.default
+        return self._read_values.get(name) if tag is None else tag.default
 
     def is_forced(self, name: str) -> bool:
         """Return whether a force set the tag's present value."""
@@ -339,7 +349,11 @@ class _Walk:
         if name in self._scan.missing:
             self._end(name, None, "not_in_dump")
             return
+        self._read_values.setdefault(name, read.value)
         last = self._scan.last_write(name)
+        if last is not None and isinstance(instruction_of(last), ForLoopInstruction):
+            # A loop counts its own index.
+            return
         if read.resolved and last is None:
             self.roots.setdefault(name, Transition(name, self._scan_id, None, read.value))
         elif self.is_forced(name) or not read.known or last is None:
@@ -387,8 +401,7 @@ class _Walk:
         elif run is None:
             at_default = not value_changed(value, self._default(name))
             self._end(name, value, "default" if at_default else "kept")
-            if name in self._asked or not at_default:
-                self._hold(name, value, {name})
+            self._hold(name, value, {name}, brief=at_default and name not in self._asked)
         elif (
             write is not None
             and value_changed(write.transition.to_value, value)
@@ -518,7 +531,7 @@ class _Walk:
         """End the trail at a tag that its own rung reads, as in ``math(X + 1, X)``."""
         if isinstance(before, bool):
             self._end(name, before, "earlier_scan")
-        else:
+        elif value_changed(self.value(name), self._default(name)):
             self._end(name, self.value(name), "earlier_counts")
 
     def _reset_names(self, instr: Any) -> set[str]:
@@ -776,11 +789,12 @@ class _Walk:
                 return True
         return False
 
-    def _hold(self, name: str, value: Any, loop: set[str]) -> None:
+    def _hold(self, name: str, value: Any, loop: set[str], brief: bool = False) -> None:
         """Name the inputs and the rungs that can have stored a held value.
 
         *loop* holds the tags that hold the value.  Something else started them, when they had
-        their other values.
+        their other values.  A *brief* answer leaves out a list that does not fit on one line.
+        The rungs then stay in the count of those that would store the same value.
         """
         found: dict[str, dict[str, None]] = {}
         known = True
@@ -807,15 +821,10 @@ class _Walk:
                     elif each == self._copied_from(index, goal):
                         # The source has the value now.  The rung names it, and the inputs do not.
                         known = False
-        self.held.append(
-            Held(
-                name,
-                value,
-                {each: tuple(rungs) for each, rungs in found.items()},
-                known,
-                self._setters(name, value),
-            )
-        )
+        inputs = {each: tuple(rungs) for each, rungs in found.items()}
+        held = Held(name, value, inputs, known, self._setters(name, value))
+        if held.is_short() or not brief:
+            self.held.append(held)
 
     def _setters_of(self, name: str, value: Any) -> list[int]:
         """Return the rungs that can store *value* in the tag."""
@@ -864,9 +873,11 @@ class _Walk:
                 skip |= _extract_tag_names(getattr(instr, "preset", None), {})
             for each in sorted((event.data_reads | event.condition_reads) - skip):
                 found.append((each, value if each == source else _ANY))
-            if name in event.data_reads and not isinstance(self.value(name), bool):
+            if name in event.data_reads - {source} and not isinstance(self.value(name), bool):
                 self._end_of_total(name, self.value(name))
         only_reset = on is None and value is not _ANY
+        # A one-shot stored its value when the rung turned on, and the rung can still be on.
+        once = any(getattr(instr, "oneshot", False) for instr in instrs)
         rungs = [] if only_reset else [(self._rung(index), on)]
         rungs += [(self._rung(caller), True) for caller in self._callers(node.subroutine)]
         for rung, wanted in rungs:
@@ -884,14 +895,14 @@ class _Walk:
 
             leaves = _collect_sp_leaves(tree)
             if wanted is not None:
-                leaves = [] if evaluate_sp(tree, state) == wanted else attribute(tree, state)
+                done = evaluate_sp(tree, state) == wanted and not once
+                leaves = [] if done else attribute(tree, state)
             for leaf in leaves:
                 contact = leaf.condition
                 certain = certain and not reads_indexed_element(list(vars(contact).values()))
                 needed = _ANY
-                if wanted is not None and isinstance(
-                    contact, (BitCondition, NormallyClosedCondition)
-                ):
+                bit = isinstance(contact, (BitCondition, NormallyClosedCondition))
+                if wanted is not None and bit and not once:
                     needed = isinstance(contact, BitCondition) == wanted
                 found += [(each, needed) for each in states[id(contact)][1]]
         return found, certain

@@ -235,9 +235,15 @@ class Held:
 
     def is_short(self) -> bool:
         """Return whether the report names the inputs.  Otherwise it names the rungs."""
-        rungs = {rung for rungs in self.inputs.values() for rung in rungs}
-        most = _MAX_NAMES if len(rungs) == 1 else _MAX_STARTERS
+        readers = {rung for rungs in self.inputs.values() for rung in rungs}
+        most = _MAX_NAMES if len(readers) == 1 else _MAX_STARTERS
         return self.inputs_known and 0 < len(self.inputs) <= most
+
+    def rungs(self) -> set[str]:
+        """Return the rungs that the report names for this value."""
+        if self.is_short():
+            return {rung for rungs in self.inputs.values() for rung in rungs}
+        return {rung_label(each.rung_index, each.subroutine) for each in self.setters}
 
     def to_dict(self) -> dict[str, Any]:
         found = asdict(self)
@@ -745,6 +751,10 @@ class CausalChain:
         if not held.setters:
             label = _fmt_contact(held.tag_name, held.value, self.choice_labels)
             return [f"  no rung stores {'this value' if alone else label}"]
+        loop = TrailEnd(held.tag_name, held.value, "loop") in self.ends
+        if loop and held.inputs_known and not held.inputs:
+            which = "it" if alone else held.tag_name
+            return [f"  no input holds {which}: these rungs read back their own values"]
         lines = [f"  {which}can be set by:"]
         for each in held.setters[:_MAX_STARTERS]:
             needs = [each.needs] if each.needs else []
