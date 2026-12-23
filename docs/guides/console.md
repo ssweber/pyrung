@@ -140,7 +140,7 @@ speed 2                    # run Continue at twice real time
 speed max                  # unpaced (same as speed 0)
 ```
 
-`mode run` and `mode stop` also take forces and patches as one JSON object. The mode changes first, and then the forces and patches apply, before any scan runs:
+`mode run` and `mode stop` also take forces and patches as one JSON object. The mode changes first, and then the forces and patches apply, before any scan runs. A patch in the line replaces one that already waits for the same tag:
 
 ```text
 mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}
@@ -179,7 +179,7 @@ Ran 51 scan(s), now at scan 51 (PLC in STOP)
 
 A rung puts the PLC in STOP by turning on SC50 (`system.sys.cmd_mode_stop`). `step`, `run`, `continue` and the VS Code step buttons end at the scan in which the PLC enters STOP. A `run until` fails if its condition is still false at that scan.
 
-The next command that runs scans restarts the PLC, as `mode run` does. The restart resets the non-retentive tags and clears the patches. It clears the forces too, unless `keepForcesOnRun` is set. To set a force or a patch for the first scan, type `mode run` first.
+The next command that runs scans restarts the PLC, as `mode run` does. The restart resets the non-retentive tags. It also clears the forces, unless `keepForcesOnRun` is set. To set a force for the first scan, type `mode run` first. A `patch` that you type in STOP waits for the first scan, and that scan applies it.
 
 ## Why, cause, effect, and how
 
@@ -328,7 +328,9 @@ A PLC that hasn't run a scan yet takes the recording's scan time. A PLC that has
 
 Some state can't be restored, such as edge detection and timer remainders. `record save` names it in the last line of its answer.
 
-A `replay` in the Console runs on the session you have, and a tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
+A `replay` in the Console runs on the session you have. It first drops the patches that wait there, and its reply names their tags. A tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
+
+Some files have no `keep forces on run` line, such as a recording from 0.27.0 or earlier. For those, `replay` drops the waiting patches only if the PLC is in STOP. In RUN, the first scan of the replay applies them.
 
 ### Checks
 

@@ -96,9 +96,10 @@ def set_mode_locked(
     """Change PLC mode, then apply *forces* and *patches* (targets already resolved).
 
     Setting ``run`` while in STOP performs the STOP -> RUN transition without
-    executing a scan.  The transition resets non-retentive values and clears
-    forces and patches.  The overrides given here are applied after the
-    transition and before any scan, so the first scan sees them.  Every value is checked
+    executing a scan.  The transition resets non-retentive values and clears the
+    forces, unless the runner keeps them.  The patches made in STOP stay queued.  The
+    overrides given here are applied after the transition and before any scan, so the
+    first scan sees them.  Every value is checked
     before the mode changes, so a refusal leaves the mode, the forces and the patches as
     they were.  Entering STOP adds *stop_line* to a recording.
     """

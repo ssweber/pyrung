@@ -85,7 +85,7 @@ def _start_lines_locked(
 
     The mode and ``clear_forces`` come first in every recording, so that a console replay
     drops the forces of the session that replays it.  A replay drops that session's
-    waiting forces and links itself.  The tag values follow the mode, because a
+    waiting forces, queued patches and links itself.  The tag values follow the mode, because a
     STOP -> RUN resets them.  Each force follows the values, so the replay holds the
     forced value on a tag that both set.
     """

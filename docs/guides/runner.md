@@ -195,18 +195,26 @@ Any execution method (`step`, `run`, `run_for`, `run_until`) performs a STOP→R
 
 - Non-retentive tags reset to defaults
 - Retentive tags preserve values
-- Runtime scope resets (`scan_id=0`, `timestamp=0.0`, history/patches/forces cleared)
+- Runtime scope resets (`scan_id=0`, `timestamp=0.0`, history and forces cleared)
+- Pending patches stay queued, and the first scan applies them
+
+```python
+runner.stop()
+runner.patch({Start: True, Recipe: 7})
+runner.step()   # the first scan reads Start on and Recipe at 7
+```
+
+The first scan applies a patch after the reset, so a patch to a non-retentive tag reaches the rungs too. A CLICK differs here. It resets a non-retentive value that you type in while it is in STOP.
 
 ### `start()` — enter RUN without scanning
 
 ```python
 runner.start()
 runner.force(AutoMode, True)   # applies from the first scan
-runner.patch({Setpoint: 50})
 runner.step()
 ```
 
-Performs the STOP→RUN transition now instead of at the next `step()`, so forces and patches set afterwards reach the first scan. Does nothing in RUN mode.
+Performs the STOP→RUN transition now instead of at the next `step()`. The transition clears the forces, so call `start()` before you force a tag for the first scan. A patch needs no `start()`, because it stays queued. Does nothing in RUN mode.
 
 ### Keeping forces across STOP→RUN
 
@@ -215,7 +223,7 @@ runner = PLC(logic, keep_forces_on_run=True)
 # or later: runner.keep_forces_on_run = True
 ```
 
-Off by default. When on, the STOP→RUN transition keeps active forces. Tags and pending patches still reset. `reboot()` clears forces either way. Forks inherit the setting.
+Off by default. When on, the STOP→RUN transition keeps active forces. Non-retentive tags still reset, and pending patches stay queued either way. `reboot()` clears forces either way. Forks inherit the setting.
 
 ### `reboot()` — power-cycle
 
@@ -228,7 +236,7 @@ Simulates a power cycle. What it keeps depends on `battery_present`:
 - `True` (default): retentive tags keep their values. The rest reset to defaults, as on STOP→RUN.
 - `False`: every tag resets to its default. A retentive tag resets to its type's zero.
 
-Runtime scope resets the same as STOP→RUN. Runner returns in RUN mode.
+Runtime scope resets the same as STOP→RUN. A reboot also drops pending patches. Runner returns in RUN mode.
 
 ```python
 runner.battery_present = False

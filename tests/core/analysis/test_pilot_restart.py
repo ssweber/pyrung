@@ -209,6 +209,77 @@ def test_an_avoid_that_rules_out_the_state_after_a_restart_is_reported(avoid) ->
     )
 
 
+def _alarm_on_the_patched_scan() -> tuple[Program, Bool, Bool]:
+    """Return a program where a first scan turns Target on, and Alarm too if Bit is on."""
+    bit, target, alarm = Bool("Bit"), Bool("Target"), Bool("Alarm")
+    with Program(strict=False) as logic:
+        with rung(bit, system.sys.first_scan):
+            out(alarm)
+        with rung(system.sys.first_scan):
+            out(target)
+    return logic, target, alarm
+
+
+@pytest.mark.parametrize("kind", ["tag", "callable"])
+def test_a_restart_is_not_tried_while_a_patch_waits(kind: str) -> None:
+    logic, target, alarm = _alarm_on_the_patched_scan()
+    avoid = alarm if kind == "tag" else (lambda s: s["Alarm"])
+    plc = _scanned(logic)
+    plc.patch({"Bit": True})
+
+    plan = plc.how(target, avoid=avoid, max_scans=200)
+
+    assert plan.status is PlanStatus.STOPPED
+    assert plan.restart.lines() == [
+        "Restart: not tried, because the session's own patch on Bit still waits. "
+        "how() can try a restart when no patch waits."
+    ]
+    assert plan.restart.lines()[0] in str(plan)
+    assert dict(plc.pending_patches) == {"Bit": True}
+
+    # The scan applies the patch, and the restart then resets Bit.
+    plc.step()
+    plan = plc.how(target, avoid=avoid, max_scans=200)
+    assert plan.status is PlanStatus.REACHED
+    assert plan.restart.reached is True
+    plc.stop()
+    plc.step()
+    assert (plc.state.tags["Target"], plc.state.tags["Alarm"]) == (True, False)
+
+
+@pytest.mark.parametrize("kind", ["tag", "callable"])
+def test_a_restart_is_still_offered_when_no_patch_waits(kind: str) -> None:
+    logic, target, alarm = _alarm_on_the_patched_scan()
+    avoid = alarm if kind == "tag" else (lambda s: s["Alarm"])
+
+    plan = _scanned(logic).how(target, avoid=avoid, max_scans=200)
+
+    assert plan.status is PlanStatus.REACHED
+    assert plan.restart.reached is True
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_no_advice_to_write_a_tag_that_a_waiting_patch_would_write_over(waits: bool) -> None:
+    fault, target, trip = Int("Fault", retentive=True), Bool("Target"), Bool("Trip")
+    with Program(strict=False) as logic:
+        with rung(trip):
+            copy(9, fault)
+        with rung(fault == 0, system.sys.first_scan):
+            out(target)
+    plc = _scanned(logic)
+    plc.patch({"Fault": 3})
+    plc.step()
+    if waits:
+        plc.patch({"Fault": 5})
+
+    plan = plc.how(target, max_scans=100)
+
+    assert plan.status is PlanStatus.STOPPED
+    assert plan.restart.waiting == (("Fault",) if waits else ())
+    assert plan.restart.clear == (None if waits else {"Fault": 0})
+    assert ("With Fault=0 written while stopped" in str(plan)) is not waits
+
+
 def test_the_restart_shares_the_callers_time(monkeypatch) -> None:
     monkeypatch.setattr(budget, "WALL_CLOCK_ENABLED", True)
     prog, target = _only_on_a_first_scan()

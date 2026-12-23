@@ -4330,11 +4330,11 @@ class PLC:
     def start(self) -> None:
         """Transition STOP -> RUN now, without executing a scan.
 
-        Performs the same transition the next ``step()`` would: non-retentive
-        tags reset, ``scan_id`` and ``timestamp`` restart at 0, pending patches
-        are dropped, and forces are cleared unless :attr:`keep_forces_on_run`.
-        Patches and forces applied afterwards reach the first scan.  Does
-        nothing in RUN mode.
+        The next ``step()`` would make the same transition.  Non-retentive tags go back
+        to their defaults, and ``scan_id`` and ``timestamp`` restart at 0.  The forces are
+        cleared unless :attr:`keep_forces_on_run` is on.  To force a tag for the first
+        scan, call this and then ``force()``.  A pending patch stays queued, and the
+        first scan applies it.  Does nothing in RUN mode.
         """
         if not self._running:
             self._ensure_running()
@@ -4343,10 +4343,10 @@ class PLC:
     def keep_forces_on_run(self) -> bool:
         """Whether active forces survive a STOP -> RUN transition.
 
-        This is off by default. Entering RUN then clears forces along with patches, like a
-        fresh start.  When it is on, forces are kept and apply from the first scan.
-        Tags and pending patches still reset.  ``reboot()`` clears forces
-        either way.
+        This is off by default, and entering RUN then clears the forces.  When it is on,
+        forces are kept and apply from the first scan.  Non-retentive tags still go back to
+        their defaults.  Pending patches stay queued either way.  ``reboot()`` clears
+        forces and pending patches either way.
         """
         return self._keep_forces_on_run
 
@@ -4396,7 +4396,7 @@ class PLC:
         Reboot is destructive.  With :attr:`battery_present` True the retentive
         tags keep their values and the rest return to their defaults, as over
         STOP -> RUN.  With it False every tag returns to its default.  Forces
-        are cleared either way.  ``state.scan_id`` and
+        and pending patches are cleared either way.  ``state.scan_id`` and
         ``state.timestamp`` return to 0.  Post-reboot scan_ids
         would alias pre-reboot entries in every sparse channel
         (patches, forces, rtc_base_changes, dts).  So the reboot resets the scan log and
@@ -4410,6 +4410,7 @@ class PLC:
             mode_run=True,
             preserve_rtc_continuity=self._battery_present,
         )
+        self._input_overrides.clear_patches()
         self._running = True
         self._reset_recording()
         if self._on_forces_cleared is not None:
@@ -4652,7 +4653,6 @@ class PLC:
         self._history._reset_labels()
         self._playhead = self._state.scan_id
 
-        self._input_overrides.clear_patches()
         self._forces.clear()
         self._pause_requested_this_scan = False
         self._clear_retained_debug_trace_state()
@@ -4717,6 +4717,8 @@ class PLC:
 
         The next scan applies the values at its start.  Each value stays queued until a
         scan that applied it commits.  A scan that raises leaves it for the next scan.
+        A patch made in STOP waits for the first scan in RUN, which applies it after the
+        non-retentive tags go back to their defaults.
         Use for momentary inputs like button presses.
 
         Args:

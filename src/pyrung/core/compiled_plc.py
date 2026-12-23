@@ -570,6 +570,7 @@ class CompiledPLC:
             mode_run=True,
             preserve_rtc_continuity=self._battery_present,
         )
+        self._input_overrides.clear_patches()
         self._running = True
         return self._state
 
@@ -1053,7 +1054,6 @@ class CompiledPLC:
         self._unseen_scalars = {}
         self._initialize_from_state(self._state)
         self._set_rtc_internal(rtc_after_reset, self._state.timestamp)
-        self._input_overrides.clear_patches()
         self._forces.clear()
 
     def _sync_runtime_flags_from_state(self) -> None:
