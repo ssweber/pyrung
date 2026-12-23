@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core._messages import internal_error
@@ -221,8 +221,8 @@ class _Walk:
         if any(run.kind == "loop_body" for run in runs):
             runs = runs[-1:]
         entries: list[LiveRung] = []
-        for run in runs or [None]:
-            entry = self._entry(row, places, run)
+        for number, run in enumerate(runs or [None], 1):
+            entry = replace(self._entry(row, places, run), run=number)
             entries += [] if entry in entries else [entry]
         return entries
 

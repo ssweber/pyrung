@@ -121,6 +121,8 @@ class LiveRung:
     conditions: LiveGroup
     #: The pins of a box by name, such as reset and clock.
     pins: Mapping[str, LiveGroup]
+    #: Which run of the rung in the scan this is, from 1.  A subroutine can run more than once.
+    run: int = field(default=1, compare=False)
 
     @property
     def label(self) -> str:
@@ -149,6 +151,7 @@ class LiveRung:
             "source_line": self.source_line,
             "powered": self.powered,
             "ran": self.ran,
+            "run": self.run,
             "leads_to": list(self.leads_to),
             "writes": list(self.writes),
             "instructions": [each.text for each in self.instructions],
@@ -202,7 +205,8 @@ class LiveRungs:
         Each branch has its own entry in ``rungs``.  Its ``branch`` tells it from the rung and
         from the other branches.  It is ``[]`` for the rung and ``[0]`` for the first branch.
         The ``contacts`` of a branch start with those of the rung.  Rungs in a loop differ in
-        ``source_line``.
+        ``source_line``.  A rung of a subroutine that ran twice can have two entries, which
+        differ in ``run``.
         """
         effects = [
             {"tag": each.tag_name, "scan": self.scan_id, "from": None, "to": each.value}
@@ -278,8 +282,20 @@ class LiveRungs:
         """Return the instructions, the contacts, each pin and the other operands as text."""
         shown = list(rung.instructions)
         if len(shown) > _MOST_ITEMS:
-            # Those that lead to the nearest tags come first.
-            shown.sort(key=lambda each: rung.leads_to.index(each.leads_to[0]))
+            # Those behind a contact that passes no power come first, and then the nearest ones.
+            off = {
+                value.tag_name
+                for each in self.rungs
+                for contact in each.contacts()
+                if contact.on is False
+                for value in contact.values
+            }
+            shown.sort(
+                key=lambda each: (
+                    off.isdisjoint(each.leads_to),
+                    rung.leads_to.index(each.leads_to[0]),
+                )
+            )
             shown = shown[:_MOST_ITEMS]
         boxes = [self._with_values(each.text, each.reads) for each in shown]
         text, rest = ", ".join(box for box, _rest in boxes), [v for _box, vs in boxes for v in vs]

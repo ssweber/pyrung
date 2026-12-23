@@ -86,17 +86,6 @@ def _store_result(
     ctx.set_tag(resolved.name, _store_copy_value_to_tag_type(value, resolved))
 
 
-def _store_held_results(ctx: ScanContext, outs: Mapping[Any, Dest]) -> bool:
-    """Store what *outs* hold already and return True, if this scan must not call a function."""
-    held = ctx.held_results
-    if held is None:
-        return False
-    for target in outs.values():
-        tag = _dest_tag(target, ctx)
-        ctx.set_tag(tag.name, held.get(tag.name, tag.default))
-    return True
-
-
 _OUTS = EachOperand(arg="outs")
 
 
@@ -149,9 +138,7 @@ class FunctionCallInstruction(OneShotMixin, Instruction):
     @guard_oneshot_execution
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        if _store_held_results(ctx, self._outs):
-            return
-        result = ctx.call_user_function(self._fn, **kwargs)
+        result = ctx.call_user_function(self, **kwargs)
         if not self._outs:
             return
         if result is None:
@@ -194,9 +181,7 @@ class EnabledFunctionCallInstruction(Instruction):
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        if _store_held_results(ctx, self._outs):
-            return
-        result = ctx.call_user_function(self._fn, enabled, **kwargs)
+        result = ctx.call_user_function(self, enabled, **kwargs)
         if not self._outs:
             return
         if result is None:
