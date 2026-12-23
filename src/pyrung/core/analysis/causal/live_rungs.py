@@ -1,0 +1,344 @@
+"""The answer of ``why()``: whole rungs, with the value that each contact read."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+#: The text of an answer shows at most this many rungs.
+_MOST_RUNGS = 15
+#: The text of a longer list than this shows the first few and counts the others.
+_MOST_ITEMS = 8
+
+
+@dataclass(frozen=True)
+class LiveValue:
+    """A tag and the value that a rung read in it.
+
+    ``known`` is False when the value depends on a clock that a tag dump lacks.  ``value`` is
+    None for that clock.
+    """
+
+    tag_name: str
+    #: The tag as a rung names it, such as ``Timer1.Acc`` for ``Timer1_Acc``.
+    text: str
+    value: Any
+    known: bool = True
+
+
+@dataclass(frozen=True)
+class LiveContact:
+    """A contact, with the values that it read and whether it passes power."""
+
+    #: ``no``, ``nc``, ``rise``, ``fall`` or ``compare``.
+    kind: str
+    text: str
+    #: The tag, or the two sides of a comparison.
+    operands: tuple[str, ...]
+    operator: str | None
+    immediate: bool
+    values: tuple[LiveValue, ...]
+    #: None when a tag dump does not show it.
+    on: bool | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "operands": list(self.operands),
+            "operator": self.operator,
+            "immediate": self.immediate,
+            "tags": [each.tag_name for each in self.values],
+            "values": [each.value for each in self.values],
+            "known": all(each.known for each in self.values),
+            "on": self.on,
+        }
+
+
+@dataclass(frozen=True)
+class LiveGroup:
+    """Contacts in series, or in parallel for ``any_of``."""
+
+    parts: tuple[LiveContact | LiveGroup, ...]
+    any_of: bool = False
+
+    @property
+    def on(self) -> bool | None:
+        states = {part.on for part in self.parts}
+        if self.any_of in states:
+            return self.any_of
+        return None if None in states else not self.any_of
+
+    def contacts(self, passing: bool = False) -> Iterator[LiveContact]:
+        """Yield each contact.  With *passing*, leave out the paths that pass no power."""
+        for part in self.parts:
+            if passing and part.on is False:
+                continue
+            if isinstance(part, LiveGroup):
+                yield from part.contacts(passing)
+            else:
+                yield part
+
+    def missing(self) -> int:
+        """Return how many contacts have to change before the group passes power."""
+        counts = [
+            part.missing() if isinstance(part, LiveGroup) else int(part.on is not True)
+            for part in self.parts
+        ]
+        return min(counts) if self.any_of else sum(counts)
+
+
+@dataclass(frozen=True)
+class LiveInstruction:
+    """An instruction, with the values of its operands."""
+
+    text: str
+    reads: tuple[LiveValue, ...]
+    #: The tags that it writes and that lead to the answer, or ``a call`` or ``a return``.
+    leads_to: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LiveRung:
+    """A rung, or one branch of it, as a scan solved it."""
+
+    subroutine: str | None
+    rung_index: int
+    branch_path: tuple[int, ...]
+    source_file: str | None
+    source_line: int | None
+    #: None when a tag dump does not show it.
+    powered: bool | None
+    #: False when the scan did not reach the rung.  The values are then those after the scan.
+    ran: bool
+    #: What the rung leads to: the tags that it writes, ``a call`` or ``a return``.
+    leads_to: tuple[str, ...]
+    writes: tuple[str, ...]
+    #: The instructions that lead there.  ``others`` counts the rest.
+    instructions: tuple[LiveInstruction, ...]
+    others: int
+    conditions: LiveGroup
+    #: The pins of a box by name, such as reset and clock.
+    pins: Mapping[str, LiveGroup]
+    #: Which run of the rung in the scan this is, from 1.  A subroutine can run more than once.
+    run: int = field(default=1, compare=False)
+
+    @property
+    def label(self) -> str:
+        """The rung as the text names it, such as ``r1`` or ``Mixer r2 branch 1``."""
+        parts = [] if self.subroutine is None else [self.subroutine]
+        parts += [f"r{self.rung_index + 1}", *(f"branch {i + 1}" for i in self.branch_path)]
+        return " ".join(parts)
+
+    @property
+    def reads(self) -> list[LiveValue]:
+        """The operands of the instructions."""
+        return [each for instruction in self.instructions for each in instruction.reads]
+
+    def contacts(self) -> list[LiveContact]:
+        """Return the contacts of the rung and of its pins."""
+        return [
+            each for group in (self.conditions, *self.pins.values()) for each in group.contacts()
+        ]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "subroutine": self.subroutine,
+            "rung_index": self.rung_index,
+            "branch": list(self.branch_path),
+            "source_file": self.source_file,
+            "source_line": self.source_line,
+            "powered": self.powered,
+            "ran": self.ran,
+            "run": self.run,
+            "leads_to": list(self.leads_to),
+            "writes": list(self.writes),
+            "instructions": [each.text for each in self.instructions],
+            "others": self.others,
+            "contacts": [each.to_dict() for each in self.conditions.contacts()],
+            "pins": {
+                name: {"on": pin.on, "contacts": [each.to_dict() for each in pin.contacts()]}
+                for name, pin in self.pins.items()
+            },
+            "reads": [
+                {"tag": each.tag_name, "value": each.value, "known": each.known}
+                for each in self.reads
+            ],
+        }
+
+
+@dataclass
+class LiveRungs:
+    """The answer of ``why()``.
+
+    ``rungs`` holds each rung that writes an asked tag, then the rungs that lead to those, the
+    nearest first.  The text leaves out the last rungs of a long answer, and counts them.
+
+    ``forced`` holds the forces in effect on the tags of the answer, and ``force_pending`` those
+    that no scan has applied yet.  ``changing`` holds each value that a scan from a tag dump
+    changes.
+    """
+
+    scan_id: int
+    asked: list[LiveValue]
+    rungs: list[LiveRung]
+    choice_labels: dict[str, dict[Any, str]] = field(default_factory=dict)
+    forced: dict[str, Any] = field(default_factory=dict)
+    force_pending: dict[str, Any] = field(default_factory=dict)
+    changing: list[LiveValue] = field(default_factory=list)
+    stopped: bool = False
+    #: False when no scan can run here.  The rungs then show the present values.
+    ran: bool = True
+
+    def tags(self) -> list[str]:
+        """Return each tag of the answer once."""
+        names = [each.tag_name for each in self.asked]
+        for rung in self.rungs:
+            read = [value for contact in rung.contacts() for value in contact.values]
+            names += [*rung.writes, *(each.tag_name for each in (*read, *rung.reads))]
+        return list(dict.fromkeys(names))
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the answer as data.
+
+        Each branch has its own entry in ``rungs``.  Its ``branch`` tells it from the rung and
+        from the other branches.  It is ``[]`` for the rung and ``[0]`` for the first branch.
+        The ``contacts`` of a branch start with those of the rung.  Rungs in a loop differ in
+        ``source_line``.  A rung of a subroutine that ran twice can have two entries, which
+        differ in ``run``.
+        """
+        effects = [
+            {"tag": each.tag_name, "scan": self.scan_id, "from": None, "to": each.value}
+            for each in self.asked
+        ]
+        return {
+            "mode": "why",
+            "effect": effects[0],
+            "effects": effects,
+            # The printed lines, for a reader that draws them. Every rung is here.
+            "heading": [line.strip() for line in self._heading(self.rungs)],
+            "rungs": [
+                {**each.to_dict(), "label": each.label, "lines": self._lines(each)}
+                for each in self.rungs
+            ],
+            "forced": self.forced,
+            "force_pending": self.force_pending,
+            "changing": {each.tag_name: each.value for each in self.changing},
+            "stopped": self.stopped,
+            "ran": self.ran,
+        }
+
+    def __str__(self) -> str:
+        shown = self.rungs
+        if len(shown) > _MOST_RUNGS:
+            shown = shown[: _MOST_RUNGS - 1]
+        lines = [*self._heading(shown), *(self._rung(each) for each in shown)]
+        if rest := self.rungs[len(shown) :]:
+            lines.append(
+                f"  and {len(rest)} more rungs for {_few([n for each in rest for n in each.leads_to])}:"
+                f" {_few([each.label for each in rest])}"
+            )
+        return "\n".join(lines)
+
+    def _heading(self, shown: Sequence[LiveRung]) -> list[str]:
+        """Return the lines above the rungs, with the marks that *shown* need."""
+        lines = [f"{each.tag_name} = {self._value(each)}" for each in self.asked]
+        lines[0] += "  [why]" + ("  (the PLC is in STOP)" if self.stopped else "")
+        if not self.ran:
+            lines.append(
+                "  why() cannot repeat a scan here, so it reads the rungs with the present values"
+            )
+        written = {name for rung in self.rungs for name in rung.writes}
+        for name, value in self.forced.items():
+            discards = ": the scan discards every rung write to it" if name in written else ""
+            lines.append(f"  {name} is forced {self._label(name, value)}{discards}")
+        for name, value in self.force_pending.items():
+            lines.append(f"  {name} is forced {self._label(name, value)} from the next scan")
+        if self.changing:
+            stores = [f"{each.tag_name} = {self._value(each)}" for each in self.changing]
+            lines.append(f"  these values do not last: one scan from them stores {_few(stores)}")
+        states = {each.on for rung in shown for each in rung.contacts()}
+        marks = ["* = passes no power"] * (False in states) + ["? = cannot tell"] * (None in states)
+        lines += [f"  ({', '.join(marks)})"] if marks else []
+        return lines if shown else [*lines, "  no rung writes it"]
+
+    def _label(self, name: str, value: Any) -> str:
+        return self.choice_labels.get(name, {}).get(value, repr(value))
+
+    def _value(self, each: LiveValue) -> str:
+        if each.known:
+            return self._label(each.tag_name, each.value)
+        if each.value is None:
+            return "not in the dump"
+        return f"{self._label(each.tag_name, each.value)}, depends on a value not in the dump"
+
+    def _rung(self, rung: LiveRung) -> str:
+        state = {True: "on ", False: "off", None: "?  "}[rung.powered]
+        boxes, *parts = self._lines(rung)
+        return f"  {state if rung.ran else 'not run'} {rung.label}: {boxes} -- {'; '.join(parts)}"
+
+    def _lines(self, rung: LiveRung) -> list[str]:
+        """Return the instructions, the contacts, each pin and the other operands as text."""
+        shown = list(rung.instructions)
+        if len(shown) > _MOST_ITEMS:
+            # Those behind a contact that passes no power come first, and then the nearest ones.
+            off = {
+                value.tag_name
+                for each in self.rungs
+                for contact in each.contacts()
+                if contact.on is False
+                for value in contact.values
+            }
+            shown.sort(
+                key=lambda each: (
+                    off.isdisjoint(each.leads_to),
+                    rung.leads_to.index(each.leads_to[0]),
+                )
+            )
+            shown = shown[:_MOST_ITEMS]
+        boxes = [self._with_values(each.text, each.reads) for each in shown]
+        text, rest = ", ".join(box for box, _rest in boxes), [v for _box, vs in boxes for v in vs]
+        others = rung.others + len(rung.instructions) - len(shown)
+        parts = [
+            text + (f" and {others} more" if others else ""),
+            self._group(rung.conditions) or "no condition",
+        ]
+        parts += [f"{name}: {self._group(pin)}" for name, pin in rung.pins.items()]
+        return [*parts, f"reads {_few(rest)}"] if rest else parts
+
+    def _group(self, group: LiveGroup) -> str:
+        parts = list(group.parts)
+        count = len(parts)
+        if count > _MOST_ITEMS + 2:
+            # The contacts that decide a long row come first.
+            parts.sort(key=lambda part: part.on is not group.any_of)
+            parts = parts[:_MOST_ITEMS]
+        shown = [
+            self._contact(each)
+            if isinstance(each, LiveContact)
+            else f"{'Or' if each.any_of else 'And'}({self._group(each)})"
+            for each in parts
+        ]
+        return ", ".join([*shown, *([f"and {count - len(parts)} more"] * (count > len(parts)))])
+
+    def _contact(self, contact: LiveContact) -> str:
+        text, rest = self._with_values(contact.text, contact.values)
+        mark = {True: "", False: "*", None: "?"}[contact.on]
+        return mark + text + (f" with {', '.join(rest)}" if rest else "")
+
+    def _with_values(self, text: str, values: Sequence[LiveValue]) -> tuple[str, list[str]]:
+        """Add each value to *text* behind its tag, and return those of tags that it lacks."""
+        left = {each.text: f"{each.text}({self._value(each)})" for each in values}
+        # One pass, because a choice label in a value can be the name of another tag.
+        names = "|".join(re.escape(name) for name in sorted(left, key=len, reverse=True))
+        if names:
+            place = rf"(?<![\w.\]])(?:{names})(?![\w.\[(])"
+            text = re.sub(place, lambda match: left.pop(match[0], match[0]), text)
+        return text, list(left.values())
+
+
+def _few(names: Sequence[str]) -> str:
+    names = list(dict.fromkeys(names))
+    more = len(names) - _MOST_ITEMS
+    return ", ".join(names if more <= 0 else [*names[:_MOST_ITEMS], f"and {more} more"])

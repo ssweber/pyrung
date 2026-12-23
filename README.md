@@ -121,7 +121,7 @@ Generate a self-contained scan loop for the P1AM-200 with 35 supported I/O modul
 
 ### [Analysis](https://pyrung.com/pyrung/guides/analysis/)
 
-`logic.simplified()["Motor"]` resolves a 14-rung interlock chain to the handful of inputs that actually decide it. `plc.cause(Running)` names why a tag changed. `plc.why(Alarm)` does it from a tag dump off a faulted machine. `plc.how(Running)` finds the input changes that reach a state, or says why none can. `how()` is experimental; the rest is stable.
+`logic.simplified()["Motor"]` resolves a 14-rung interlock chain to the handful of inputs that actually decide it. `plc.cause(Running)` names why a tag changed. `plc.why(Alarm)` shows the rungs that write a tag, with the value of each contact. A tag dump off a faulted machine is enough. `plc.how(Running)` finds the input changes that reach a state, or says why none can. `how()` is experimental; the rest is stable.
 
 ### [VS Code debugger](https://pyrung.com/pyrung/guides/dap-vscode/)
 

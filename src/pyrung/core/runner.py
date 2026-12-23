@@ -17,7 +17,7 @@ import logging
 import math
 import time
 import warnings
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import Token
@@ -69,7 +69,6 @@ from pyrung.core.live_binding import reset_active_runner, set_active_runner
 from pyrung.core.rung_firings import (
     _UNKNOWN_VALUE,
     SETTLE_SCAN_LIMIT,
-    WHY_SETTLE_SCAN_LIMIT,
     RungFiringTimelines,
     SearchQuestionRefused,
     UnrecordedScansError,
@@ -81,7 +80,10 @@ from pyrung.core.system_points import (
     _BATTERY_PRESENT_KEY,
     _MODE_RUN_KEY,
     _SCAN_TIME_MIN_NAME,
+    HOOK_MEMORY_KEYS,
+    NOT_IN_A_DUMP,
     READ_ONLY_SYSTEM_TAG_NAMES,
+    RTC_FIELD_TAG_NAMES,
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
 )
@@ -93,7 +95,8 @@ from pyrung.core.validation.readonly_write import _any_write_targets
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from pyrung.core.analysis.causal import CausalChain
+    from pyrung.core.analysis.causal import CausalChain, LiveRungs
+    from pyrung.core.analysis.causal._scan_record import ScanRecord
     from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
     from pyrung.core.rung import Rung
@@ -124,6 +127,9 @@ _HISTORY_BUDGET_BYTES_DEFAULT = 100 * 1024 * 1024  # 100 MB
 # Monitor ``previous_value`` reads assume N-1 is always
 # present; the recent-state cache floor must not regress under budget pressure.
 _RECENT_STATE_CACHE_MIN_ENTRIES = 20
+
+#: why() steps a dump's scan again at most this many times to settle its edge memory.
+_TRIAL_SCANS = 16
 
 _T = TypeVar("_T")
 
@@ -161,6 +167,15 @@ def _estimate_state_bytes(state: SystemState) -> int:
     """
     entries = len(state.tags) + len(state.memory)
     return _STATE_BASE_BYTES + entries * _PER_PMAP_ENTRY_BYTES
+
+
+def _edge_memory(state: SystemState) -> dict[str, Any]:
+    """Return the memory that is set in *state*, without the clocks and part milliseconds."""
+    return {
+        key: value
+        for key, value in state.memory.items()
+        if value and key not in HOOK_MEMORY_KEYS and not key.startswith("_frac:")
+    }
 
 
 def _validate_assume(logic: list[Any], assume: dict[str, Any]) -> None:
@@ -1880,6 +1895,11 @@ class PLC:
         # A runner that rebuilds recorded scans for cause() or the epoch does no Modbus I/O.
         # ScanContext.modbus_io reads both flags and ``_replay_mode``.
         self._reconstructs_history = False
+        # The last stepped scan, and what each function returned in it.  A compiled run does
+        # not update it.
+        self._last_function_calls: tuple[int, list[tuple[Any, Any]]] = (-1, [])
+        # why() sets this on the copy that steps its scan (ScanContext.call_user_function).
+        self._known_result: Callable[[Any], tuple[Any] | None] | None = None
         # Each live send()/receive() request in flight.  A fork starts with none, so it
         # can't collect a request its parent sent.
         self._modbus_requests: dict[int, Any] = {}
@@ -2741,129 +2761,221 @@ class PLC:
                 remaining.append((last + 1, end))
         self._unrecorded_scans[:] = remaining
 
-    def why(self, *tags: Tag | str) -> CausalChain:
-        """Explain how tags reached their current values from a snapshot.
+    def why(self, *tags: Tag | str) -> LiveRungs:
+        """Show the rungs that write *tags*, whole, with the value that each contact read.
 
-        No history required. Walks the program graph backward from each
-        tag, using the current state as evidence. Terminates at external
-        inputs. Active forces on tags in the chain are named in it.
+        The answer goes on to the rungs that lead to those, back to the inputs. It shows one
+        scan and says nothing about how a value came about. ``cause()`` does that.
 
-        For a write through a pointer that lists no targets, it reads the scan
-        history to see whether the write stored the tag's value.  When the history
-        cannot say, or the rung does not conduct, it runs the next scan on a throwaway
-        copy of the PLC to see where the write stores.
+        The scan is the last one that this PLC ran. It is stepped again on a throwaway
+        copy. A PLC that starts from a tag dump has run no scan. It steps one on a copy,
+        starting from the tags. Neither calls a function of the program again when that could
+        matter.
 
-        Several tags produce one tree. It is a single explanation that is
-        consistent with all observations.
+        ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
-        Args:
-            tags: One or more Tag objects or tag name strings.
-
-        Returns:
-            A :class:`~pyrung.core.analysis.causal.CausalChain` with
-            ``mode='why'``.
+        Raises:
+            ValueError: No tags are given.
         """
         if not tags:
             raise ValueError("why() requires at least one tag")
 
-        from pyrung.core.analysis.causal import why_cause
+        from pyrung.core.analysis.causal import why_rungs
+        from pyrung.core.program import Program
 
-        resolved = [self._normalize_tag_name(t, method="why") for t in tags]
-        pdg = self._ensure_pdg()
-        return why_cause(
-            logic=self._logic,
-            state=self._state,
-            tags=resolved,
-            pdg=pdg,
-            program=self._program,
-            forces=self._forces,
-            pointer_write=self._recorded_pointer_write(pdg, self._state.scan_id),
-            trial_scan=self._trial_scan_runs,
-        )
-
-    def _trial_scan_runs(self, state: SystemState | None = None) -> tuple[RungRun, ...] | None:
-        """Run the next scan on a throwaway copy of this PLC, and return its rung runs in order.
-
-        The copy starts from *state* (the current one by default) with the pending forces
-        and patches, as the next scan would.  This PLC never sees the copy.  The method
-        returns None when no scan can run here, or when the scan raises.
-        """
-        if self._program is None or not self._running or self._user_calls_running:
-            return None
-        start = self._state if state is None else state
-        trial = self._fork_from_reconstructed_state(
-            start,
-            rtc_at_state=self._rtc_at_sim_time(start.timestamp),
-            forces=self._forces,
-            replay_mode=False,
-        )
-        trial._pending_patches.update(self._pending_patches)
-        trial._last_step_time = self._last_step_time
-        captured: list[ConditionViewCapture] = []
-        try:
-            trial._run_single_scan(
-                consume_pause_request=False,
-                capture_execution=True,
-                capture_sink=lambda _scan_id, capture: captured.append(capture),
-            )
-        except Exception:
-            # A function the program calls may raise.  why() then answers without the trial.
-            return None
-        return captured[0].runs if captured else None
-
-    def _recorded_pointer_write(
-        self, pdg: Any, scan_id: int
-    ) -> Callable[[int, str, Any], bool | None] | None:
-        """Return a function that tells whether a pointer write stored a tag's value.
-
-        Return None when there is no program or the program has no unlisted writes.
-        why() calls the function with a node, a tag and the tag's value at *scan_id*, as it
-        asks a listed writer.  The function reads the scan history.  It returns True when the
-        node stored the value at the tag's last change, or stored it again on its latest run
-        since then.  It returns False when the node did neither.  It returns None when the
-        history cannot say. That happens when the value was there before the history starts,
-        or when too many scans would have to be stepped again.
-        """
         program = self._program
-        if program is None or not pdg.unlisted_writes:
+        if program is None:
+            program = Program.__new__(Program)
+            program.rungs, program.subroutines = list(self._logic), {}
+        answer = why_rungs(
+            self._scan_for_why(),
+            self._state,
+            [self._normalize_tag_name(t, method="why") for t in tags],
+            self._ensure_pdg(),
+            program,
+            self._forces,
+        )
+        answer.stopped = not self._running
+        return answer
+
+    def _scan_for_why(self) -> ScanRecord:
+        """Return the record of the last scan.
+
+        A PLC that starts from a dump has no last scan.  Its record is that of a trial scan that
+        starts from the present tags.  When neither can be stepped exactly, the record holds only
+        the present tags.
+        """
+        from pyrung.core.analysis.causal._rung_writes import ScanRungWriteProjection
+        from pyrung.core.analysis.causal._scan_record import ScanRecord
+
+        last, tags = self._state.scan_id, self._state.tags
+        # Every scan stores its length, and no tag dump holds it.
+        has_run = "_dt" in self._state.memory
+        try:
+            if has_run:
+                journal = self._last_scan_again()
+            else:
+                journal = self._projection_from_capture(last, self._trial_scan(self._state))
+        except Exception:
+            # A question must not fail because a rung or a function does in the repeated scan.
+            journal = None
+        # The operator can put a clock among the tags of a dump, or call set_rtc().
+        missing = frozenset() if has_run else NOT_IN_A_DUMP.difference(tags)
+        if self._scan_log.rtc_base_at(last + 1) is not None:
+            missing -= RTC_FIELD_TAG_NAMES
+        return ScanRecord(
+            journal or ScanRungWriteProjection(last, tags, tags, (), (), ()),
+            tags,
+            trial=not has_run,
+            missing=missing,
+            written_by=self._written_by,
+            ran=journal is not None,
+            system=ScanContext(
+                self._state,
+                resolver=self._system_runtime.resolve,
+                read_only_tags=self._system_runtime.read_only_tags,
+            ),
+        )
+
+    def _last_scan_again(self) -> Any:
+        """Step the last scan again and return its journal, or None if it is not the same scan.
+
+        Each function returns what it returned in that scan.  Only a function that depends on
+        nothing but its inputs is called, after a compiled run or on a fork.
+        """
+        last, tags = self._state.scan_id, self._state.tags
+        owner = self._causal_lineage.owner_at(last)
+        if owner is None or self._program is None:
             return None
-        from pyrung.core.analysis.observed import writer_runs_for_node
+        runner = owner._runner()
+        at, calls = self._last_function_calls
+        if at == last and calls:
+            left = iter(calls)
 
-        settled: list[bool] = []
+            def known_result(instruction: Any) -> tuple[Any]:
+                made, result = next(left, (None, None))
+                if made is not instruction:
+                    raise LookupError("the last scan did not make this call")
+                return (result,)
 
-        def stored_at(node_idx: int, tag_name: str, value: Any, scan: int) -> bool | None:
+            capture = runner._build_replay_capture_at(last, known_result=known_result)
+            if next(left, None) is not None:
+                return None
+            journal = self._projection_from_capture(last, capture)
+        elif at != last and _program_calls_what_a_kernel_may_not(runner._soft_exec_program()):
+            return None
+        else:
+            journal = self._replay_rung_write_projection_at(last)
+        after = {} if journal is None else journal.exit_tags
+        same = not any(value_changed(after.get(name), value) for name, value in tags.items())
+        return journal if same else None
+
+    def _held_results(self, tags: Mapping[str, Any]) -> dict[int, tuple[Any]] | None:
+        """Return the results in *tags* of each function that a dump must not call.
+
+        None means that another instruction can write a result too, or that a pointer chooses
+        where it goes.  The tag may then hold something else than the function returned.
+        """
+        from pyrung.core.analysis.pdg import _extract_instruction_writes
+
+        program, pdg = self._soft_exec_program(), self._ensure_pdg()
+        writers = Counter(
+            name
+            for each in walk_instructions(program)
+            for name in _extract_instruction_writes(each, {})[0]
+        )
+        held: dict[int, tuple[Any]] = {}
+        for call, _reason in calls_that_depend_on_more_than_their_inputs(program):
+            outs = {key: to.tag for key, to in call._outs.items() if isinstance(to, TagArg)}
+            if len(outs) < len(call._outs) or any(
+                writers[tag.name] > 1 or pdg.pointer_writers_of(tag.name) for tag in outs.values()
+            ):
+                return None
+            held[id(call)] = ({key: tags.get(tag.name, tag.default) for key, tag in outs.items()},)
+        return held
+
+    def _written_by(
+        self, subroutine: str | None, first: int = 0, last: float = math.inf
+    ) -> set[str]:
+        """Return the tags that a subroutine writes from the rung *first* to the rung *last*.
+
+        They include those of the subroutines that it calls there.  None is the main program.
+        """
+        pdg = self._ensure_pdg()
+        found: set[str] = set()
+        todo, seen = [(subroutine, first, last)], {subroutine}
+        while todo:
+            name, start, end = todo.pop()
+            for node in pdg.rung_nodes:
+                if node.subroutine == name and start <= node.rung_index <= end:
+                    found |= node.writes
+                    todo += [(callee, 0, math.inf) for callee in node.calls if callee not in seen]
+                    seen.update(node.calls)
+        return found
+
+    def _trial_scan(self, start: SystemState) -> ConditionViewCapture | None:
+        """Run the scan after *start* on a throwaway copy of this PLC, and return its journal.
+
+        A dump lacks the PLC's memory, so every input that is on would look as if it had just
+        turned on.  The copy therefore steps the same scan again, each time from the memory
+        that the scan before it left, until the memory no longer changes.  No edge, one-shot
+        or first scan is then left in it.  A flasher() changes its memory for ever.  Then the
+        method returns the scan that changed the fewest tags.
+
+        A function that can depend on more than its inputs is not called.  Its result is what
+        *start* holds.
+
+        The copy keeps the forces that *start* shows in effect.  It leaves out a pending force
+        or patch, because that cannot explain a present value.  This PLC never sees the copy.
+        The method returns None when no scan can run here or when the scan raises.
+        """
+        if self._program is None or self._user_calls_running:
+            return None
+        held = self._held_results(start.tags)
+        if held is None:
+            return None
+        forces = {
+            name: value
+            for name, value in self._forces.items()
+            if not value_changed(start.tags.get(name), value)
+        }
+        # Scan 0 comes before the first scan.
+        at = start.set(scan_id=max(start.scan_id, 1))
+        captured: list[ConditionViewCapture] = []
+        for _ in range(_TRIAL_SCANS):
+            # A PLC in STOP gets the scan that it would run with its present tags.
+            at = at.set(memory=at.memory.set(_MODE_RUN_KEY, True))
+            trial = self._fork_from_reconstructed_state(
+                at,
+                rtc_at_state=self._rtc_at_sim_time(start.timestamp),
+                forces=forces,
+                replay_mode=False,
+            )
+            trial._last_step_time = self._last_step_time
+            left = dict(held)
+
+            def known_result(instruction: Any, left: dict[int, Any] = left) -> Any:
+                # A second call in the scan raises here, because the tags hold one result only.
+                return left.pop(id(instruction)) if id(instruction) in held else None
+
+            trial._known_result = known_result
             try:
-                runs = self._replay_rung_runs_at(scan)
-            except UnrecordedScansError:
+                trial._run_single_scan(
+                    consume_pause_request=False,
+                    capture_execution=True,
+                    capture_sink=lambda _scan_id, capture: captured.append(capture),
+                )
+            except Exception:
                 return None
-            return bool(writer_runs_for_node(pdg, program, node_idx, tag_name, value, runs))
+            if _edge_memory(at) == _edge_memory(trial._state):
+                return captured[-1]
+            at = at.set(memory=trial._state.memory)
 
-        def pointer_write(node_idx: int, tag_name: str, value: Any) -> bool | None:
-            if not settled:
-                asked = self._unrecorded_in(None, scan_id)
-                settled.append(self._settle_cost(asked) <= WHY_SETTLE_SCAN_LIMIT)
-                if settled[0]:
-                    self._settle_compiled_ranges(None, scan_id)
-            if not settled[0]:
-                return None
-            change = self._causal_last_committed_transition_before(tag_name, scan_id + 1)
-            changed_at = -1 if change is None else change.scan_id
-            node = pdg.rung_nodes[node_idx]
-            ids = frozenset({RungId(node.subroutine, node.rung_index)})
-            last = self._node_latest_firing_at_or_before(ids, scan_id)
-            if last is not None and last >= changed_at:
-                if stored_at(node_idx, tag_name, value, last):
-                    return True
-                if last == changed_at:
-                    return False
-            if change is None:
-                return None
-            if last is None or last < changed_at:
-                # The node did not run in the scan of the change.
-                return False
-            return stored_at(node_idx, tag_name, value, changed_at)
+        def changes(capture: ConditionViewCapture) -> int:
+            after = capture.exit_tags or {}
+            return sum(value_changed(after.get(name), old) for name, old in start.tags.items())
 
-        return pointer_write
+        return min(captured[_TRIAL_SCANS // 2 :], key=changes)
 
     def how(
         self,
@@ -4131,8 +4243,13 @@ class PLC:
     def _build_replay_capture_at(
         self,
         target_scan_id: int,
+        *,
+        known_result: Callable[[Any], tuple[Any] | None] | None = None,
     ) -> ConditionViewCapture | None:
-        """Build one exact historical capture without retaining it."""
+        """Build one exact historical capture without retaining it.
+
+        *known_result* gives the result of a function that the replay must not call.
+        """
         if self._program is None:
             return None
         if target_scan_id <= self._initial_scan_id or target_scan_id > self._state.scan_id:
@@ -4160,6 +4277,7 @@ class PLC:
             replay_mode=True,
         )
 
+        replay._known_result = known_result
         # Final scan: run the live program path with a capturing observer.
         self._apply_log_entries_for_scan(replay, target_scan_id, log, lifecycle_by_scan)
         capture = ConditionViewCapture()
@@ -4783,6 +4901,7 @@ class PLC:
         preserve_rtc_continuity: bool = True,
     ) -> None:
         self._epoch_caches.on_runtime_scope_reset()
+        self._last_function_calls = (-1, [])
         rtc_after_reset = (
             self._rtc_at_sim_time(self._state.timestamp)
             if preserve_rtc_continuity
@@ -5362,6 +5481,7 @@ class PLC:
             self._bounds_violations = {}
         new_state = self._state = ctx.commit(dt=dt)
         new_scan_id = new_state.scan_id
+        self._last_function_calls = (new_scan_id, ctx.function_calls)
         # Record the actual committed boundary, not attempted rung writes. This
         # is the cheap exactness index consumed by cause(): later same-scan
         # writers, synthesis, and forces have already won before this point.

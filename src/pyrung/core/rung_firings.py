@@ -26,9 +26,6 @@ K = TypeVar("K")
 # Past this the question raises an error, so the caller does not wait for a long replay that
 # nobody asked for.
 SETTLE_SCAN_LIMIT = 250_000
-# why() steps at most this many scans.  It is the snapshot tool, and a debugger console waits
-# for it.
-WHY_SETTLE_SCAN_LIMIT = 10_000
 
 
 class UnrecordedScansError(ValueError):

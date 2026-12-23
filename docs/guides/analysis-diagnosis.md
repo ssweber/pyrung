@@ -25,10 +25,13 @@ plc = PLC(logic, initial_state=SystemState().with_tags(tags))
 
 ## `why()` — what's blocking this?
 
-`why()` walks the program graph backward from a tag and explains how it reached its current value from the snapshot. There is one exception: a write through a pointer with no declared bounds, into a block of more than 1000 elements. For that write, `why()` reads the scan history to see where it stored. If the history cannot say, or the rung is off, `why()` steps the next scan on a throwaway copy of the PLC and sees where the write stores. The copy takes the pending forces and patches. The PLC itself does not change.
+`why()` shows every rung that writes a tag, whole, with the value that each contact read. Then it shows the rungs that lead to those, back to the inputs. This conveyor is down:
 
 ```python
-from pyrung import Bool, And, PLC, Program, SystemState, rung, out, latch, reset
+from pyrung import (
+    And, Bool, Counter, Int, PLC, Program, SystemState,
+    copy, count_up, latch, math, out, reset, rung, system,
+)
 
 StartBtn    = Bool(external=True)
 Auto        = Bool(external=True)
@@ -47,70 +50,208 @@ with Program() as logic:
     with rung(And(Running, EstopOK)):
         out(ConveyorMotor)
 
-tags = {"StartBtn": True, "Auto": True, "StopBtn": True,
-        "EstopOK": True, "Running": True, "ConveyorMotor": True}
+tags = {"StartBtn": False, "Auto": True, "StopBtn": True,
+        "EstopOK": False, "Running": False, "ConveyorMotor": False}
 
 plc = PLC(logic, initial_state=SystemState().with_tags(tags))
-plc.why(ConveyorMotor)
+print(plc.why(ConveyorMotor))
 ```
 
 ```
-ConveyorMotor = True  [why]
-  roots: StartBtn, Auto, EstopOK, StopBtn blocks reset
-  r1: latch(Running) -- StartBtn, Auto
- *r2: reset(Running) -- blocked StopBtn
- *r3: reset(Running) -- blocked EstopOK
-  r4: out(ConveyorMotor) -- Running, EstopOK
+ConveyorMotor = False  [why]
+  (* = passes no power)
+  off r4: out(ConveyorMotor) -- *Running(False), *EstopOK(False)
+  on  r3: reset(Running) -- ~EstopOK(False)
+  off r1: latch(Running) -- *StartBtn(False), Auto(True)
+  off r2: reset(Running) -- *~StopBtn(True)
 ```
 
-Each step shows `rN: instruction(tag) -- contacts`. A True Bool shows as just the tag name. A False Bool shows as `TagName(False)`. Tags with choices show the label (`State(IDLE)`). Other non-Bool tags show the raw value (`SizeReading(185)`).
+`EstopOK` is off. It opens rung 4, and it turns on the reset in rung 3.
 
-Steps marked `*` are where something NOT happening keeps the tag in its current state. `blocked` means a contact is preventing the rung from firing. If that contact changed, the result would change. `held` means a latch trigger has since cleared. The latch fired in the past, but the reason is no longer active.
+Each line starts with the state of the rung:
 
-`why()` works in both directions with the same call and the same format. It answers "why is this ON?" and "why is this OFF?". When no writer is firing (the tag is at its initial value, or a latch is holding), the per-rung detail collapses to a summary:
+- `on` and `off` say whether the rung had power.
+- `not run` marks a rung that the scan did not reach, such as one in a subroutine that no rung called. The line shows the values after the scan.
+- `?` marks a rung whose state a tag dump cannot show. See [Clocks and tag dumps](#clocks-and-tag-dumps).
+
+The instructions that write the tag come next, and the contacts follow the `--`. The value in brackets is the tag's value. `*` marks a contact that passes no power, so `*~StopBtn(True)` is a normally closed contact that is open. A tag with choices shows its label, as in `State(IDLE)`. `and 5 more` after an instruction counts the other instructions of the rung.
+
+`why()` does not judge which rung matters. Read the rungs as you would read them on the CLICK screen.
+
+### Counters, timers and other boxes
+
+A box shows each of its pins with the pin's own contacts. `reads` lists the values that the text of the box does not show, such as the count:
+
+```python
+Part  = Bool(external=True)
+Clear = Bool(external=True)
+Full  = Bool()
+Box   = Counter()
+
+with Program() as logic:
+    with rung(Part):
+        count_up(Box, preset=3).reset(Clear)
+    with rung(Box.Done):
+        out(Full)
+
+plc = PLC(logic)
+for part in (True, False, True, False):
+    plc.patch({Part: part})
+    plc.step()
+print(plc.why(Full))
+```
 
 ```
-State = IDLE  [why]
-  roots: CmdStart(False), CmdStop(False), Fault(False), CmdReset(False)
-  no writer is firing now (5 blocked)
+Full = False  [why]
+  (* = passes no power)
+  off r2: out(Full) -- *Box.Done(False)
+  off r1: count_up(Box, preset=3) -- *Part(False); reset: *Clear(False); reads Box.Acc(2)
 ```
+
+### Copied and calculated values
+
+`why()` also goes on to the tags that a copy or a calculation read:
+
+```python
+A    = Int(external=True)
+B    = Int()
+C    = Int()
+Go   = Bool(external=True)
+
+with Program() as logic:
+    with rung():
+        copy(A, B)
+    with rung(Go):
+        math(B + 1, C)
+
+plc = PLC(logic)
+plc.patch({A: 5, Go: True})
+plc.step()
+print(plc.why(C))
+```
+
+```
+C = 6  [why]
+  on  r2: math((B(5) + 1), C) -- Go(True)
+  on  r1: copy(A(5), B) -- no condition
+```
+
+### How the value came about
+
+`why()` shows one scan. It does not say what stored a value earlier. Turn `Go` off and change `A`, and `C` keeps its 6:
+
+```python
+plc.patch({A: 7, Go: False})
+plc.step()
+print(plc.why(C))
+```
+
+```
+C = 6  [why]
+  (* = passes no power)
+  off r2: math((B(7) + 1), C) -- *Go(False)
+  on  r1: copy(A(7), B) -- no condition
+```
+
+[`cause()`](analysis-causal.md#recorded-cause-what-caused-this) reads the scan history and shows how `C` became 6:
+
+```python
+print(plc.cause(C))
+```
+
+```
+C 0->6 at scan 1  [recorded]
+  Rung 2: C -> 6
+    trigger:  Go False->True
+    trigger:  B 0->5
+  Rung 1: B -> 5
+    trigger:  A 0->5
+  roots:
+    A = 5  [external, last moved at scan 1]
+    Go = True  [external, last moved at scan 1]
+```
+
+### Which scan it reads
+
+`why()` steps the last scan of the PLC again, on a throwaway copy. A PLC that starts from a tag dump has run no scan. `why()` then steps one on a copy that starts from the dump. Your PLC does not change.
+
+`why()` calls the function of a `run_function()` or `run_enabled_function()` only if it is a plain calculation on its inputs. For the others, it uses what they returned in the last scan. From a tag dump, it uses the results that the tags hold.
+
+Sometimes `why()` cannot repeat the last scan. For example, a fork does not know what a function that keeps state returned. From a tag dump, it cannot tell what such a function returned if another rung can change the result, or if the function runs more than once in a scan. The answer then says so, and shows the rungs with the present values.
+
+### Clocks and tag dumps
+
+A tag dump from pyrung does not hold the clocks, the scan counter or the date. `why()` marks what depends on them:
+
+```python
+Beacon = Bool()
+
+with Program() as logic:
+    with rung(Go, system.sys.clock_1s):
+        out(Beacon)
+
+plc = PLC(logic, initial_state=SystemState().with_tags({"Go": True}))
+print(plc.why(Beacon))
+```
+
+```
+Beacon = False, depends on a value not in the dump  [why]
+  (? = cannot tell)
+  ?   r1: out(Beacon) -- Go(True), ?sys.clock_1s(not in the dump)
+```
+
+To get a certain answer, put `sys.clock_1s` or `rtc.hour` in the dump, or call `set_rtc()` for the date and time. `load_snapshot()` leaves out a clock that is off, unless you pass `skip_default=False`.
+
+An input can change just before the dump, so that the rungs have not used it yet. The answer then has a line such as `these values do not last: one scan from them stores Lamp = False`.
 
 ### Multiple tags
 
-Pass multiple tags to get one unified explanation:
+Pass several tags to get one answer. A rung that leads to more than one of them shows once:
 
 ```python
 plc.why(FaultAlarm, MotorStall, CoolingPumpOff)
 ```
 
-When tags share upstream structure (common in fault cascades), the walk merges at shared internal tags and returns one explanation.
+### Long answers
 
-### Confidence
+The text shows at most 15 rungs, with those that write your tag first. The last line counts the others and names what they lead to. The text also shortens a long row of contacts, and puts the contacts that decide it first.
 
-For stateless chains (`out`, `copy`, `math`) and latches whose trigger is still active, the diagnosis is definitive. For latches where the trigger has cleared and there's only one path through the rung condition, the inference is strong. With OR conditions (multiple paths that could have set the latch), each path is equally plausible and reported separately.
+The object that `why()` returns holds everything. `rungs` lists every rung with its source line, power, contacts and pins, and `to_dict()` returns the same as JSON data:
 
-Without history, `why()` can't distinguish triggers from enablers. It reports every contributing contact equally. If you have scan history, prefer [`cause()`](analysis-causal.md#recorded-cause-what-caused-this).
+```python
+answer = plc.why(ConveyorMotor)
+for rung in answer.rungs:
+    print(rung.label, rung.powered, [contact.text for contact in rung.contacts()])
+```
 
 ## Force and re-query
 
-`why()` reads the current state each time you call it. Change the state and you get a new answer. Use `force()` to test hypotheses:
+`why()` reads the current state each time you call it. Use `force()` to try a field change. On the conveyor from the first example:
 
 ```python
-plc.why(ConveyorMotor)    # "blocked EstopOK" — is that the only problem?
 plc.force(EstopOK, True)
 plc.step()
-plc.why(ConveyorMotor)    # updated explanation with EstopOK forced True
+print(plc.why(ConveyorMotor))
 ```
 
-The core interactive workflow is a loop: load the dump, call `why()`, force a tag, call `why()` again. Each force simulates a field change. Each `why()` shows what remains.
+```
+ConveyorMotor = False  [why]
+  EstopOK is forced True
+  (* = passes no power)
+  off r4: out(ConveyorMotor) -- *Running(False), EstopOK(True)
+  off r1: latch(Running) -- *StartBtn(False), Auto(True)
+  off r2: reset(Running) -- *~StopBtn(True)
+  off r3: reset(Running) -- *~EstopOK(True)
+```
 
-`why()` names the forces in its answer. A forced input reads `roots: EstopOK forced`. A forced tag with rungs gets its own line, and the rungs below it show what the logic is doing:
+The E-stop no longer holds the conveyor, and `StartBtn` is what remains. Work in this loop: load the dump, call `why()`, force a tag, step, and call `why()` again.
+
+When you force a tag that a rung writes, the answer also says that the scan discards those writes:
 
 ```
 Y001 = False  [why]
   Y001 is forced False: the scan discards every rung write to it
-  roots: X001
-  r1: out(Y001) -- X001
+  on  r1: out(Y001) -- X001(True)
 ```
 
 ## `how()` — how do I reach a target state?

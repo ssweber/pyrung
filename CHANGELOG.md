@@ -16,6 +16,12 @@
 ### What's new
 
 - An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
+- `why()` now shows each rung that writes the tag, whole, as you would see it on the CLICK screen. Every contact has its value and a `*` if it passes no power. Then come the rungs that lead to those, back to the inputs. The text shows at most 15 rungs and counts the others. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
+- `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
+- `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
+- `why()` calls a `run_function()` function only if it is a plain calculation on its inputs (0.27.1 called any function for some writes through a pointer). For the others, it uses what they returned in the last scan.
+- The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
+- The Chain tab of the VS Code History panel can now run `why`.
 
 ### Behaviour changes
 
@@ -30,6 +36,10 @@
   Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.
 - A tag with both a default and `retentive=True` now starts at its type's zero, as on a CLICK (0.27.1 started it at the default). The CLICK check warns about it with `CLK_RETENTIVE_INITIAL_VALUE`.
   Remove `retentive=True` if the tag must start at its default.
+- `why()` now returns a `LiveRungs` (0.27.1 returned a `CausalChain`), and prints another text. It names no triggers, roots or confidence, because it does not say how a value came about.
+  Read `rungs` in place of `steps`. Call `cause()` to see what changed a tag.
+- The JSON of a `why` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`.
+  If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
 
 ### Fixes
 
@@ -37,7 +47,6 @@
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
-- `why()` now walks back through a number that a text copy left alone. A copy such as `copy(Key, Level, convert=to_value)` writes nothing when `Key` holds a letter, and an earlier value of `Level` can then keep a lamp on. `why(Lamp)` now shows the rungs that write `Level` (0.27.1 left them out). The same goes for any other instruction that can run without writing, such as a copy from an element below its block.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
 
 ## v0.27.1 (2026-12-18)

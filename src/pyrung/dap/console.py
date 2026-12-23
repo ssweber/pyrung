@@ -836,8 +836,8 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
     if not tags:
         raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...]")
     runner = adapter._require_runner_locked()
-    chain = runner.why(*tags)
-    return ConsoleResult(str(chain))
+    answer = runner.why(*tags)
+    return ConsoleResult(str(answer), body={"why": answer.to_dict()})
 
 
 def _pilot_value(value: Any) -> str:

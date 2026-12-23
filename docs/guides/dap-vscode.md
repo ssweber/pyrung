@@ -189,16 +189,17 @@ Each entry is a scan on which a tag changed. A long `run_for()` does not record 
 
 ### Chain tab
 
-Run causal queries interactively. Type a query in the input field using the same syntax as the `cause`/`effect`/`recovers` console commands:
+Run causal queries interactively. Type a query in the input field using the same syntax as the `cause`/`effect`/`recovers`/`why` console commands:
 
 ```
 cause:MotorOut
 effect:StartBtn@1
 recovers:FaultLatch
 cause:Running:True
+why:MotorOut
 ```
 
-The result renders inline as chain steps with triggers, enablers and fidelity indicators. It runs the same `plc.cause()`, `plc.effect()` and `plc.recovers()` a test calls.
+The result renders inline as chain steps with triggers, enablers and fidelity indicators. A `why` answer shows every rung that leads to the tag, with its power, contacts and pins. The tab runs the same `plc.cause()`, `plc.effect()`, `plc.recovers()` and `plc.why()` a test calls.
 
 ## Graph View
 

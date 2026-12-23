@@ -11,8 +11,10 @@ way.  They do this at these moments:
 
 A force comes before a write, because the next scan stores the force.  Inside a paused scan,
 the Tags pane and the watches show the scan's draft instead, which is what its next rung
-reads.  The last reader is a rung that copies Speed, read after the next scan.  ``CompiledPLC`` has no debug session, so
-its own tests check its two writers before a scan and after a scan raises.
+reads.  The last reader is a rung that copies Speed, read after the next scan.
+``why()`` explains the present state, so it leaves out a force or a write that still waits.
+``CompiledPLC`` has no debug session, so its own tests check its two writers before a scan
+and after a scan raises.
 
 The tests named ``test_probe_*`` are the scenarios that review of this change ran by hand.
 """
@@ -272,10 +274,10 @@ def _read_console_get(world: _Session) -> str:
 
 
 def _read_why_trial(world: _Session) -> str:
-    """Read Speed as the first rung of why()'s trial of the next scan sees it."""
-    runs = world.runner._trial_scan_runs()
-    assert runs
-    return str(runs[0].view.get_tag("Speed"))
+    """Read Speed as the first rung of why()'s trial scan sees it."""
+    trial = world.runner._trial_scan(world.runner.current_state)
+    assert trial is not None
+    return str(trial.runs[0].view.get_tag("Speed"))
 
 
 def _read_pilot(world: _Session) -> str:
@@ -293,7 +295,6 @@ READERS: dict[str, Callable[[_Session], str]] = {
     "Tags pane": _read_tags_pane,
     "watch": _read_watch,
     "console get": _read_console_get,
-    "why() trial": _read_why_trial,
     "PILOT": _read_pilot,
 }
 
@@ -324,6 +325,20 @@ def test_a_write_before_a_scan_reads_back_everywhere(session: _Session, writer: 
 
     assert _every_reader(session) == _all(5)
     assert session.witness_after_the_next_scan() == 5
+
+
+@pytest.mark.parametrize("writer", WRITERS)
+def test_why_does_not_explain_the_present_with_a_waiting_write(session: _Session, writer: str):
+    present = str(session.runner.current_state.tags.get("Speed", 0))
+    WRITERS[writer](session, 5)
+    assert _read_why_trial(session) == present != "5"
+
+    session.runner.force("Speed", 7)
+    assert _read_why_trial(session) == present
+
+    # The next scan stores the force, so the force is part of the present from then on.
+    assert session.witness_after_the_next_scan() == 7
+    assert _read_why_trial(session) == "7"
 
 
 @pytest.mark.parametrize("finish", ["drop", "commit"])

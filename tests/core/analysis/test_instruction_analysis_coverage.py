@@ -1244,16 +1244,14 @@ def test_sp_values_cover_literal_tag_fill_reset_latch_and_calc_priors() -> None:
     ],
     ids=lambda item: item if isinstance(item, str) else None,
 )
-def test_causal_why_labels_instruction_writers(builder, target, state_tags, label) -> None:
-    logic = builder()
-    plc = PLC(logic=logic, initial_state=SystemState().with_tags(state_tags))
-
-    result = plc.why(target)
-    labels = {step.transition.tag_name: step.instruction for step in result.steps}
-    assert labels[target] == label
+def test_why_shows_the_instruction_that_writes_the_tag(builder, target, state_tags, label) -> None:
+    plc = PLC(logic=builder(), initial_state=SystemState().with_tags(state_tags))
+    (shown,) = [rung for rung in plc.why(target).rungs if rung.leads_to == (target,)]
+    (instruction,) = shown.instructions
+    assert instruction.text.startswith(f"{label}(")
 
 
-def test_causal_why_labels_child_writer_inside_forloop() -> None:
+def test_why_shows_an_instruction_inside_a_forloop() -> None:
     source = Int("WhyLoopSource")
     dest = Int("WhyLoopDest")
 
@@ -1265,9 +1263,12 @@ def test_causal_why_labels_child_writer_inside_forloop() -> None:
     state = SystemState().with_tags({"WhyLoopEnable": True, "WhyLoopSource": 8, "WhyLoopDest": 8})
     plc = PLC(logic=logic, initial_state=state)
 
-    result = plc.why("WhyLoopDest")
-    labels = {step.transition.tag_name: step.instruction for step in result.steps}
-    assert labels["WhyLoopDest"] == "copy"
+    (shown,) = plc.why("WhyLoopDest").rungs
+    assert [each.text for each in shown.instructions] == [
+        "forloop(2)",
+        "copy(WhyLoopSource, WhyLoopDest)",
+    ]
+    assert [(each.tag_name, each.value) for each in shown.reads] == [("WhyLoopSource", 8)]
 
 
 def test_fact_domains_cover_callbacks_receive_and_search() -> None:

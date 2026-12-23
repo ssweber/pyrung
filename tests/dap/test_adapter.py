@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import queue
 import sys
@@ -5220,6 +5221,62 @@ def test_pyrung_causal_why_multi_tag(tmp_path: Path):
     assert chain["mode"] == "why"
     effect_tags = {e["tag"] for e in chain.get("effects", [])}
     assert {"Light", "Relay"} <= effect_tags
+
+
+def test_console_why_carries_the_answer_as_data(tmp_path: Path):
+    out_stream = io.BytesIO()
+    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
+    script = _write_script(
+        tmp_path,
+        "logic.py",
+        """\
+from pyrung import Bool, Char, Int, PLC, Program, Real, SystemState, branch, latch, out, rung
+
+Go = Bool("Go", external=True)
+Level = Real("Level", external=True)
+Grade = Char("Grade", external=True, default="x")
+Step = Int("Step", external=True, default=1, choices={1: "FILL"})
+Motor = Bool("Motor")
+
+with Program(strict=False) as logic:
+    with rung(Level > 1.5, Grade == "x", Step == 1):
+        out(Motor)
+        with branch(Go):
+            latch(Motor)
+        with branch(~Go):
+            latch(Motor)
+
+# A calculation that overflows stores an infinite value.
+runner = PLC(logic, initial_state=SystemState().with_tags({"Level": float("inf")}))
+""",
+    )
+    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
+    _drain_messages(out_stream)
+    for seq, line in ((2, "step"), (3, "why Motor")):
+        messages = _send_request(
+            adapter, out_stream, seq=seq, command="evaluate", arguments={"expression": line}
+        )
+    body = _single_response(messages)["body"]
+    assert body["result"].startswith("Motor = True  [why]")
+    answer = body["why"]
+    # A DAP client refuses the Infinity that json.dumps() writes for a float.
+    json.dumps(answer, allow_nan=False)
+
+    rungs = {tuple(each["branch"]): each for each in answer["rungs"]}
+    assert len(rungs) == len(answer["rungs"]) == 3
+    assert [rungs[place]["powered"] for place in ((), (0,), (1,))] == [True, False, True]
+    assert [rungs[place]["source_line"] for place in ((), (0,), (1,))] == [10, 12, 14]
+    for each in answer["rungs"]:
+        assert Path(each["source_file"]).name == "logic.py"
+        assert each["writes"] == ["Motor"]
+
+    fields = ("kind", "operands", "tags", "values", "on")
+    assert [tuple(each[name] for name in fields) for each in rungs[(0,)]["contacts"]] == [
+        ("compare", ["Level", "1.5"], ["Level"], ["inf"], True),
+        ("compare", ["Grade", "'x'"], ["Grade"], ["x"], True),
+        ("compare", ["Step", "1"], ["Step"], [1], True),
+        ("no", ["Go"], ["Go"], [False], False),
+    ]
 
 
 def test_pyrung_causal_why_empty_tag_fails(tmp_path: Path):

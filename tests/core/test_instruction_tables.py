@@ -32,7 +32,6 @@ from pyrung.click.raw import RawInstruction
 from pyrung.click.undecoded import UndecodedInstruction
 from pyrung.click.validation.families import FAMILIES
 from pyrung.core import Int
-from pyrung.core.analysis.causal.why import _INSTRUCTION_LABELS
 from pyrung.core.instruction.advanced import SearchInstruction, ShiftInstruction
 from pyrung.core.instruction.calc import CalcInstruction
 from pyrung.core.instruction.coils import LatchInstruction, OutInstruction, ResetInstruction
@@ -255,11 +254,6 @@ def test_table_covers_exactly_its_kinds(table: Table) -> None:
     )
 
 
-def test_every_writer_is_labelled() -> None:
-    # cause() labels an instruction only by what it writes.
-    assert frozenset(_INSTRUCTION_LABELS) == _WRITERS
-
-
 def test_every_writer_has_a_verb() -> None:
     # Render falls back to verb(target), or to the class name if there is no verb.
     assert frozenset(_VERB) == _WRITERS
@@ -269,7 +263,6 @@ def test_every_writer_has_a_verb() -> None:
 def test_findings_show_real_dsl_names(cls_name: str, verb: str) -> None:
     # A finding prints this as source, so it has to be something the user can write.
     assert hasattr(pyrung.core, verb), f"{cls_name} renders as {verb}(), not in pyrung.core"
-    assert _INSTRUCTION_LABELS[cls_name] == verb
 
 
 def test_a_calc_finding_shows_calc_as_it_is_written() -> None:

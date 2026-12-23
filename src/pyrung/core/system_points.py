@@ -372,6 +372,14 @@ RTC_FIELD_TAG_NAMES = frozenset(
     }
 )
 
+# The points that no scan can work out from a tag dump.  A dump made by pyrung lacks them.
+NOT_IN_A_DUMP = (
+    SCAN_DERIVED_TAG_NAMES
+    | RTC_FIELD_TAG_NAMES
+    | _CLOCK_HALF_PERIODS.keys()
+    | {system.sys.scan_time_current_ms.name}
+) - {system.sys.first_scan.name}
+
 
 def _span(low: int, high: int) -> tuple[int, ...]:
     return tuple(range(low, high + 1))

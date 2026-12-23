@@ -153,23 +153,17 @@ class TestHowCompletedFromColdStart:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Causal attribution of an overflow-driven ABORTED through the affine "
-    "LoopIndex counter and the ds[150+StateRequested] jump table is not yet "
-    "supported; why() reports 'no writer is firing now' at the transition scan.",
-)
-class TestWhyAbortedViaOverflow:
-    """§1.5: ``why StateCurrent == ABORTED`` must attribute the transition to the
-    runaway guard (``LoopIndex > 10`` → copy(ABORTED, StateRequested)) and trace
-    back through the affine counter and the jump table.  Uses the command path to
-    reach ABORTED as a proxy for the attribution capability; the full overflow
-    seeding additionally needs a never-resolving jump-table cycle that the current
-    bench data does not produce."""
+class TestWhyAborted:
+    """``why(StateCurrent)`` at ABORTED must show the rungs that store a state.
 
-    def test_why_names_the_writer(self):
+    ``StateRequested`` holds 0 again when the scan ends, so the scan does not show the abort
+    command at work.  ``cause()`` follows the history."""
+
+    @pytest.mark.parametrize("scans_later", [1, 50])
+    def test_why_shows_the_rungs_that_can_store_the_state(self, scans_later):
         from examples.packml_bench import CmdAbort, CmdChgRequest, logic
         from pyrung.core.runner import PLC
+        from pyrung.core.state import SystemState
 
         plc = PLC(logic, dt=0.010)
         plc.step()
@@ -177,12 +171,20 @@ class TestWhyAbortedViaOverflow:
         plc.step()  # → ABORTING
         plc.patch({CmdAbort: False, CmdChgRequest: False})
         plc.step()  # → ABORTED
+        for _ in range(scans_later):
+            plc.step()
 
-        chain = plc.why("StateCurrent")
-        assert "no writer" not in str(chain), (
-            "why(StateCurrent) at ABORTED must name the writer that set it, "
-            "not report 'no writer is firing now'"
-        )
+        answer = plc.why("StateCurrent")
+        assert [rung.label for rung in answer.rungs[:2]] == ["r1", "sm_copy_or_jump_state r10"]
+        assert not answer.rungs[1].ran
+        # The text leaves CmdAbort out, and the object holds it.
+        assert "CmdAbort" in answer.tags()
+        assert len(answer.rungs) > 50
+        assert len(str(answer).splitlines()) < 20
+
+        tags = dict(plc.current_state.tags)
+        dump = PLC(logic, initial_state=SystemState().with_tags(tags))
+        assert str(dump.why("StateCurrent")) == str(answer)
 
 
 class TestHowIntoModeDisabledState:

@@ -1,0 +1,511 @@
+"""why() against the scan that it reads and against the next scans, on generated programs.
+
+The programs hold what makes a dump misleading.  Some examples are a scratch tag that a
+later rung overwrites, a pulse that the last rung clears, rungs that hold each other on, a
+one-shot, a counter, a pointer and a pulse that clears a value and stores it again.  Some
+programs also have rungs with several instructions, which can include a call or an early return.
+Some call functions, and have rungs that limit or clear what a function returned.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import pytest
+
+from pyrung import (
+    PLC,
+    And,
+    Block,
+    Bool,
+    Counter,
+    Int,
+    Or,
+    Program,
+    TagType,
+    Timer,
+    branch,
+    call,
+    copy,
+    count_up,
+    end_early,
+    latch,
+    math,
+    on_delay,
+    out,
+    reset,
+    return_early,
+    rise,
+    run_enabled_function,
+    run_function,
+    rung,
+    subroutine,
+)
+from pyrung.core.analysis.causal import LiveRung, LiveRungs
+from pyrung.core.analysis.write_sites import instruction_written_tags
+from pyrung.core.memory_block import IndirectRef
+from pyrung.core.rung import Rung
+from pyrung.core.state import SystemState, value_changed
+from pyrung.core.system_points import system
+from pyrung.core.validation._common import walk_instructions
+from pyrung.core.validation.render import render_instruction
+
+INPUTS = [Int("A", external=True), Int("D", external=True)]
+SWITCHES = [Bool(name, external=True) for name in ("Go", "Stop", "Mode")]
+NUMBERS = [Int("Tmp"), Int("X"), Int("Y")]
+BITS = [Bool("Lamp"), Bool("Motor"), Bool("Ready")]
+TIMER = Timer("T")
+COUNTER = Counter("Ct")
+PULSE, SCRATCH = Bool("Pulse"), Int("Scratch")
+HELD = [Bool("Held1"), Bool("Held2")]
+TABLE, POINTER = Block("Q", TagType.INT, 1, 3), Int("Ptr", external=True)
+
+
+def _contact(pick: random.Random) -> Any:
+    kind = pick.randrange(9)
+    if kind < 3:
+        tag = pick.choice(SWITCHES + BITS)
+        return ~tag if pick.random() < 0.3 else tag
+    if kind < 6:
+        number = pick.choice(NUMBERS + INPUTS)
+        return pick.choice([number > 3, number == 5, number != 0, number <= 2])
+    if kind == 6:
+        return pick.choice([system.sys.first_scan, TIMER.Done, COUNTER.Done, COUNTER.Acc >= 1])
+    if kind == 7:
+        return pick.choice(
+            [
+                TABLE[POINTER] > 3,
+                INPUTS[0] < TABLE[POINTER],
+                system.sys.scan_counter > 2,
+                system.sys.scan_counter < 3,
+            ]
+        )
+    return pick.choice([rise(pick.choice(SWITCHES)), PULSE, SCRATCH == 5, *HELD])
+
+
+def _instruction(pick: random.Random) -> None:
+    kind = pick.randrange(13)
+    number, bit = pick.choice(NUMBERS), pick.choice(BITS)
+    if kind < 3:
+        copy(pick.choice(INPUTS + NUMBERS), number)
+    elif kind == 3:
+        copy(pick.choice([0, 5]), number)
+    elif kind == 4:
+        math(pick.choice(INPUTS + NUMBERS) + pick.choice([1, *INPUTS]), number)
+    elif kind == 5:
+        copy(pick.choice(INPUTS), number, oneshot=True)
+    elif kind == 6:
+        latch(bit)
+    elif kind == 7:
+        reset(bit)
+    elif kind == 8:
+        out(bit)
+    elif kind == 9:
+        copy(TABLE[POINTER], number)
+    elif kind == 10:
+        copy(pick.choice(INPUTS), pick.choice([TABLE[1], TABLE[2], TABLE[POINTER]]))
+    elif kind == 11:
+        copy(0, number)
+        pick.choice([lambda: copy(INPUTS[0], number), lambda: math(number + INPUTS[1], number)])()
+    else:
+        reset(bit)
+        latch(bit)
+
+
+def _clear_and_store_again(pick: random.Random) -> None:
+    """Add two rungs on one pulse, which often leave the tag at the value that it had."""
+    switch, number, bit = pick.choice(SWITCHES), pick.choice(NUMBERS), pick.choice(BITS)
+    if pick.random() < 0.5:
+        with rung(rise(switch)):
+            reset(bit)
+        with rung(rise(switch)):
+            latch(bit)
+    else:
+        with rung(rise(switch)):
+            copy(0, number)
+        with rung(rise(switch)):
+            math(number + pick.choice(INPUTS), number)
+
+
+def _some(pick: random.Random, several: bool) -> None:
+    """Add an instruction, or up to four with *several*."""
+    for _ in range(pick.randint(1, 4) if several else 1):
+        _instruction(pick)
+
+
+def _rung(pick: random.Random, several: bool = False) -> None:
+    contacts = [_contact(pick) for _ in range(pick.choice([0, 1, 1, 2]))]
+    both = pick.choice([And, And, Or])
+    with rung(*([both(*contacts)] if len(contacts) == 2 else contacts)):
+        if pick.random() < 0.25:
+            for _ in range(2):
+                with branch(_contact(pick)):
+                    _some(pick, several)
+        else:
+            _some(pick, several)
+
+
+def _leave(pick: random.Random, leave: Callable[[], None], several: bool = False) -> None:
+    """Add a rung that skips the rungs below it, often because of a clock."""
+    count = system.sys.scan_counter
+    with rung(pick.choice([count > 2, count < 3, _contact(pick)])):
+        if several:
+            _some(pick, several)
+        leave()
+
+
+def _plus_two(a: int) -> dict[str, int]:
+    return {"n": a % 100 + 2}
+
+
+class _Keeper:
+    """A function that keeps how often it was called."""
+
+    calls = 0
+
+    def __call__(self, *_enabled: bool, a: int) -> dict[str, int]:
+        self.calls += 1
+        return {"n": (a + self.calls) % 7}
+
+
+def _function(pick: random.Random, keeps_state: bool) -> None:
+    """Add a function, and often a rung that limits or clears what it returned."""
+    number, bit = pick.choice(NUMBERS), pick.choice(BITS)
+    ins, outs = {"a": pick.choice(INPUTS + NUMBERS)}, {"n": number}
+    with rung(*[_contact(pick)] * pick.randint(0, 1)):
+        if not keeps_state:
+            run_function(_plus_two, ins=ins, outs=outs, oneshot=pick.random() < 0.2)
+        elif pick.random() < 0.3:
+            run_enabled_function(_Keeper(), ins=ins, outs=outs)
+        else:
+            run_function(_Keeper(), ins=ins, outs=outs, oneshot=pick.random() < 0.2)
+    if pick.random() < 0.7:
+        with rung(pick.choice([number > 3, number == 5, number <= 2])):
+            latch(bit)
+            copy(pick.choice([0, 3]), number)
+
+
+def _program(
+    pick: random.Random, ends_early: bool, several: bool, functions: Sequence[bool] = ()
+) -> Program:
+    """Return a program, with a function for each of *functions*, which say if it keeps state."""
+    with Program(strict=False) as program:
+        for keeps_state in functions[:1]:
+            _function(pick, keeps_state)
+        with subroutine("Sub", strict=False):
+            if ends_early:
+                _rung(pick, several)
+                _leave(pick, return_early, several)
+            _rung(pick, several)
+        with rung(SWITCHES[0]):
+            on_delay(TIMER, 20, "ms")
+        with rung(Or(rise(pick.choice(SWITCHES)), _contact(pick))):
+            count_up(COUNTER, 2).reset(pick.choice(SWITCHES))
+        with rung(rise(pick.choice(SWITCHES))):
+            out(PULSE)
+        with rung(pick.choice(SWITCHES)):
+            copy(5, SCRATCH, oneshot=True)
+        with rung(Or(_contact(pick), HELD[1])):
+            out(HELD[0])
+        for _ in range(pick.randint(3, 7)):
+            _rung(pick, several)
+        for keeps_state in functions[1:]:
+            _function(pick, keeps_state)
+        if ends_early and pick.random() < 0.7:
+            _leave(pick, end_early, several)
+            _rung(pick, several)
+        if pick.random() < 0.5:
+            _clear_and_store_again(pick)
+        with rung(_contact(pick)):
+            if several:
+                _some(pick, several)
+            call("Sub")
+            if several:
+                _some(pick, several)
+        _rung(pick, several)
+        with rung(HELD[0]):
+            out(HELD[1])
+        with rung():
+            reset(PULSE)
+            copy(0, SCRATCH)
+    return program
+
+
+#: The programs of these seeds can end a scan or leave a subroutine early.
+ENDS_EARLY = 200_000
+#: Those of these seeds can also have several instructions in a rung.
+SEVERAL = 400_000
+#: Those of these seeds also call functions that depend on nothing but their inputs.
+FUNCTIONS = 600_000
+#: Those of these seeds call functions that keep state, too.
+KEEPS_STATE = 800_000
+
+
+def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
+    """Return a PLC that ran a few scans, and one that starts from its tags.
+
+    The inputs do not change in the last *quiet_scans*.
+    """
+    pick = random.Random(seed)
+    functions = [seed >= KEEPS_STATE and pick.random() < 0.7 for _ in range(2)]
+    program = _program(
+        pick,
+        ends_early=seed >= ENDS_EARLY,
+        several=seed >= SEVERAL,
+        functions=functions if seed >= FUNCTIONS else (),
+    )
+    plc = PLC(program, dt=0.01)
+    for _ in range(pick.randint(1, 6)):
+        patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
+        patch["Ptr"] = pick.randint(1, 3)
+        patch |= {tag.name: pick.random() < 0.5 for tag in SWITCHES}
+        plc.patch(patch)
+        plc.step()
+    for _ in range(quiet_scans):
+        plc.step()
+    dump = PLC(program, dt=0.01, initial_state=SystemState().with_tags(dict(plc.state.tags)))
+    return plc, dump
+
+
+def written(plc: PLC) -> list[str]:
+    """Return the tags of the program that its rungs write."""
+    tags = [*NUMBERS, *BITS, *HELD, COUNTER.Done]
+    return [tag.name for tag in tags if plc._ensure_pdg().writers_of.get(tag.name)]
+
+
+Place = tuple[str | None, int, tuple[int, ...]]
+
+
+def _writers(plc: PLC, name: str) -> set[Place]:
+    pdg = plc._ensure_pdg()
+    nodes = [pdg.rung_nodes[index] for index in pdg.all_writers_of(name)]
+    return {(node.subroutine, node.rung_index, node.branch_path) for node in nodes}
+
+
+def _rung_at(plc: PLC, place: Place) -> Rung:
+    program = plc._program
+    subroutine_name, index, branches = place
+    rungs = program.rungs if subroutine_name is None else program.subroutines[subroutine_name]
+    found = rungs[index]
+    for each in branches:
+        found = found._branches[each]
+    return found
+
+
+def _place(shown: LiveRung) -> Place:
+    return shown.subroutine, shown.rung_index, shown.branch_path
+
+
+def _run_of(plc: PLC, journal: Any, shown: LiveRung) -> Any:
+    """Return the run of a rung in the journal, or None if the scan did not reach it."""
+    rung = _rung_at(plc, _place(shown))
+    # No program calls its subroutine twice, so each rung runs once at most.
+    return next((run for run in journal.runs if run.rung is rung), None)
+
+
+def check_rungs(plc: PLC, answer: LiveRungs, journal: Any) -> str | None:
+    """Check each rung against a scan, without the code that why() uses."""
+    for shown in answer.rungs:
+        run = _run_of(plc, journal, shown)
+        if shown.ran != (run is not None):
+            return f"{shown.label} ran is {shown.ran}"
+        if run is None:
+            continue
+        if shown.powered not in (run.enabled, None):
+            return f"{shown.label} power is {shown.powered}"
+        # The journal lists only the contacts that decided the rung.
+        rows = [run] if run.kind != "branch" else [journal.parent_run(run), run]
+        read = {
+            (r.occurrence.name, repr(r.occurrence.value))
+            for row in rows
+            for r in journal.reads_for_run(row)
+        }
+        names = {name for name, _value in read}
+        # A contact that decided nothing can read a tag that the rung writes later.
+        own = [write.transition for write in journal.writes_for_run(run)]
+        read |= {(change.tag_name, repr(change.from_value)) for change in own}
+        if run.kind == "branch":
+            # A branch above can write a tag between the contacts of the rung and of this one.
+            changes = [write.transition for write in journal.writes]
+            read |= {(c.tag_name, repr(v)) for c in changes for v in (c.from_value, c.to_value)}
+        values = [value for contact in shown.contacts() for value in contact.values]
+        for value in (*values, *shown.reads):
+            # why() shows the count of a timer or a counter as it is after the scan.
+            if not value.known or value.tag_name.startswith(("T_", "Ct_")):
+                continue
+            if value.tag_name in names and (value.tag_name, repr(value.value)) not in read:
+                return f"{shown.label} did not read {value.tag_name} as {value.value}"
+    return None
+
+
+def _may_write(instr: Any, name: str) -> bool:
+    if name in {tag.name for tag in instruction_written_tags(instr)}:
+        return True
+    dest = getattr(getattr(instr, "dest", None), "ref", None)
+    return isinstance(dest, IndirectRef) and name in {TABLE[at].name for at in (1, 2, 3)}
+
+
+def check_instructions(plc: PLC, answer: LiveRungs, followed: set[str]) -> str | None:
+    """Check that each rung shows all of its instructions that write a followed tag."""
+    for shown in answer.rungs:
+        inside = [
+            each
+            for each in _rung_at(plc, _place(shown))._instructions
+            if not isinstance(each, Rung)
+        ]
+        # The text of an answer leaves out the pins, and ends with where a pointer stores.  It
+        # names what a function writes.
+        texts = [each.text for each in shown.instructions]
+        wanted = [
+            render_instruction(each, "")[0].split(").")[0].removesuffix(")")
+            for each in inside
+            if any(_may_write(each, name) for name in followed)
+        ]
+        for text in wanted:
+            if sum(each.startswith(text) for each in texts) < wanted.count(text):
+                return f"{shown.label} leaves out {text}"
+        if len(texts) + shown.others != len(inside):
+            return f"{shown.label} counts {shown.others} other instructions"
+    return None
+
+
+def check_nothing_is_left_out(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
+    """Check that the answer holds every instruction that writes the tag, and what it read."""
+    places = {_place(each) for each in answer.rungs}
+    followed = {asked}
+    for shown in answer.rungs:
+        contacts = shown.contacts() if not shown.powered else []
+        followed |= {value.tag_name for contact in contacts for value in contact.values}
+        followed |= {value.tag_name for value in shown.reads}
+    for name in followed:
+        if left := _writers(plc, name) - places:
+            return f"{left} writes {name}"
+    return check_instructions(plc, answer, followed)
+
+
+def check_inputs(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
+    """Check that the answer names each input that can change the tag in the next scan."""
+
+    def after(patch: dict[str, Any]) -> Any:
+        trial = plc.fork()
+        trial.patch(patch)
+        trial.step()
+        return trial.state.tags[asked]
+
+    tags = plc.state.tags
+    patches: list[dict[str, Any]] = [{tag.name: not tags[tag.name]} for tag in SWITCHES]
+    patches += [{name: value} for name in ("A", "D") for value in (0, 3, 5, 9)]
+    patches += [{"Ptr": value} for value in (1, 2, 3)]
+    named, same = answer.tags(), after({})
+    for patch in patches:
+        (name,) = patch
+        if name not in named and value_changed(after(patch), same):
+            return f"{patch} changes {asked}, and the answer does not name {name}"
+    return None
+
+
+def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
+    """Return what is wrong with the answer of a PLC that starts from the tags.
+
+    The next scans of the PLC that ran show what the dump cannot know.
+    """
+    answer = dump.why(tag)
+    if answer.changing:
+        return "the next scan changes nothing"
+    after = plc.fork()
+    for _ in range(3):
+        after.step()
+        journal = after._replay_rung_write_projection_at(after.current_state.scan_id)
+        for shown in answer.rungs:
+            run = _run_of(after, journal, shown)
+            if run is not None and shown.powered not in (run.enabled, None):
+                return f"{shown.label} power is {shown.powered}"
+    read = [value for rung in answer.rungs for each in rung.contacts() for value in each.values]
+    if any(value.tag_name == "sys.scan_counter" and value.known for value in read):
+        return "the dump does not hold the scan counter"
+    # The two differ in what they know of the clock.
+    if not any(name.startswith("sys.") for name in plc._ensure_pdg().readers_of):
+        if str(answer) != str(plc.why(tag)):
+            return "the PLC that ran says something else"
+    return check_nothing_is_left_out(plc, answer, tag)
+
+
+def settled(plc: PLC) -> bool:
+    """Return whether the last scan changed nothing but the timer."""
+    last = plc.current_state.scan_id
+    before, now = plc.history.at(last - 1).tags, plc.history.at(last).tags
+    return all(
+        not value_changed(before.get(name), value)
+        for name, value in now.items()
+        if not name.startswith(("T_", "sys.", "rtc."))
+    )
+
+
+#: Longer searches found faults in these programs.
+_FOUND = [10113, 10148, 10223, 30073, 30132, 40008, 60028, 80080, 80234, 80235, 90034, 90078]
+_FOUND += [300199, 300262, 300434]
+_SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
+_SEEDS += [range(start, start + 25) for start in range(ENDS_EARLY, ENDS_EARLY + 50, 25)]
+_SEEDS += [range(start, start + 25) for start in range(SEVERAL, SEVERAL + 100, 25)]
+
+
+@pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))
+def test_why_agrees_with_its_scan(seeds: Sequence[int]) -> None:
+    for seed in seeds:
+        plc, _dump = _generated(seed)
+        journal = plc._replay_rung_write_projection_at(plc.current_state.scan_id)
+        for tag in written(plc):
+            answer = plc.why(tag)
+            assert check_rungs(plc, answer, journal) is None, (seed, tag)
+            assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
+
+
+_WITH_FUNCTIONS: list[Sequence[int]] = [
+    range(start, start + 25)
+    for first in (FUNCTIONS, KEEPS_STATE)
+    for start in range(first, first + 50, 25)
+]
+_WITH_FUNCTIONS.append([600265])
+
+
+@pytest.mark.parametrize("seeds", _WITH_FUNCTIONS, ids=lambda seeds: str(seeds[0]))
+def test_why_agrees_with_a_scan_that_called_functions(seeds: Sequence[int]) -> None:
+    for seed in seeds:
+        plc, _dump = _generated(seed)
+        # A repeated scan could call a function again, so this takes the journal of the real one.
+        captured: list[Any] = []
+        plc._run_single_scan(
+            consume_pause_request=False,
+            capture_execution=True,
+            capture_sink=lambda _scan_id, capture, to=captured: to.append(capture),
+        )
+        journal = plc._projection_from_capture(plc.current_state.scan_id, captured[0])
+        dump = PLC(
+            plc._program, dt=0.01, initial_state=SystemState().with_tags(dict(plc.state.tags))
+        )
+        functions = [getattr(each, "_fn", None) for each in walk_instructions(plc._program)]
+        keepers = [each for each in functions if isinstance(each, _Keeper)]
+        called = [each.calls for each in keepers]
+        for tag in written(plc):
+            answer = plc.why(tag)
+            assert answer.ran, (seed, tag)
+            assert check_rungs(plc, answer, journal) is None, (seed, tag)
+            assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
+            for each in (dump, plc.fork()):
+                assert check_nothing_is_left_out(plc, each.why(tag), tag) is None, (seed, tag)
+        assert [each.calls for each in keepers] == called, seed
+
+
+@pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))
+def test_a_settled_plc_names_what_can_change_the_tag(seeds: Sequence[int]) -> None:
+    checked = 0
+    for seed in seeds:
+        plc, dump = _generated(seed, quiet_scans=4)
+        if settled(plc):
+            checked += 1
+            for tag in written(plc):
+                assert check_inputs(plc, plc.why(tag), tag) is None, (seed, tag)
+                assert check_dump(plc, dump, tag) is None, (seed, tag)
+    assert checked > len(seeds) // 2

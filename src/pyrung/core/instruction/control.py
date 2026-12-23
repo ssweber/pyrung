@@ -138,7 +138,7 @@ class FunctionCallInstruction(OneShotMixin, Instruction):
     @guard_oneshot_execution
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        result = ctx.call_user_function(self._fn, **kwargs)
+        result = ctx.call_user_function(self, **kwargs)
         if not self._outs:
             return
         if result is None:
@@ -181,7 +181,7 @@ class EnabledFunctionCallInstruction(Instruction):
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         kwargs = {name: _read_in(src, ctx) for name, src in self._ins.items()}
-        result = ctx.call_user_function(self._fn, enabled, **kwargs)
+        result = ctx.call_user_function(self, enabled, **kwargs)
         if not self._outs:
             return
         if result is None:
