@@ -489,7 +489,7 @@ class _Walk:
             names = self._reset_names(instr)
             reads = [read for read in reads if read.tag_name in names]
             kind, rows = "reset_active", rows[1:]
-        elif state is None and not isinstance(instr, OutInstruction):
+        elif state is None if write is None else scan.is_unsure(write):
             kind = "maybe"
         elif isinstance(instr, ResetInstruction):
             kind = "reset_active"
@@ -587,7 +587,7 @@ class _Walk:
             holds = self.is_forced(name) or not any(value_changed(each, value) for each in made)
             kind = "reset_active" if resets else "attributed"
             kind = kind if holds else "overwritten"
-            if scan.state(run) is None and not isinstance(instr, OutInstruction):
+            if scan.is_unsure(write):
                 kind = "maybe"
             stored_on = bool(made[0]) if isinstance(instr, OutInstruction) else True
             rows = scan.rows_of(run)

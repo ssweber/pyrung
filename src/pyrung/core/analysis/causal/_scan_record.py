@@ -16,6 +16,7 @@ from pyrung.core.analysis.sp_tree import attribute, evaluate_sp
 from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_written_tags
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.instruction.advanced import ShiftInstruction
+from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import CallInstruction
 from pyrung.core.instruction.data_transfer import BlockCopyInstruction
 from pyrung.core.instruction.out_variants import ToggleInstruction
@@ -120,9 +121,21 @@ class ScanRecord:
 
     def state(self, run: RungRun) -> bool | None:
         """Return whether a rung was on, or None when that depends on an unknown tag."""
+        return self._state(self.rows_of(run)) if self.unknown else run.enabled
+
+    def is_unsure(self, write: RungWrite) -> bool:
+        """Return whether an unknown tag decides if the rung stored anything at all.
+
+        An ``out()`` stores a value also when its rung is off, unless a call skips the rung.
+        """
         if not self.unknown:
-            return run.enabled
-        states = [_is_on(row.sp_tree(), self._contacts_of(row)) for row in self.rows_of(run)]
+            return False
+        rows = list(self.rows_of(write.run))
+        always = isinstance(instruction_of(write), OutInstruction)
+        return self._state(rows[1:] if always else rows) is None
+
+    def _state(self, rows: Iterable[RungRun]) -> bool | None:
+        states = [_is_on(row.sp_tree(), self._contacts_of(row)) for row in rows]
         return False if False in states else None if None in states else True
 
     def contacts(self, run: RungRun, on: bool | None = None) -> list[Read]:
