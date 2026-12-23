@@ -302,7 +302,7 @@ def check_held(plc: PLC, answer: CausalChain) -> str | None:
             if (
                 read.instruction is None
                 and "Or(" not in contacts
-                and name in {tag.name for tag in (*SWITCHES, *INPUTS)}
+                and name in {tag.name for tag in SWITCHES}
                 and value_changed(read.occurrence.value, now[name])
                 and name not in held.inputs
             ):

@@ -33,6 +33,7 @@ from pyrung import (
     debounce,
     end_early,
     event_drum,
+    fall,
     flasher,
     forloop,
     latch,
@@ -2170,3 +2171,36 @@ def test_a_value_that_a_wait_reads_is_not_called_changing() -> None:
     chain = _dump(plc).why(LAMP)
     assert [s.rung_index for s in chain.steps] == [2, 1]
     assert _starters(chain) == {"Go"}
+
+
+def test_a_reset_of_a_range_is_shown() -> None:
+    bits = Block("Bit", TagType.BOOL, 1, 5)
+
+    def rungs() -> None:
+        with rung(GO):
+            latch(bits[2])
+        with rung(STOP):
+            reset(bits.select(1, 5))
+
+    chain = _both(_run(rungs, *_pressed("Go")), "Bit2")
+    assert str(chain).splitlines()[1:] == [
+        "  roots: Stop(False) blocks reset",
+        "  could have turned it on: Go (r1)",
+        "  no rung is storing it now, so it keeps its value",
+        " *r2: reset(Bit2) -- blocked Stop(False)",
+    ]
+
+
+def test_a_chain_of_edges_settles_before_a_dump_answers() -> None:
+    pulses = [Bool(f"P{number}") for number in range(6)]
+
+    def rungs() -> None:
+        with rung(rise(GO)):
+            out(pulses[0])
+        for before, after in zip(pulses, pulses[1:], strict=False):
+            with rung(fall(before)):
+                out(after)
+
+    chain = _both(_run(rungs, *_pressed("Go"), *[{}] * 8), "P5")
+    assert [s.rung_index for s in chain.steps] == [5, 4, 3, 2, 1, 0]
+    assert chain.confidence == 1.0
