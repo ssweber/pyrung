@@ -209,6 +209,41 @@ def test_each_pane_shows_the_paused_scan(
     assert session.console(f"assert {tag} == {next_scan_reads}")["success"]
 
 
+_DUMP_PROGRAM = """\
+from pyrung.core import Bool, PLC, Program, out, rung, system
+from pyrung.core.state import SystemState
+
+light = Bool("Light")
+other = Bool("Other")
+
+with Program(strict=False) as prog:
+    with rung(system.sys.clock_1s):
+        out(light)
+    with rung(light):
+        out(other)
+
+runner = PLC(prog, initial_state=SystemState().with_tags({"sys.clock_1s": True}))
+"""
+
+
+def test_a_paused_first_scan_shows_what_its_rungs_read_and_why_shows_the_dump(tmp_path: Path):
+    """The first scan does not read the clock of a dump, and it is off at that scan."""
+    session = _Session(tmp_path, _DUMP_PROGRAM)
+    try:
+        clock = "sys.clock_1s"
+        assert session.variables(session.adapter.TAGS_SCOPE_REF)[clock] == "True"
+        events = session.next_to_rung(1)
+        (trace,) = _event_bodies(events, "pyrungTrace")
+        assert trace["tagValues"]["Light"] == "False"
+        assert clock not in trace["tagValues"]
+        assert clock not in session.variables(session.adapter.TAGS_SCOPE_REF)
+        # The scan has not committed, so the PLC still stands at the dump.
+        assert "sys.clock_1s(True)" in session.console("why Light")["body"]["result"]
+        assert session.console(f"get {clock}")["body"]["result"] == f"{clock} = True"
+    finally:
+        session.shutdown()
+
+
 _TAGS = ("Button", "Light", "Level", "Seen")
 
 

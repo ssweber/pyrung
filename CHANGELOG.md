@@ -51,6 +51,7 @@
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
+- A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
 
 ## v0.27.1 (2026-12-18)
 

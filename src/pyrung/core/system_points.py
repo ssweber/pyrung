@@ -358,6 +358,8 @@ SCAN_DERIVED_TAG_NAMES = frozenset(
     }
 )
 
+MODE_TAG_NAMES = frozenset({system.sys.mode_run.name, system.sys.mode_switch_run.name})
+
 # The wall-clock fields, all whole seconds or coarser.
 RTC_FIELD_TAG_NAMES = frozenset(
     {
@@ -379,6 +381,43 @@ NOT_IN_A_DUMP = (
     | _CLOCK_HALF_PERIODS.keys()
     | {system.sys.scan_time_current_ms.name}
 ) - {system.sys.first_scan.name}
+
+_DATE_AND_TIME = (
+    system.rtc.year4.name,
+    system.rtc.month.name,
+    system.rtc.day.name,
+    system.rtc.hour.name,
+    system.rtc.minute.name,
+    system.rtc.second.name,
+)
+
+
+def clock_in_tags(tags: Mapping[str, Any]) -> datetime | None:
+    """Return the date and time that a dump's *tags* hold.
+
+    Return None if a field is missing or the date is impossible.
+    """
+    try:
+        return datetime(*(tags[name] for name in _DATE_AND_TIME))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def without_derived_points(
+    state: SystemState, names: frozenset[str] = _DERIVED_TAG_NAMES
+) -> SystemState:
+    """Return *state* without the tags in *names*, or *state* itself if it has none of them.
+
+    A read finds a stored tag before it asks :meth:`SystemPointRuntime.resolve`.  So a clock
+    that a dump stored would never change.
+    """
+    stored = [name for name in names if name in state.tags]
+    if not stored:
+        return state
+    tags = state.tags.evolver()
+    for name in stored:
+        del tags[name]
+    return state.set(tags=tags.persistent())
 
 
 def _span(low: int, high: int) -> tuple[int, ...]:

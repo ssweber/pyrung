@@ -682,7 +682,7 @@ runner = PLC(logic, initial_state=state)
 
 `load_snapshot()` reads the CSV and seeds each tag that the TagMap maps. It skips any address that isn't mapped.
 
-By default (`skip_default=True`) it also skips zero, false and empty values. A PLC dump lists every address, and most sit at their default. Skipping them keeps the state small.
+By default (`skip_default=True`) it also skips zero, false and empty values. A PLC dump lists every address, and most sit at their default. Skipping them keeps the state small. It still loads the hour, minute and second of the PLC's clock when they are 0.
 
 Some programs use CLICK bank slots directly, such as `x.slot(1, name="Button")` or a bare `ds[5]`. Generated projects do this for plain nicknames. These addresses have no TagMap entry. Pass the bank set as `blocks` to seed them too:
 

@@ -710,18 +710,18 @@ class InputOverrideManager:
     ) -> Any:
         """Return the value that a read of *name* sees now, from *state* and the overrides.
 
-        The order is a force, then a pending patch, then a system value from *resolve*,
-        then the tag in *state*.  A force comes before a patch because the next scan's
-        force pass stores the force over the patch.
+        The order is a force, then a pending patch, then the tag in *state*, then a
+        system value from *resolve*.  A force comes before a patch because the next scan's
+        force pass stores the force over the patch.  A rung reads in the same order.
         """
         if name in self._forces:
             return self._forces[name]
         if name in self._pending_patches:
             return self._pending_patches[name]
+        if name in state.tags:
+            return state.tags[name]
         resolved, value = resolve(name, state)
-        if resolved:
-            return value
-        return state.tags.get(name, default)
+        return value if resolved else default
 
     def live_overlay(self) -> dict[str, Any]:
         """Return the pending patches, then the forces, that a read between scans sees."""

@@ -277,8 +277,8 @@ def effective_evaluate_state_locked(adapter: Any) -> SystemState:
     they are the scan's draft, which is what the scan's next rung reads.
     """
     runner = adapter._require_runner_locked()
-    state = runner.current_state
     current_ctx = adapter._current_ctx
+    state = runner.current_state if current_ctx is None else current_ctx.original_state
     overlay = runner._live_overlay(current_ctx)
     if overlay:
         state = state.with_tags(overlay)
