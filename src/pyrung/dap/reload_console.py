@@ -1,7 +1,7 @@
 """Hot-reload console commands for the DAP adapter.
 
 Provides ``reload`` and ``autoreload [off]`` commands that re-execute the
-program while preserving PLC state (tags, memory, forces, time mode).  The
+program while preserving PLC state (tags, memory, forces, waiting patches, time mode).  The
 watcher covers every Python file under the program directory.
 """
 
@@ -53,6 +53,7 @@ from pyrung.dap.waiting import (
     WaitingForce,
     WaitingLink,
     WaitingTable,
+    is_reached,
     knows,
     split_enable,
     waits,
@@ -244,6 +245,71 @@ def _settle(runner: PLC, carries: list[_Carry]) -> WaitingTable:
             assert carry.after is not None
             kept[key] = carry.after
     return WaitingTable(kept)
+
+
+def _patch_target(name: str, old_view: ProgramView, new_view: ProgramView) -> str | None:
+    """Return the tag of the new program that a patch on *name* goes to, or None.
+
+    A patch goes where a force goes.  It follows its tag name.  If no rung uses that name,
+    it goes to the tag that a rung uses at the same address.  A Modbus client can patch a
+    tag that no rung uses, so such a patch stays, or follows its address to a new name.
+    """
+    if is_reached(new_view.runner, name):
+        return name
+    address = new_view.address_of(name) or old_view.address_of(name)
+    moved = new_view.name_at(address) if address is not None else None
+    if moved is not None and is_reached(new_view.runner, moved):
+        return moved
+    return name if knows(new_view, name) else moved
+
+
+def _carry_patches(old_view: ProgramView, new_view: ProgramView) -> list[str]:
+    """Queue the old runner's waiting patches on the new runner.
+
+    Return a sentence for each patch that moved to another tag or address, and for each
+    that was dropped.  These patches are not in ``carried``, because a client reads an
+    entry there as a force or a link.
+    """
+    patches = dict(old_view.runner.pending_patches)
+    targets = {name: _patch_target(name, old_view, new_view) for name in patches}
+
+    def other_type(name: str, target: str) -> Any:
+        """Return the new tag if its type differs from the old one, or None."""
+        old_tag, new_tag = old_view.tag_named(name), new_view.tag_named(target)
+        differs = old_tag is not None and new_tag is not None and old_tag.type != new_tag.type
+        return new_tag if differs else None
+
+    lines: list[str] = []
+    for name, value in patches.items():
+        target = targets[name]
+        if target is None:
+            lines.append(
+                f"Dropped the patch on {name} because no rung of the new program uses {name}."
+            )
+            continue
+        if (new_tag := other_type(name, target)) is not None:
+            lines.append(
+                f"Dropped the patch on {name} because {target} is {_type_name(new_tag)} "
+                "in the new program."
+            )
+            continue
+        stays = targets.get(target) == target and other_type(target, target) is None
+        if target != name and stays:
+            lines.append(f"Dropped the patch on {name} because {target} has a patch of its own.")
+            continue
+        try:
+            new_view.runner.patch({target: value})
+        except (ValueError, TypeError) as exc:
+            lines.append(f"Dropped the patch on {name} because the new program refuses it ({exc}).")
+            continue
+        old, new = old_view.address_of(name), new_view.address_of(target)
+        if target != name:
+            lines.append(f"Moved the patch on {name} to {target}" + (f" at {new}." if new else "."))
+        elif old is None and new is not None:
+            lines.append(f"The patch on {name} is now at {new}.")
+        elif old != new:
+            lines.append(f"The patch on {name} moved from {old} to {new or 'no address'}.")
+    return lines
 
 
 def _one_wins(group: list[_Carry], where: str) -> list[_Carry]:
@@ -1019,8 +1085,8 @@ def _reload_locked(
     entry.
 
     The reload is built first.  The adapter then takes it in one step that cannot
-    fail.  A reload that fails leaves the program, mode, forces, harness, bench
-    links, tag map and breakpoints as they were.
+    fail.  A reload that fails leaves the program, mode, forces, waiting patches,
+    harness, bench links, tag map and breakpoints as they were.
     """
     if adapter._thread_running_locked():
         raise adapter.DAPAdapterError(
@@ -1132,8 +1198,8 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
         or old.type != new.type
     }
 
-    # A reload does not carry the patch queue, so a write queued before it is lost.
-    # committed state: the new program starts from the committed tags. Forces move separately.
+    # Forces and waiting patches move separately.
+    # committed state: the new program starts from the committed tags.
     patched_tags = {k: v for k, v in old_state.tags.items() if k not in tags_to_drop}
     # Site memory (one-shots, drum and shift edges, edge contacts) is keyed by
     # site, and site keys are ordinal.  Carry each site's memory to the site of
@@ -1291,6 +1357,10 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
             "uses them: " + ", ".join(stale)
         )
 
+    # The harness settles its coils on the committed values.  So the patches come after it,
+    # and the first scan applies them.
+    patch_lines = _carry_patches(old_view, new_view)
+
     # The report reads only what was staged, so it describes exactly what _commit_reload
     # gives the adapter.
     new_addr = _addresses(binding.tag_map)
@@ -1308,7 +1378,7 @@ def _stage_reload(adapter: Any, plan: ReloadPlan, plain: bool) -> _StagedReload:
             old_addr=old_addr,
             new_addr=new_addr,
         )
-    warnings.extend(f"  {line}" for line in carry_lines)
+    warnings.extend(f"  {line}" for line in [*carry_lines, *patch_lines])
 
     scan_id = reloaded.current_state.scan_id
     n_tags = len(reloaded._known_tags_by_name)

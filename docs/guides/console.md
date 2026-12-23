@@ -487,6 +487,13 @@ The waiting bench change on C2 now runs on Spare.
 
 A waiting link applies to the tag at its address. If a reload gives that address a new name, the link runs on the new tag.
 
+A patch that waits for the next scan stays queued through a reload, in RUN and in STOP. The first scan after the reload applies it. If the tag has a new name at the same address, the patch goes to the new name. The reload drops a patch whose tag is gone or has another type, or that the new program refuses. It names each patch that it moved or dropped:
+
+```text
+Moved the patch on Recipe to Batch at DS1.
+Dropped the patch on Start because no rung of the new program uses Start.
+```
+
 A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan says where each force and bench link goes:
 
 ```text
