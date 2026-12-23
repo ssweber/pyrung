@@ -62,7 +62,7 @@ class ScanRecord:
         journal: ScanRungWriteProjection,
         tags: Mapping[str, Any],
         *,
-        missing: Collection[str] = (),
+        missing: frozenset[str] = frozenset(),
         written_by: Callable[[str], Iterable[str]] = lambda _name: (),
         trial: bool = False,
     ) -> None:
@@ -148,7 +148,7 @@ class ScanRecord:
         def read(contact: _Contact, name: str) -> Read:
             write = self._last.get(name)
             at = None if write is None else write.ordinal
-            return Read(name, self.tags.get(name), at, _is_system(name), contact.edge)
+            return Read(name, contact.names[name], at, _is_system(name), contact.edge)
 
         return self._decisive(tree, found, False, read)
 
@@ -200,7 +200,7 @@ class ScanRecord:
         """
         starts_at = min((read.ordinal for read in self.journal.reads_for_run(run)), default=None)
         order = next(i for i, each in enumerate(self.journal.runs) if each is run)
-        value = contact.view.get_tag(name)
+        value = contact.names[name]
         written: RungWrite | None = None
         for write in self.journal.writes:
             before = write.run_order < order if starts_at is None else write.ordinal < starts_at
@@ -251,7 +251,8 @@ class ScanRecord:
 @dataclass(frozen=True)
 class _Contact:
     view: Any
-    names: Collection[str]
+    #: Each tag that the contact reads, with its value.
+    names: Mapping[str, Any]
     #: None when a dump does not show it.
     on: bool | None
     edge: str | None
@@ -265,11 +266,11 @@ class Reader:
 
     def __init__(self, view: Any) -> None:
         self._view = view
-        self.names: dict[str, None] = {}
+        self.names: dict[str, Any] = {}
 
     def get_tag(self, name: str, default: Any = None) -> Any:
-        self.names[name] = None
-        return self._view.get_tag(name, default)
+        self.names[name] = self._view.get_tag(name, default)
+        return self.names[name]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)

@@ -754,9 +754,11 @@ class CausalChain:
     def _setter_lines(self, held: Held) -> list[str]:
         """Name the rungs that can store a value, and what each of them needs."""
         alone = held.tag_name == self.effect.tag_name and not self.effects
+        label = _fmt_contact(held.tag_name, held.value, self.choice_labels)
         which = "" if alone else f"{held.tag_name} "
+        if TrailEnd(held.tag_name, held.value, "earlier_scan") in self.ends:
+            alone, which = False, f"{label} "
         if not held.setters:
-            label = _fmt_contact(held.tag_name, held.value, self.choice_labels)
             return [f"  no rung stores {'this value' if alone else label}"]
         loop = TrailEnd(held.tag_name, held.value, "loop") in self.ends
         if loop and held.inputs_known and not held.inputs:

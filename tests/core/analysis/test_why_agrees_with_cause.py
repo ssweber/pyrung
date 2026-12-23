@@ -1,4 +1,4 @@
-"""why() against cause() and against the next scans, on small generated programs.
+"""why() against the scan that it reads and against the next scans, on generated programs.
 
 The programs hold what makes a dump misleading.  Some examples are a scratch tag that a
 later rung overwrites, a pulse that the last rung clears, rungs that hold each other on, a
@@ -8,8 +8,7 @@ one-shot, a counter, a pointer and a pulse that clears a value and stores it aga
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
-from math import inf as math_inf
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -38,7 +37,7 @@ from pyrung import (
     rung,
     subroutine,
 )
-from pyrung.core.analysis.causal import CausalChain, Transition
+from pyrung.core.analysis.causal import CausalChain
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.system_points import system
 from pyrung.core.validation.render import render_rung_args
@@ -187,185 +186,150 @@ def written(plc: PLC) -> list[str]:
     return [tag.name for tag in tags if plc._ensure_pdg().writers_of.get(tag.name)]
 
 
-def _last_write(plc: PLC, name: str, scan: int, before: float = math_inf) -> Any:
-    """Return the last write to the tag up to a place in a scan, whatever it changed."""
-    while scan > 0:
+Place = tuple[str | None, int]
+
+
+def _label(place: Place) -> str:
+    return f"r{place[1] + 1}" if place[0] is None else f"{place[0]} r{place[1] + 1}"
+
+
+def _place(each: Any) -> Place:
+    return each.subroutine, each.rung_index
+
+
+def _writers(plc: PLC, name: str) -> set[Place]:
+    pdg = plc._ensure_pdg()
+    return {_place(pdg.rung_nodes[index]) for index in pdg.writers_of.get(name, ())}
+
+
+def _writes(journal: Any, name: str) -> list[Any]:
+    return [w for w in journal.writes if w.transition.tag_name == name]
+
+
+def _last_write(plc: PLC, name: str) -> tuple[Any, Any, int] | None:
+    """Return the last write to the tag in the whole history, with its journal and scan."""
+    for scan in range(plc.current_state.scan_id, 0, -1):
         journal = plc._replay_rung_write_projection_at(scan)
-        found = [w for w in journal.writes if w.transition.tag_name == name and w.ordinal < before]
+        found = _writes(journal, name)
         if found:
-            return found[-1]
-        scan, before = scan - 1, math_inf
+            return found[-1], journal, scan
     return None
 
 
-def _was_reset(journal: Any, run: Any) -> bool:
-    """Return whether the run left the count at 0."""
-    writes = journal.writes_for_run(run)
-    return [w.transition.to_value for w in writes if w.transition.tag_name == "Ct_Acc"] == [0]
-
-
-def _what_is_missing(plc: PLC, answer: CausalChain) -> str | None:
-    """Check each step against the scan that it names, without the code that why() uses."""
-    ends = {end.tag_name for end in answer.ends}
-    known = {t.tag_name for t in answer.conjunctive_roots} | ends
-    rungs = {(s.transition.tag_name, s.subroutine, s.rung_index) for s in answer.steps}
+def check_steps(answer: CausalChain, journal: Any, now: Mapping[str, Any]) -> str | None:
+    """Check each line against the scan, without the code that why() uses."""
     for step in answer.steps:
-        if step.kind in ("latch_blocked", "reset_blocked", "reset_inconsistent"):
-            continue
-        if step.kind in ("waiting", "overwritten"):
-            # The rung did not store the value that the step shows.
-            continue
-        name, scan = step.transition.tag_name, step.transition.scan_id
-        journal = plc._replay_rung_write_projection_at(scan)
-        writes = [
-            w
-            for w in journal.writes
-            if (w.transition.tag_name, w.rung_id.subroutine, w.rung_id.rung_index)
-            == (name, step.subroutine, step.rung_index)
-            and w.transition.to_value == step.transition.to_value
-            and w.branch_path == step.branch_path
+        name, value, place = step.transition.tag_name, step.transition.to_value, _place(step)
+        runs = [run for run in journal.runs if _place(run.rung_id) == place]
+        stored = [
+            w.transition.to_value for w in _writes(journal, name) if _place(w.rung_id) == place
         ]
-        if not writes:
-            return f"no rung stored {name} in scan {scan}"
-        run = writes[-1].run
-        if name == "Ct_Done" and _was_reset(journal, run):
+        counts = name.startswith(("T_", "Ct_"))
+        if step.kind in ("attributed", "reset_active", "transient") and not counts:
+            if value not in stored:
+                return f"{_label(place)} did not store {value} in {name}"
+        every = [w.transition.to_value for w in _writes(journal, name)]
+        if step.kind == "overwritten" and not any(value_changed(v, now[name]) for v in every):
+            return f"no rung overwrote what {_label(place)} stored in {name}"
+        if step.kind in ("latch_blocked", "reset_blocked", "off_elsewhere"):
+            here = [run for run in runs if step.branch_path in ((), *_paths(journal, run))]
+            if not counts and here and all(run.enabled for run in here):
+                return f"{_label(place)} was on, and is called blocked for {name}"
+        if step.kind in ("waiting", "elsewhere") and not any(run.enabled for run in runs):
+            return f"{_label(place)} was off, and is called on for {name}"
+        read = {
+            (r.occurrence.name, repr(r.occurrence.value))
+            for run in journal.runs
+            for r in journal.reads_for_run(run)
+        }
+        shown = [(t.tag_name, repr(t.to_value)) for t in step.triggers]
+        shown += [(r.tag_name, repr(r.value)) for r in step.reads if r.tag_name != name]
+        for tag, text in shown:
+            # A timer and a counter show the count that they stored.  A rung does not read
+            # the contacts that come after the one that decides it.
+            if not tag.startswith(("T_", "Ct_")) and tag in dict(read) and (tag, text) not in read:
+                return f"no rung read {tag} as {text}"
+    return None
+
+
+def _paths(journal: Any, run: Any) -> list[tuple[int, ...]]:
+    return [w.branch_path for w in journal.writes_for_run(run)]
+
+
+def check_nothing_is_left_out(plc: PLC, answer: CausalChain, asked: str) -> str | None:
+    """Check that each rung and each value of the answer is accounted for."""
+    ends = {end.tag_name for end in answer.ends}
+    if answer.complete != (not ends):
+        return "the answer does not say that a path stops"
+    named: dict[str, set[str]] = {}
+    for step in answer.steps:
+        named.setdefault(step.transition.tag_name, set()).add(_label(_place(step)))
+    explained = {asked} | ({end.tag_name for end in answer.ends if end.kind in ("kept", "default")})
+    for folded in answer.folded:
+        named.setdefault(folded.tag_name, set()).update(folded.rungs)
+    for held in answer.held:
+        named.setdefault(held.tag_name, set()).update(held.rungs())
+    for tag in explained:
+        for place in _writers(plc, tag):
+            if _label(place) not in named.get(tag, ()):
+                return f"{_label(place)} writes {tag} and is left out"
+    known = {t.tag_name for t in (*answer.conjunctive_roots, *answer.resets)} | ends | set(named)
+    for step in answer.steps:
+        for each in (*step.triggers, *step.reads):
+            if each.tag_name not in known and not each.tag_name.startswith(("T_", "Ct_")):
+                return f"{each.tag_name} has no source"
+    return None
+
+
+def check_held(plc: PLC, answer: CausalChain) -> str | None:
+    """Check what can have set a value against the rung that did, as the history shows it."""
+    now = plc.state.tags
+    for held in answer.held:
+        found = _last_write(plc, held.tag_name)
+        if found is None or value_changed(found[0].transition.to_value, held.value):
             continue
-        shown = {t.tag_name for t in step.triggers} | {r.tag_name for r in step.reads}
-        for read in journal.reads_for_run(run):
-            source, tag = read.occurrence.source, read.occurrence.name
-            counts = tag.startswith(("T_", "Ct_"))
-            made = [w for w in journal.writes_for_run(run) if w.transition.tag_name == tag]
-            if counts and not (read.occurrence.value and made and made[-1].transition.to_value):
-                continue
-            if read.instruction is not None and (counts or tag == name):
-                wrote = _last_write(plc, tag, scan, read.ordinal)
-                before = _last_write(plc, tag, scan - 1)
-                if (
-                    not tag.startswith("T_")
-                    and read.instruction is writes[-1].instruction
-                    and wrote is not None
-                    and wrote.instruction is not None
-                    and wrote.instruction.instruction is read.instruction.instruction
-                    and before is not None
-                    and wrote.rung_id == before.rung_id == run.rung_id
-                    and wrote.run.enabled
-                    and value_changed(wrote.transition.from_value, wrote.transition.to_value)
-                    and answer.complete
-                    and tag == name
-                ):
-                    return f"earlier counts of {tag} are left out"
-                continue
-            contacts = render_rung_args(run.rung._conditions)
+        write, journal, scan = found
+        if not write.run.enabled:
+            continue
+        place = _place(write.rung_id)
+        if place not in {_place(each) for each in held.setters}:
+            return f"{_label(place)} set {held.tag_name}"
+        if not held.is_short() or scan == plc.current_state.scan_id:
+            continue
+        contacts = render_rung_args(write.run.rung._conditions)
+        for read in journal.reads_for_run(write.run):
+            name = read.occurrence.name
             if (
                 read.instruction is None
-                and run.enabled
-                and not counts
-                and tag not in shown
                 and "Or(" not in contacts
+                and name in {tag.name for tag in (*SWITCHES, *INPUTS)}
+                and value_changed(read.occurrence.value, now[name])
+                and name not in held.inputs
             ):
-                return f"{tag} is missing in the contacts of {name}"
-            if tag not in shown or tag.startswith(("sys.", "T_", "Ct_")) or source == "resolved":
-                continue
-            if read.instruction is None and tag not in {t.tag_name for t in step.triggers}:
-                # The rung reads the tag twice.  The step shows the other read.
-                continue
-            wrote = _last_write(plc, tag, scan, read.ordinal)
-            if wrote is None:
-                if tag not in known and tag not in {each[0] for each in rungs}:
-                    return f"{tag} has no source"
-            elif (tag, wrote.rung_id.subroutine, wrote.rung_id.rung_index) not in rungs and (
-                tag not in ends
-            ):
-                return f"another rung stored {tag} last"
+                return f"{name} set {held.tag_name}"
     return None
-
-
-Writer = tuple[str, str | None, int]
-
-
-def _writers(chain: CausalChain, tag: str | None = None) -> list[Writer]:
-    return [
-        (s.transition.tag_name, s.subroutine, s.rung_index)
-        for s in chain.steps
-        if tag in (None, s.transition.tag_name)
-    ]
-
-
-def _shares_its_rung(plc: PLC, writer: Writer) -> bool:
-    """Return whether two branches of the rung write the tag.  cause() can mix them up."""
-    pdg = plc._ensure_pdg()
-    nodes = [pdg.rung_nodes[index] for index in pdg.writers_of[writer[0]]]
-    return sum((node.subroutine, node.rung_index) == writer[1:] for node in nodes) > 1
 
 
 def check_live(plc: PLC, tag: str) -> str | None:
-    """Return what is wrong with the answer of a PLC that has its history."""
+    """Return what is wrong with the answer of a PLC that has run."""
     answer = plc.why(tag)
-    kinds = {end.kind for end in answer.ends} - {"power_on"}
-    if kinds - {"limit", "earlier_counts"} or answer.complete != (not kinds):
-        return f"{kinds} is no end for a whole history"
-    if "limit" in kinds and "not followed further back" not in str(answer):
-        return "a path ends in silence"
-    stored_last = _last_write(plc, tag, plc.current_state.scan_id)
-    if stored_last is not None and tag != "Ct_Done":
-        by = (tag, stored_last.rung_id.subroutine, stored_last.rung_id.rung_index)
-        if not answer.steps or by != _writers(answer)[0]:
+    journal = plc._replay_rung_write_projection_at(plc.current_state.scan_id)
+    stored = _writes(journal, tag)
+    if stored and tag != "Ct_Done":
+        first = answer.steps[0]
+        if _place(first) != _place(stored[-1].rung_id) or first.transition.tag_name != tag:
             return "the first step is not the last rung that stored the value"
-    missing = _what_is_missing(plc, answer)
-    if missing:
-        return missing
-    recorded = plc.cause(tag)
-    if recorded is None or not recorded.steps:
-        return None
-    first, last = recorded.steps[0], answer.steps[0]
-    scan = last.transition.scan_id
-    journal = plc._replay_rung_write_projection_at(scan)
-    stored = journal.final_write(tag)
-    writer = (tag, last.subroutine, last.rung_index)
-    if stored is None or writer != (tag, stored.rung_id.subroutine, stored.rung_id.rung_index):
-        return "another rung stored the value last"
-    if scan != first.transition.scan_id:
-        # The rung stores the value again.  cause() explains the change before that.
-        return None
-    shown = {(t.tag_name, repr(t.to_value)) for t in last.triggers}
-    shown |= {(r.tag_name, repr(r.value)) for r in last.reads if r.tag_name != tag}
-    read: set[tuple[str, str]] = set()
-    run = stored.run
-    while run is not None:
-        read |= {(r.occurrence.name, repr(r.occurrence.value)) for r in journal.reads_for_run(run)}
-        run = journal.parent_run(run)
-    # A timer and a counter show the count that they stored.
-    read |= {
-        (w.transition.tag_name, repr(w.transition.to_value))
-        for w in journal.writes
-        if w.transition.tag_name in ("T_Acc", "Ct_Acc")
-    }
-    # A rung does not read the contacts that come after the one that decides it.
-    if {each for each in shown if each[0] in dict(read)} - read:
-        return "no rung read that value"
-    if writer not in _writers(recorded, tag):
-        return "cause() names another rung"
-    if (
-        stored.branch_path
-        or sum(write.transition.tag_name == tag for write in journal.writes) > 1
-        or _shares_its_rung(plc, writer)
-        or (tag == "Ct_Done" and (not stored.run.enabled or _was_reset(journal, stored.run)))
-    ):
-        # cause() does not tell these writes or branches apart.  It also names the contacts of
-        # a counter that its reset cleared.
-        return None
-    names = {t.tag_name for t in last.triggers} | {r.tag_name for r in last.reads}
-    expected = {t.tag_name for t in first.triggers} | {e.tag_name for e in first.enablers}
-    if expected - names - {tag}:
-        return "a source is missing"
-    return None
+    return (
+        check_steps(answer, journal, plc.state.tags)
+        or check_nothing_is_left_out(plc, answer, tag)
+        or check_held(plc, answer)
+    )
 
 
 def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
     """Return what is wrong with the answer of a PLC that starts from the tags.
 
-    The next scans of the PLC that ran show which rungs hold a value.  Its history shows
-    which inputs started it.
+    The next scans of the PLC that ran show which rungs hold a value.
     """
     answer = dump.why(tag)
     if any(end.kind == "changing" for end in answer.ends):
@@ -374,81 +338,28 @@ def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
     for _ in range(3):
         after.step()
         journal = after._replay_rung_write_projection_at(after.current_state.scan_id)
-        stored = {
-            (w.transition.tag_name, w.rung_id.subroutine, w.rung_id.rung_index): set()
-            for w in journal.writes
-        }
-        for w in journal.writes:
-            rung_id = w.rung_id
-            stored[w.transition.tag_name, rung_id.subroutine, rung_id.rung_index].add(
-                repr(w.transition.to_value)
-            )
-        for writer, step in zip(_writers(answer), answer.steps, strict=True):
-            if writer[0].startswith("T_"):
-                continue
-            holds = repr(step.transition.to_value) in stored.get(writer, set())
-            if step.kind in ("attributed", "reset_active") and not holds:
-                return f"{writer} does not hold the value"
-            changes = stored.get(writer, set()) - {repr(dump.state.tags.get(writer[0]))}
-            blocked = step.kind in ("latch_blocked", "reset_blocked")
-            if blocked and changes and not _shares_its_rung(plc, writer):
-                return f"{writer} is not blocked"
-        for end in answer.ends:
-            if end.kind == "kept" and any(writer[0] == end.tag_name for writer in stored):
-                return f"a rung stores {end.tag_name}"
         for step in answer.steps:
-            for each in (*step.triggers, *step.reads):
-                value = each.to_value if isinstance(each, Transition) else each.value
-                if (
-                    each.tag_name.startswith(("T_", "Ct_"))
-                    and value is not None
-                    and value != dump.state.tags[each.tag_name]
-                ):
-                    return f"the dump holds another value of {each.tag_name}"
-            if any(t.tag_name == "sys.scan_counter" and t.known for t in step.triggers):
-                return "the dump does not hold the scan counter"
-    others = {t.tag_name for t in answer.ambiguous_roots}
-    shown = {(t.tag_name, repr(t.to_value)) for t in answer.conjunctive_roots}
-    names_rungs = "can be set by" in str(answer) or not answer.starters_known
-    unexplained = {t.tag_name for t in answer.unexplained}
-    # The reader does not ask what cleared another tag, so its inputs count as shown.
-    cleared = {end.tag_name for end in answer.ends if not end.value} - unexplained
-    shown |= {
-        (t.tag_name, repr(t.to_value)) for each in cleared for t in plc.why(each).conjunctive_roots
-    }
-    for name in unexplained:
-        # The other tags have holders that need no start.  An input that is shown at its
-        # present value does not say that another value started the tag.
-        wrote = _last_write(plc, name, plc.current_state.scan_id)
-        if wrote is None:
-            continue
-        holding = {(t.tag_name, repr(t.to_value)) for t in dump.why(name).conjunctive_roots}
-        live = plc.why(name)
-        # A scan counter that only blocks a rung started nothing.
-        counter = any(
-            t.tag_name == "sys.scan_counter"
-            for step in live.steps
-            if step.kind != "latch_blocked"
-            for t in step.triggers
-        )
-        for root in live.conjunctive_roots:
-            if root.tag_name == "sys.scan_counter" and not counter:
+            name, place = step.transition.tag_name, _place(step)
+            if name.startswith("T_"):
                 continue
-            if (root.tag_name, repr(root.to_value)) in shown | holding:
-                continue
-            if root.tag_name not in others and not names_rungs:
-                return f"{root.tag_name} started {name}"
-        if wrote.run.enabled:
-            by = (name, wrote.rung_id.subroutine, wrote.rung_id.rung_index)
-            setters = {(s.tag_name, s.subroutine, s.rung_index) for s in answer.setters}
-            if by not in setters:
-                return f"r{by[2] + 1} can set {name}"
-    quiet = [end for end in answer.ends if end.tag_name not in unexplained]
-    if not answer.complete and all(end.kind == "power_on" for end in answer.ends):
-        return "a path ends in silence"
-    if any(end.value for end in quiet if end.kind in ("kept", "own_count", "loop", "not_in_dump")):
-        return "the answer does not say that a value has no start"
-    return None
+            made = [
+                w.transition.to_value for w in _writes(journal, name) if _place(w.rung_id) == place
+            ]
+            if step.kind in ("attributed", "reset_active") and not name.startswith("Ct_"):
+                if step.transition.to_value not in made:
+                    return f"{_label(place)} does not hold {name}"
+            blocked = step.kind in ("latch_blocked", "reset_blocked") and not step.branch_path
+            if blocked and any(value_changed(each, plc.state.tags[name]) for each in made):
+                return f"{_label(place)} is not blocked"
+        for end in answer.ends:
+            if end.kind == "kept" and _writes(journal, end.tag_name):
+                return f"a rung stores {end.tag_name}"
+    if any(t.tag_name == "sys.scan_counter" and t.known for s in answer.steps for t in s.triggers):
+        return "the dump does not hold the scan counter"
+    if "not_in_dump" not in {end.kind for end in answer.ends} and "T_" not in str(answer):
+        if str(answer) != str(plc.why(tag)):
+            return "the PLC that ran says something else"
+    return check_nothing_is_left_out(plc, answer, tag) or check_held(plc, answer)
 
 
 def settled(plc: PLC) -> bool:
@@ -468,7 +379,7 @@ _SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
 
 
 @pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))
-def test_why_agrees_with_cause(seeds: Sequence[int]) -> None:
+def test_why_agrees_with_its_scan(seeds: Sequence[int]) -> None:
     for seed in seeds:
         plc, _dump = _generated(seed)
         for tag in written(plc):

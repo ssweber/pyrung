@@ -154,16 +154,16 @@ class TestHowCompletedFromColdStart:
 
 
 class TestWhyAborted:
-    """``why(StateCurrent)`` at ABORTED must lead back to the abort command.
+    """``why(StateCurrent)`` at ABORTED must name the rung that stores a state.
 
-    The state is ABORTED because of two transitions, STOPPED to ABORTING and ABORTING to
-    ABORTED.  Each one passes through ``StateRequested``, which holds 0 again when the scan
-    ends.  The bench can also reach ABORTED by its loop guard, but its data never does."""
+    ``StateRequested`` holds 0 again when the scan ends, so the tags do not show the abort
+    command.  One scan is all that ``why()`` reads.  ``cause()`` follows the history."""
 
-    @pytest.mark.parametrize("scans_later", [0, 1, 50])
-    def test_why_leads_back_to_the_command(self, scans_later):
+    @pytest.mark.parametrize("scans_later", [1, 50])
+    def test_why_names_the_rung_that_can_store_the_state(self, scans_later):
         from examples.packml_bench import CmdAbort, CmdChgRequest, logic
         from pyrung.core.runner import PLC
+        from pyrung.core.state import SystemState
 
         plc = PLC(logic, dt=0.010)
         plc.step()
@@ -175,51 +175,19 @@ class TestWhyAborted:
             plc.step()
 
         chain = plc.why("StateCurrent")
-        assert "no writer" not in str(chain), (
-            "why(StateCurrent) at ABORTED must name the writer that set it, "
-            "not report 'no writer is firing now'"
-        )
-        recorded = plc.cause("StateCurrent")
-        assert recorded is not None
-        writer = recorded.steps[0]
-        assert (writer.subroutine, writer.rung_index) in {
-            (s.subroutine, s.rung_index)
-            for s in chain.steps
-            if s.transition.tag_name == "StateCurrent"
-        }
-        assert chain.ambiguous_roots == []
-        roots = {(r.tag_name, r.to_value, r.scan_id) for r in chain.conjunctive_roots}
-        assert {("CmdAbort", True, 2), ("CmdChgRequest", True, 2)} <= roots
-        assert "r9: copy(CtrlCmd) at scan 2, off now -- CmdAbort" in str(chain)
-        # The report leaves out the rungs that are not on the way to a command.
-        assert len(str(chain).splitlines()) < 15
-
-    def test_a_dump_names_the_rung_that_can_store_the_state(self):
-        from examples.packml_bench import CmdAbort, CmdChgRequest, logic
-        from pyrung.core.runner import PLC
-        from pyrung.core.state import SystemState
-
-        plc = PLC(logic, dt=0.010)
-        plc.step()
-        plc.patch({CmdAbort: True, CmdChgRequest: True})
-        plc.step()
-        plc.patch({CmdAbort: False, CmdChgRequest: False})
-        plc.step()
-        plc.step()
-        tags = dict(plc.current_state.tags)
-
-        chain = PLC(logic, initial_state=SystemState().with_tags(tags)).why("StateCurrent")
-        assert str(chain) == (
-            "StateCurrent = ABORTED  [why]\n"
-            "  no rung is storing it now, so it keeps its value\n"
-            "  can be set by:\n"
+        lines = str(chain).splitlines()
+        assert (
             "    sm_copy_or_jump_state r10: copy(StateRequested, StateCurrent)"
             " -- needs StateEnableYes == 1, StateRequested == ABORTED"
-        )
-        # Too many inputs to help the reader.  The data still has them, the nearest one first.
-        starters = [t.tag_name for t in chain.ambiguous_roots]
-        assert (starters[0], len(starters)) == ("CmdChgRequest", 14)
-        assert "CmdAbort" in starters
+        ) in lines
+        assert "CmdAbort" in [t.tag_name for t in chain.ambiguous_roots]
+        # The report prints the first rungs, and gives the numbers of some others.
+        assert len(chain.steps) > 50
+        assert len(lines) < 40
+
+        tags = dict(plc.current_state.tags)
+        dump = PLC(logic, initial_state=SystemState().with_tags(tags))
+        assert str(dump.why("StateCurrent")) == str(chain)
 
 
 class TestHowIntoModeDisabledState:

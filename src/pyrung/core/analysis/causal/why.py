@@ -229,6 +229,8 @@ def _instruction_label(instr: Any) -> str:
     return _INSTRUCTION_LABELS.get(cls_name, _INSTRUCTION_LABELS.get(base, cls_name))
 
 
+_SYSTEM = ("sys.", "rtc.")
+
 #: Stands for any value of a tag.
 _ANY: Any = object()
 
@@ -329,7 +331,7 @@ class _Walk:
     def _is_named_constant(self, name: str) -> bool:
         """Return whether the tag is a constant with a name, which explains no more than 5 does."""
         tag = self._pdg.tags.get(name)
-        return tag is not None and tag.readonly and not name.startswith(("sys.", "rtc."))
+        return tag is not None and tag.readonly and not name.startswith(_SYSTEM)
 
     # -- The walk --------------------------------------------------------------------
 
@@ -399,7 +401,7 @@ class _Walk:
             run, instr = self._keeper(name, writers)
         if name in scan.unknown:
             self._end(name, value, "not_in_dump")
-            if run is None:
+            if not any(id(self._rung(index)) in self._runs for index in writers):
                 self._hold(name, value, {name})
         elif run is None:
             at_default = not value_changed(value, self._default(name))
@@ -487,6 +489,8 @@ class _Walk:
             names = self._reset_names(instr)
             reads = [read for read in reads if read.tag_name in names]
             kind, rows = "reset_active", rows[1:]
+        elif state is None and not isinstance(instr, OutInstruction):
+            kind = "maybe"
         elif isinstance(instr, ResetInstruction):
             kind = "reset_active"
         elif own and state is False and value is not True:
@@ -494,8 +498,6 @@ class _Walk:
             kind = "latch_blocked" if keeps else "attributed"
         elif own and state and (value is False or (write is None and value is not True)):
             kind = "waiting"
-        elif state is None and not isinstance(instr, OutInstruction):
-            kind = "maybe"
         elif write is not None and scan.last_write(name) is write:
             kind = "transient" if value_changed(value, self.value(name)) else kind
         # An out() stores the state of its rung, so the dump shows that state.
@@ -803,11 +805,16 @@ class _Walk:
         if any(read.tag_name in loop for read in scan.operands(write)):
             return True
         for row in scan.rows_of(write.run):
+
+            def is_on(contact: Any, flipped: Collection[str], row: RungRun = row) -> bool:
+                on, names = _flipped(contact, row.condition_view(contact), flipped)
+                # A clock that the dump lacks proves nothing.
+                return on if scan.missing.isdisjoint(names) else not row.enabled
+
             tree = row.sp_tree()
-            if tree is not None and row.enabled != evaluate_sp(
-                tree, lambda each, row=row: _flipped(each, row.condition_view(each), loop)[0]
-            ):
-                return True
+            if tree is not None and row.enabled == evaluate_sp(tree, lambda each: is_on(each, ())):
+                if row.enabled != evaluate_sp(tree, lambda each: is_on(each, loop)):
+                    return True
         return False
 
     def _hold(self, name: str, value: Any, loop: set[str], brief: bool = False) -> None:
@@ -817,6 +824,8 @@ class _Walk:
         their other values.  A *brief* answer leaves out a list that does not fit on one line.
         The rungs then stay in the count of those that would store the same value.
         """
+        if any((held.tag_name, repr(held.value)) == (name, repr(value)) for held in self.held):
+            return
         found: dict[str, dict[str, None]] = {}
         known = True
         seen: set[tuple[str, str]] = set()
@@ -989,11 +998,13 @@ def _flipped(
 ) -> tuple[bool, list[str]]:
     """Return a contact's state with the bits of *loop* flipped, and the tags that it reads.
 
-    An edge that a rung waited for is over, so it counts as not *wanted*.
+    An edge that a rung waited for is over, so it counts as not *wanted*.  So does a clock,
+    which has had other values.
     """
     reader = Reader(view)
     on = bool(condition.evaluate(reader))
-    if isinstance(condition, EDGES) and wanted is not None:
+    moves = isinstance(condition, EDGES) or any(name.startswith(_SYSTEM) for name in reader.names)
+    if moves and wanted is not None:
         on = not wanted
     elif any(name in loop for name in reader.names):
         bit = isinstance(condition, (BitCondition, NormallyClosedCondition))
