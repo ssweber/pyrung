@@ -8,6 +8,7 @@ scan that starts from a tag dump.  When neither can run, the record holds only t
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -17,7 +18,12 @@ from pyrung.core.analysis.write_sites import instruction_write_targets, instruct
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.instruction.advanced import ShiftInstruction
 from pyrung.core.instruction.coils import OutInstruction
-from pyrung.core.instruction.control import CallInstruction, ReturnInstruction
+from pyrung.core.instruction.control import (
+    BreakInstruction,
+    CallInstruction,
+    ContinueInstruction,
+    ReturnInstruction,
+)
 from pyrung.core.instruction.data_transfer import BlockCopyInstruction
 from pyrung.core.instruction.out_variants import ToggleInstruction
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
@@ -66,7 +72,7 @@ class ScanRecord:
         tags: Mapping[str, Any],
         *,
         missing: frozenset[str] = frozenset(),
-        written_by: Callable[[str | None, int], Iterable[str]] = lambda _name, _after: (),
+        written_by: Callable[..., Iterable[str]] = lambda *_place: (),
         ran: bool = True,
     ) -> None:
         self.journal = journal
@@ -77,8 +83,9 @@ class ScanRecord:
         self._written_by = written_by
         self._last = {write.transition.tag_name: write for write in journal.writes}
         self.unknown: set[str] = set(missing)
-        # An early end that depends on an unknown tag, by the subroutine that it leaves.
-        self._early: dict[str | None, RungRun] = {}
+        # Each early end that depends on an unknown tag, with the first and the last rung that
+        # it may skip.
+        self._early: dict[int, tuple[RungRun, int, float]] = {}
         if any(read.occurrence.name in missing for read in journal.reads):
             size = 0
             while size != len(self.unknown):
@@ -103,14 +110,16 @@ class ScanRecord:
             for dest in instruction_write_targets(instr):
                 written.update(aimed_at(dest, run.view))
             if isinstance(instr, CallInstruction):
-                written.update(self._written_by(instr.subroutine_name, -1))
-            if isinstance(instr, ReturnInstruction) and self.state(run) is None:
-                place = run.rung_id
-                if not self.may_skip(place):
-                    self._early[place.subroutine] = run
+                written.update(self._written_by(instr.subroutine_name))
+            if isinstance(instr, _EARLY_ENDS) and self.state(run) is None:
+                # The rungs in the body of a loop have the number of the rung that holds it.
+                index = run.rung_id.rung_index
+                first = index if run.kind == "loop_body" else index + 1
+                last = math.inf if isinstance(instr, ReturnInstruction) else index
+                self._early[id(run)] = run, first, last
                 if run.enabled:
-                    # The trial scan skipped the rungs below, and the PLC may have run them.
-                    written.update(self._written_by(place.subroutine, place.rung_index))
+                    # The trial scan skipped these rungs, and the PLC may have run them.
+                    written.update(self._written_by(run.rung_id.subroutine, first, last))
         return written
 
     def last_write(self, name: str) -> RungWrite | None:
@@ -153,19 +162,22 @@ class ScanRecord:
 
     def _state(self, rows: Iterable[RungRun], reached: Iterable[RungRun]) -> bool | None:
         states = [_is_on(row.sp_tree(), self._contacts_of(row)) for row in rows]
-        if any(self.may_skip(row.rung_id) for row in reached):
+        if any(self._skipping(row.rung_id) for row in reached):
             states.append(None)
         return False if False in states else None if None in states else True
 
-    def may_skip(self, place: RungId | RungNode) -> bool:
-        """Return whether an early end that a dump does not show may skip the rung."""
-        early = self._early.get(place.subroutine)
-        return early is not None and place.rung_index > early.rung_id.rung_index
+    def _skipping(self, place: RungId | RungNode) -> list[RungRun]:
+        """Return each early end that may have skipped the rung.  A dump does not show it."""
+        return [
+            run
+            for run, first, last in self._early.values()
+            if run.rung_id.subroutine == place.subroutine and first <= place.rung_index <= last
+        ]
 
     def early_contacts(self, places: Iterable[RungId | RungNode]) -> list[Read]:
         """Return the contacts of each early end that may skip one of the rungs."""
-        ends = {place.subroutine: None for place in places if self.may_skip(place)}
-        return [read for each in ends for read in self.contacts(self._early[each], True)]
+        ends = [run for place in places for run in self._skipping(place)]
+        return list(dict.fromkeys(read for run in ends for read in self.contacts(run, True)))
 
     def contacts(self, run: RungRun, on: bool | None = None) -> list[Read]:
         """Return the contacts that decided whether *run* was on, as it read them.
@@ -336,6 +348,7 @@ class _Values:
 
 
 EDGES = (RisingEdgeCondition, FallingEdgeCondition)
+_EARLY_ENDS = (ReturnInstruction, BreakInstruction, ContinueInstruction)
 
 
 def _is_system(name: str) -> bool:

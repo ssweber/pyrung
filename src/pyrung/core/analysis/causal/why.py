@@ -270,6 +270,12 @@ class _Walk:
         self._runs: dict[int, list[RungRun]] = {}
         for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
+            # The graph knows a loop's body only as a part of the rung that holds the loop.
+            holder: RungRun | None = run
+            while holder is not None and holder.kind == "loop_body":
+                holder = scan.journal.parent_run(holder)
+            if holder is not None and holder is not run:
+                self._runs[id(holder.rung)].append(run)
         self._branches = {id(resolver.resolve(n)): n.branch_path for n in pdg.rung_nodes}
         self._asked: set[str] = set()
         # An element behind a pointer can be missing from both the graph and the state.
@@ -443,7 +449,7 @@ class _Walk:
         """Put off the steps of the other rungs that write the tag, and count what is folded."""
         folded: dict[str, list[str]] = {}
         for index, unsure in writers.items():
-            if shown is not None and self._rung(index) is shown.rung:
+            if any(run is shown for run in self._runs.get(id(self._rung(index)), ())):
                 continue
             kind = self._fold(name, value, index)
             if kind is None:
@@ -571,6 +577,8 @@ class _Walk:
         resets = isinstance(instr, ResetInstruction)
         blocked: StepKind = "reset_blocked" if resets and value else "latch_blocked"
         wrote = [run for run in runs if scan.writes(run, name)]
+        # In a loop, the rung of the body that holds the instruction decides.
+        runs = [run for run in runs if any(i is instr for i in run.rung._instructions)] or runs
         on = [run for run in runs if scan.state(run) is not False]
         if self.is_forced(name):
             blocked = "attributed"

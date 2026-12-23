@@ -2825,20 +2825,22 @@ class PLC:
             missing -= RTC_FIELD_TAG_NAMES
         return ScanRecord(journal, tags, missing=missing, written_by=self._written_by, ran=ran)
 
-    def _written_by(self, subroutine: str | None, after: int) -> set[str]:
-        """Return the tags that a subroutine writes below the rung with the index *after*.
+    def _written_by(
+        self, subroutine: str | None, first: int = 0, last: float = math.inf
+    ) -> set[str]:
+        """Return the tags that a subroutine writes from the rung *first* to the rung *last*.
 
         They include those of the subroutines that it calls there.  None is the main program.
         """
         pdg = self._ensure_pdg()
         found: set[str] = set()
-        todo, seen = [(subroutine, after)], {subroutine}
+        todo, seen = [(subroutine, first, last)], {subroutine}
         while todo:
-            name, start = todo.pop()
+            name, start, end = todo.pop()
             for node in pdg.rung_nodes:
-                if node.subroutine == name and node.rung_index > start:
+                if node.subroutine == name and start <= node.rung_index <= end:
                     found |= node.writes
-                    todo += [(callee, -1) for callee in node.calls if callee not in seen]
+                    todo += [(callee, 0, math.inf) for callee in node.calls if callee not in seen]
                     seen.update(node.calls)
         return found
 

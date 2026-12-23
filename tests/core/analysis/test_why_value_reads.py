@@ -26,6 +26,7 @@ from pyrung import (
     Word,
     blockcopy,
     branch,
+    break_loop,
     call,
     copy,
     count_down,
@@ -1580,6 +1581,43 @@ def test_a_dump_does_not_know_whether_a_clock_ended_the_scan(
     assert kinds[None, 0] == "attributed"
     assert "may be on -- sys.scan_counter (not in the dump)" in str(chain)
     assert chain.confidence == 0.5
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_dump_does_not_know_whether_a_clock_ended_a_loop(ended: bool) -> None:
+    count = system.sys.scan_counter
+
+    def rungs() -> None:
+        with rung():
+            copy(A, X)
+        with rung(), forloop(2):
+            with rung(count > 2 if ended else count < 3):
+                break_loop()
+            with rung():
+                copy(D, X)
+
+    chain = _dump(_run(rungs, {"A": 5, "D": 5}, {}, {}, {})).why(X)
+    assert {s.rung_index: s.kind for s in chain.steps} == {0: "attributed", 1: "maybe"}
+    assert chain.confidence == 0.5
+
+
+def test_a_rung_in_a_loop_shows_its_own_contact() -> None:
+    def rungs() -> None:
+        with rung():
+            copy(A, X)
+        with rung(), forloop(2):
+            with rung(GO):
+                copy(D, X)
+
+    plc = _run(rungs, {"A": 5, "D": 7})
+    assert " *r2: copy(X) -- blocked Go(False)" in str(_both(plc, X)).splitlines()
+    plc.patch({"Go": True})
+    plc.step()
+    assert str(_both(plc, X)).splitlines()[1:] == [
+        "  roots: Go, D(7), A(5)",
+        "  r2: copy(X) -- Go, reads D(7)",
+        " *r1: copy(X), overwritten -- reads A(5)",
+    ]
 
 
 def test_a_rung_above_a_clock_is_not_credited_with_another_value() -> None:
