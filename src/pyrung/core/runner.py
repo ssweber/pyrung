@@ -2787,23 +2787,24 @@ class PLC:
         from pyrung.core.analysis.causal import why_cause
 
         chain = why_cause(
+            self._scan_for_why(),
             logic=self._logic,
             state=self._state,
             tags=[self._normalize_tag_name(t, method="why") for t in tags],
             pdg=self._ensure_pdg(),
             program=self._program,
             forces=self._forces,
-            scan=self._scan_for_why(),
         )
         chain.stopped = not self._running
         return chain
 
-    def _scan_for_why(self) -> ScanRecord | None:
-        """Return the record of the last scan, or None when no scan can run.
+    def _scan_for_why(self) -> ScanRecord:
+        """Return the record of the last scan.
 
         Without a last scan, as in a PLC that starts from a dump, it is a trial scan that
-        starts from the present tags.
+        starts from the present tags.  When no scan can run, the record holds only the tags.
         """
+        from pyrung.core.analysis.causal._rung_writes import ScanRungWriteProjection
         from pyrung.core.analysis.causal._scan_record import ScanRecord
 
         last, tags = self._state.scan_id, self._state.tags
@@ -2815,26 +2816,31 @@ class PLC:
         if journal is not None:
             return ScanRecord(journal, tags)
         journal = self._projection_from_capture(last, self._trial_scan(self._state))
+        ran = journal is not None
         if journal is None:
-            return None
+            journal = ScanRungWriteProjection(last, tags, tags, (), (), ())
         # The operator can put a clock among the tags, or call set_rtc().
         missing = NOT_IN_A_DUMP.difference(tags)
         if self._scan_log.rtc_base_at(last + 1) is not None:
             missing -= RTC_FIELD_TAG_NAMES
-        return ScanRecord(journal, tags, missing=missing, written_by=self._written_by, trial=True)
+        return ScanRecord(journal, tags, missing=missing, written_by=self._written_by, ran=ran)
 
-    def _written_by(self, subroutine: str) -> set[str]:
-        """Return the tags that a subroutine writes, with those of the subroutines it calls."""
+    def _written_by(self, subroutine: str | None, after: int) -> set[str]:
+        """Return the tags that a subroutine writes below the rung with the index *after*.
+
+        They include those of the subroutines that it calls there.  None is the main program.
+        """
         pdg = self._ensure_pdg()
-        names = [subroutine]
-        for name in names:
-            names += [
-                site.callee
-                for site in pdg.call_sites()
-                if site.caller == name and site.callee not in names
-            ]
-        nodes = (node for node in pdg.rung_nodes if node.subroutine in names)
-        return {tag for node in nodes for tag in node.writes}
+        found: set[str] = set()
+        todo, seen = [(subroutine, after)], {subroutine}
+        while todo:
+            name, start = todo.pop()
+            for node in pdg.rung_nodes:
+                if node.subroutine == name and node.rung_index > start:
+                    found |= node.writes
+                    todo += [(callee, -1) for callee in node.calls if callee not in seen]
+                    seen.update(node.calls)
+        return found
 
     def _trial_scan(self, start: SystemState) -> ConditionViewCapture | None:
         """Run the scan after *start* on a throwaway copy of this PLC, and return its journal.

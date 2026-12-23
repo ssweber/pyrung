@@ -1510,9 +1510,142 @@ def test_many_inputs_lead_to_one_rung() -> None:
     chain = _both(_run(_state_from_a_request, *_pressed("ToC"), {}), X)
     lines = [line.strip() for line in str(chain).splitlines()[1:]]
     assert "Move r1: copy(Wanted, X) -- needs Switch, Wanted == 3" in lines
-    # Each rung that can ask for a move gets a line.
-    for number, name in enumerate(("ToA", "ToB", "ToC", "ToD", "ToE")):
-        assert f"*r{number + 1}: copy(Wanted) -- blocked {name}(False)" in lines
+    # The text has no room for each rung that can ask for a move.  The object has them all.
+    asks = [step for step in chain.steps if step.transition.tag_name == "Wanted"]
+    assert [step.triggers[0].tag_name for step in asks] == ["ToA", "ToB", "ToC", "ToD", "ToE"]
+    assert len(lines) == 14
+    assert lines[-1] == "and 4 more rungs about Wanted, Switch"
+
+
+def test_a_long_answer_says_the_most_about_the_asked_tag() -> None:
+    first, second = Int("First"), Int("Second")
+    switches = [Bool(f"S{number}", external=True) for number in range(24)]
+
+    def rungs() -> None:
+        for number, switch in enumerate(switches):
+            with rung(switch):
+                copy(number + 1, (first, second, X)[number // 8])
+        with rung(X == 20, first != 3, second != 4):
+            copy(1, B)
+
+    chain = _both(_run(rungs, *_pressed("S19")), B)
+    lines = str(chain).splitlines()
+    assert len(lines) == 15
+    assert lines[2:4] == [
+        "  r25: copy(B) -- X(20), First(0), Second(0)",
+        "  could have set X: S19 (r20)",
+    ]
+    assert len(chain.steps) == 24
+    # Each rung that the text leaves out is counted.
+    named = {line.split(":")[0].strip(" *") for line in lines if ": copy" in line}
+    more = int(lines[-1].split()[1])
+    assert lines[-1].endswith(" more rungs about First, Second")
+    assert len(named) + more == 24
+
+
+@pytest.mark.parametrize("scans", [1, 4])
+@pytest.mark.parametrize("ended", [False, True])
+@pytest.mark.parametrize("in_subroutine", [False, True])
+def test_a_dump_does_not_know_whether_a_clock_ended_the_scan(
+    scans: int, ended: bool, in_subroutine: bool
+) -> None:
+    """The scan counter starts again after a dump, so the copy ends its scan in the other case."""
+    count = system.sys.scan_counter
+
+    def skipped(leave: Callable[[], None]) -> None:
+        with rung(count > 2 if ended else count < 3):
+            leave()
+        with rung():
+            copy(D, X)
+        with rung(GO):
+            copy(9, X)
+
+    def rungs() -> None:
+        with subroutine("Load", strict=False):
+            skipped(return_early)
+        with rung():
+            copy(A, X)
+        if in_subroutine:
+            with rung():
+                call("Load")
+        else:
+            skipped(end_early)
+
+    chain = _dump(_run(rungs, {"A": 5, "D": 5}, *[{}] * (scans - 1))).why(X)
+    kinds = {(s.subroutine, s.rung_index): s.kind for s in chain.steps}
+    below = ("Load", 1) if in_subroutine else (None, 2)
+    assert kinds[below] == "maybe"
+    # Go is off, so this rung stores nothing whether or not the scan reaches it.
+    assert kinds[below[0], below[1] + 1] == "latch_blocked"
+    assert kinds[None, 0] == "attributed"
+    assert "may be on -- sys.scan_counter (not in the dump)" in str(chain)
+    assert chain.confidence == 0.5
+
+
+def test_a_rung_above_a_clock_is_not_credited_with_another_value() -> None:
+    def rungs() -> None:
+        with rung():
+            copy(A, X)
+        with rung(system.sys.scan_counter > 2):
+            copy(D, X)
+
+    # Rung 2 stored the 9.  It is off in the scan of the copy.
+    chain = _dump(_run(rungs, {"A": 5, "D": 9}, {}, {}, {})).why(X)
+    assert {s.rung_index: s.kind for s in chain.steps} == {0: "overwritten", 1: "maybe"}
+
+
+def test_a_constant_shows_its_value_in_a_comparison() -> None:
+    idle, state = Int("Idle", default=4, readonly=True), Int("State", external=True)
+
+    def rungs() -> None:
+        with rung(state == idle):
+            out(LAMP)
+
+    chain = _both(_run(rungs, {"State": 7}), LAMP)
+    assert str(chain).splitlines()[1:] == [
+        "  roots: State(7)",
+        "  r1: out(Lamp) -- State(7), Idle(4)",
+    ]
+
+
+def test_a_total_that_its_rung_clears_first_has_no_earlier_counts() -> None:
+    def rungs() -> None:
+        with rung(GO):
+            copy(0, X)
+            math(X + 2, X)
+
+    assert "earlier counts" not in str(_both(_run(rungs, *_pressed("Go")), X))
+
+
+def test_a_program_that_cannot_run_a_scan_shows_its_rungs() -> None:
+    def fail() -> dict[str, Any]:
+        raise RuntimeError("no device")
+
+    def rungs() -> None:
+        with rung(Or(GO, MOTOR), ~STOP):
+            out(MOTOR)
+        with rung(GO_2):
+            latch(MOTOR)
+        with rung(MOTOR, system.sys.clock_1s):
+            copy(A, X)
+        with rung():
+            run_function(fail)
+
+    with Program(strict=False) as program:
+        rungs()
+    state = SystemState().with_tags({"Motor": True, "A": 5, "X": 5})
+    plc = PLC(program, initial_state=state)
+    assert str(plc.why(MOTOR)).splitlines() == [
+        "Motor = True  [why]",
+        "  why() cannot run a scan here, so it reads the rungs with the present values",
+        "  roots: Stop(False)",
+        "  could have turned it on: Go (r1), Go2 (r2)",
+        "  r1: out(Motor) -- Motor, Stop(False)",
+    ]
+    assert plc.why(MOTOR).confidence == 0.5
+    assert "  r3: copy(X), may be on -- Motor, sys.clock_1s (not known), reads A(5)" in str(
+        plc.why(X)
+    )
 
 
 def test_a_dump_does_not_say_what_a_clock_changes_next() -> None:

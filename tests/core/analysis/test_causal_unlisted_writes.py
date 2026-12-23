@@ -814,7 +814,7 @@ def test_why_answers_without_a_trial_scan_that_raises() -> None:
 
     for chain in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _starters(chain) == ["At", "Source", "Write"]
-        assert "why() cannot step a scan here" in str(chain)
+        assert "why() cannot run a scan here" in str(chain)
 
 
 # ---------------------------------------------------------------------------

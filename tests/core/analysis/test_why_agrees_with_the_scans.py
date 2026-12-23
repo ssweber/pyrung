@@ -8,7 +8,7 @@ one-shot, a counter, a pointer and a pulse that clears a value and stores it aga
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -28,11 +28,13 @@ from pyrung import (
     call,
     copy,
     count_up,
+    end_early,
     latch,
     math,
     on_delay,
     out,
     reset,
+    return_early,
     rise,
     rung,
     subroutine,
@@ -131,9 +133,19 @@ def _rung(pick: random.Random) -> None:
             _instruction(pick)
 
 
-def _program(pick: random.Random) -> Program:
+def _leave(pick: random.Random, leave: Callable[[], None]) -> None:
+    """Add a rung that skips the rungs below it, often because of a clock."""
+    count = system.sys.scan_counter
+    with rung(pick.choice([count > 2, count < 3, _contact(pick)])):
+        leave()
+
+
+def _program(pick: random.Random, ends_early: bool) -> Program:
     with Program(strict=False) as program:
-        with subroutine("Sub"):
+        with subroutine("Sub", strict=False):
+            if ends_early:
+                _rung(pick)
+                _leave(pick, return_early)
             _rung(pick)
         with rung(SWITCHES[0]):
             on_delay(TIMER, 20, "ms")
@@ -146,6 +158,9 @@ def _program(pick: random.Random) -> Program:
         with rung(Or(_contact(pick), HELD[1])):
             out(HELD[0])
         for _ in range(pick.randint(3, 7)):
+            _rung(pick)
+        if ends_early and pick.random() < 0.7:
+            _leave(pick, end_early)
             _rung(pick)
         if pick.random() < 0.5:
             _clear_and_store_again(pick)
@@ -160,13 +175,17 @@ def _program(pick: random.Random) -> Program:
     return program
 
 
+#: The programs of these seeds can end a scan or leave a subroutine early.
+ENDS_EARLY = 200_000
+
+
 def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
     """Return a PLC that ran a few scans, and one that starts from its tags.
 
     The inputs do not change in the last *quiet_scans*.
     """
     pick = random.Random(seed)
-    program = _program(pick)
+    program = _program(pick, ends_early=seed >= ENDS_EARLY)
     plc = PLC(program, dt=0.01)
     for _ in range(pick.randint(1, 6)):
         patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
@@ -398,6 +417,7 @@ def settled(plc: PLC) -> bool:
 #: Longer searches found faults in these programs.
 _FOUND = [10113, 10148, 10223, 30073, 30132, 40008, 60028, 80080, 80234, 80235, 90034, 90078]
 _SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
+_SEEDS += [range(start, start + 25) for start in range(ENDS_EARLY, ENDS_EARLY + 50, 25)]
 
 
 @pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))

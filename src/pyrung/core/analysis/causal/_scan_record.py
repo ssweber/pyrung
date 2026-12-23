@@ -3,7 +3,7 @@
 The journal of a scan (:class:`ScanRungWriteProjection`) lists what each rung read and wrote,
 in order.  A :class:`ScanRecord` answers from it whether a rung was on, which contacts decided
 that, and what an instruction read.  The scan is the last one that the PLC ran, or a trial
-scan that starts from a tag dump.
+scan that starts from a tag dump.  When neither can run, the record holds only the tags.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pyrung.core.analysis.write_sites import instruction_write_targets, instruct
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.instruction.advanced import ShiftInstruction
 from pyrung.core.instruction.coils import OutInstruction
-from pyrung.core.instruction.control import CallInstruction
+from pyrung.core.instruction.control import CallInstruction, ReturnInstruction
 from pyrung.core.instruction.data_transfer import BlockCopyInstruction
 from pyrung.core.instruction.out_variants import ToggleInstruction
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
@@ -27,6 +27,8 @@ from .recorded import _row_run
 from .support import _collect_sp_leaves
 
 if TYPE_CHECKING:
+    from pyrung.core.analysis.pdg import RungNode
+    from pyrung.core.context import RungId
     from pyrung.core.executor import RungRun
     from pyrung.core.rung import Rung
 
@@ -64,26 +66,31 @@ class ScanRecord:
         tags: Mapping[str, Any],
         *,
         missing: frozenset[str] = frozenset(),
-        written_by: Callable[[str], Iterable[str]] = lambda _name: (),
-        trial: bool = False,
+        written_by: Callable[[str | None, int], Iterable[str]] = lambda _name, _after: (),
+        ran: bool = True,
     ) -> None:
         self.journal = journal
         self.tags = tags
-        self.trial = trial
+        #: False when no scan can run.  The journal is then empty.
+        self.ran = ran
         self.missing = missing
         self._written_by = written_by
         self._last = {write.transition.tag_name: write for write in journal.writes}
         self.unknown: set[str] = set(missing)
+        # An early end that depends on an unknown tag, by the subroutine that it leaves.
+        self._early: dict[str | None, RungRun] = {}
         if any(read.occurrence.name in missing for read in journal.reads):
             size = 0
             while size != len(self.unknown):
                 size = len(self.unknown)
                 for run in journal.runs:
-                    if self._depends(run):
+                    if self.depends(run):
                         self.unknown |= self._may_write(run)
 
-    def _depends(self, run: RungRun) -> bool:
+    def depends(self, run: RungRun) -> bool:
         """Return whether a tag in ``unknown`` can change what the run does."""
+        if any(self.is_unsure(write) for write in self.journal.writes_for_run(run)):
+            return True
         return self.state(run) is None or any(
             read.instruction is not None and read.occurrence.name in self.unknown
             for read in self.journal.reads_for_run(run)
@@ -96,7 +103,14 @@ class ScanRecord:
             for dest in instruction_write_targets(instr):
                 written.update(aimed_at(dest, run.view))
             if isinstance(instr, CallInstruction):
-                written.update(self._written_by(instr.subroutine_name))
+                written.update(self._written_by(instr.subroutine_name, -1))
+            if isinstance(instr, ReturnInstruction) and self.state(run) is None:
+                place = run.rung_id
+                if not self.may_skip(place):
+                    self._early[place.subroutine] = run
+                if run.enabled:
+                    # The trial scan skipped the rungs below, and the PLC may have run them.
+                    written.update(self._written_by(place.subroutine, place.rung_index))
         return written
 
     def last_write(self, name: str) -> RungWrite | None:
@@ -121,7 +135,10 @@ class ScanRecord:
 
     def state(self, run: RungRun) -> bool | None:
         """Return whether a rung was on, or None when that depends on an unknown tag."""
-        return self._state(self.rows_of(run)) if self.unknown else run.enabled
+        if not self.unknown:
+            return run.enabled
+        rows = list(self.rows_of(run))
+        return self._state(rows, rows)
 
     def is_unsure(self, write: RungWrite) -> bool:
         """Return whether an unknown tag decides if the rung stored anything at all.
@@ -132,11 +149,23 @@ class ScanRecord:
             return False
         rows = list(self.rows_of(write.run))
         always = isinstance(instruction_of(write), OutInstruction)
-        return self._state(rows[1:] if always else rows) is None
+        return self._state(rows[1:] if always else rows, rows) is None
 
-    def _state(self, rows: Iterable[RungRun]) -> bool | None:
+    def _state(self, rows: Iterable[RungRun], reached: Iterable[RungRun]) -> bool | None:
         states = [_is_on(row.sp_tree(), self._contacts_of(row)) for row in rows]
+        if any(self.may_skip(row.rung_id) for row in reached):
+            states.append(None)
         return False if False in states else None if None in states else True
+
+    def may_skip(self, place: RungId | RungNode) -> bool:
+        """Return whether an early end that a dump does not show may skip the rung."""
+        early = self._early.get(place.subroutine)
+        return early is not None and place.rung_index > early.rung_id.rung_index
+
+    def early_contacts(self, places: Iterable[RungId | RungNode]) -> list[Read]:
+        """Return the contacts of each early end that may skip one of the rungs."""
+        ends = {place.subroutine: None for place in places if self.may_skip(place)}
+        return [read for each in ends for read in self.contacts(self._early[each], True)]
 
     def contacts(self, run: RungRun, on: bool | None = None) -> list[Read]:
         """Return the contacts that decided whether *run* was on, as it read them.
@@ -151,21 +180,20 @@ class ScanRecord:
 
         return self._decisive(run.sp_tree(), found, run.enabled if on is None else on, read)
 
-    def contacts_not_run(self, rung: Rung) -> list[Read]:
-        """Return the contacts that are off in a rung that the scan did not reach."""
+    def contacts_now(self, rung: Rung) -> tuple[bool | None, list[Read]]:
+        """Return whether the present tags turn a rung on, and the contacts that decide it."""
         # A run knows the system tags, which the PLC works out as a rung reads them.
         system = self.journal.runs[-1].view if self.journal.runs else None
         tree, view = rung.sp_tree(), _Values(self.tags, system)
         found = self._look(tree, lambda _condition: view)
-        if _is_on(tree, found):
-            return []
+        on = _is_on(tree, found)
 
         def read(contact: _Contact, name: str) -> Read:
             write = self._last.get(name)
             at = None if write is None else write.ordinal
             return Read(name, contact.names[name], at, _is_system(name), contact.edge)
 
-        return self._decisive(tree, found, False, read)
+        return on, self._decisive(tree, found, on is not False, read)
 
     def _contacts_of(self, run: RungRun) -> dict[int, _Contact]:
         return self._look(run.sp_tree(), run.condition_view)

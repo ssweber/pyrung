@@ -67,6 +67,7 @@ if TYPE_CHECKING:
 
 
 def why_cause(
+    scan: ScanRecord,
     logic: list[Rung],
     state: SystemState,
     tags: list[str],
@@ -75,11 +76,12 @@ def why_cause(
     program: Program | None = None,
     frontier: Callable[[str], bool] | None = None,
     forces: Mapping[str, Any] | None = None,
-    scan: ScanRecord | None = None,
 ) -> CausalChain:
     """Build a diagnostic causal chain for the present state.
 
     Args:
+        scan: The record of the scan that ended in *state*, or of a trial scan
+            that starts from it.
         logic: The program's main rung list (kept for API compat;
             ignored when *program* is provided).
         state: Frozen PLC state (snapshot).
@@ -95,8 +97,6 @@ def why_cause(
         forces: The session's active forces, tag name to value.  A force in
             effect is the root of its tag.  The walk still shows the tag's
             rungs, since they are what the logic does.
-        scan: The record of the scan that ended in *state*, or of a trial scan
-            that starts from it.  Without one, the answer shows no rungs that ran.
 
     Returns:
         A ``CausalChain`` with ``mode='why'``.
@@ -256,7 +256,7 @@ class _Walk:
         resolver: _RungResolver,
         state: SystemState,
         pdg: ProgramGraph,
-        scan: ScanRecord | None,
+        scan: ScanRecord,
         forces: Mapping[str, Any],
         frontier: Callable[[str], bool] | None,
     ) -> None:
@@ -268,7 +268,7 @@ class _Walk:
         self._forces = forces
         self._frontier = frontier
         self._runs: dict[int, list[RungRun]] = {}
-        for run in () if scan is None else scan.journal.runs:
+        for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
         self._branches = {id(resolver.resolve(n)): n.branch_path for n in pdg.rung_nodes}
         self._asked: set[str] = set()
@@ -344,7 +344,6 @@ class _Walk:
 
     def _follow(self, node: _Node, read: Read) -> None:
         """Go on from the write whose value a rung read."""
-        assert self._scan is not None
         name = read.tag_name
         if self._is_named_constant(name):
             return
@@ -375,13 +374,19 @@ class _Walk:
 
     def _transition(self, read: Read) -> Transition:
         return Transition(
-            read.tag_name, self._scan_id, None, read.value, edge=read.edge, known=read.known
+            read.tag_name,
+            self._scan_id,
+            None,
+            read.value,
+            edge=read.edge,
+            known=read.known,
+            constant=self._is_named_constant(read.tag_name),
         )
 
     def _explain_present(self, node: _Node) -> None:
         """Explain the value that a tag has at the end of the scan."""
         name, value, scan = node.name, self.value(node.name), self._scan
-        write = None if scan is None else scan.last_write(name)
+        write = scan.last_write(name)
         writers = self._writers(name)
         stops_here = self._frontier is not None and self._frontier(name)
         may_write = write is not None or writers or self._pdg.all_writers_of(name)
@@ -390,9 +395,10 @@ class _Walk:
             for index in writers if self.is_forced(name) else ():
                 self._show_other(name, index, True)
             return
-        if scan is None:
+        if not scan.ran:
             self._end(name, value, "no_scan")
-            self._hold(name, value, {name})
+            self._hold(name, value, {name}, brief=name not in self._asked)
+            self._show_writers(name, value, None, writers)
             return
         run = instr = None
         if write is not None:
@@ -454,9 +460,10 @@ class _Walk:
         A rung that waits for another value of the tag itself cannot turn on now, whatever
         the other contacts do.  A rung that would store the value that is there changes nothing.
         """
-        assert self._scan is not None
         rung = self._rung(index)
         runs = self._runs.get(id(rung), [])
+        if not self._scan.ran and self._scan.contacts_now(rung)[0] is not False:
+            return None
         if any(self._scan.state(run) is not False or self._scan.writes(run, name) for run in runs):
             return None
         if not self._can_store(index, name, lambda made: value_changed(made, value)):
@@ -473,7 +480,6 @@ class _Walk:
     def _show_run(self, node: _Node, run: RungRun, instr: Any) -> None:
         """Add the step of the run that decided a value, and go on from what it read."""
         scan, write, name = self._scan, node.write, node.name
-        assert scan is not None
         own = own_state(instr)
         value = self.value(name)
         # The trial scan of a dump moves a timer on.  The dump holds what is true now.
@@ -499,11 +505,15 @@ class _Walk:
         elif own and state and (value is False or (write is None and value is not True)):
             kind = "waiting"
         elif write is not None and scan.last_write(name) is write:
-            kind = "transient" if value_changed(value, self.value(name)) else kind
+            # A rung that depends on a clock can have stored the value of the dump after it.
+            if value_changed(value, self.value(name)):
+                after = name in scan.unknown and not scan.depends(run)
+                kind = "overwritten" if after else "transient"
         # An out() stores the state of its rung, so the dump shows that state.
         shown = self.value(name) if name in scan.unknown else value
         on = bool(shown) if isinstance(instr, OutInstruction) else None
         triggers = [r for row in rows for r in scan.contacts(row, on if row is run else True)]
+        triggers += scan.early_contacts(row.rung_id for row in rows)
         if (id(run), id(instr)) in self._step_keys and name in own_memory(instr):
             # The step for another tag of this timer or counter says the same.
             return
@@ -553,8 +563,6 @@ class _Walk:
     def _show_other(self, name: str, index: int, unsure: bool) -> None:
         """Show what a rung did that did not store the value last, and go on from its contacts."""
         scan, value = self._scan, self.value(name)
-        if scan is None:
-            return
         rung, instr = self._rung(index), self._writing_instruction(index, name)
         runs = self._runs.get(id(rung), [])
         place = self._pdg.rung_nodes[index]
@@ -574,24 +582,36 @@ class _Walk:
                 if not scan.state(run)
             ]
             triggers = [read for run in calls for read in scan.contacts(run, False)]
-            own = scan.contacts_not_run(rung)
-            triggers += own
+            on_now, own = scan.contacts_now(rung)
+            if on_now is False:
+                triggers = [read for read in triggers if read.known] + own
+            else:
+                callers = [self._pdg.rung_nodes[each] for each in self._callers(place.subroutine)]
+                triggers += own if on_now is None else []
+                triggers += scan.early_contacts([place, *callers])
             kind = blocked if triggers else "not_reached"
-            if not all(read.known for read in triggers) and not (own and all(r.known for r in own)):
-                kind = "maybe"
+            kind = kind if all(read.known for read in triggers) else "maybe"
+            if not scan.ran:
+                kind, triggers, reads = self._show_now(place, index, instr, blocked)
         elif wrote:
             run, write = wrote[-1], scan.writes(wrote[-1], name)[-1]
             instr = instruction_of(write)
-            later = [w for w in scan.journal.writes if w.ordinal >= write.ordinal]
-            made = [w.transition.to_value for w in later if w.transition.tag_name == name]
-            holds = self.is_forced(name) or not any(value_changed(each, value) for each in made)
+            later = [w for w in scan.journal.writes if w.ordinal > write.ordinal]
+            # A write that depends on a clock may not have overwritten this one.
+            over = [w for w in later if w.transition.tag_name == name and not scan.is_unsure(w)]
+            made = write.transition.to_value
             kind = "reset_active" if resets else "attributed"
-            kind = kind if holds else "overwritten"
+            if not self.is_forced(name) and any(
+                value_changed(each, value)
+                for each in (made, *(w.transition.to_value for w in over))
+            ):
+                kind = "overwritten" if over or not scan.depends(run) else "transient"
             if scan.state(run) is None:
                 kind = "maybe"
-            stored_on = bool(made[0]) if isinstance(instr, OutInstruction) else True
+            stored_on = bool(made) if isinstance(instr, OutInstruction) else True
             rows = scan.rows_of(run)
             triggers = [r for row in rows for r in scan.contacts(row, stored_on or row is not run)]
+            triggers += scan.early_contacts(row.rung_id for row in scan.rows_of(run))
             reads = scan.operands(write)
         else:
             run = (on or runs)[-1]
@@ -616,6 +636,23 @@ class _Walk:
                     triggers.remove(read)
         self._follow_all(node, triggers, reads, instr)
 
+    def _show_now(
+        self, place: RungNode, index: int, instr: Any, blocked: StepKind
+    ) -> tuple[StepKind, list[Read], list[Read]]:
+        """Return the kind, contacts and reads of a rung from the present tags alone."""
+        from pyrung.core.analysis.pdg import _extract_instruction_event
+
+        scan = self._scan
+        on, triggers = scan.contacts_now(self._rung(index))
+        for caller in self._callers(place.subroutine):
+            called, contacts = scan.contacts_now(self._rung(caller))
+            triggers += [] if called else contacts
+            on = on if called else called
+        names = set() if instr is None else _extract_instruction_event(instr, index, {}).data_reads
+        reads = [Read(each, self.value(each)) for each in sorted(names - own_memory(instr))]
+        is_off = on is False and not isinstance(instr, OutInstruction)
+        return blocked if is_off else "maybe" if on is None else "present", triggers, reads
+
     def _add_step(
         self,
         name: str,
@@ -633,7 +670,6 @@ class _Walk:
         branch_path = getattr(rung, "branch_path", ())
         unconditional = False
         if hasattr(rung, "rung_id"):
-            assert self._scan is not None
             rows = list(self._scan.rows_of(rung))
             caller = rows[1].rung_id.rung_index if len(rows) > 1 else None
             branch_path, unconditional = self._branches.get(id(rung.rung), ()), not rung.sp_tree()
@@ -643,9 +679,7 @@ class _Walk:
         step = ChainStep(
             transition=Transition(name, self._scan_id, None, value),
             rung_index=rung.rung_index,
-            triggers=tuple(
-                self._transition(r) for r in triggers if not self._is_named_constant(r.tag_name)
-            ),
+            triggers=tuple(self._transition(read) for read in triggers),
             enablers=(),
             fidelity="structural",
             kind=kind,
@@ -682,8 +716,8 @@ class _Walk:
         found = dict.fromkeys(sorted(pdg.writers_of.get(name, ())), False)
         for index in sorted(pdg.pointer_writers_of(name) - found.keys()):
             runs = self._runs.get(id(self._rung(index)), [])
-            if scan is None or any(scan.writes(run, name) for run in runs):
-                found[index] = scan is None
+            if not scan.ran or any(scan.writes(run, name) for run in runs):
+                found[index] = not scan.ran
             elif not any(run.enabled for run in runs):
                 aims, moves = self._aim(index, name)
                 unsure = not runs or bool(moves) or bool(pdg.rung_nodes[index].calls)
@@ -807,7 +841,7 @@ class _Walk:
     def _needs_loop(self, node: _Node, loop: Collection[str]) -> bool:
         """Return whether a rung would store something else with the tags of *loop* flipped."""
         scan, write = self._scan, node.write
-        if scan is None or write is None:
+        if write is None:
             return False
         if any(read.tag_name in loop for read in scan.operands(write)):
             return True
@@ -888,7 +922,7 @@ class _Walk:
         source = self._copied_from(index, name)
         is_out = name in node.ote_writes
         on: bool | None = True
-        certain = True
+        certain, replaced = True, False
         for instr in instrs:
             own, resets = own_state(instr), self._reset_names(instr)
             certain = certain and not (
@@ -912,11 +946,15 @@ class _Walk:
             for each in sorted((event.data_reads | event.condition_reads) - skip):
                 found.append((each, value if each == source else _ANY, index))
             if name in event.data_reads - {source} and not isinstance(self.value(name), bool):
-                self._end_of_total(name, self.value(name))
+                if not replaced:
+                    self._end_of_total(name, self.value(name))
+            # The rung starts from this value each time, as in copy(0, X) before math(X + 1, X).
+            literal = isinstance(_value_from(instr, name), Literal)
+            replaced = replaced or (literal and not getattr(instr, "oneshot", False))
         only_reset = on is None and value is not _ANY
         # A one-shot stored its value when the rung turned on, and the rung can still be on.
         # Without a scan, a contact that is on now can have started it too.
-        once = self._scan is None or any(getattr(instr, "oneshot", False) for instr in instrs)
+        once = not self._scan.ran or any(getattr(instr, "oneshot", False) for instr in instrs)
         rungs = [] if only_reset else [(index, on)]
         rungs += [(caller, True) for caller in self._callers(node.subroutine)]
         for reader, wanted in rungs:

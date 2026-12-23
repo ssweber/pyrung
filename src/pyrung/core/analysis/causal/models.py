@@ -26,6 +26,8 @@ class Transition:
     # counter or a date is not in the dump, and to_value is None.  A tag that a rung may have
     # written because of one has its value in the dump.
     known: bool = True
+    # True in a why step for a readonly tag, which a contact compares with another tag.
+    constant: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -40,6 +42,8 @@ class Transition:
             result["edge"] = self.edge
         if not self.known:
             result["known"] = False
+        if self.constant:
+            result["constant"] = True
         return result
 
 
@@ -310,6 +314,7 @@ StepKind = Literal[
     "elsewhere",
     "off_elsewhere",
     "not_reached",
+    "present",
     "held",
 ]
 
@@ -334,7 +339,8 @@ class ChainStep:
     does not show whether the rung is on), ``"transient"`` (the trial scan of a dump stored
     another value than the dump holds), ``"elsewhere"`` and ``"off_elsewhere"`` (the rung is on
     or off, and its pointer aims at another tag), ``"not_reached"`` (the scan ended or returned
-    before the rung).
+    before the rung), ``"present"`` (no scan can run, so the step shows the contacts as the
+    present tags have them).
     Recorded mode adds ``"held"``: a why-held step for a tag that never
     transitioned — the rung shown is why the tag *holds* its value, and
     ``enablers`` are its stable supports (the absence hop).
@@ -661,13 +667,40 @@ class CausalChain:
 
     def _str_why(self) -> str:
         """Print the inputs first, then where the trail stops, then the rungs."""
-        e = self.effect
+        lines, held, steps = self._head_lines(), self.held, self.steps[:_LONG_REPORT]
+        first = len(lines)
+        lines += [self._could_line(each) for each in held if each.is_short()]
+        lines += [line for line, _names in self._end_lines(self.ends)]
+        lines += [line for each in held if not each.is_short() for line in self._setter_lines(each)]
+        has_subs = any(step.subroutine is not None for step in steps)
+        current_sub: str | None = ""  # sentinel: not None, not a real name
+        for step in steps:
+            if step.subroutine != current_sub:
+                current_sub = step.subroutine
+                if has_subs:
+                    lines.append(f"  --- {current_sub or 'main'} ---")
+            lines.append(self._step_line(step, f"r{step.rung_index + 1}"))
+        shown = {_label(step) for step in steps}
+        rest = [each for each in dict.fromkeys(map(_label, self.steps)) if each not in shown]
+        if rest:
+            lines.append(f"  and {_rungs(len(rest))}: {_first_few(rest)}")
+        lines += [_folded_line(each) for each in self.folded]
+        if len(lines) > _LONG_ANSWER:
+            lines[first:] = self._most_important_lines(_LONG_ANSWER - first)
+        return "\n".join(lines)
+
+    def _head_lines(self) -> list[str]:
+        """Return the value of each asked tag, the forces and the inputs."""
         cl = self.choice_labels or None
         lines = [
             f"{each.tag_name} = {_fmt_value(each.tag_name, each.to_value, cl)}"
-            for each in self.effects or [e]
+            for each in self.effects or [self.effect]
         ]
         lines[0] += "  [why]" + ("  (the PLC is in STOP)" if self.stopped else "")
+        if self._has_no_scan():
+            lines.append(
+                "  why() cannot run a scan here, so it reads the rungs with the present values"
+            )
         for name, value in self.forced.items():
             if any(step.transition.tag_name == name for step in self.steps):
                 lines.append(
@@ -676,11 +709,7 @@ class CausalChain:
                 )
         for name, value in self.force_pending.items():
             lines.append(f"  {name} is forced {_fmt_value(name, value, cl)} from the next scan")
-
-        ends: dict[str, list[TrailEnd]] = {}
-        for end in self.ends:
-            ends.setdefault(end.kind, []).append(end)
-        if changing := ends.get("changing"):
+        if changing := [end for end in self.ends if end.kind == "changing"]:
             stores = [f"{x.tag_name} = {_fmt_value(x.tag_name, x.value, cl)}" for x in changing]
             lines.append(
                 f"  these values do not last: one scan from them stores {_first_few(stores)}"
@@ -694,56 +723,79 @@ class CausalChain:
         }
         if roots:
             lines.append(f"  roots: {_first_few(list(roots))}")
-        for held in self.held:
-            if held.is_short():
-                lines.append(f"  could have {self._verb(held)}: {_with_rungs(held.inputs)}")
-        for kind, text in _END_LINES.items():
-            if found := ends.get(kind):
-                alone = not self.effects and [x.tag_name for x in found] == [e.tag_name]
-                alone = alone and found[0].value == e.to_value
-                names = [_fmt_contact(x.tag_name, x.value, cl) for x in found]
-                lines.append("  " + (text[0] if alone else f"{text[1]}: {_first_few(names)}"))
-        for held in self.held:
-            if not held.is_short():
-                lines += self._setter_lines(held)
+        return lines
 
-        shown = self.steps if len(self.steps) <= _LONG_REPORT else self.steps[:_LONG_REPORT]
-        has_subs = any(s.subroutine is not None for s in shown)
-        current_sub: str | None = ""  # sentinel: not None, not a real name
-        for step in shown:
-            if step.subroutine != current_sub:
-                current_sub = step.subroutine
-                if current_sub is not None:
-                    lines.append(f"  --- {current_sub} ---")
-                elif has_subs:
-                    lines.append("  --- main ---")
-            because = _fmt_because(step, cl)
-            lines.append(
-                f"{' *' if step.kind in _HOLDS_NOTHING else '  '}r{step.rung_index + 1}:"
-                f" {step.instruction or 'write'}({step.transition.tag_name})"
-                + _NOTES.get(step.kind or "", "")
-                + (
-                    ", may store elsewhere"
-                    if step.uncertain and step.transition.tag_name not in self.forced
-                    else ""
-                )
-                + (f" -- {because}" if because else "")
-            )
-        rest = dict.fromkeys(
-            rung_label(step.rung_index, step.subroutine) for step in self.steps[len(shown) :]
+    def _most_important_lines(self, room: int) -> list[str]:
+        """Return the lines of a long answer that fit in *room*, with a count of the others.
+
+        What the answer says about an asked tag comes first.
+        """
+        asked = {each.tag_name for each in self.effects or [self.effect]}
+        # Lines that belong together, the tags that they are about and the rungs that they name.
+        blocks: list[tuple[list[str], Sequence[str], Sequence[str]]] = []
+        for first in (True, False):
+            held = [each for each in self.held if (each.tag_name in asked) == first]
+            blocks += [([self._could_line(h)], [h.tag_name], ()) for h in held if h.is_short()]
+            ends = [end for end in self.ends if (end.tag_name in asked) == first]
+            blocks += [([line], names, ()) for line, names in self._end_lines(ends)]
+            setters = [
+                (self._setter_lines(h), [h.tag_name], [_label(each) for each in h.setters])
+                for h in held
+                if not h.is_short()
+            ]
+            steps = [
+                ([self._step_line(step, _label(step))], [step.transition.tag_name], [_label(step)])
+                for step in self.steps
+                if (step.transition.tag_name in asked) == first
+            ]
+            blocks += [*setters, *steps] if first else [*steps, *setters]
+            folded = [each for each in self.folded if (each.tag_name in asked) == first]
+            blocks += [([_folded_line(f)], [f.tag_name], f.rungs) for f in folded]
+        lines: list[str] = []
+        cut = []
+        shown: set[tuple[str, str]] = set()
+        for block in blocks:
+            if len(lines) + len(block[0]) < room:
+                lines += block[0]
+                shown.update((block[1][0], rung) for rung in block[2])
+            else:
+                cut.append(block)
+        tags = list(dict.fromkeys(name for _, names, _ in cut for name in names))
+        count = len({r for _, names, rungs in cut for r in rungs if (names[0], r) not in shown})
+        rest = f"  and {_rungs(count) if count else 'more'} about {_first_few(tags)}"
+        return [*lines, rest] if cut else lines
+
+    def _has_no_scan(self) -> bool:
+        return any(end.kind == "no_scan" for end in self.ends)
+
+    def _could_line(self, held: Held) -> str:
+        return f"  could have {self._verb(held)}: {_with_rungs(held.inputs)}"
+
+    def _end_lines(self, ends: Sequence[TrailEnd]) -> list[tuple[str, list[str]]]:
+        """Return a line for each way in which *ends* stop, with the tags that it names."""
+        lines = []
+        for kind, (alone, others) in _END_LINES.items():
+            found = [end for end in ends if end.kind == kind]
+            tags = [end.tag_name for end in found]
+            names = [_fmt_contact(x.tag_name, x.value, self.choice_labels) for x in found]
+            is_asked = tags == [self.effect.tag_name] and not self.effects
+            if is_asked and found[0].value == self.effect.to_value:
+                lines.append((f"  {alone}", tags))
+            elif found:
+                lines.append((f"  {others}: {_first_few(names)}", tags))
+        return lines
+
+    def _step_line(self, step: ChainStep, label: str) -> str:
+        name = step.transition.tag_name
+        note = _NOTES.get(step.kind or "", "")
+        if step.uncertain and name not in self.forced:
+            note += ", may store elsewhere"
+        missing = "not known" if self._has_no_scan() else "not in the dump"
+        because = _fmt_because(step, self.choice_labels, missing)
+        return (
+            f"{' *' if step.kind in _HOLDS_NOTHING else '  '}{label}:"
+            f" {step.instruction or 'write'}({name}){note}" + (f" -- {because}" if because else "")
         )
-        for each in shown:
-            rest.pop(rung_label(each.rung_index, each.subroutine), None)
-        if rest:
-            lines.append(f"  and {_rungs(len(rest))}: {_first_few(list(rest))}")
-        for each in self.folded:
-            does = "would store the same value in"
-            if each.kind == "waits":
-                does = f"wait{'s' if len(each.rungs) == 1 else ''} for another value of"
-            lines.append(
-                f"  {_rungs(len(each.rungs))} {does} {each.tag_name}: {_first_few(each.rungs)}"
-            )
-        return "\n".join(lines)
 
     def _verb(self, held: Held) -> str:
         """Return what the inputs could have done, as in "turned it on"."""
@@ -784,6 +836,18 @@ class CausalChain:
         if len(held.setters) > _MAX_STARTERS:
             lines.append(f"    and {_rungs(len(held.setters) - _MAX_STARTERS)}")
         return lines
+
+
+def _label(rung: ChainStep | Setter) -> str:
+    return rung_label(rung.rung_index, rung.subroutine)
+
+
+def _folded_line(folded: Folded) -> str:
+    does = "would store the same value in"
+    if folded.kind == "waits":
+        does = f"wait{'s' if len(folded.rungs) == 1 else ''} for another value of"
+    rungs = _first_few(folded.rungs)
+    return f"  {_rungs(len(folded.rungs))} {does} {folded.tag_name}: {rungs}"
 
 
 def rung_label(rung_index: int, subroutine: str | None) -> str:
@@ -843,6 +907,7 @@ def _fmt_read(
     value: Any,
     choice_labels: dict[str, dict[Any, str]] | None,
     edge: str | None = None,
+    missing: str = "not in the dump",
 ) -> str:
     """Return a tag that a why step read, with a note when a clock makes its value uncertain."""
     name = read.tag_name
@@ -852,7 +917,7 @@ def _fmt_read(
         label = name if value is None else _fmt_contact(name, value, choice_labels)
     if read.known:
         return label
-    return f"{label} ({'not in the dump' if value is None else 'may have been different'})"
+    return f"{label} ({missing if value is None else 'may have been different'})"
 
 
 #: The rungs of these steps did not store the value.  A why report marks them with an asterisk.
@@ -880,7 +945,6 @@ _END_LINES = {
     ),
     "earlier_scan": ("a rung read what an earlier scan stored",) * 2,
     "earlier_counts": ("earlier counts are not shown",) * 2,
-    "no_scan": ("why() cannot step a scan here, so it shows no rungs",) * 2,
 }
 
 #: A why report prints at most this many names in one list.
@@ -893,6 +957,10 @@ _MAX_STARTERS = 4
 #: A why report prints at most this many steps, and gives the rung numbers of the others.
 _LONG_REPORT = 12
 
+#: A why report with more lines than this keeps the lines about the asked tags, and as many
+#: others as fit.
+_LONG_ANSWER = 15
+
 
 def _first_few(names: Sequence[str]) -> str:
     more = len(names) - _MAX_NAMES
@@ -902,14 +970,15 @@ def _first_few(names: Sequence[str]) -> str:
 def _fmt_because(
     step: ChainStep,
     choice_labels: dict[str, dict[Any, str]] | None = None,
+    missing: str = "not in the dump",
 ) -> str:
     """Return the contacts of a why step, then the tags that its rung read for the value."""
     contacts: dict[str, None] = {}
     for t in step.triggers:
         blocked = step.kind in ("reset_blocked", "latch_blocked", "off_elsewhere")
         edge = t.edge.removeprefix("no ") if t.edge is not None and blocked else t.edge
-        label = _fmt_read(t, t.to_value, choice_labels, edge)
-        contacts[f"blocked {label}" if blocked else label] = None
+        label = _fmt_read(t, t.to_value, choice_labels, edge, missing)
+        contacts[f"blocked {label}" if blocked and not t.constant else label] = None
     reads = [
         f"{read.tag_name} before the write"
         if read.tag_name == step.transition.tag_name
