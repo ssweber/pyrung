@@ -112,6 +112,7 @@ class _Walk:
         ]
         self._seen: set[_Goal] = set()
         self._rows: dict[int, list[_Row]] = {}
+        self._written: dict[int, set[str]] = {}
         #: The timers of a dump that a contact read after the trial scan had moved them on.
         self._moved: set[str] = set()
         self.rungs: list[LiveRung] = []
@@ -237,8 +238,10 @@ class _Walk:
         if isinstance(instr, ForLoopInstruction):
             # The loop goes with what its body writes.
             return any(self._leads(each, index, kind, name) for each in instr.instructions)
-        written, _reads, faults = _extract_instruction_writes(instr, {})
-        return name in written | faults or any(
+        if id(instr) not in self._written:
+            written, _reads, faults = _extract_instruction_writes(instr, {})
+            self._written[id(instr)] = written | faults
+        return name in self._written[id(instr)] or any(
             index in self._pdg.pointer_writers_of(name, (dest.block,))
             for dest in instruction_write_targets(instr)
             if hasattr(dest, "block")

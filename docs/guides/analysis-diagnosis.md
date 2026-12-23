@@ -175,9 +175,9 @@ C 0->6 at scan 1  [recorded]
 
 `why()` steps the last scan of the PLC again, on a throwaway copy. A PLC that starts from a tag dump has run no scan. `why()` then steps one on a copy that starts from the dump. Your PLC does not change.
 
-`why()` never calls the functions of your `run_function()` and `run_enabled_function()` instructions. It uses the results that their tags hold.
+`why()` does not call the function of a `run_function()` or `run_enabled_function()` again if that could matter. For the last scan, it uses what the function returned in that scan. From a tag dump, it uses the results that the tags hold. A plain calculation on its inputs may run again.
 
-Sometimes the copy cannot repeat the last scan. For example, a later rung replaced the result of a function. The answer then says so, and shows the rungs with the present values.
+Sometimes `why()` cannot repeat the last scan. For example, a fork does not know what a function returned that keeps state. From a tag dump, it cannot tell what such a function returned if another rung can change the result. The answer then says so, and shows the rungs with the present values.
 
 ### Clocks and tag dumps
 

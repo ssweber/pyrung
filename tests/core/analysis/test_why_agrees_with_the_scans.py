@@ -323,6 +323,9 @@ def check_rungs(plc: PLC, answer: LiveRungs, journal: Any) -> str | None:
             for r in journal.reads_for_run(row)
         }
         names = {name for name, _value in read}
+        # A contact that decided nothing can read a tag that the rung writes later.
+        own = [write.transition for write in journal.writes_for_run(run)]
+        read |= {(change.tag_name, repr(change.from_value)) for change in own}
         if run.kind == "branch":
             # A branch above can write a tag between the contacts of the rung and of this one.
             changes = [write.transition for write in journal.writes]
@@ -464,6 +467,7 @@ _WITH_FUNCTIONS = [
     for first in (FUNCTIONS, KEEPS_STATE)
     for start in range(first, first + 50, 25)
 ]
+_WITH_FUNCTIONS += [[600265]]
 
 
 @pytest.mark.parametrize("seeds", _WITH_FUNCTIONS, ids=lambda seeds: str(seeds[0]))

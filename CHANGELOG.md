@@ -19,7 +19,7 @@
 - `why()` now shows each rung that writes the tag, whole, as you would see it on the CLICK screen. Every contact has its value and a `*` if it passes no power. Then come the rungs that lead to those, back to the inputs. The text shows at most 15 rungs and counts the others. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
 - `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
-- `why()` never calls the functions of your `run_function()` instructions. It uses the results that their tags hold (0.27.1 called them for some writes through a pointer).
+- `why()` does not call the function of a `run_function()` again if that could matter (0.27.1 called it for some writes through a pointer). It uses what the function returned in the last scan. A plain calculation on its inputs may run again.
 - The console command `why` now also sends its answer as data, in the `why` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`.
 

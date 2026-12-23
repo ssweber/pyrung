@@ -17,7 +17,7 @@ import logging
 import math
 import time
 import warnings
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import Token
@@ -2878,13 +2878,16 @@ class PLC:
         from pyrung.core.analysis.pdg import _extract_instruction_writes
 
         program, pdg = self._soft_exec_program(), self._ensure_pdg()
+        writers = Counter(
+            name
+            for each in walk_instructions(program)
+            for name in _extract_instruction_writes(each, {})[0]
+        )
         held: dict[int, tuple[Any]] = {}
         for call, _reason in calls_that_depend_on_more_than_their_inputs(program):
             outs = {key: to.tag for key, to in call._outs.items() if isinstance(to, TagArg)}
-            others = [each for each in walk_instructions(program) if each is not call]
-            written = {name for each in others for name in _extract_instruction_writes(each, {})[0]}
             if len(outs) < len(call._outs) or any(
-                tag.name in written or pdg.pointer_writers_of(tag.name) for tag in outs.values()
+                writers[tag.name] > 1 or pdg.pointer_writers_of(tag.name) for tag in outs.values()
             ):
                 return None
             held[id(call)] = ({key: tags.get(tag.name, tag.default) for key, tag in outs.items()},)

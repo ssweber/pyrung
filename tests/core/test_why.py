@@ -781,7 +781,7 @@ def test_why_shows_what_a_function_returned_before_a_rung_replaced_it(place: str
     assert f"{'on ' if read > 2 else 'off'} r{len(plc._logic)}: latch(Lamp)" in str(answer)
     assert f"X({read}) > 2" in str(answer)
     from_a_dump = dump(plc).why(LAMP)
-    # A dump cannot say what the function returned, because the last rung may have cleared it.
+    # A dump cannot say what the function returned, because the last rung can clear it.
     assert from_a_dump.ran is (place == "no outputs")
     assert len(calls) == called
 
