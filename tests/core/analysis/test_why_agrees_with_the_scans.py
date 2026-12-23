@@ -372,6 +372,11 @@ def check_inputs(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
     return None
 
 
+def _text(answer: LiveRungs) -> list[str]:
+    """Return the lines of an answer, without the one that depends on what the history holds."""
+    return [each for each in str(answer).splitlines() if not each.startswith("  to trace back: ")]
+
+
 def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
     """Return what is wrong with the answer of a PLC that starts from the tags.
 
@@ -393,7 +398,7 @@ def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
         return "the dump does not hold the scan counter"
     # The two differ in what they know of the clock.
     if not any(name.startswith("sys.") for name in plc._ensure_pdg().readers_of):
-        if str(answer) != str(plc.why(tag)):
+        if _text(answer) != _text(plc.why(tag)):
             return "the PLC that ran says something else"
     return check_nothing_is_left_out(plc, answer, tag)
 
@@ -513,7 +518,7 @@ def _asked(plc: PLC) -> list[str]:
 
 def _data(answer: LiveRungs) -> dict[str, Any]:
     """Return an answer as data, with its text and without the scan that its first line names."""
-    first, *rest = str(answer).splitlines()
+    first, *rest = _text(answer)
     data = answer.to_dict()
     data["heading"] = data["heading"][1:]
     return data | {"text": [first.replace(f" at scan {answer.scan_id}  [why]", "  [why]"), *rest]}

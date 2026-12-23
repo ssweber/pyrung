@@ -11,7 +11,7 @@ ask about that scan next.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -78,8 +78,6 @@ class StepCause(LiveRungs):
     stored: bool = True
     #: The scan of the crumb of each tag that drives a tag that the physical harness stored.
     harness: dict[str, dict[str, int | None]] = field(default_factory=dict)
-    #: Returns the question about a tag at an earlier scan, for a reader who can type it.
-    question: Callable[[str, int], str] | None = None
     #: The value that each new value replaced, by the id of the new one.
     _old: dict[int, LiveValue] = field(default_factory=dict)
     #: The ids of the values of the contacts that passed no power and read the same in both scans.
@@ -189,14 +187,16 @@ class StepCause(LiveRungs):
                 found.setdefault(head, []).append(name + self._since(name, **crumb))
         return [was, *(f"{head}: {_few(names)}" for head, names in sorted(found.items()))]
 
-    def _since(self, name: str, scan: int | None, kind: str) -> str:
+    def _trail(self, shown: Sequence[LiveRung]) -> list[str]:
+        """Return nothing, because each rung names its own scans."""
+        return []
+
+    def _since(self, name: str, scan: int | None, kind: str = "same") -> str:
         if scan is None:
             return ""
         if scan == 0:
             return " (since the start)" if self.whole_history else " (since before the history)"
-        if self.question is not None:
-            return f" ({self.question(name, scan)})"
-        return f" (since scan {scan})" if kind == "same" else ""
+        return super()._since(name, scan) if self.question or kind == "same" else ""
 
 
 @dataclass(eq=False)

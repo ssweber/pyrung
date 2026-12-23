@@ -948,6 +948,7 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         answer = adapter._require_runner_locked().why(*tags, scan=scan)
     except ValueError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
+    answer.question = _cause_question
     return ConsoleResult(str(answer), body={"why": answer.to_dict()})
 
 

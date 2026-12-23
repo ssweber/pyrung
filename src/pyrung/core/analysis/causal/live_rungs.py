@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -220,6 +220,10 @@ class LiveRungs:
     names_scan: bool = False
     #: The crumbs of each rung, in the same order.
     crumbs: Sequence[RungCrumbs] = ()
+    #: The crumbs of the asked tags.
+    asked_crumbs: RungCrumbs = field(default_factory=RungCrumbs)
+    #: Returns the question about a tag at an earlier scan, for a reader who can type it.
+    question: Callable[[str, int], str] | None = None
 
     def tags(self) -> list[str]:
         """Return each tag of the answer once."""
@@ -283,7 +287,31 @@ class LiveRungs:
                 f"  and {len(rest)} more rungs for {_few([n for each in rest for n in each.leads_to])}:"
                 f" {_few([each.label for each in rest])}"
             )
-        return "\n".join(lines)
+        return "\n".join([*lines, *self._trail(shown)])
+
+    def _trail(self, shown: Sequence[LiveRung]) -> list[str]:
+        """Return the line that names the scans to ask ``cause()`` about, the last one first.
+
+        They are those of the asked tags, of what gives a rung its power and of what keeps it off.
+        """
+        scans = {name: crumb["scan"] or 0 for name, crumb in self.asked_crumbs.crumbs.items()}
+        for rung, found in zip(shown, self.crumbs, strict=False):
+            on = rung.powered is True
+            contacts = [c for c in rung.conditions.contacts(passing=on) if on or c.on is not True]
+            contacts += [each for pin in rung.pins.values() for each in pin.contacts()]
+            values = [value for contact in contacts for value in contact.values]
+            # The count of a timer that runs changes in every scan.
+            values += [v for v in rung.reads if on and v.tag_name not in rung.writes]
+            for value in values if rung.ran else ():
+                name = value.tag_name
+                scan = found.later.get(id(value), found.crumbs[name])["scan"] or 0
+                scans[name] = max(scans.get(name, 0), scan)
+        last = sorted(filter(scans.get, scans), key=lambda name: -scans[name])
+        names = [name + self._since(name, scans[name]) for name in last]
+        return [f"  to trace back: {_few(names)}"] if names else []
+
+    def _since(self, name: str, scan: int) -> str:
+        return f" ({self.question(name, scan)})" if self.question else f" (since scan {scan})"
 
     def _heading(self, shown: Sequence[LiveRung]) -> list[str]:
         """Return the lines above the rungs, with the marks that *shown* need."""

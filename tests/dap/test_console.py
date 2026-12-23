@@ -568,6 +568,10 @@ class TestCausalVerbs:
         assert crumb in body["cause"]["rungs"][0]["lines"]
         back = _repl(adapter, out, 'cause "Main Enable"@2', seq=21)[0]["body"]
         assert back["result"].startswith("Main Enable False->True at scan 2  [cause]")
+        why = _repl(adapter, out, "why Lamp", seq=22)[0]["body"]["result"]
+        assert why.splitlines()[-1] == (
+            '  to trace back: Lamp (cause Lamp@3), Go (cause Go@3), Main Enable (cause "Main Enable"@2)'
+        )
 
     def test_cause_says_why_it_has_no_answer(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

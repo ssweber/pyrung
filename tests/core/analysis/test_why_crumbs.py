@@ -254,6 +254,75 @@ def test_a_feedback_of_the_physical_harness_has_a_crumb() -> None:
     assert plc.cause(opened, scan=scan) is not None
 
 
+# -- The text ------------------------------------------------------------------------------
+
+
+def _trail(answer: LiveRungs) -> str:
+    """Return the last line of the text, if it names scans."""
+    head, _, scans = str(answer).splitlines()[-1].partition("to trace back: ")
+    return scans if not head.strip() else ""
+
+
+def test_the_last_line_names_the_scans_to_ask_cause_about() -> None:
+    plc = _run(_seal_in(), {}, {"Go": True}, {"Go": False}, {})
+    # Go does not hold the motor on, so the line leaves out that it turned off in scan 3.
+    assert str(plc.why(LAMP)).splitlines() == [
+        "Lamp = True  [why]",
+        "  (* = passes no power)",
+        "  on  r2: out(Lamp) -- Motor(True)",
+        "  on  r1: out(Motor) -- Or(*Go(False), Motor(True)), ~Stop(False)",
+        "  to trace back: Lamp (since scan 2), Motor (since scan 2)",
+    ]
+    assert _trail(plc.why(LAMP, scan=1)) == ""
+    # A rung that is off names what keeps it off.
+    plc.patch({"Stop": True})
+    plc.step()
+    plc.patch({"Stop": False})
+    plc.step()
+    assert _trail(plc.why(LAMP)) == ("Lamp (since scan 5), Motor (since scan 5), Go (since scan 3)")
+
+
+def test_the_line_names_an_input_that_no_rung_writes() -> None:
+    plc = _run(_lamp_program(), {}, {"Go": True}, {})
+    assert str(plc.why(GO)).splitlines() == [
+        "Go = True  [why]",
+        "  no rung writes it",
+        "  to trace back: Go (since scan 2)",
+    ]
+
+
+def test_the_line_leaves_out_the_count_of_a_timer_that_runs() -> None:
+    wait = Timer("Wait")
+    with Program(strict=False) as program:
+        with rung(GO):
+            on_delay(wait, 1000)
+    plc = _run(program, {}, {"Go": True}, {}, {})
+    assert "Wait.Acc(30)" in str(plc.why(wait.Done))
+    assert _trail(plc.why(wait.Done)) == "Go (since scan 2)"
+
+
+def test_the_line_names_at_most_eight_tags_and_the_last_changes_first() -> None:
+    faults = [Bool(f"Fault{at}", external=True) for at in range(1, 11)]
+    with Program(strict=False) as program:
+        with rung(*faults):
+            out(LAMP)
+    plc = _run(program, {}, *({fault.name: True} for fault in faults), {"Fault4": False})
+    assert _trail(plc.why(LAMP)) == "Lamp (since scan 12), Fault4 (since scan 12)"
+    plc.patch({"Fault4": True})
+    plc.step()
+    assert _trail(plc.why(LAMP)) == (
+        "Lamp (since scan 13), Fault4 (since scan 13), Fault10 (since scan 11),"
+        " Fault9 (since scan 10), Fault8 (since scan 9), Fault7 (since scan 8),"
+        " Fault6 (since scan 7), Fault5 (since scan 6), and 3 more"
+    )
+
+
+def test_a_tag_dump_has_no_scan_to_name() -> None:
+    tags = {"Motor": True, "Lamp": True}
+    dump = PLC(_seal_in(), initial_state=SystemState().with_tags(tags))
+    assert _trail(dump.why(LAMP)) == ""
+
+
 # -- Every crumb of generated programs -----------------------------------------------------
 
 
@@ -269,6 +338,23 @@ class _Crumbs(Check):
         for rung_, entry in zip(self.why.rungs, self.why.to_dict()["rungs"], strict=True):
             for kind, name, value, crumb in _each(rung_, entry):
                 self._one(rung_, kind, name, value, crumb)
+        for asked in self.why.asked:
+            self._asked(asked.tag_name, asked.value)
+
+    def _asked(self, name: str, value: Any) -> None:
+        """Check the crumb of an asked tag, which shows its value after the scan."""
+        scan = self.why.asked_crumbs.crumbs[name]["scan"]
+        if scan is None:
+            return
+        now, (since, steady) = self.case.scan(self.number), self._since(name, value)
+        if not same(now.value(name, 0), value):
+            since, steady = self.number, True
+        elif not all(same(each, value) for each in now.held(name, 0, 10**9)):
+            steady = False
+        if since != scan or not steady:
+            self.fault("wrong scan of an asked tag", f"{name}={value!r}: {scan}, not {since}")
+        if scan and f"->{value!r} at scan {scan}  [cause]" not in self.case.cause_of(name, scan):
+            self.fault("no answer", f"{name} at scan {scan}")
 
     def _one(self, rung_: LiveRung, kind: str, name: str, value: Any, crumb: Crumb) -> None:
         scan, where = crumb["scan"], f"{rung_.label} {name}={value!r} {crumb}"
