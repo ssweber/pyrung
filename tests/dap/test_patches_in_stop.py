@@ -180,7 +180,29 @@ def test_a_replay_drops_the_patches_of_the_session_that_replays_it(
 
     other = _Session(tmp_path / "other", _PROGRAM)
     _say(f"mode {mode}", "patch Start true")(other)
-    other.say(f"replay {path}")
+    note = "Note: the replay dropped the patches that waited in this session (Start)."
+    assert other.say(f"replay {path}").startswith(f"{note}\nReplayed ")
     assert committed[id(other.adapter)] == committed[id(recorded.adapter)]
     recorded.close()
     other.close()
+
+
+@pytest.mark.parametrize("mode", ["run", "stop"])
+def test_a_file_with_no_start_lines_drops_the_patches_only_in_stop(tmp_path: Path, mode: str):
+    session = _Session(tmp_path, _PROGRAM)
+    (tmp_path / "typed.rec").write_text("patch Recipe 7\nstep 1\n", encoding="utf-8")
+    _say(f"mode {mode}", "patch Start true")(session)
+    reply = session.say("replay typed.rec")
+    assert ("dropped the patches" in reply) is (mode == "stop")
+    assert _tags(session) == (
+        ON if mode == "run" else {"Start": False, "Recipe": 7, "Motor": False}
+    )
+    session.close()
+
+
+def test_a_replay_with_no_patch_waiting_says_nothing_of_patches(tmp_path: Path):
+    session = _Session(tmp_path, _PROGRAM)
+    (tmp_path / "typed.rec").write_text("mode stop\nstep 1\n", encoding="utf-8")
+    session.say("mode stop")
+    assert session.say("replay typed.rec").startswith("Replayed 2/2")
+    session.close()

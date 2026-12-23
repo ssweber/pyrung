@@ -328,7 +328,9 @@ A PLC that hasn't run a scan yet takes the recording's scan time. A PLC that has
 
 Some state can't be restored, such as edge detection and timer remainders. `record save` names it in the last line of its answer.
 
-A `replay` in the Console runs on the session you have. It first drops the patches that wait there. A tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
+A `replay` in the Console runs on the session you have. It first drops the patches that wait there, and its reply names their tags. A tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
+
+Some files have no `keep forces on run` line, such as a recording from 0.27.0 or earlier. For those, `replay` drops the waiting patches only if the PLC is in STOP. In RUN, the first scan of the replay applies them.
 
 ### Checks
 

@@ -61,6 +61,8 @@ class RestartReport:
     session_reason: str | None = None
     # Avoid conditions the state after a restart trips, which rules a restart out.
     avoided: tuple[str, ...] = ()
+    # Tags whose patch waits for the next scan.  A restart would keep those patches.
+    waiting: tuple[str, ...] = ()
     # The try ran out of time, so it says nothing about what a restart can do.
     no_answer: bool = False
     # An avoid check raised on a scan of the try, and what it raised.
@@ -85,6 +87,12 @@ class RestartReport:
             return [
                 "Restart: not tried, because avoid= rules out the state after a restart "
                 f"({', '.join(self.avoided)})."
+            ]
+        if self.waiting:
+            verb = "waits" if len(self.waiting) == 1 else "wait"
+            return [
+                f"Restart: not tried, because the session's own patch on {', '.join(self.waiting)} "
+                f"still {verb}. Run one scan, then call how() again to let it try a restart."
             ]
         if self.no_answer:
             return ["Restart: how() ran out of time before it had an answer."]
@@ -191,15 +199,11 @@ def try_release(
 
 
 def _restarted(plc: Any, writes: Mapping[str, Any] | None = None) -> Any:
-    """Return a fork of *plc* after STOP -> RUN, with *writes* made while stopped.
-
-    The patches that wait on *plc* wait on the fork too, because a restart keeps them.
-    """
+    """Return a fork of *plc* after STOP -> RUN, with *writes* made while stopped."""
     fork = fork_with_pilot_rungs(plc, (), keep_overrides=False)
     fork.stop()
     if writes:
         fork._state = fork._state.with_tags(dict(writes))
-    fork.patch_as_recorded(session_overrides(plc).patches)
     fork.start()
     return fork
 
@@ -251,6 +255,8 @@ def try_restart(
     avoided = _avoid_weighed_names(avoid_pred, start_tags)
     if avoided:
         return replace(stopped, restart=RestartReport(reached=False, survivors={}, avoided=avoided))
+    if waiting := tuple(session_overrides(plc).patches):
+        return replace(stopped, restart=RestartReport(reached=False, survivors={}, waiting=waiting))
 
     released = tuple(sorted(session_overrides(plc).forces))
     survivors = _survivors(fork, frozenset(setup.steerable))

@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from pyrung.core import PLC, Bool, Int, Program, latch, math, out, rung, system
-from pyrung.core.analysis.graph import PlanStatus
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.physical import Physical
 
@@ -112,6 +111,32 @@ def test_the_last_patch_of_a_tag_counts(kind: type) -> None:
     assert _values(plc.current_state.tags) == PATCHED
 
 
+@pytest.mark.parametrize("kind", [PLC, CompiledPLC])
+@pytest.mark.parametrize("route", ["step", "run"])
+@pytest.mark.parametrize("when", ["before the STOP", "in STOP"])
+def test_a_waiting_stop_command_puts_the_plc_back_in_stop(kind: type, route: str, when: str):
+    # The first scan applies the patch, and the PLC reads the command in the scan after it.
+    # The same happens after a rung turns the command on.
+    stop_command = {system.sys.cmd_mode_stop.name: True}
+    plc = kind(_program(), dt=0.01)
+    plc.step()
+    if when == "before the STOP":
+        plc.patch(stop_command)
+        plc.stop()
+    else:
+        plc.stop()
+        plc.patch(stop_command)
+    if route == "step":
+        plc.step()
+        assert plc.mode == "run"
+        plc.step()
+    else:
+        plc.run(400)
+    assert (plc.mode, plc.current_state.scan_id) == ("stop", 2)
+    plc.run(400)
+    assert (plc.mode, plc.current_state.scan_id) == ("run", 400)
+
+
 def test_the_patches_apply_once() -> None:
     plc = _patched_in_stop()
     plc.step()
@@ -172,7 +197,9 @@ def test_a_feedback_that_was_due_does_not_come_with_the_patches() -> None:
         for _ in range(5):
             plc.step()
             states.append(plc.state.tags["Aux"])
-        assert plc.history.at(1).tags["Reached"] is True
+        first = plc.history.at(1).tags
+        assert (first["Reached"], first["Seen"]) == (True, False)
+        assert plc.state.tags["Seen"] is True
         return states
 
     fresh = feedback_after_a_restart(0)
@@ -180,34 +207,3 @@ def test_a_feedback_that_was_due_does_not_come_with_the_patches() -> None:
     # The feedback starts over, whether the STOP came before it was due, as it was due or after.
     for scans_before in range(1, 6):
         assert feedback_after_a_restart(scans_before) == fresh
-
-
-def _first_scan_only(*, blocked_by_the_patch: bool) -> tuple[Program, Bool]:
-    """Return a program whose Target turns on in the first scan alone.
-
-    The internal bit Bit blocks the rung, or else the rung needs it.
-    """
-    bit, target = Bool("Bit"), Bool("Target")
-    with Program(strict=False) as logic:
-        with rung(system.sys.first_scan, ~bit if blocked_by_the_patch else bit):
-            out(target)
-    return logic, target
-
-
-@pytest.mark.parametrize("blocked", [True, False], ids=["patch blocks", "patch helps"])
-def test_a_plan_that_restarts_counts_the_waiting_patch(blocked: bool) -> None:
-    logic, target = _first_scan_only(blocked_by_the_patch=blocked)
-    plc = PLC(logic, dt=0.01)
-    plc.step()
-    plc.step()
-    plc.patch({"Bit": True})
-
-    plan = plc.how(target, max_scans=200, wall_clock_s=60)
-
-    plc.stop()
-    plc.step()
-    assert plc.state.tags["Target"] is not blocked
-    assert plan.restart is not None
-    assert (plan.status is PlanStatus.REACHED) is not blocked
-    if not blocked:
-        assert plan.replay().state.tags == plc.state.tags

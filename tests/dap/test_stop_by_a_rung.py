@@ -254,7 +254,6 @@ class TestConsole:
         session = _Session(tmp_path, _STOPS_AT_ONCE)
         for _ in range(3):
             assert session.say("run 10") == "Ran 2 scan(s), now at scan 2 (PLC in STOP)"
-        session.runner.patch({"sys.cmd_mode_stop": True})  # The rung sets the same bit.
         assert session.say("step") == "Stepped 1 scan(s), now at scan 1"
         session.runner.patch({"sys.cmd_mode_stop": True})
         assert session.say("run 10") == "Ran 1 scan(s), now at scan 2 (PLC in STOP)"
