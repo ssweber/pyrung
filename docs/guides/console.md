@@ -201,7 +201,7 @@ how Burner avoid ProdMode, MaintFault
 
 `cause` compares the scan that changed the tag with the scan before. Below a rung, it prints the line to type next for a value that did not change, as in `same in scan 4: Motor (cause Motor@2)`. If the tag did not change, the reply says so. See [What changed?](analysis-causal.md#recorded-cause-what-changed).
 
-`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. Without `@scan`, `why` shows the last scan. One `@scan` counts for all the tags of the question. The last line of a `why` answer names what to type next, such as `cause Motor@2`.
+`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. Without `@scan`, `why` shows the last scan. One `@scan` counts for all the tags of the question. If a tag of the answer changed, the last line of `why` names what to type next, such as `cause Motor@2`. The tags that you asked about come first.
 
 `how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
 

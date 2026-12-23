@@ -174,7 +174,8 @@ class LiveRung:
 class RungCrumbs:
     """The crumbs of a rung.  Each names the scan in which a tag got the value that the rung read."""
 
-    #: The crumb of each tag that the rung read, from its contacts where it read the tag twice.
+    #: The crumb of each tag that the rung read.  If the rung read a tag twice, this is the crumb
+    #: of the first read.  Contacts come first.
     crumbs: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: The crumbs of later reads of a tag that differ from its first one, by the id of the value.
     later: dict[int, dict[str, Any]] = field(default_factory=dict)
@@ -222,8 +223,11 @@ class LiveRungs:
     crumbs: Sequence[RungCrumbs] = ()
     #: The crumbs of the asked tags.
     asked_crumbs: RungCrumbs = field(default_factory=RungCrumbs)
-    #: Returns the question about a tag at an earlier scan, for a reader who can type it.
-    question: Callable[[str, int], str] | None = None
+    #: The asked tags that the system computes, such as a clock.  ``cause()`` has no answer for them.
+    computed: Sequence[str] = ()
+    #: Returns the question about a tag at an earlier scan, for a reader who can type it.  Without
+    #: a scan, the question is about the last change.
+    question: Callable[[str, int | None], str] | None = None
 
     def tags(self) -> list[str]:
         """Return each tag of the answer once."""
@@ -297,11 +301,14 @@ class LiveRungs:
         return "\n".join([*lines, *self._trail(shown)])
 
     def _trail(self, shown: Sequence[LiveRung]) -> list[str]:
-        """Return the line that names the scans to ask ``cause()`` about, the last one first.
+        """Return the line that names the scans to ask ``cause()`` about.
 
-        They are those of the asked tags, of what gives a rung its power and of what keeps it off.
+        The asked tags come first, also one whose scan is unknown.  Then comes what gives a rung
+        its power and what keeps it off, the last change first.
         """
-        scans = {name: crumb["scan"] or 0 for name, crumb in self.asked_crumbs.crumbs.items()}
+        asked = {name: crumb["scan"] for name, crumb in self.asked_crumbs.crumbs.items()}
+        first = [n for n, scan in asked.items() if scan != 0 and n not in self.computed]
+        scans: dict[str, Any] = {}
         for rung, found in zip(shown, self.crumbs, strict=False):
             on = rung.powered is True
             contacts = [c for c in rung.conditions.contacts(passing=on) if on or c.on is not True]
@@ -313,12 +320,16 @@ class LiveRungs:
                 name = value.tag_name
                 scan = found.later.get(id(value), found.crumbs[name])["scan"] or 0
                 scans[name] = max(scans.get(name, 0), scan)
-        last = sorted(filter(scans.get, scans), key=lambda name: -scans[name])
-        names = [name + self._since(name, scans[name]) for name in last]
-        return [f"  to trace back: {_few(names)}"] if names else []
+        rest = [name for name in scans if scans[name] and name not in asked]
+        rest.sort(key=lambda name: -scans[name])
+        scans |= asked
+        names = [name + self._since(name, scans[name]) for name in [*first, *rest]]
+        return [f"  to trace back: {_few(names, max(len(first), _MOST_ITEMS))}"] if names else []
 
-    def _since(self, name: str, scan: int) -> str:
-        return f" ({self.question(name, scan)})" if self.question else f" (since scan {scan})"
+    def _since(self, name: str, scan: int | None) -> str:
+        if self.question:
+            return f" ({self.question(name, scan)})"
+        return f" (cause({name}))" if scan is None else f" (since scan {scan})"
 
     def _heading(self, shown: Sequence[LiveRung]) -> list[str]:
         """Return the lines above the rungs, with the marks that *shown* need."""
@@ -436,7 +447,7 @@ class LiveRungs:
         return text, list(left.values())
 
 
-def _few(names: Sequence[str]) -> str:
+def _few(names: Sequence[str], most: int = _MOST_ITEMS) -> str:
     names = list(dict.fromkeys(names))
-    more = len(names) - _MOST_ITEMS
-    return ", ".join(names if more <= 0 else [*names[:_MOST_ITEMS], f"and {more} more"])
+    more = len(names) - most
+    return ", ".join(names if more <= 0 else [*names[:most], f"and {more} more"])

@@ -1449,11 +1449,15 @@ class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
             scan_of=lambda candidate: candidate[0],
         )
 
+    def recorded(self, first: int, last: int) -> bool:
+        """Return whether every scan of a range ran with records."""
+        return not self._plc._unrecorded_in(first, last)
+
     def only_wrote(self, tag_name: str, value: Any, first: int, last: int) -> bool:
         pdg = self._plc._ensure_pdg()
         written = pdg.all_writers_of(tag_name) or pdg.pointer_writers_of(tag_name)
         # A scan that ran without records can have stored any value.
-        return not self._plc._unrecorded_in(first, last) and all(
+        return self.recorded(first, last) and all(
             epoch.rung_firing_timelines.only_wrote(tag_name, value, low, high)
             # The record leaves out the writes to a tag that no rung names as an input.
             and not (written and tag_name not in (epoch.firing_retained_tags or (tag_name,)))

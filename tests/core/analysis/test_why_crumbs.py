@@ -35,6 +35,7 @@ from pyrung import (
 )
 from pyrung.core.analysis.causal import LiveRung, LiveRungs
 from pyrung.core.state import SystemState
+from pyrung.dap.console import _cause_question
 
 from .test_cause_agrees_with_the_scans import AFTER_THE_SCAN, Case, Check, same
 
@@ -100,6 +101,20 @@ def test_the_data_has_the_crumb_of_each_asked_tag() -> None:
     assert change.to_dict()["effect"]["crumb"] == _changed(2)
 
 
+def test_an_asked_tag_that_no_rung_reads_keeps_its_crumb() -> None:
+    """The first copy of each scan stores 9.  The history holds only the 50 at its end."""
+    speed = Int("Speed")
+    with Program(strict=False) as program:
+        with rung(GO):
+            copy(9, speed)
+            copy(50, speed)
+    plc = _run(program, {}, {"Go": True}, {}, {}, {"Go": False}, {})
+    crumbs = [plc.why(speed, scan=scan).to_dict()["effect"]["crumb"] for scan in range(1, 7)]
+    assert crumbs == [_same(0), _changed(2), *[_same(2)] * 4]
+    assert _trail(plc.why(speed)) == "Speed (since scan 2), Go (since scan 5)"
+    assert str(plc.cause(speed)).startswith("Speed 0->50 at scan 2")
+
+
 def test_a_crumb_belongs_to_the_value_that_the_rung_read() -> None:
     """Motor turns on in scan 2, after its own contact and before the contact of the lamp."""
     plc = _run(_seal_in(), {}, {"Go": True})
@@ -139,6 +154,21 @@ def test_a_rung_that_reads_a_tag_twice_has_two_crumbs() -> None:
     (entry,) = plc.why(shown).to_dict()["rungs"]
     assert entry["crumbs"]["X"] == _same(0)
     assert entry["reads"] == [{"tag": "X", "value": 3, "known": True, "crumb": _changed(2)}]
+
+
+def test_an_instruction_does_not_read_at_the_moment_of_the_contacts() -> None:
+    """Both read 1, but the rung stored 7 in between."""
+    shown = Int("Shown")
+    with Program(strict=False) as program:
+        with rung(X == 1):
+            copy(7, X)
+            copy(1, X)
+            copy(X, shown)
+    plc = _run(program, {"X": 1}, {})
+    (entry,) = plc.why(shown).to_dict()["rungs"]
+    assert entry["contacts"][0]["values"] == [entry["reads"][0]["value"]] == [1]
+    assert entry["reads"][0]["crumb"] == _changed(None)
+    assert entry["crumbs"]["X"]["kind"] == "same"
 
 
 def test_a_rung_that_the_scan_did_not_run_has_the_crumbs_of_the_present_values() -> None:
@@ -312,6 +342,66 @@ def test_the_line_leaves_out_the_count_of_a_timer_that_runs() -> None:
     assert _trail(plc.why(wait.Done)) == "Go (since scan 2)"
 
 
+def test_the_line_starts_with_the_asked_tags() -> None:
+    """Each input changed after the fault did, so none of them can have set it."""
+    trip, fault, inputs = Bool("Trip"), Bool("Fault"), [Bool(f"In{at}") for at in range(1, 10)]
+    with Program(strict=False) as program:
+        with rung(trip):
+            latch(fault)
+        with rung(*inputs):
+            reset(fault)
+    pulses = [{each.name: on} for each in inputs for on in (True, False)]
+    plc = _run(program, {}, {"Trip": True}, {"Trip": False}, *pulses)
+    names = _trail(plc.why(fault)).split(", ")
+    assert names[:3] == ["Fault (since scan 2)", "In9 (since scan 21)", "In8 (since scan 19)"]
+    assert (len(names), names[-1]) == (9, "and 3 more")
+    # They keep the order of the question, and none of them is only counted.
+    names = _trail(plc.why(trip, fault, *inputs)).split(", ")
+    assert names[:3] == ["Trip (since scan 3)", "Fault (since scan 2)", "In1 (since scan 5)"]
+    assert (len(names), names[-1]) == (11, "In9 (since scan 21)")
+
+
+def test_a_latch_comes_before_the_button_that_was_released() -> None:
+    with Program(strict=False) as program:
+        with rung(GO):
+            latch(MOTOR)
+        with rung(MOTOR):
+            out(LAMP)
+    plc = _run(program, {}, {"Go": True}, {"Go": False}, {})
+    line = "Lamp (since scan 2), Go (since scan 3), Motor (since scan 2)"
+    assert _trail(plc.why(LAMP)) == line
+
+
+def test_the_line_names_an_asked_tag_whose_scan_is_unknown() -> None:
+    """The timer stops the motor in a scan without a record."""
+    wait = Timer("Wait")
+    with Program(strict=False) as program:
+        with rung(GO):
+            on_delay(wait, 12000)
+        with rung(~wait.Done, ~STOP, GO):
+            out(MOTOR)
+    plc = _run(program, {}, {"Go": True})
+    plc.run_for(30)
+    plc.patch({"Stop": True})
+    plc.step()
+    answer, last = plc.why(MOTOR), plc.current_state.scan_id
+    assert answer.to_dict()["effect"]["crumb"] == _same(None)
+    assert _trail(answer) == f"Motor (cause(Motor)), Stop (since scan {last})"
+    answer.question = _cause_question
+    assert _trail(answer) == f"Motor (cause Motor), Stop (cause Stop@{last})"
+    change = plc.cause(MOTOR)
+    assert change is not None
+    assert (change.asked[0].value, change.scan_id < last - 1000) == (False, True)
+    assert _trail(plc.why(MOTOR)).startswith(f"Motor (since scan {change.scan_id}), Stop")
+
+
+def test_the_line_leaves_out_a_clock() -> None:
+    """cause() has no answer for a clock."""
+    plc = _run(_lamp_program(), {}, {"Go": True})
+    assert _trail(plc.why(system.sys.clock_1s, LAMP)) == "Lamp (since scan 2), Go (since scan 2)"
+    assert plc.cause(system.sys.clock_1s) is None
+
+
 def test_the_line_names_at_most_eight_tags_and_the_last_changes_first() -> None:
     faults = [Bool(f"Fault{at}", external=True) for at in range(1, 11)]
     with Program(strict=False) as program:
@@ -349,21 +439,25 @@ class _Crumbs(Check):
         for rung_, entry in zip(self.why.rungs, self.why.to_dict()["rungs"], strict=True):
             for kind, name, value, crumb in _each(rung_, entry):
                 self._one(rung_, kind, name, value, crumb)
-        for asked in self.why.asked:
-            self._asked(asked.tag_name, asked.value)
+        for asked in self.why.to_dict()["effects"]:
+            self._asked(asked["tag"], asked["to"], asked["crumb"])
 
-    def _asked(self, name: str, value: Any) -> None:
-        """Check the crumb of an asked tag, which shows its value after the scan."""
-        scan = self.why.asked_crumbs.crumbs[name]["scan"]
-        if scan is None:
-            return
-        now, (since, steady) = self.case.scan(self.number), self._since(name, value)
-        if not same(now.value(name, 0), value):
-            since, steady = self.number, True
-        elif not all(same(each, value) for each in now.held(name, 0, 10**9)):
-            steady = False
-        if since != scan or not steady:
-            self.fault("wrong scan of an asked tag", f"{name}={value!r}: {scan}, not {since}")
+    def _asked(self, name: str, value: Any, crumb: Crumb) -> None:
+        """Check the crumb of an asked tag, which shows its value after the scan.
+
+        It is the last scan that ended with another value than it began with.  Every scan of
+        these programs has a record, so None is wrong.
+        """
+        scan, end = crumb["scan"], 10**9
+        scans = [self.case.scan(number) for number in range(1, self.number + 1)]
+        if name in scans[-1].exit and not same(scans[-1].exit[name], value):
+            self.fault("another value of an asked tag", f"{name}={value!r}")
+        changes = [s.number for s in scans if not same(s.value(name, 0), s.value(name, end))]
+        since = max(changes, default=0)
+        kind = "changed" if since == self.number else "same"
+        self.counts[f"asked {crumb['kind']}, {'a scan' if scan else scan}"] += 1
+        if crumb != {"scan": since, "kind": kind}:
+            self.fault("wrong crumb of an asked tag", f"{name}={value!r}: {crumb}, not {since}")
         if scan and f"->{value!r} at scan {scan}  [cause]" not in self.case.cause_of(name, scan):
             self.fault("no answer", f"{name} at scan {scan}")
 
@@ -472,3 +566,4 @@ def test_each_crumb_agrees_with_the_scans(kind: str, seed: int) -> None:
     faults, counts = check_crumbs(seed, kind == "loops")
     assert not faults
     assert counts["same, a scan"] and counts["changed, a scan"]
+    assert counts["asked same, a scan"] and counts["asked changed, a scan"]

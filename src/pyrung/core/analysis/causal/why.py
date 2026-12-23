@@ -88,7 +88,8 @@ def why_rungs(
     answer = LiveRungs(state.scan_id, [walk.present(name) for name in tags], walk.rungs)
     answer.crumbs = [walk.crumbs(rung, crumbs) for rung in walk.rungs]
     for value in answer.asked:
-        answer.asked_crumbs.add(value, crumbs.in_scan(scan, value, math.inf))
+        answer.asked_crumbs.add(value, crumbs.after(scan, value, state.scan_id))
+    answer.computed = [name for name in tags if crumbs.derived(scan, name)]
     answer.ran = scan.ran
     answer.changing = walk.changing()
     for name in answer.tags():

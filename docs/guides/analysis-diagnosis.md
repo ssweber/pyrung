@@ -153,10 +153,18 @@ C = 6  [why]
   (* = passes no power)
   off r2: math((B(7) + 1), C) -- *Go(False)
   on  r1: copy(A(7), B) -- no condition
-  to trace back: Go (since scan 2), A (since scan 2), C (since scan 1)
+  to trace back: C (since scan 1), Go (since scan 2), A (since scan 2)
 ```
 
-`C` has had its 6 since scan 1, so `plc.cause(C, scan=1)` shows what stored it. The line names your tag, each contact that gives a rung its power and each contact that keeps a rung off. The last change comes first. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
+`C` has had its 6 since scan 1, so `plc.cause(C, scan=1)` shows what stored it. The line starts with the tag that you asked about. The others follow, the last change first:
+
+- each contact that gives a rung its power, and each contact that keeps a rung off
+- every contact of a pin, such as a reset
+- each value that an instruction with power read, such as `A` in `copy(A, B)`
+
+After eight tags, the line counts the rest. It leaves out a tag that has not changed since the oldest scan in the history. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
+
+After a long run the line can read `C (cause(C))`. pyrung [did not record](runner.md#history) every scan of that run, so `why()` cannot name the scan. `plc.cause(C)` steps those scans again and shows the last change. It returns `None` if `C` never changed, and raises `UnrecordedScansError` if it would have to step more than 250,000 scans.
 
 [`cause()`](analysis-causal.md#recorded-cause-what-changed) reads the scan history. It shows what differed in the scan that changed `C`. Turn `Go` on again, and ask:
 
@@ -189,9 +197,14 @@ r1 {'A': {'scan': 2, 'kind': 'same'}}
 
 `crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`. Each entry in `effects` has the `crumb` of a tag that you asked about.
 
+The number of the scan can also be `0` or `None`:
+
 - `0` means that the tag got its value before the oldest scan in the history. In a PLC that starts from a tag dump, that is so for every value of the dump.
-- `None` means that `why()` cannot name a scan. Clocks have none. Neither does a value that a rung replaced before the scan ended.
-- After a long run you can also get `None`, because pyrung [does not record](runner.md#history) every scan of it. `cause()` steps those scans again, and `why()` does not. Call `cause()` once, and then ask `why()` again.
+- `None` means that `why()` cannot name a scan. These are the usual reasons:
+    - The tag is a clock.
+    - A rung replaced the value before the scan ended, or stored another value for a moment in a scan since then.
+    - No rung names the tag as an input. The count of a timer or a counter is the usual case. The history does not record each write to such a tag, so its crumb on a rung becomes `None` soon after the tag last changed. Ask about the tag itself: `plc.why(Box.Acc)` names the scan in `effects`, and `plc.cause(Box.Acc)` shows it.
+    - After a long run, scans without a record lie in between. Call `cause()` once about any tag, without `scan`. Then ask `why()` again.
 
 A rung can store a value in a tag and then read it again. That second read can have [a crumb of its own](analysis-causal.md#read-the-answer-as-data).
 

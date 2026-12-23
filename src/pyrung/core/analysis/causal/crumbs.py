@@ -1,8 +1,8 @@
 """Find the scan in which a tag got the value that a rung read, for ``cause()`` and ``why()``.
 
 That scan is the crumb of the value.  The reader asks ``cause()`` about it next.  A crumb names a
-scan only if the tag had the value from then until the rung read it, and if ``cause()`` has an
-answer about the tag at that scan.
+scan only if the tag had the value from then until the rung read it.  ``cause()`` then has an
+answer about the tag at that scan, unless it must step too many scans again to find it.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ class Crumbs:
         self.start_of = start_of
         #: The crumbs that :meth:`in_scan` found, because many rungs read the same tag.
         self._found: dict[tuple[str, str, bool], dict[str, Any]] = {}
+        #: The moments that :meth:`end` found, because a rung can have many contacts.
+        self._ends: dict[tuple[int, ...], float] = {}
 
     def derived(self, scan: ScanRecord, name: str) -> bool:
         """Return whether the system computes a tag, such as a clock, instead of storing it."""
@@ -52,11 +54,17 @@ class Crumbs:
     ) -> float:
         """Return the moment of the last read of the instructions *by*, or else of the contacts.
 
-        A branch whose shared contacts pass no power reads none of its own.  For the tag *name* of
-        a timer there is no end, because an answer shows its state as the timer left it.
+        A branch whose shared contacts pass no power reads none of its own.  Return infinity if
+        *name* is the own state of a timer.  The answer shows it as it is after the timer ran.
         """
         if any(name in own_state(instr) for instr in by):
             return math.inf
+        key = id(scan), id(run), *map(id, by)
+        if key not in self._ends:
+            self._ends[key] = self._last_read(scan, run, by)
+        return self._ends[key]
+
+    def _last_read(self, scan: ScanRecord, run: RungRun | None, by: Sequence[Any]) -> float:
         journal = scan.journal
         reads = [] if run is None else journal.reads_for_run(run)
         moments = [r.ordinal for r in reads if any(instruction_of(r) is each for each in by)]
@@ -74,10 +82,12 @@ class Crumbs:
             if write.ordinal < end and write.rung_id.subroutine not in ADDED_RUNGS
         ]
 
-    def since(self, name: str, value: Any, scan: int) -> int | None:
+    def since(self, name: str, value: Any, scan: int, *, committed: bool = False) -> int | None:
         """Return the scan since which a tag has had a value, without reading the scans between.
 
         Return 0 for a scan that is not in the history, and None if a rung stored another value since.
+        With *committed*, the value is the one at the end of a scan.  Only a scan without a record
+        can then hide a change.
         """
         history, oldest = self.history, self.history.oldest_scan_id
         change = history._last_committed_transition_before(name, scan)
@@ -86,7 +96,16 @@ class Crumbs:
             # The first write of a slot is no change if it stores the value that the slot had.
             since = since if value_changed(self.start_of(name), value) else 0
         first = max(since, oldest) + 1
+        if committed:
+            return since if self._timelines.recorded(first, scan - 1) else None
         return since if self._timelines.only_wrote(name, value, first, scan - 1) else None
+
+    def after(self, scan: ScanRecord, value: LiveValue, number: int) -> dict[str, Any]:
+        """Return the crumb of the value that a tag has at the end of scan *number*."""
+        name, found = value.tag_name, None
+        if not self.derived(scan, name):
+            found = self.since(name, value.value, number + 1, committed=True)
+        return {"scan": found, "kind": "changed" if found and found == number else "same"}
 
     def in_scan(self, scan: ScanRecord, value: LiveValue, end: float) -> dict[str, Any]:
         """Return the crumb of a value that a rung read before the moment *end* of a scan.
