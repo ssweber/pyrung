@@ -86,6 +86,8 @@ from pyrung.core.system_points import (
     RTC_FIELD_TAG_NAMES,
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
+    clock_in_tags,
+    without_derived_points,
 )
 from pyrung.core.time_mode import TimeMode, checked_scan_time, run_for_deadline
 from pyrung.core.trace_formatter import TraceFormatter
@@ -1950,7 +1952,9 @@ class PLC:
         # remains live until a fork seals its executed prefix.
         self._causal_lineage = CausalLineage(self)
         self._epoch_caches = EpochCaches(self)
-        self._rtc_base = self._normalize_rtc_datetime(datetime.now())
+        self._rtc_base = clock_in_tags(self._state.tags) or self._normalize_rtc_datetime(
+            datetime.now()
+        )
         self._rtc_base_sim_time = float(self._state.timestamp)
         self._system_runtime = SystemPointRuntime(
             time_mode_getter=lambda: self._time_mode,
@@ -2989,8 +2993,9 @@ class PLC:
         at = start.set(scan_id=max(start.scan_id, 1))
         captured: list[ConditionViewCapture] = []
         for _ in range(_TRIAL_SCANS):
-            # A PLC in STOP gets the scan that it would run with its present tags.
-            at = at.set(memory=at.memory.set(_MODE_RUN_KEY, True))
+            # A PLC in STOP gets the scan that it would run with its present tags.  With a scan
+            # time in its memory, the copy keeps the clocks of the dump (_prepare_scan).
+            at = at.with_memory({_MODE_RUN_KEY: True, "_dt": self._dt})
             trial = self._fork_from_reconstructed_state(
                 at,
                 rtc_at_state=self._rtc_at_sim_time(start.timestamp),
@@ -4515,7 +4520,7 @@ class PLC:
 
         results: list[SystemState] = []
         if anchor_scan_id >= start_scan_id:
-            results.append(replay.current_state)
+            results.append(anchor_state)
 
         for scan_id in range(anchor_scan_id + 1, end_scan_id + 1):
             for event in lifecycle_by_scan.get(scan_id, []):
@@ -4750,6 +4755,8 @@ class PLC:
 
     def set_rtc(self, value: datetime) -> None:
         """Set the current RTC value for the runner."""
+        # Before the first scan, the state can still hold the date of a dump.
+        self._state = without_derived_points(self._state, RTC_FIELD_TAG_NAMES)
         self._set_rtc_and_record(self._normalize_rtc_datetime(value), self._state.timestamp)
 
     def _take_scan_log(self, log: ScanLog, last_scan: int) -> None:
@@ -5395,6 +5402,11 @@ class PLC:
         synthesis_observer: ConditionViewCapture | None = None,
     ) -> tuple[ScanContext, float]:
         """Create and initialize scan context before logic evaluation."""
+        last_dt = self._state.memory.get("_dt", _SENTINEL)
+        if last_dt is _SENTINEL:
+            # No scan has run yet, so the tags can be those of a dump.  A replay from the first
+            # state comes through here too.
+            self._state = without_derived_points(self._state)
         replay_io = getattr(self, "_next_scan_replay_io", None)
         self._next_scan_replay_io = None
         state_tags_read: Mapping[str, Any] | None = None
@@ -5424,7 +5436,7 @@ class PLC:
             self._system_runtime.on_scan_start(ctx)
 
         dt = self._calculate_dt()
-        if self._state.memory.get("_dt", _SENTINEL) != dt:
+        if last_dt != dt:
             ctx.set_memory("_dt", dt)
         if self._synthesis is not None:
             # ``plant`` (pre / input-read): read the PREVIOUS commit's settled

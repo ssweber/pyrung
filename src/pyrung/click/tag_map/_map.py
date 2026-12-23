@@ -516,7 +516,8 @@ class TagMap:
             path: Path to a CSV file exported via Click Programming
                 Software's *PLC → Read Data from PLC → All → Save*.
             skip_default: If ``True`` (default), omit addresses that
-                still hold their power-on default.
+                still hold their power-on default.  The hour, minute and
+                second of the PLC's clock are loaded even when they are 0.
             blocks: Click bank blocks to seed for slots used without a
                 TagMap entry; see :meth:`tags_from_plc_data`.  Generated
                 projects export this as ``blocks`` beside ``mapping``.
@@ -559,11 +560,14 @@ class TagMap:
 
         skipped: tuple[str, ...] = ()
         try:
-            data = read_plc_data(path, skip_default=skip_default)
+            data = read_plc_data(path)
         except PlcDataReadError as exc:
             data, skipped = exc.values, exc.addresses
         except ValueError as exc:
             raise ValueError(f"Cannot load snapshot: {exc}") from exc
+        if skip_default:
+            # SD24 to SD26 are the hour, minute and second. Without its zeros, a time is not whole.
+            data = {a: v for a, v in data.items() if v or a in ("SD24", "SD25", "SD26")}
         tags = self.tags_from_plc_data(data, blocks=blocks)
         return SystemState().with_tags(tags), skipped
 

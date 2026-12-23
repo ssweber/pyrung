@@ -42,6 +42,8 @@ from pyrung.core.system_points import (
     SYSTEM_TAGS_BY_NAME,
     SystemPointRuntime,
     clock_high,
+    clock_in_tags,
+    without_derived_points,
 )
 from pyrung.core.tag import Tag
 from pyrung.core.time_mode import TimeMode, checked_scan_time, run_for_deadline
@@ -356,6 +358,11 @@ class CompiledPLC:
         self._state = initial_state if initial_state is not None else SystemState()
         # A state saved before edge memory was per contact (``_prev:X``).
         self._state = migrate_legacy_edge_memory(self._state, site_table_of(program))
+        clock = clock_in_tags(self._state.tags)
+        if clock is not None:
+            self._set_rtc_internal(clock, self._state.timestamp)
+        # A commit keeps every tag that the first state holds.
+        self._state = without_derived_points(self._state)
         self._extra_commit_tag_names: set[str] = set()
         # With an exact anchor, missing tags stay absent, as they do in stepping.  The
         # kernel uses the default for them in the meantime.
