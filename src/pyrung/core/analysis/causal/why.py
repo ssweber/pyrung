@@ -643,7 +643,9 @@ class _Walk:
         step = ChainStep(
             transition=Transition(name, self._scan_id, None, value),
             rung_index=rung.rung_index,
-            triggers=tuple(self._transition(read) for read in triggers),
+            triggers=tuple(
+                self._transition(r) for r in triggers if not self._is_named_constant(r.tag_name)
+            ),
             enablers=(),
             fidelity="structural",
             kind=kind,
