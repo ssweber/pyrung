@@ -898,7 +898,7 @@ def test_a_forced_source_is_named() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The same example with history and from a dump
+# The same example live and from a dump
 # ---------------------------------------------------------------------------
 
 D = Int("D", external=True)
@@ -1154,7 +1154,7 @@ def test_a_loop_does_not_prove_itself(build: Callable[[], None], rungs: list[int
 
 
 # ---------------------------------------------------------------------------
-# Where the trail through the history stops
+# Where a trail stops
 # ---------------------------------------------------------------------------
 
 
@@ -1196,7 +1196,7 @@ def _lamp_from_a_kept_value() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The whole answer, with history and from a dump
+# The whole answer, live and from a dump
 # ---------------------------------------------------------------------------
 
 GO_3 = Bool("Go3", external=True)

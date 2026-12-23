@@ -1,8 +1,6 @@
-"""Tests for why() causal chain analysis (snapshot-only backward walk).
+"""why() on a PLC that starts from tag values, with the worked example of test_causal_chain.py.
 
-Uses the same worked example as test_causal_chain.py but operates on a
-frozen snapshot instead of recorded history.  Validates the three branches
-(stateless, stateful-cleared, reset path) and multi-tag merging.
+The tests cover outputs, latches, resets, forces and an answer for several tags at once.
 """
 
 from __future__ import annotations

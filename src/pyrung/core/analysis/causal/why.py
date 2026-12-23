@@ -587,7 +587,7 @@ class _Walk:
             holds = self.is_forced(name) or not any(value_changed(each, value) for each in made)
             kind = "reset_active" if resets else "attributed"
             kind = kind if holds else "overwritten"
-            if scan.is_unsure(write):
+            if scan.state(run) is None:
                 kind = "maybe"
             stored_on = bool(made[0]) if isinstance(instr, OutInstruction) else True
             rows = scan.rows_of(run)

@@ -237,15 +237,13 @@ def check_steps(answer: CausalChain, journal: Any, now: Mapping[str, Any]) -> st
                 return f"{_label(place)} was on, and is called blocked for {name}"
         if step.kind in ("waiting", "elsewhere") and not any(run.enabled for run in runs):
             return f"{_label(place)} was off, and is called on for {name}"
-        # A rung does not read the contacts that come after the one that decides it.  Such a
-        # contact shows a value that the tag had in the scan.
-        read = {(r.occurrence.name, repr(r.occurrence.value)) for r in journal.reads}
-        for w in journal.writes:
-            read.add((w.transition.tag_name, repr(w.transition.from_value)))
-            read.add((w.transition.tag_name, repr(w.transition.to_value)))
+        read = _values_read(journal, runs)
         shown = [(t.tag_name, repr(t.to_value)) for t in step.triggers]
         shown += [(r.tag_name, repr(r.value)) for r in step.reads if r.tag_name != name]
         for tag, text in shown:
+            if any(each in read for each in shown if each[0] == tag):
+                # A rung and its branch can read two values, and a rung that is off skips one.
+                continue
             # A timer and a counter show the count that they stored.
             if not tag.startswith(("T_", "Ct_")) and tag in dict(read) and (tag, text) not in read:
                 return f"no rung read {tag} as {text}"
@@ -254,6 +252,28 @@ def check_steps(answer: CausalChain, journal: Any, now: Mapping[str, Any]) -> st
 
 def _paths(journal: Any, run: Any) -> list[tuple[int, ...]]:
     return [w.branch_path for w in journal.writes_for_run(run)]
+
+
+def _values_read(journal: Any, runs: list[Any]) -> set[tuple[str, str]]:
+    """Return each value that the runs read, and for the other tags each value of the scan.
+
+    A rung does not read the contacts that come after the one that decides it.
+    """
+    rows = list(runs)
+    for run in rows:
+        parent = journal.parent_run(run)
+        rows += [] if parent is None or parent in rows else [parent]
+    read = {
+        (r.occurrence.name, repr(r.occurrence.value))
+        for run in rows
+        for r in journal.reads_for_run(run)
+    }
+    names = {name for name, _value in read}
+    every = {(r.occurrence.name, repr(r.occurrence.value)) for r in journal.reads}
+    for w in journal.writes:
+        change = w.transition
+        every |= {(change.tag_name, repr(v)) for v in (change.from_value, change.to_value)}
+    return read | {each for each in every if each[0] not in names}
 
 
 def check_nothing_is_left_out(plc: PLC, answer: CausalChain, asked: str) -> str | None:
@@ -376,7 +396,7 @@ def settled(plc: PLC) -> bool:
 
 
 #: Longer searches found faults in these programs.
-_FOUND = [10113, 10148, 10223, 30132, 60028, 80080, 80234, 80235, 90034, 90078]
+_FOUND = [10113, 10148, 10223, 30073, 30132, 40008, 60028, 80080, 80234, 80235, 90034, 90078]
 _SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
 
 
