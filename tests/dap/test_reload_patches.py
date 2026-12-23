@@ -131,7 +131,7 @@ def test_autoreload_keeps_a_patch_and_names_the_one_it_drops(
 
     reload_console._autoreload_loop(adapter, session.script.parent, OneEdit())  # type: ignore[arg-type]
     output = next(body["output"] for name, body in events if name == "output")
-    assert "Dropped the patch on Recipe because Recipe is not in the new program." in output
+    assert "Dropped the patch on Recipe because no rung of the new program uses Recipe." in output
     assert _pending(session) == {"Start": True}
 
 
@@ -158,7 +158,7 @@ def test_autoreload_keeps_a_patch_and_names_the_one_it_drops(
         ),
         pytest.param(
             _NO_RECIPE,
-            "Dropped the patch on Recipe because Recipe is not in the new program.",
+            "Dropped the patch on Recipe because no rung of the new program uses Recipe.",
             {},
             id="gone",
         ),
@@ -197,6 +197,33 @@ def test_a_patch_on_a_renamed_tag_yields_to_the_patch_on_the_tag_with_that_name(
     assert _pending(session) == {"Spare": 3}
 
 
+def test_a_patch_moves_to_a_name_whose_own_patch_is_dropped(session: _Session):
+    session.say("patch Start true Recipe 7")
+    # The Int at DS1 takes the name Start, and the Bool that had it gets a new name.
+    _edit(session, ('Bool("Start"', 'Bool("Begin"'), ('Int("Recipe"', 'Int("Start"'))
+    reply = session.say("reload")
+    assert "Dropped the patch on Start because Start is an Int in the new program." in reply
+    assert "Moved the patch on Recipe to Start at DS1." in reply
+    assert _pending(session) == {"Start": 7}
+
+
+def test_a_modbus_write_follows_an_unused_address_to_its_new_name(session: _Session):
+    SessionDataProvider(session.adapter).write("DS2", 5)
+    _edit(session, ('Int("Spare")', 'Int("Extra")'))
+    reply = session.say("reload")
+    assert "Moved the patch on Spare to Extra at DS2." in reply
+    assert _pending(session) == {"Extra": 5}
+
+
+def test_a_patch_on_a_tag_that_gets_an_address_says_so(tmp_path: Path):
+    session = _Session(tmp_path, _PROGRAM.replace("recipe: ds[1], ", ""))
+    session.say("patch Recipe 7")
+    session.script.write_text(_PROGRAM, encoding="utf-8")
+    assert "The patch on Recipe is now at DS1." in session.say("reload")
+    assert _pending(session) == {"Recipe": 7}
+    session.close()
+
+
 def test_a_patch_that_the_new_program_refuses_is_dropped(session: _Session):
     # No rung uses Spare yet, so nothing checks the value against its type.
     session.runner.patch({"Spare": "AB", "Recipe": 7})
@@ -222,7 +249,7 @@ def test_a_program_with_no_tag_map_keeps_a_patch(tmp_path: Path):
     session.say("patch Start true Recipe 7")
     _edit(session, ('Int("Recipe"', 'Int("Batch"'))
     reply = session.say("reload")
-    assert "Dropped the patch on Recipe because Recipe is not in the new program." in reply
+    assert "Dropped the patch on Recipe because no rung of the new program uses Recipe." in reply
     assert _pending(session) == {"Start": True}
     session.close()
 

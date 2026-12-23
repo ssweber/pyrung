@@ -64,7 +64,7 @@
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
 - A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
-- A `reload` in the debugger, or an autoreload, now keeps the patches that wait for the next scan, and the first scan after it applies them. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
+- A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 
 ## v0.27.1 (2026-12-18)
 

@@ -491,7 +491,7 @@ A patch that waits for the next scan stays queued through a reload, in RUN and i
 
 ```text
 Moved the patch on Recipe to Batch at DS1.
-Dropped the patch on Start because Start is not in the new program.
+Dropped the patch on Start because no rung of the new program uses Start.
 ```
 
 A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan says where each force and bench link goes:

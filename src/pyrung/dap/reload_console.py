@@ -251,7 +251,8 @@ def _patch_target(name: str, old_view: ProgramView, new_view: ProgramView) -> st
     """Return the tag of the new program that a patch on *name* goes to, or None.
 
     A patch goes where a force goes.  It follows its tag name.  If no rung uses that name,
-    it goes to the tag that a rung uses at the same address.
+    it goes to the tag that a rung uses at the same address.  A Modbus client can patch a
+    tag that no rung uses, so such a patch stays, or follows its address to a new name.
     """
     if is_reached(new_view.runner, name):
         return name
@@ -259,8 +260,7 @@ def _patch_target(name: str, old_view: ProgramView, new_view: ProgramView) -> st
     moved = new_view.name_at(address) if address is not None else None
     if moved is not None and is_reached(new_view.runner, moved):
         return moved
-    # A Modbus client can patch a tag that no rung uses, so such a patch stays.
-    return name if knows(new_view, name) else None
+    return name if knows(new_view, name) else moved
 
 
 def _carry_patches(old_view: ProgramView, new_view: ProgramView) -> list[str]:
@@ -271,21 +271,31 @@ def _carry_patches(old_view: ProgramView, new_view: ProgramView) -> list[str]:
     entry there as a force or a link.
     """
     patches = dict(old_view.runner.pending_patches)
+    targets = {name: _patch_target(name, old_view, new_view) for name in patches}
+
+    def other_type(name: str, target: str) -> Any:
+        """Return the new tag if its type differs from the old one, or None."""
+        old_tag, new_tag = old_view.tag_named(name), new_view.tag_named(target)
+        differs = old_tag is not None and new_tag is not None and old_tag.type != new_tag.type
+        return new_tag if differs else None
+
     lines: list[str] = []
     for name, value in patches.items():
-        target = _patch_target(name, old_view, new_view)
+        target = targets[name]
         if target is None:
-            lines.append(f"Dropped the patch on {name} because {name} is not in the new program.")
+            lines.append(
+                f"Dropped the patch on {name} because no rung of the new program uses {name}."
+            )
             continue
-        if target != name and target in patches:
-            lines.append(f"Dropped the patch on {name} because {target} has a patch of its own.")
-            continue
-        old_tag, new_tag = old_view.tag_named(name), new_view.tag_named(target)
-        if old_tag is not None and new_tag is not None and old_tag.type != new_tag.type:
+        if (new_tag := other_type(name, target)) is not None:
             lines.append(
                 f"Dropped the patch on {name} because {target} is {_type_name(new_tag)} "
                 "in the new program."
             )
+            continue
+        stays = targets.get(target) == target and other_type(target, target) is None
+        if target != name and stays:
+            lines.append(f"Dropped the patch on {name} because {target} has a patch of its own.")
             continue
         try:
             new_view.runner.patch({target: value})
@@ -295,10 +305,10 @@ def _carry_patches(old_view: ProgramView, new_view: ProgramView) -> list[str]:
         old, new = old_view.address_of(name), new_view.address_of(target)
         if target != name:
             lines.append(f"Moved the patch on {name} to {target}" + (f" at {new}." if new else "."))
+        elif old is None and new is not None:
+            lines.append(f"The patch on {name} is now at {new}.")
         elif old != new:
-            lines.append(
-                f"The patch on {name} moved from {old or 'no address'} to {new or 'no address'}."
-            )
+            lines.append(f"The patch on {name} moved from {old} to {new or 'no address'}.")
     return lines
 
 
