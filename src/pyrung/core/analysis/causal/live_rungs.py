@@ -202,7 +202,12 @@ class LiveRungs:
             "mode": "why",
             "effect": effects[0],
             "effects": effects,
-            "rungs": [each.to_dict() for each in self.rungs],
+            # The printed lines, for a reader that draws them. Every rung is here.
+            "heading": [line.strip() for line in self._heading(self.rungs)],
+            "rungs": [
+                {**each.to_dict(), "label": each.label, "lines": self._lines(each)}
+                for each in self.rungs
+            ],
             "forced": self.forced,
             "force_pending": self.force_pending,
             "changing": {each.tag_name: each.value for each in self.changing},
@@ -211,6 +216,19 @@ class LiveRungs:
         }
 
     def __str__(self) -> str:
+        shown = self.rungs
+        if len(shown) > _MOST_RUNGS:
+            shown = shown[: _MOST_RUNGS - 1]
+        lines = [*self._heading(shown), *(self._rung(each) for each in shown)]
+        if rest := self.rungs[len(shown) :]:
+            lines.append(
+                f"  and {len(rest)} more rungs for {_few([each.leads_to for each in rest])}:"
+                f" {_few([each.label for each in rest])}"
+            )
+        return "\n".join(lines)
+
+    def _heading(self, shown: Sequence[LiveRung]) -> list[str]:
+        """Return the lines above the rungs, with the marks that *shown* need."""
         lines = [f"{each.tag_name} = {self._value(each)}" for each in self.asked]
         lines[0] += "  [why]" + ("  (the PLC is in STOP)" if self.stopped else "")
         if not self.ran:
@@ -226,19 +244,10 @@ class LiveRungs:
         if self.changing:
             stores = [f"{each.tag_name} = {self._value(each)}" for each in self.changing]
             lines.append(f"  these values do not last: one scan from them stores {_few(stores)}")
-        shown = self.rungs
-        if len(shown) > _MOST_RUNGS:
-            shown = shown[: _MOST_RUNGS - 1]
         states = {each.on for rung in shown for each in rung.contacts()}
         marks = ["* = passes no power"] * (False in states) + ["? = cannot tell"] * (None in states)
         lines += [f"  ({', '.join(marks)})"] if marks else []
-        lines += [self._rung(each) for each in shown] or ["  no rung writes it"]
-        if rest := self.rungs[len(shown) :]:
-            lines.append(
-                f"  and {len(rest)} more rungs for {_few([each.leads_to for each in rest])}:"
-                f" {_few([each.label for each in rest])}"
-            )
-        return "\n".join(lines)
+        return lines if shown else [*lines, "  no rung writes it"]
 
     def _label(self, name: str, value: Any) -> str:
         return self.choice_labels.get(name, {}).get(value, repr(value))
@@ -248,20 +257,21 @@ class LiveRungs:
             return self._label(each.tag_name, each.value)
         if each.value is None:
             return "not in the dump"
-        return f"{self._label(each.tag_name, each.value)}, may have been different"
+        return f"{self._label(each.tag_name, each.value)}, depends on a value not in the dump"
 
     def _rung(self, rung: LiveRung) -> str:
         state = {True: "on ", False: "off", None: "?  "}[rung.powered]
+        boxes, *parts = self._lines(rung)
+        return f"  {state if rung.ran else 'not run'} {rung.label}: {boxes} -- {'; '.join(parts)}"
+
+    def _lines(self, rung: LiveRung) -> list[str]:
+        """Return the instructions, the contacts, each pin and the other operands as text."""
         boxes = [self._with_values(each.text, each.reads) for each in rung.instructions]
         text, rest = ", ".join(box for box, _rest in boxes), [v for _box, vs in boxes for v in vs]
-        parts = [self._group(rung.conditions) or "no condition"]
-        parts += [f"{name}: {self._group(pin)}" for name, pin in rung.pins.items()]
-        parts += [f"reads {_few(rest)}"] if rest else []
         others = f" and {rung.others} more" if rung.others else ""
-        return (
-            f"  {state if rung.ran else 'not run'} {rung.label}: {text}{others}"
-            f" -- {'; '.join(parts)}"
-        )
+        parts = [text + others, self._group(rung.conditions) or "no condition"]
+        parts += [f"{name}: {self._group(pin)}" for name, pin in rung.pins.items()]
+        return [*parts, f"reads {_few(rest)}"] if rest else parts
 
     def _group(self, group: LiveGroup) -> str:
         parts = list(group.parts)

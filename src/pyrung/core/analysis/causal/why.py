@@ -102,8 +102,8 @@ class _Walk:
     def run(self, tags: Sequence[str]) -> None:
         """Collect the rungs, those of the asked tags first and the nearest ones next.
 
-        For one tag, a rung with power comes first, and then the ones that need the fewest
-        contacts to change.
+        For one tag, the rungs that the scan did not run come last.  Before them, a rung with
+        power comes first, and then the ones that need the fewest contacts to change.
         """
         shown: set[int] = set()
         todo: deque[_Goal] = deque(("tag", name, 0) for name in tags)
@@ -117,7 +117,7 @@ class _Walk:
                 if index not in shown:
                     shown.add(index)
                     found += self._entries(index, *goal[:2])
-            found.sort(key=lambda rung: (rung.powered is not True, rung.conditions.missing()))
+            found.sort(key=lambda r: (not r.ran, r.powered is not True, r.conditions.missing()))
             self.rungs += found
             todo += [back for rung in found for back in self._leads_back(rung)]
 
@@ -215,6 +215,8 @@ class _Walk:
         view: Any = _View(scan.tags, system) if run is None else run.view
         pins: dict[str, LiveGroup] = {}
         boxes = []
+        # The graph does not list where a pointer into a large block stores.
+        writes = {*node.writes, *([name] if kind == "tag" and name else [])}
         for instr in instrs:
             tags, memory = self._read_by(run, instr)
             box = _View(tags, view, memory)
@@ -229,6 +231,8 @@ class _Walk:
             ]
             text = self._text(instr, name if kind == "tag" else None, box)
             boxes.append(LiveInstruction(text, tuple(reads)))
+            for dest in instruction_write_targets(instr):
+                writes.update(aimed_at(dest, box))
         tree = row.sp_tree() if run is None else run.sp_tree()
         view_of = (lambda _: view) if run is None else run.condition_view
         conditions = self._group(tree, view_of)
@@ -241,7 +245,7 @@ class _Walk:
             powered=conditions.on if run is None else scan.state(run),
             ran=run is not None or not scan.ran,
             leads_to=name if kind == "tag" and name else "a call" if kind == "call" else "a return",
-            writes=tuple(sorted(node.writes)),
+            writes=tuple(sorted(writes)),
             instructions=tuple(boxes),
             others=others,
             conditions=conditions,
@@ -292,13 +296,17 @@ class _Walk:
             # No scan looked at this contact, so nothing says that the bit just changed.
             on = None
         text = render_condition(condition)
+        immediate = isinstance(getattr(condition, "tag", None), ImmediateRef)
+        if immediate:
+            head, name, tail = text.rpartition(operand_name(condition.tag))
+            text = f"{head}immediate({name}){tail}"
         sides = _COMPARISON.fullmatch(text)
         return LiveContact(
             kind=edge or ("compare" if sides else "nc" if text.startswith("~") else "no"),
             text=text,
             operands=(sides[1], sides[3]) if sides else tuple(self._name(name) for name in names),
             operator=sides[2] if sides else None,
-            immediate=isinstance(getattr(condition, "tag", None), ImmediateRef),
+            immediate=immediate,
             values=tuple(self._value(name, value) for name, value in names.items()),
             on=on,
         )

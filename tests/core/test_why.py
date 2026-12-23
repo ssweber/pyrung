@@ -367,6 +367,56 @@ def test_each_call_of_a_subroutine_has_its_entry() -> None:
     ]
 
 
+def test_a_rung_that_the_scan_did_not_run_comes_last() -> None:
+    def build() -> None:
+        with rung(GO):
+            call("Fill")
+        with rung(STOP, JAM):
+            reset(LAMP)
+        with subroutine("Fill"):
+            with rung(PE):
+                latch(LAMP)
+
+    # The rung in Fill has a contact that passes power, and the reset has none.
+    plc = run(build, {"PE": True})
+    expected = [
+        "Lamp = False  [why]",
+        "  off r2: reset(Lamp) -- *Stop(False), *Jam(False)",
+        "  not run Fill r1: latch(Lamp) -- PE(True)",
+        '  off r1: call("Fill") -- *Go(False)',
+    ]
+    assert lines(plc.why(LAMP)) == expected
+    assert lines(dump(plc).why(LAMP)) == expected
+
+
+def test_an_immediate_contact_says_so() -> None:
+    def build() -> None:
+        with rung(immediate(GO), ~immediate(STOP), rise(immediate(PE))):
+            out(LAMP)
+
+    assert lines(run(build, {"Go": True}).why(LAMP))[1] == (
+        "  off r1: out(Lamp) --"
+        " immediate(Go(True)), ~immediate(Stop(False)), *rise(immediate(PE(False)))"
+    )
+
+
+def test_a_pointer_into_a_large_block_says_where_it_stores() -> None:
+    big = Block("Big", TagType.INT, 1, 2000)
+
+    def build() -> None:
+        with rung(GO):
+            copy(A, big[PTR])
+        with rung(big[5] > 3):
+            out(LAMP)
+
+    plc = run(build, {"Go": True, "A": 7, "Ptr": 5})
+    assert [rung.writes for rung in plc.why(LAMP).rungs] == [("Lamp",), ("Big5",)]
+    # The pointer aims at another element, and the rung can still write the one asked about.
+    plc.patch({"Go": False, "Ptr": 9})
+    plc.step()
+    assert plc.why(LAMP).rungs[1].writes == ("Big5", "Big9")
+
+
 def test_a_long_answer_is_cut_in_the_text_only() -> None:
     alarms = [Bool(f"Alm{i}") for i in range(1, 21)]
 
@@ -407,7 +457,7 @@ def test_a_dump_does_not_know_a_clock() -> None:
     assert lines(plc.why(LAMP))[1] == "  off r1: out(Lamp) -- Go(True), *sys.clock_1s(False)"
     answer = dump(plc).why(LAMP)
     assert lines(answer) == [
-        "Lamp = False, may have been different  [why]",
+        "Lamp = False, depends on a value not in the dump  [why]",
         "  (? = cannot tell)",
         "  ?   r1: out(Lamp) -- Go(True), ?sys.clock_1s(not in the dump)",
     ]
@@ -576,6 +626,20 @@ def test_the_dict_holds_each_contact() -> None:
         contact("compare", "A", 5, True, operands=["A", "3"], operator=">"),
         contact("rise", "PE", False, False),
     ]
+
+
+def test_the_dict_holds_the_printed_lines() -> None:
+    plc = run(parts_counter, *push("PE") * 2)
+    answer = plc.why(LAMP).to_dict()
+    assert answer["heading"] == ["Lamp = False  [why]", "(* = passes no power)"]
+    assert [(rung["label"], rung["lines"]) for rung in answer["rungs"]] == [
+        ("r2", ["out(Lamp)", "*Ct.Done(False)"]),
+        (
+            "r1",
+            ["count_up(Ct, preset=3)", "*PE(False)", "reset: *Stop(False)", "reads Ct.Acc(2)"],
+        ),
+    ]
+    assert plc.why(PE).to_dict()["heading"] == ["PE = False  [why]", "no rung writes it"]
 
 
 # ---------------------------------------------------------------------------
