@@ -36,7 +36,7 @@ from pyrung.core.tag import ImmediateRef
 from pyrung.core.validation.render import operand_name, render_condition, render_instruction
 
 from ._scan_record import Reader, aimed_at, instruction_of
-from .live_rungs import LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue
+from .live_rungs import LiveContact, LiveGroup, LiveInstruction, LiveRung, LiveRungs, LiveValue
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
@@ -201,20 +201,21 @@ class _Walk:
         system = scan.journal.runs[-1].view if scan.journal.runs else None
         view: Any = _View(scan.tags, system) if run is None else run.view
         pins: dict[str, LiveGroup] = {}
-        reads: dict[str, LiveValue] = {}
-        texts = []
+        boxes = []
         for instr in instrs:
             tags, memory = self._read_by(run, instr)
             box = _View(tags, view, memory)
+            own, on_pins = _own_state(instr), set()
             for pin, condition in _pins(instr):
                 pins[pin] = self._group(conditions_to_sp([condition]), lambda _, v=box: v)
-            own = _own_state(instr)
-            for tag, value in (tags or _operands(instr, view)).items():
-                value = scan.tags.get(tag, value) if tag in own else value
-                reads.setdefault(tag, self._value(tag, value))
-            texts.append(self._text(instr, name if kind == "tag" else None, box))
-        for value in (v for pin in pins.values() for each in pin.contacts() for v in each.values):
-            reads.pop(value.tag_name, None)
+                on_pins |= {v.tag_name for each in pins[pin].contacts() for v in each.values}
+            reads = [
+                self._value(tag, scan.tags.get(tag, value) if tag in own else value)
+                for tag, value in (tags or _operands(instr, view)).items()
+                if tag not in on_pins
+            ]
+            text = self._text(instr, name if kind == "tag" else None, box)
+            boxes.append(LiveInstruction(text, tuple(reads)))
         tree = row.sp_tree() if run is None else run.sp_tree()
         view_of = (lambda _: view) if run is None else run.condition_view
         conditions = self._group(tree, view_of)
@@ -228,11 +229,10 @@ class _Walk:
             ran=run is not None or not scan.ran,
             leads_to=name if kind == "tag" and name else "a call" if kind == "call" else "a return",
             writes=tuple(sorted(node.writes)),
-            instructions=tuple(texts),
+            instructions=tuple(boxes),
             others=others,
             conditions=conditions,
             pins=pins,
-            reads=tuple(reads.values()),
         )
 
     def _read_by(self, run: RungRun | None, instr: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -397,7 +397,7 @@ def _operands(instr: Any, view: Any) -> dict[str, Any]:
                 if isinstance(value, (BlockRange, IndirectBlockRange)):
                     block = resolve_block_range_ctx(value, reader)  # ty: ignore[invalid-argument-type]
                     for tag in block.tags():
-                        reader.get_tag(tag.name)
+                        reader.get_tag(tag.name, tag.default)
                 else:
                     resolve_tag_or_value_ctx(value, reader)  # ty: ignore[invalid-argument-type]
             except Exception:

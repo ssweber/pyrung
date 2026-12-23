@@ -90,6 +90,14 @@ class LiveGroup:
 
 
 @dataclass(frozen=True)
+class LiveInstruction:
+    """An instruction, with the values of its operands."""
+
+    text: str
+    reads: tuple[LiveValue, ...]
+
+
+@dataclass(frozen=True)
 class LiveRung:
     """A rung, or one branch of it, as a scan solved it."""
 
@@ -106,13 +114,11 @@ class LiveRung:
     leads_to: str
     writes: tuple[str, ...]
     #: The instructions that lead there.  ``others`` counts the rest.
-    instructions: tuple[str, ...]
+    instructions: tuple[LiveInstruction, ...]
     others: int
     conditions: LiveGroup
     #: The pins of a box by name, such as reset and clock.
     pins: Mapping[str, LiveGroup]
-    #: The operands of the instructions.
-    reads: tuple[LiveValue, ...]
 
     @property
     def label(self) -> str:
@@ -120,6 +126,11 @@ class LiveRung:
         parts = [] if self.subroutine is None else [self.subroutine]
         parts += [f"r{self.rung_index + 1}", *(f"branch {i + 1}" for i in self.branch_path)]
         return " ".join(parts)
+
+    @property
+    def reads(self) -> list[LiveValue]:
+        """The operands of the instructions."""
+        return [each for instruction in self.instructions for each in instruction.reads]
 
     def contacts(self) -> list[LiveContact]:
         """Return the contacts of the rung and of its pins."""
@@ -138,7 +149,7 @@ class LiveRung:
             "ran": self.ran,
             "leads_to": self.leads_to,
             "writes": list(self.writes),
-            "instructions": list(self.instructions),
+            "instructions": [each.text for each in self.instructions],
             "contacts": [each.to_dict() for each in self.conditions.contacts()],
             "pins": {
                 name: {"on": pin.on, "contacts": [each.to_dict() for each in pin.contacts()]}
@@ -241,7 +252,8 @@ class LiveRungs:
 
     def _rung(self, rung: LiveRung) -> str:
         state = {True: "on ", False: "off", None: "?  "}[rung.powered]
-        text, rest = self._with_values(", ".join(rung.instructions), rung.reads)
+        boxes = [self._with_values(each.text, each.reads) for each in rung.instructions]
+        text, rest = ", ".join(box for box, _rest in boxes), [v for _box, vs in boxes for v in vs]
         parts = [self._group(rung.conditions) or "no condition"]
         parts += [f"{name}: {self._group(pin)}" for name, pin in rung.pins.items()]
         parts += [f"reads {_few(rest)}"] if rest else []

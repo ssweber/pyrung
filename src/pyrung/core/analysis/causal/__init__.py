@@ -29,7 +29,14 @@ the live rungs, :mod:`history` resolves transitions, and :mod:`models` defines
 the shared result objects.
 """
 
-from .live_rungs import LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue
+from .live_rungs import (
+    LiveContact,
+    LiveGroup,
+    LiveInstruction,
+    LiveRung,
+    LiveRungs,
+    LiveValue,
+)
 from .models import (
     BlockerReason,
     BlockingCondition,
@@ -55,6 +62,7 @@ __all__ = [
     "EnablingCondition",
     "LiveContact",
     "LiveGroup",
+    "LiveInstruction",
     "LiveRung",
     "LiveRungs",
     "LiveValue",
