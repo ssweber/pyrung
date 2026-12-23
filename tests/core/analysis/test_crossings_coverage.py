@@ -48,10 +48,8 @@ from pyrung.core.instruction.control import (
     BreakInstruction,
     CallInstruction,
     ContinueInstruction,
-    EnabledFunctionCallInstruction,
     EndInstruction,
     ForLoopInstruction,
-    FunctionCallInstruction,
     ReturnInstruction,
 )
 from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
@@ -125,9 +123,7 @@ EXEMPT = frozenset(
         BreakInstruction,
         CallInstruction,
         ContinueInstruction,
-        EnabledFunctionCallInstruction,
         ForLoopInstruction,
-        FunctionCallInstruction,
         ReturnInstruction,
         EndInstruction,
         ModbusSendInstruction,

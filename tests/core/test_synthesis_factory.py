@@ -7,18 +7,15 @@ lives with the runner bracket hook, which is what *runs* these rungs.
 
 from __future__ import annotations
 
-from pyrung import Bool, Int, Real
+from pyrung import Bool, Int
 from pyrung.core.condition import BitCondition, CompareEq
 from pyrung.core.instruction.coils import LatchInstruction, ResetInstruction
-from pyrung.core.instruction.control import FunctionCallInstruction
 from pyrung.core.instruction.data_transfer import CopyInstruction
-from pyrung.core.instruction.operands import operand_object
 from pyrung.core.instruction.out_variants import DebounceInstruction, FlasherInstruction
 from pyrung.core.synthesis import (
     Synthesis,
     bool_feedback_rungs,
     copy_hold_rung,
-    function_rung,
     pulse_feedback_rungs,
 )
 
@@ -118,22 +115,6 @@ def test_false_bool_hold_resets_default_true_target_off() -> None:
     rung = copy_hold_rung(value=False, dest=Cmd)
     (instr,) = rung._instructions
     assert isinstance(instr, ResetInstruction)
-
-
-def test_function_rung_declares_dataflow() -> None:
-    cur = Real("cur")
-    out = Real("out")
-    en = Bool("en")
-
-    def _fn(cur: float) -> dict[str, float]:
-        return {"result": cur + 1.0}
-
-    rung = function_rung(_fn, ins={"cur": cur}, outs={"result": out}, guard=BitCondition(en))
-    (instr,) = rung._instructions
-    assert isinstance(instr, FunctionCallInstruction)
-    assert {key: operand_object(value) for key, value in instr._ins.items()} == {"cur": cur}
-    assert {key: operand_object(value) for key, value in instr._outs.items()} == {"result": out}
-    assert rung._conditions  # armed by the guard
 
 
 def test_synthesis_container() -> None:

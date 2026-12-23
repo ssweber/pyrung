@@ -175,10 +175,6 @@ C 0->6 at scan 1  [recorded]
 
 `why()` steps the last scan of the PLC again, on a throwaway copy. A PLC that starts from a tag dump has run no scan. `why()` then steps one on a copy that starts from the dump. Your PLC does not change.
 
-`why()` calls the function of a `run_function()` or `run_enabled_function()` only if it is a plain calculation on its inputs. For the others, it uses what they returned in the last scan. From a tag dump, it uses the results that the tags hold.
-
-Sometimes `why()` cannot repeat the last scan. For example, a fork does not know what a function that keeps state returned. From a tag dump, it cannot tell what such a function returned if another rung can change the result, or if the function runs more than once in a scan. The answer then says so, and shows the rungs with the present values.
-
 ### An earlier scan
 
 Name a scan to see the rungs as they ran then. This goes on with `C`, `Go` and `A` from the example above. `Go` was still on in scan 1:
@@ -196,8 +192,6 @@ C = 6 at scan 1  [why]
 The answer is the one that `why(C)` gave right after scan 1. The values, the forces and the clock are those of that scan.
 
 `why()` runs a scan again from the values before it, so it needs those in the history. A new PLC keeps them for every scan from scan 1 on. A PLC with a `history` limit drops its oldest scans. If you ask for a scan that `why()` cannot show, it raises a `ValueError` that names the scans you can ask for. After a restart from STOP, the history starts again at scan 1.
-
-If your program has a `run_function()` that is not a plain calculation on its inputs, `why()` cannot repeat an earlier scan. The answer says so, and shows the rungs with the values after that scan. If those values are no longer in memory, `why()` raises a `ValueError`.
 
 ### Loops
 

@@ -986,7 +986,8 @@ def test_modbus_stop_command_pauses_and_enters_stop(tmp_path: Path):
     _shutdown(adapter, out_stream)
 
 
-_RAISING_PROGRAM = """from pyrung.core import Bool, Int, PLC, Program, rung, out, copy, run_function
+_RAISING_PROGRAM = """from pyrung.core import Bool, Int, PLC, Program, rung, out, copy
+from pyrung.core.instruction import Instruction
 
 button = Bool("Button")
 light = Bool("Light")
@@ -995,19 +996,21 @@ latched = Int("Latched")
 calls = []
 
 
-def boom():
-    calls.append(1)
-    if len(calls) == 5:
-        raise RuntimeError("scan blew up")
+class _Boom(Instruction):
+    def execute(self, ctx, enabled):
+        calls.append(1)
+        if len(calls) == 5:
+            raise RuntimeError("scan blew up")
 
 
 with Program(strict=False) as prog:
     with rung():
-        run_function(boom)
+        pass
     with rung(button):
         out(light)
     with rung():
         copy(level, latched)
+prog.rungs[0].add_instruction(_Boom())
 
 runner = PLC(prog, dt=0.010)
 """

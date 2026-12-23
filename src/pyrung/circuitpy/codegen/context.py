@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
-import math
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,17 +16,14 @@ from pyrung.circuitpy.codegen._constants import (
 )
 from pyrung.circuitpy.codegen._util import (
     _default_literal,
-    _first_defined_name,
     _io_kind,
     _mangle_symbol,
 )
 from pyrung.circuitpy.hardware import P1AM
 from pyrung.circuitpy.modbus import ModbusClientConfig, ModbusServerConfig
 from pyrung.circuitpy.p1am import RunStopConfig
-from pyrung.core.function_source import _names_in, embedded_source, is_the_function
 from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
 from pyrung.core.instruction.operands import ConstArg, TagArg
-from pyrung.core.instruction.resolvers import _fn_name
 from pyrung.core.memory_block import (
     UNSET,
     Block,
@@ -81,54 +75,6 @@ class StaticRangeLayout:
     tags: tuple[Tag, ...]
     addresses: tuple[int, ...]
     uses_backing_storage: bool
-
-
-def _no_source(fn: Any) -> str:
-    """Return the message for a run_function callable whose def pyrung cannot read."""
-    return (
-        f"pyrung cannot read the source of {_fn_name(fn)!r}. A code.py holds a copy of each "
-        "function that run_function calls. Pass a plain def from a .py file."
-    )
-
-
-def _is_plain_literal(value: Any) -> bool:
-    """Return whether ``repr(value)`` is *value*, and no call can tell one copy from another."""
-    kind = type(value)
-    if kind is float:
-        return math.isfinite(value)
-    if kind is tuple:
-        return all(_is_plain_literal(item) for item in value)
-    return value is None or kind in (bool, int, str, bytes)
-
-
-def _renders_faithfully(value: Any, seen: set[int] | None = None) -> bool:
-    """Return whether ``repr(value)`` rebuilds *value* as one object.
-
-    Return False if the same list or dict appears at two places in *value*. ``repr``
-    would rebuild those as separate objects.
-    """
-    if _is_plain_literal(value):
-        return True
-    kind = type(value)
-    if kind not in (list, tuple, dict):
-        return False
-    seen = set() if seen is None else seen
-    if id(value) in seen:
-        return False
-    seen.add(id(value))
-    items = [*value.keys(), *value.values()] if kind is dict else value
-    return all(_renders_faithfully(item, seen) for item in items)
-
-
-def _mutables_inside(value: Any) -> Iterator[Any]:
-    """Yield each list and dict that a constant holds, itself included.  A call can change these."""
-    kind = type(value)
-    if kind not in (list, tuple, dict):
-        return
-    if kind is not tuple:
-        yield value
-    for item in [*value.keys(), *value.values()] if kind is dict else value:
-        yield from _mutables_inside(item)
 
 
 def describe_static_range(range_value: BlockRange) -> StaticRangeLayout:
@@ -228,10 +174,7 @@ class CodegenContext:
     dict_backed_tag_names: set[str] = field(default_factory=set)
 
     subroutine_names: list[str] = field(default_factory=list)
-    function_sources: dict[str, str] = field(default_factory=dict)
     function_globals: dict[str, set[str]] = field(default_factory=dict)
-    # Names that an embedded function uses to read the math module (``import math as pymath``).
-    math_aliases: set[str] = field(default_factory=set)
     used_helpers: set[str] = field(default_factory=set)
     # Nanoseconds in one unit of each accumulator that the compiled timers tick.
     timer_unit_ns: dict[str, int] = field(default_factory=dict)
@@ -251,13 +194,6 @@ class CodegenContext:
     # logical block id -> (bank block id, {logical addr: bank addr}). An aliased
     # block is a named window onto the bank's array, not storage of its own.
     block_alias: dict[int, tuple[int, dict[int, int]]] = field(default_factory=dict)
-    function_symbols_by_obj: dict[int, str] = field(default_factory=dict)
-    #: A kernel's globals: each symbol bound to the object itself.
-    function_objects: dict[str, Any] = field(default_factory=dict)
-    function_constants: dict[str, Any] = field(default_factory=dict)
-    function_constant_symbols: dict[int, str] = field(default_factory=dict)
-    #: Maps each list and dict that a code.py constant holds to the symbol of that constant.
-    function_constant_owners: dict[int, str] = field(default_factory=dict)
     runstop: RunStopConfig | None = None
     board_tag_names: set[str] = field(default_factory=set)
     uses_board_switch: bool = False
@@ -720,101 +656,6 @@ class CodegenContext:
         self.referenced_tags.setdefault(tag.name, tag)
         self._associate_tag_with_known_block(tag)
         self._refresh_board_usage()
-
-    def register_function_source(self, fn: Any) -> str:
-        key = id(fn)
-        existing = self.function_symbols_by_obj.get(key)
-        if existing is not None:
-            return existing
-        if self.kernel_runtime:
-            return self._call_by_reference(fn)
-
-        try:
-            rendered = embedded_source(fn)
-        except (OSError, TypeError) as exc:
-            raise ValueError(_no_source(fn)) from exc
-        if not rendered:
-            raise ValueError(_no_source(fn))
-        defined = _first_defined_name(rendered)
-        if defined is None:
-            raise ValueError(_no_source(fn))
-        if not is_the_function(rendered, fn):
-            raise ValueError(
-                f"The source text of {_fn_name(fn)!r} does not match the function. A code.py "
-                "copies the text of a plain def. Either the file changed after the import, or "
-                "the function uses a closure, a decorator or a wrapper."
-            )
-        if defined == "math" or hasattr(builtins, defined):
-            # The def lands in the generated module and would replace the name that the
-            # other generated code calls.
-            raise ValueError(
-                f"The function {_fn_name(fn)!r} has the name of a builtin or of math, and the "
-                "generated code calls that name. Rename the function."
-            )
-        for name in sorted(_names_in(fn.__code__)):
-            if name == "math" or getattr(fn, "__globals__", {}).get(name) is not math:
-                continue
-            if name.startswith("_") or hasattr(builtins, name):
-                raise ValueError(
-                    f"{_fn_name(fn)!r} imports the math module as {name!r}, and the generated "
-                    "code already uses that name. Import math under another name."
-                )
-            self.math_aliases.add(name)
-
-        fn_name = getattr(fn, "__name__", type(fn).__name__)
-        symbol = _mangle_symbol(fn_name, "_fn_", set(self.function_sources))
-        self.function_sources[symbol] = rendered
-        self.function_symbols_by_obj[key] = symbol
-        return symbol
-
-    def function_constant(self, value: Any) -> str:
-        """Return a ``run_function`` constant as generated code names it.
-
-        Stepping hands the function one object, scan after scan, so what the function does
-        to it lasts.  A plain literal's text will do.  A kernel holds anything else by
-        reference.  A code.py binds it once at module level if its text rebuilds it.  Text
-        can't say that two constants hold one list, so a code.py refuses that as well.
-        """
-        if _is_plain_literal(value):
-            return repr(value)
-        existing = self.function_constant_symbols.get(id(value))
-        if existing is not None:
-            return existing
-        if not self.kernel_runtime and not _renders_faithfully(value):
-            raise ValueError(
-                f"A run_function constant a code.py can't rebuild from its text: {value!r}. "
-                "Pass a number, a string, or a list or dict of them."
-            )
-        symbol = f"_fc_{len(self.function_constants)}"
-        if not self.kernel_runtime:
-            inside = {id(item) for item in _mutables_inside(value)}
-            if any(item in self.function_constant_owners for item in inside):
-                raise ValueError(
-                    f"A run_function constant shares a list or dict with another: {value!r}. "
-                    "A code.py rebuilds each from its text, so a change made through one "
-                    "would not show in the other. Pass one object, or a copy to each."
-                )
-            self.function_constant_owners.update(dict.fromkeys(inside, symbol))
-        self.function_constants[symbol] = value
-        self.function_constant_symbols[id(value)] = symbol
-        return symbol
-
-    def function_constant_lines(self) -> list[str]:
-        """Return each constant's binding, which a code.py runs."""
-        return [f"{symbol} = {value!r}" for symbol, value in self.function_constants.items()]
-
-    def _call_by_reference(self, fn: Any) -> str:
-        """Bind *fn* itself to a symbol, because a kernel lives in this process and calls it.
-
-        A kernel takes any callable, so it needs no text of the function.  The kernel's gate,
-        ``calls_that_depend_on_more_than_their_inputs``, decides whether it may be called.
-        """
-        fn_name = getattr(fn, "__name__", type(fn).__name__)
-        symbol = _mangle_symbol(fn_name, "_fn_", set(self.function_sources))
-        self.function_sources[symbol] = ""
-        self.function_objects[symbol] = fn
-        self.function_symbols_by_obj[id(fn)] = symbol
-        return symbol
 
     def _ensure_block_binding(
         self,

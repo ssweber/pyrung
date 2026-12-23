@@ -10,9 +10,9 @@ from pyrung.core import (
     TagType,
     Timer,
     copy,
+    math,
     on_delay,
     out,
-    run_function,
     rung,
 )
 from pyrung.core.analysis.prove import Intractable
@@ -27,13 +27,12 @@ class TestIntractableTags:
         trigger = Bool("Trigger", external=True)
         result_tag = Int("Result")
 
-        def compute() -> dict:
-            return {"result": 42}
-
         with Program(strict=False) as logic:
             with rung(trigger):
-                run_function(compute, outs={"result": result_tag})
-            with rung(result_tag == 1):
+                math(Int("Source", external=True) * 1, result_tag)
+            with rung():
+                copy(result_tag, Int("Stored"))
+            with rung(result_tag > Int("Limit", external=True)):
                 out(Bool("Output"))
 
         result = _classify_dimensions(logic)
@@ -88,24 +87,6 @@ class TestIntractableHints:
         result = _classify_dimensions(logic)
         assert isinstance(result, Intractable)
         assert any("no domain constraint" in h for h in result.hints)
-
-    def test_function_output_hint(self):
-        """Unannotated function output gets a hint."""
-        trigger = Bool("Trigger", external=True)
-        result_tag = Int("Result")
-
-        def compute() -> dict:
-            return {"result": 42}
-
-        with Program(strict=False) as logic:
-            with rung(trigger):
-                run_function(compute, outs={"result": result_tag})
-            with rung(result_tag == 1):
-                out(Bool("Output"))
-
-        result = _classify_dimensions(logic)
-        assert isinstance(result, Intractable)
-        assert any("function output" in h and "Result" in h for h in result.hints)
 
     def test_hints_suggest_choices_or_testing(self):
         """Unbounded hints suggest choices= or dt= testing."""

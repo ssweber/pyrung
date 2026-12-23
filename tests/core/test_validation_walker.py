@@ -18,8 +18,6 @@ from pyrung.core import (
     immediate,
     math,
     out,
-    run_enabled_function,
-    run_function,
     rung,
     subroutine,
 )
@@ -506,60 +504,6 @@ class TestOneshotCaptured:
 # ---------------------------------------------------------------------------
 # 12. Function-call instruction fields captured
 # ---------------------------------------------------------------------------
-
-
-class TestFunctionCallFieldsCaptured:
-    def test_run_function_ins_outs_are_captured(self):
-        Source = Int("Source")
-        Dest = Int("Dest")
-
-        def fn(value, offset):
-            return {"result": value}
-
-        with Program() as prog:
-            with rung():
-                run_function(
-                    fn,
-                    ins={"value": Source, "offset": 3},
-                    outs={"result": Dest},
-                    oneshot=True,
-                )
-
-        facts = walk_program(prog)
-        assert _first(facts, "instruction.ins['value']").value_kind == "tag"
-        assert _first(facts, "instruction.ins['offset']").value_kind == "literal"
-        assert _first(facts, "instruction.outs['result']").value_kind == "tag"
-
-        fn_fact = _first(facts, "instruction._fn")
-        assert fn_fact.location.instruction_type == "FunctionCallInstruction"
-
-        oneshot = _first(facts, "instruction.oneshot")
-        assert oneshot.value_kind == "literal"
-        assert oneshot.summary == "True"
-
-    def test_run_enabled_function_enable_condition_is_captured(self):
-        Enable = Bool("Enable")
-        Source = Int("Source")
-        Dest = Int("Dest")
-
-        def fn(enabled, value):
-            _ = enabled
-            return {"result": value}
-
-        with Program() as prog:
-            with rung(Enable):
-                run_enabled_function(
-                    fn,
-                    ins={"value": Source},
-                    outs={"result": Dest},
-                )
-
-        facts = walk_program(prog)
-        enable = _first(facts, "instruction._enable_condition")
-        assert enable.value_kind == "condition"
-        assert enable.location.instruction_type == "EnabledFunctionCallInstruction"
-        assert _first(facts, "instruction.ins['value']").value_kind == "tag"
-        assert _first(facts, "instruction.outs['result']").value_kind == "tag"
 
 
 class TestCopyConverterAndPackTextFacts:

@@ -42,8 +42,6 @@ from pyrung.core import (
     pack_words,
     reset,
     return_early,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -100,14 +98,6 @@ def _status(prefix: str) -> tuple[Bool, Bool, Bool, Int]:
         Bool(f"{prefix}Error"),
         Int(f"{prefix}Exception"),
     )
-
-
-def _callback(**kwargs: Any) -> dict[str, Any]:
-    return {"result": next(iter(kwargs.values()), 1)}
-
-
-def _enabled_callback(enabled: bool, **kwargs: Any) -> dict[str, Any]:
-    return {"result": next(iter(kwargs.values()), 1) if enabled else 0}
 
 
 def _program_with_one_rung(fn: Callable[[], None], *conditions: Any) -> Program:
@@ -206,28 +196,6 @@ def _copy_to_binary_case() -> Program:
     return _program_with_one_rung(
         lambda: copy(src, chars[1], convert=to_binary),
         Bool("BinaryEn"),
-    )
-
-
-def _run_function_case() -> Program:
-    src = Int("FnSource")
-    dest = Int("FnDest", min=0, max=10)
-    return _program_with_one_rung(
-        lambda: run_function(_callback, ins={"value": src}, outs={"result": dest}),
-        Bool("FnEnable"),
-    )
-
-
-def _run_enabled_function_case() -> Program:
-    src = Int("EnabledFnSource")
-    dest = Int("EnabledFnDest", min=0, max=10)
-    return _program_with_one_rung(
-        lambda: run_enabled_function(
-            _enabled_callback,
-            ins={"value": src},
-            outs={"result": dest},
-        ),
-        Bool("EnabledFnEnable"),
     )
 
 
@@ -674,22 +642,6 @@ GRAPH_CASES: tuple[GraphCase, ...] = (
         implicit_writes=_COPY_FAULTS,
     ),
     GraphCase(
-        "run_function",
-        "run_function",
-        _run_function_case,
-        frozenset({"FnEnable"}),
-        data_reads=frozenset({"FnSource"}),
-        writes=frozenset({"FnDest"}),
-    ),
-    GraphCase(
-        "run_enabled_function",
-        "run_enabled_function",
-        _run_enabled_function_case,
-        frozenset({"EnabledFnEnable"}),
-        data_reads=frozenset({"EnabledFnSource"}),
-        writes=frozenset({"EnabledFnDest"}),
-    ),
-    GraphCase(
         "blockcopy",
         "blockcopy",
         _blockcopy_case,
@@ -1014,8 +966,6 @@ PUBLIC_RUNG_INSTRUCTIONS = frozenset(
         "latch",
         "reset",
         "copy",
-        "run_function",
-        "run_enabled_function",
         "blockcopy",
         "fill",
         "pack_bits",
@@ -1217,19 +1167,6 @@ def test_sp_values_cover_literal_tag_fill_reset_latch_and_calc_priors() -> None:
             "shift",
         ),
         (
-            lambda: _program_with_one_rung(
-                lambda: run_enabled_function(
-                    _enabled_callback,
-                    ins={"value": Int("WhyEnabledFnSource")},
-                    outs={"result": Int("WhyEnabledFnDest", min=0, max=9)},
-                ),
-                Bool("WhyEnabledFnEnable"),
-            ),
-            "WhyEnabledFnDest",
-            {"WhyEnabledFnEnable": True, "WhyEnabledFnSource": 6, "WhyEnabledFnDest": 6},
-            "run_enabled_function",
-        ),
-        (
             lambda: _send_case(),
             "SendSuccess",
             {"SendEnable": True, "SendSuccess": True},
@@ -1269,10 +1206,7 @@ def test_why_shows_an_instruction_inside_a_forloop() -> None:
     assert [(each.tag_name, each.value) for each in shown.reads] == [("WhyLoopSource", 8)]
 
 
-def test_fact_domains_cover_callbacks_receive_and_search() -> None:
-    callback_enable = Bool("DomainCallbackEnable", external=True)
-    callback_source = Int("DomainCallbackSource", external=True, min=0, max=2)
-    callback_dest = Int("DomainCallbackDest", min=0, max=2)
+def test_fact_domains_cover_receive_and_search() -> None:
     receive_dest = Int("DomainReceiveDest", min=0, max=3)
     receiving, success, error, ex = _status("DomainReceive")
     data = Block("DomainSearchData", TagType.INT, 1, 2)
@@ -1282,14 +1216,6 @@ def test_fact_domains_cover_callbacks_receive_and_search() -> None:
     counter = Counter("DomainCounter")
 
     with Program(strict=False) as logic:
-        with rung(callback_enable):
-            run_enabled_function(
-                _enabled_callback,
-                ins={"value": callback_source},
-                outs={"result": callback_dest},
-            )
-        with rung(callback_dest == 2):
-            out(Bool("DomainCallbackHit"))
         with rung(Bool("DomainReceiveEnable", external=True)):
             receive(
                 target="peer",
@@ -1319,7 +1245,6 @@ def test_fact_domains_cover_callbacks_receive_and_search() -> None:
     assert not isinstance(result, Intractable), result.reason
     stateful, nondeterministic, _combinational, _done_acc, _done_presets, _done_kinds = result
 
-    assert set(stateful["DomainCallbackDest"]) == {0, 1, 2}
     assert set(nondeterministic["DomainReceiveDest"]) == {0, 1, 2, 3}
     assert set(stateful["DomainSearchFound"]) == {False, True}
     assert set(stateful["DomainSearchResult"]) >= {-1, 1, 2}

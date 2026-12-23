@@ -47,8 +47,6 @@ from pyrung.core import (
     pack_text,
     pack_words,
     reset,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -222,14 +220,6 @@ def _search(field: str) -> Callable[[Any], None]:
     return build
 
 
-def _callback(**kwargs: Any) -> dict[str, Any]:
-    return {"result": 1}
-
-
-def _enabled_callback(enabled: bool, **kwargs: Any) -> dict[str, Any]:
-    return {"result": 1}
-
-
 _PEER = ModbusTcpTarget(name="peer", ip="127.0.0.1", port=1)
 
 
@@ -379,18 +369,6 @@ CASES = [
     ),
     Case("SearchInstruction", "result", TagType.INT, _search("result")),
     Case("SearchInstruction", "found", TagType.BOOL, _search("found")),
-    Case(
-        "FunctionCallInstruction",
-        "_outs",
-        TagType.INT,
-        _rung(lambda w: run_function(_callback, outs={"result": w})),
-    ),
-    Case(
-        "EnabledFunctionCallInstruction",
-        "_outs",
-        TagType.INT,
-        _rung(lambda w: run_enabled_function(_enabled_callback, outs={"result": w})),
-    ),
     *(
         Case("ModbusSendInstruction", field, kind, _modbus("send", field))
         for field, kind in (

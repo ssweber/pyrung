@@ -70,10 +70,6 @@ def _iter_target_leaves(value: Any) -> Iterator[Any]:
     value = operand_object(value)
     if value is None:
         return
-    if isinstance(value, dict):
-        for key in sorted(value, key=repr):
-            yield from _iter_target_leaves(value[key])
-        return
     if isinstance(value, (list, tuple)):
         for item in value:
             yield from _iter_target_leaves(item)

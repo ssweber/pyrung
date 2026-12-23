@@ -66,8 +66,8 @@ An expectation is what pyrung reads where no CLICK reading backs it.
 
 Not expressible on a CLICK, so not probed: a Copy whose source is an
 expression (CLK_EXPR_ONLY_IN_MATH; the clamp of an expression is a Math, which
-wraps), a Math of NaN or an infinity into a Word (hex mode), run_function and a
-Modbus receive store (no instruction here reaches them).
+wraps), a Math of NaN or an infinity into a Word (hex mode), and a Modbus receive
+store (no instruction here reaches it).
 
 The cases own C1661..C1700 and C1781..C1800, DD611..DD640, DF421..DF430, DH411..DH416,
 TXT521..TXT545, TXT851..TXT865 and DS4499..DS4500 (``memory.OWNED``).

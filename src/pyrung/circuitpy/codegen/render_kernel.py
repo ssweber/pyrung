@@ -225,8 +225,6 @@ def compile_kernel(
     rendered = clock()
 
     namespace: dict[str, Any] = {
-        **ctx.function_objects,
-        **ctx.function_constants,
         "_dt_to_ns": dt_to_ns,
         # A proof_metadata kernel raises this when a For runs past the facts' iteration cap.
         "_ForIterationsBeyondCap": ForIterationsBeyondCap,
@@ -261,7 +259,6 @@ def compile_kernel(
     kernel = CompiledKernel(
         step_fn=step_fn,
         pre_step_fn=pre_step_fn,
-        calls_functions=bool(ctx.function_objects),
         referenced_tags=dict(ctx.referenced_tags),
         block_specs=block_specs,
         # Edge contacts keep their memory per site in ``memory`` (``_edge:e{N}``).

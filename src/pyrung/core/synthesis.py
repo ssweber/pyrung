@@ -1116,22 +1116,3 @@ def bracket_lines(rung: Rung, writes: Iterable[str] | None = None) -> tuple[str,
             previous = header
         lines.append(f"  {code}")
     return tuple(lines)
-
-
-def function_rung(
-    fn: Any,
-    *,
-    ins: dict[str, Any],
-    outs: dict[str, Any],
-    guard: Condition | Tag | None = None,
-) -> Rung:
-    """Build a guarded rung that runs an opaque ``fn`` with declared ins/outs.
-
-    The ``ins``/``outs`` are declared, so the dataflow stays visible to PDG /
-    trace / causal even though the body is opaque (the analog profile, a
-    sandbox probe).  ``guard=None`` runs every scan; a guard arms it (e.g. an
-    analog coupling that ticks only while its enable has activated it).
-    """
-    from pyrung.core.instruction.control import FunctionCallInstruction
-
-    return _rung_holding(guard, FunctionCallInstruction(fn, ins=ins, outs=outs))

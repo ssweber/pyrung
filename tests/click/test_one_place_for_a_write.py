@@ -34,9 +34,10 @@ from pyclickplc.modbus import MODBUS_MAPPINGS, pack_value
 from pyclickplc.server import ClickServer, _ClickDeviceContext
 
 from pyrung.click import ClickBlocks, ClickDataProvider, TagMap
-from pyrung.core import PLC, Block, CompiledPLC, Int, Program, Tag, TagType, copy, out, rung
-from pyrung.core import run_function as run_function_instruction
+from pyrung.core import PLC, Block, Bool, CompiledPLC, Int, Program, Tag, TagType, copy, out, rung
 from pyrung.core.analysis.pilot.drive_setup import prepare_drive
+from pyrung.core.instruction import Instruction
+from pyrung.core.state import SystemState
 from pyrung.dap import console, execution_flow
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.handlers.simulation import frame_body_locked
@@ -53,7 +54,8 @@ _PROGRAM = """\
 from pathlib import Path
 
 from pyrung.click import ClickBlocks, TagMap
-from pyrung.core import Int, PLC, Program, copy, rung, run_function
+from pyrung.core import Int, PLC, Program, copy, rung
+from pyrung.core.instruction import Instruction
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
@@ -62,18 +64,19 @@ witness = Int("Witness")
 fail = Path(__file__).with_name("fail")
 
 
-def fail_once():
-    if fail.exists():
-        fail.unlink()
-        raise RuntimeError("the scan raised")
-    return {}
+class _FailOnce(Instruction):
+    def execute(self, ctx, enabled):
+        if fail.exists():
+            fail.unlink()
+            raise RuntimeError("the scan raised")
 
 
 with Program(strict=False) as prog:
     with rung():
         copy(speed, witness)
     with rung():
-        run_function(fail_once)
+        pass
+prog.rungs[1].add_instruction(_FailOnce())
 
 mapping = TagMap({speed: ds[1]})
 runner = PLC(prog, dt=0.010)
@@ -453,24 +456,21 @@ def test_a_force_comes_before_a_write_for_every_reader(session: _Session, writer
     assert session.witness_after_the_next_scan() == 7
 
 
-def _witness_program() -> tuple[Program, Tag, Tag, list[bool]]:
-    """Return a program that copies Speed to Witness, and a flag that makes one scan raise."""
+#: The copy() of an Int that holds text raises.  Only a state made by hand can hold one.
+_BAD = SystemState().with_tags({"Bad": "boom"})
+
+
+def _witness_program() -> tuple[Program, Tag, Tag, Tag]:
+    """Return a program that copies Speed to Witness, and a tag that makes a scan raise."""
     speed = Int("Speed")
     witness = Int("Witness")
-    raise_next = [False]
-
-    def fail_once():
-        if raise_next[0]:
-            raise_next[0] = False
-            raise RuntimeError("the scan raised")
-        return {}
-
+    fail = Bool("Fail")
     with Program(strict=False) as logic:
         with rung():
             copy(speed, witness)
-        with rung():
-            run_function_instruction(fail_once)
-    return logic, speed, witness, raise_next
+        with rung(fail):
+            copy(Int("Bad"), Int("Copied"))
+    return logic, speed, witness, fail
 
 
 RUNNER_WRITERS: dict[str, Callable[[Any, Tag, int], None]] = {
@@ -485,15 +485,16 @@ def test_the_compiled_runner_reads_a_write_as_the_interpreted_runner_does(writer
     expected = 7 if moment == "under a force" else 5
     seen = []
     for runner_class in (PLC, CompiledPLC):
-        logic, speed, witness, raise_next = _witness_program()
-        runner = runner_class(logic)
+        logic, speed, witness, fail = _witness_program()
+        runner = runner_class(logic, initial_state=_BAD)
         RUNNER_WRITERS[writer](runner, speed, 5)
         if moment == "under a force":
             runner.force(speed, 7)
         if moment == "after a scan raises":
-            raise_next[0] = True
-            with pytest.raises(RuntimeError, match="the scan raised"):
+            runner.patch({fail: True})
+            with pytest.raises(ValueError, match="boom"):
                 runner.step()
+            runner.patch({fail: False})
         read = runner.live_value(speed)
         runner.step()
         seen.append((read, runner.current_state.tags[witness.name], dict(runner.pending_patches)))
@@ -621,13 +622,14 @@ def test_probe_c_committed_scan_keeps_a_read_change_write():
 def _seen_inside_the_scan(advance: Callable[[PLC], Any]) -> list[Any]:
     seen: list[Any] = []
 
-    def body() -> dict[str, Any]:
-        seen.append(SPEED.value)
-        return {}
+    class _ReadsSpeed(Instruction):
+        def execute(self, ctx: Any, enabled: bool) -> None:
+            seen.append(SPEED.value)
 
     with Program() as logic:
         with rung():
-            run_function_instruction(body)
+            pass
+    logic.rungs[0].add_instruction(_ReadsSpeed())
     runner = PLC(logic=logic, dt=0.01)
     with runner:
         runner.patch({SPEED: 7})
@@ -646,6 +648,6 @@ def _seen_inside_the_scan(advance: Callable[[PLC], Any]) -> list[Any]:
 def test_probe_d_e_tag_value_inside_the_scan_that_took_a_write(advance):
     seen = _seen_inside_the_scan(advance)
 
-    # Under --fold-check, the stepped twins of run_for() call the body again.
+    # Under --fold-check, the stepped twins of run_for() read it again.
     assert seen[:3] == [7, 7, 7]
     assert set(seen) == {7}

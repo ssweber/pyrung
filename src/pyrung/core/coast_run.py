@@ -143,9 +143,8 @@ PAYING_STRETCH = 16
 # from them.  The scans between cost a hundredth each.  A wait that no loop may ever run
 # costs a unit a scan, because every scan of it is interpreted.  A wait is like that when it
 # has one of these:
-# - a program with no kernel.  It writes a read-only system tag, or it has a run_function()
-#   in it or in the overlay that keeps state, or it does not compile.  A Modbus send or
-#   receive still has a kernel, because how()'s forks never talk to the device.
+# - a program with no kernel.  It writes a read-only system tag, or it does not compile.  A
+#   Modbus send or receive still has a kernel, because how()'s forks never talk to the device.
 # - a runner that the loop refuses (not fixed-step, a breakpoint, a force, or a watched tag
 #   that moves without a write)
 # - a stop predicate whose reads the loop cannot watch

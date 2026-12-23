@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-from keyword import iskeyword
 from typing import Any, assert_never
 
 from pyrung.circuitpy.codegen._constants import (
     _FAULT_DIVISION_ERROR_TAG,
     _FAULT_MATH_OPERATION_ERROR_TAG,
 )
-from pyrung.circuitpy.codegen._helpers import holds_char_source
 from pyrung.circuitpy.codegen._util import (
     _indent_body,
     _source_location,
-    _store_coerce_expr,
-    _value_type_name,
 )
 from pyrung.circuitpy.codegen.context import (
     CodegenContext,
@@ -59,12 +55,10 @@ from pyrung.core.instruction import (
     CountDownInstruction,
     CountUpInstruction,
     DebounceInstruction,
-    EnabledFunctionCallInstruction,
     EventDrumInstruction,
     FillInstruction,
     FlasherInstruction,
     ForLoopInstruction,
-    FunctionCallInstruction,
     LatchInstruction,
     OffDelayInstruction,
     OnDelayInstruction,
@@ -85,17 +79,11 @@ from pyrung.core.instruction import (
     control,
 )
 from pyrung.core.instruction.calc import calc_form
-from pyrung.core.instruction.control import not_a_char_error
 from pyrung.core.instruction.operands import (
     ConstArg,
-    Dest,
     ExprArg,
     PointerArg,
-    PointerRangeArg,
-    RangeArg,
-    Span,
     TagArg,
-    Value,
     operand_object,
 )
 from pyrung.core.instruction.send_receive import (
@@ -103,12 +91,11 @@ from pyrung.core.instruction.send_receive import (
     ModbusSendInstruction,
 )
 from pyrung.core.kernel import PROVE_FOR_ITERATION_CAP
-from pyrung.core.memory_block import IndirectExprRef, IndirectRef
+from pyrung.core.memory_block import IndirectRef
 from pyrung.core.rung import Rung as LogicRung
 from pyrung.core.rung import dsl_call
 from pyrung.core.site_memory import edge_memory_key, edge_rows
 from pyrung.core.storage import REAL_MAX
-from pyrung.core.tag import Tag
 
 from ._emit import emit_cmp, emit_if_enabled, emit_mem_set, emit_prev, emit_truth
 from ._primitives import (
@@ -440,10 +427,6 @@ def _compile_instruction(
         return _compile_unpack_bits_instruction(instr, enabled_expr, ctx, indent)
     if isinstance(instr, UnpackToWordsInstruction):
         return _compile_unpack_words_instruction(instr, enabled_expr, ctx, indent)
-    if isinstance(instr, FunctionCallInstruction):
-        return _compile_function_call_instruction(instr, enabled_expr, ctx, indent)
-    if isinstance(instr, EnabledFunctionCallInstruction):
-        return _compile_enabled_function_call_instruction(instr, enabled_expr, ctx, indent)
     if isinstance(instr, CallInstruction):
         return _compile_call_instruction(instr, enabled_expr, ctx, indent)
     marker = isinstance(instr, UndecodedInstruction | AsDrawnInstruction)
@@ -700,171 +683,6 @@ def _compile_calc_instruction(
     enabled_body.extend(_indent_body(out_of_range_body, 4))
     enabled_body.extend(_compile_assignment_lines(dest, zero_store_expr, ctx, indent=4))
     return _compile_guarded_instruction(instr, enabled_expr, ctx, indent, enabled_body)
-
-
-def _in_quotes(text: str) -> str:
-    """Escape *text* for use inside a generated double-quoted string."""
-    return text.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def _in_f_string(text: str) -> str:
-    """Escape *text* for use inside a generated double-quoted f-string."""
-    return _in_quotes(text).replace("{", "{{").replace("}", "}}")
-
-
-def _compile_function_kwargs(ins: dict[Any, Value | Span], ctx: CodegenContext) -> str:
-    """Return a function call's keyword arguments, in the order that stepping passes them.
-
-    Some names cannot be written as Python keyword arguments. Examples are ``class``,
-    ``a b`` and ``__debug__``.  The compiler does not accept ``__debug__`` as a keyword,
-    and ``iskeyword`` does not list it.  Such a name goes through ``**``. So does a name
-    outside ASCII, because the compiler would normalize it.
-    """
-    compiled = [(name, _compile_function_arg(value, ctx)) for name, value in ins.items()]
-    if all(
-        name.isascii() and name.isidentifier() and not iskeyword(name) and name != "__debug__"
-        for name in ins
-    ):
-        return ", ".join(f"{name}={expr}" for name, expr in compiled)
-    return "**{" + ", ".join(f"{name!r}: {expr}" for name, expr in compiled) + "}"
-
-
-def _call_result_var(ctx: CodegenContext) -> str:
-    """Return a local name for what a call returned.
-
-    The name is outside the namespace of a function's symbol (``_fn_*``).
-    """
-    return f"_{ctx.next_name('call_result')}"
-
-
-def _compile_function_arg(value: Value | Span, ctx: CodegenContext) -> str:
-    match value:
-        case TagArg(tag=tag):
-            return _compile_value(tag, ctx)
-        case PointerArg(ref=ref):
-            return _compile_value(ref, ctx)
-        case ExprArg(expr=expr):
-            return _compile_value(expr, ctx)
-        case ConstArg(value=constant):
-            return ctx.function_constant(constant)
-        case RangeArg(span=span) | PointerRangeArg(span=span):
-            # The scan hands the function the range object.
-            return ctx.function_constant(span)
-        case _:
-            assert_never(value)
-
-
-def _not_a_char_check_lines(
-    call: str, fn_name: str, key: str, target: Dest, result_var: str
-) -> list[str]:
-    """Return the lines that raise when a function returns a value that no Char holds.
-
-    The scan raises the same error.  A target of any other type gets no lines.
-    """
-    if _value_type_name(_function_target(target)) != "CHAR":
-        return []
-    before, after = not_a_char_error(call, fn_name, key, target)
-    value = f"{result_var}[{key!r}]"
-    return [
-        f"if not {holds_char_source(value)}:",
-        f"    raise (ValueError if isinstance({value}, str) else TypeError)("
-        f"{before!r} + repr({value}) + {after!r})",
-    ]
-
-
-def _function_target(target: Dest) -> Tag | IndirectRef | IndirectExprRef:
-    """Return the tag or the pointer that a function's result is stored in.
-
-    The generated code writes an ``immediate()`` tag as it writes the plain tag.
-    """
-    match target:
-        case TagArg(tag=tag):
-            return tag
-        case PointerArg(ref=ref):
-            return ref
-        case _:
-            assert_never(target)
-
-
-def _compile_function_call_instruction(
-    instr: FunctionCallInstruction,
-    enabled_expr: str,
-    ctx: CodegenContext,
-    indent: int,
-) -> list[str]:
-    fn_symbol = ctx.register_function_source(instr._fn)
-    fn_name = getattr(instr._fn, "__name__", type(instr._fn).__name__)
-    result_var = _call_result_var(ctx)
-    kwargs = _compile_function_kwargs(instr._ins, ctx)
-    call_expr = f"{fn_symbol}({kwargs})" if kwargs else f"{fn_symbol}()"
-    enabled_body = [f"{result_var} = {call_expr}"]
-    if instr._outs:
-        enabled_body.extend(
-            [
-                f"if {result_var} is None:",
-                f'    raise TypeError("{_in_quotes(f"run_function: {fn_name!r} returned None. Return a dict with a key for each name in outs=.")}")',
-            ]
-        )
-        for key, target in instr._outs.items():
-            dest = _function_target(target)
-            target_type = _value_type_name(dest)
-            enabled_body.extend(
-                [
-                    f"if {key!r} not in {result_var}:",
-                    "    raise KeyError(",
-                    f'        f"{_in_f_string(f"run_function: {fn_name!r} returned no {key!r} key. It returned the keys ")}{{sorted({result_var})}}."',
-                    "    )",
-                ]
-            )
-            enabled_body.extend(
-                _not_a_char_check_lines("run_function", fn_name, key, target, result_var)
-            )
-            value_expr = _store_coerce_expr(f"{result_var}[{key!r}]", target_type, ctx)
-            enabled_body.extend(_compile_assignment_lines(dest, value_expr, ctx, indent=0))
-    return _compile_guarded_instruction(instr, enabled_expr, ctx, indent, enabled_body)
-
-
-def _compile_enabled_function_call_instruction(
-    instr: EnabledFunctionCallInstruction,
-    enabled_expr: str,
-    ctx: CodegenContext,
-    indent: int,
-) -> list[str]:
-    fn_symbol = ctx.register_function_source(instr._fn)
-    result_var = _call_result_var(ctx)
-    kwargs = _compile_function_kwargs(instr._ins, ctx)
-    call_args = enabled_expr
-    if kwargs:
-        call_args += f", {kwargs}"
-    lines = [f"{' ' * indent}{result_var} = {fn_symbol}({call_args})"]
-    if instr._outs:
-        fn_name = getattr(instr._fn, "__name__", type(instr._fn).__name__)
-        lines.extend(
-            [
-                f"{' ' * indent}if {result_var} is None:",
-                f'{" " * (indent + 4)}raise TypeError("{_in_quotes(f"run_enabled_function: {fn_name!r} returned None. Return a dict with a key for each name in outs=.")}")',
-            ]
-        )
-        for key, target in instr._outs.items():
-            dest = _function_target(target)
-            target_type = _value_type_name(dest)
-            lines.extend(
-                [
-                    f"{' ' * indent}if {key!r} not in {result_var}:",
-                    f"{' ' * (indent + 4)}raise KeyError(",
-                    f'{" " * (indent + 8)}f"{_in_f_string(f"run_enabled_function: {fn_name!r} returned no {key!r} key. It returned the keys ")}{{sorted({result_var})}}."',
-                    f"{' ' * (indent + 4)})",
-                ]
-            )
-            lines.extend(
-                " " * indent + line
-                for line in _not_a_char_check_lines(
-                    "run_enabled_function", fn_name, key, target, result_var
-                )
-            )
-            value_expr = _store_coerce_expr(f"{result_var}[{key!r}]", target_type, ctx)
-            lines.extend(_compile_assignment_lines(dest, value_expr, ctx, indent=indent))
-    return lines
 
 
 def _compile_for_loop_instruction(

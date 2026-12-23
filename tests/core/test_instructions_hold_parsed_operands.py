@@ -55,7 +55,6 @@ STRUCTURAL: dict[str, tuple[str, ...]] = {
     "CountDownInstruction": ("down_condition", "reset_condition"),
     "CountUpInstruction": ("up_condition", "down_condition", "reset_condition"),
     "DebounceInstruction": ("enable_condition",),
-    "EnabledFunctionCallInstruction": ("_enable_condition",),
     "EndInstruction": (),
     "EventDrumInstruction": ("events", *_DRUM_CONDITIONS),
     "FillInstruction": (),
@@ -64,7 +63,6 @@ STRUCTURAL: dict[str, tuple[str, ...]] = {
     # send() and receive() differ.  The author may pass each status tag, so the tag is parsed
     # even when the builder makes a hidden one.
     "ForLoopInstruction": ("idx_tag",),
-    "FunctionCallInstruction": (),
     # A coil keeps the tags of its target, read from the parsed target, to write them fast.
     "LatchInstruction": ("_static_targets",),
     "ModbusReceiveInstruction": (),

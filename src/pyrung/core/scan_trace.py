@@ -59,7 +59,7 @@ scan, which remains the floor. In particular, these cases decline:
   a program with forces or ``randint``. The whole run uses plain compiled stepping.
 * A moving operation that raised while tracing, a moving iterable, a value that is
   not a scalar, or a call that is neither a generated helper nor an allow-listed pure
-  builtin (``run_function`` bodies are among the calls that decline).
+  builtin.
 * A stop predicate form outside :func:`_guardable`.
 
 Self check
@@ -283,8 +283,7 @@ class _Function:
     local_names: frozenset[str]
 
 
-# Generated helpers that the kernel may call. ``run_function`` bodies are the user's code.
-# The kernel calls them by reference as ``_fn_*``. They are not on this list, so they decline.
+# Generated helpers that the kernel may call.
 _HELPER_PREFIXES = (
     "_sub_",
     "_resolve_index_",

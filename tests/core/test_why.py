@@ -44,8 +44,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_enabled_function,
-    run_function,
     rung,
     shift,
     subroutine,
@@ -1029,179 +1027,36 @@ def test_a_dump_shows_the_time_that_turned_a_contact_on() -> None:
     ]
 
 
-def _tank(calls: list[bool]) -> Callable[[], None]:
-    """A function that keeps the level of a tank, and a rung that stops the pump."""
-
-    def fill(pump: bool) -> dict[str, Any]:
-        calls.append(pump)
-        return {"level": 10 * sum(calls)}
-
-    def build() -> None:
-        with rung():
-            run_function(fill, ins={"pump": MOTOR}, outs={"level": X})
-        with rung(GO, ~LAMP):
-            out(MOTOR)
-        with rung(X >= 30):
-            out(LAMP)
-
-    return build
-
-
 PRESENT = "  why() cannot repeat a scan here, so it reads the rungs with the present values"
 
 
-@pytest.mark.parametrize("scans", [3, 60])
-@pytest.mark.parametrize("history", [None, 0])
-def test_why_calls_no_function_that_keeps_state(scans: int, history: int | None) -> None:
-    calls: list[bool] = []
-    with Program(strict=False) as logic:
-        _tank(calls)()
-    plc = PLC(logic, dt=0.01, history=history)
-    plc.patch({"Go": True})
-    plc.run(scans)
-    level, full, called = plc.state.tags["X"], plc.state.tags["Lamp"], len(calls)
-    # A fork and a reloaded program do not know what the function returned in the last scan.
-    reloaded = PLC(logic, dt=0.01, initial_state=plc.state)
-    for each, ran in ((plc, True), (dump(plc), True), (plc.fork(), False), (reloaded, False)):
-        answer = each.why(LAMP)
-        # The rung read the level that the last call returned, and not that of one more call.
-        assert (answer.ran, answer.rungs[0].powered) == (ran, full)
-        assert (PRESENT in str(answer)) is not ran
-        assert f"X({level}) >= 30" in str(answer)
-        assert "run_function(X) -- no condition; reads Motor(" in str(answer)
-    assert len(calls) == called
-
-
-def _counting(calls: list[int]) -> Callable[..., dict[str, Any]]:
-    def count(*_enabled: bool) -> dict[str, Any]:
-        calls.append(len(calls) + 1)
-        return {"n": calls[-1]}
-
-    return count
-
-
-def _in_a_loop(count: Any) -> None:
-    with rung(), forloop(2):
-        run_function(count, outs={"n": X})
-
-
-def _in_a_subroutine_called_twice(count: Any) -> None:
-    with subroutine("Sub"), rung():
-        run_function(count, outs={"n": X})
-    for _ in range(2):
-        with rung():
-            call("Sub")
-
-
-def _in_a_rung(instruction: Callable[[Any], Any]) -> Callable[[Any], None]:
-    def build(count: Any) -> None:
-        with rung(GO):
-            instruction(count)
-
-    return build
-
-
-#: Places for a function that returns how often it was called.
-CALLS: dict[str, Callable[[Any], None]] = {
-    "run_function": _in_a_rung(lambda f: run_function(f, outs={"n": X})),
-    "one shot": _in_a_rung(lambda f: run_function(f, outs={"n": X}, oneshot=True)),
-    "run_enabled_function": _in_a_rung(lambda f: run_enabled_function(f, outs={"n": X})),
-    "no outputs": _in_a_rung(lambda f: run_function(f)),
-    "a pointer": _in_a_rung(
-        lambda f: run_function(f, outs={"n": Block("N", TagType.INT, 1, 3)[PTR]})
-    ),
-    "a loop": _in_a_loop,
-    "a subroutine": _in_a_subroutine_called_twice,
-}
-
-
-@pytest.mark.parametrize("place", ["a loop", "a subroutine"])
-def test_a_dump_does_not_know_each_result_of_a_function_that_ran_twice(place: str) -> None:
-    first, second = Int("First"), Int("Second")
-    calls: list[int] = []
-    count = _counting(calls)
-    with Program(strict=False) as logic:
-        if place == "a loop":
-            seen = Block("Seen", TagType.INT, 1, 2)
-            first = seen[1]
-            with rung(), forloop(2) as i:
-                run_function(count, outs={"n": X})
-                copy(X, seen[i.idx + 1])
-        else:
-            with subroutine("Sub"), rung():
-                run_function(count, outs={"n": X})
-            for result in (first, second):
-                with rung():
-                    call("Sub")
-                    copy(X, result)
-        with rung(first == 1):
-            out(LAMP)
-    plc = PLC(logic, dt=0.01)
-    plc.step()
-    assert (plc.state.tags["Lamp"], plc.state.tags["X"], len(calls)) == (True, 2, 2)
-    # X holds the second result only, so a scan from the dump would turn the lamp off.
-    for each, ran in ((plc, True), (dump(plc), False)):
-        answer = each.why(LAMP)
-        assert (answer.ran, answer.rungs[0].powered) == (ran, True)
-        assert (PRESENT in str(answer)) is not ran
-    assert len(calls) == 2
-
-
-@pytest.mark.parametrize("place", CALLS)
-def test_why_shows_what_a_function_returned_before_a_rung_replaced_it(place: str) -> None:
-    calls: list[int] = []
-
-    def build() -> None:
-        CALLS[place](_counting(calls))
-        with rung(X > 2):
-            latch(LAMP)
-            copy(0, X)
-
-    plc = run(build, {"Go": True, "Ptr": 2}, {}, {})
-    called = len(calls)
-    read = called if place in ("run_function", "run_enabled_function", "a loop") else 0
-    read = {"one shot": 1, "a subroutine": called}.get(place, read)
-    answer = plc.why(LAMP)
-    assert answer.ran
-    assert f"{'on ' if read > 2 else 'off'} r{len(plc._logic)}: latch(Lamp)" in str(answer)
-    assert f"X({read}) > 2" in str(answer)
-    from_a_dump = dump(plc).why(LAMP)
-    # A dump cannot say what the function returned, because the last rung can clear it.
-    assert from_a_dump.ran is (place == "no outputs")
-    assert len(calls) == called
-
-
-def _limited(function: Any) -> None:
+def _limited() -> None:
     with rung():
-        run_function(function, ins={"a": A}, outs={"n": X})
+        math(A * 2, X)
     with rung(X > 100):
         copy(100, X)
     with rung(X >= 100):
         out(LAMP)
 
 
-def _never_negative(function: Any) -> None:
+def _never_negative() -> None:
     with rung():
-        run_function(function, ins={"a": A}, outs={"n": X})
+        math(A * 2, X)
     with rung(X < 0):
         copy(0, X)
     with rung(X >= 0):
         out(LAMP)
 
 
-def _consumed(function: Any) -> None:
+def _consumed() -> None:
     with rung():
-        run_function(function, ins={"a": A}, outs={"n": X})
+        math(A * 2, X)
     with rung(X == 10):
         latch(LAMP)
         copy(0, X)
 
 
-def _double(a: int) -> dict[str, int]:
-    return {"n": a * 2}
-
-
-#: Rungs that change a function's result, the input, and the line of the rung that does it.
+#: Rungs that change a math() result, the input, and the line of the rung that does it.
 CHANGED = {
     "a limit": (_limited, 250, "  on  r2: copy(100, X) -- X(500) > 100"),
     "no negative": (_never_negative, -4, "  on  r2: copy(0, X) -- X(-8) < 0"),
@@ -1210,46 +1065,19 @@ CHANGED = {
 
 
 @pytest.mark.parametrize("case", CHANGED)
-def test_a_rung_that_changes_the_result_of_a_function_was_on(case: str) -> None:
+def test_a_rung_that_changes_the_result_of_a_math_was_on(case: str) -> None:
     build, value, expected = CHANGED[case]
-    kept: list[int] = []
-
-    def keeps(a: int) -> dict[str, int]:
-        kept.append(a)
-        return {"n": a * 2}
-
-    plain = run(lambda: build(_double), {"A": value}, {})
-    keeping = run(lambda: build(keeps), {"A": value}, {})
-    for each in (plain, dump(plain), keeping):
+    plc = run(build, {"A": value}, {})
+    for each in (plc, dump(plc)):
         answer = each.why(LAMP)
         assert answer.ran
         assert expected in lines(answer)
-    assert not dump(keeping).why(LAMP).ran
-    assert len(kept) == 2
-
-
-def test_why_uses_the_result_as_it_was_returned() -> None:
-    held = {"n": 0}
-
-    def count() -> dict[str, int]:
-        held["n"] += 1
-        return held
-
-    def build() -> None:
-        with rung():
-            run_function(count, outs={"n": X})
-        with rung(X > 2):
-            latch(LAMP)
-
-    plc = run(build, {}, {})
-    held["n"] = 9
-    assert "  off r2: latch(Lamp) -- *X(2) > 2" in lines(plc.why(LAMP))
 
 
 def test_why_after_a_compiled_run_shows_the_scan_that_ran() -> None:
     def build() -> None:
         with rung():
-            run_function(_double, ins={"a": A}, outs={"n": X})
+            math(A * 2, X)
         with rung(GO):
             on_delay(TIMER, 20, "sec")
         with rung(rise(TIMER.Done), GO):
@@ -1276,11 +1104,9 @@ def test_why_after_a_compiled_run_shows_the_scan_that_ran() -> None:
 
 @pytest.mark.parametrize("interval", [1, 5])
 def test_a_plc_that_keeps_little_history_shows_its_last_scan(interval: int) -> None:
-    calls: list[int] = []
-
     def build() -> None:
         with rung():
-            run_function(_counting(calls), outs={"n": X})
+            math(X + 1, X)
         with rung(GO, X > 3):
             out(LAMP)
 
@@ -1293,7 +1119,6 @@ def test_a_plc_that_keeps_little_history_shows_its_last_scan(interval: int) -> N
         answer = plc.why(LAMP)
         assert answer.ran
         assert f"X({scan}) > 3" in str(answer)
-    assert len(calls) == 39
 
 
 def test_a_reloaded_plc_knows_its_clocks() -> None:
@@ -1306,6 +1131,7 @@ def test_a_reloaded_plc_knows_its_clocks() -> None:
     assert plc._program is not None
     answer = PLC(plc._program, dt=0.01, initial_state=plc.state).why(LAMP)
     assert not answer.ran
+    assert PRESENT in str(answer)
     assert "not in the dump" not in str(answer)
     assert answer.rungs[0].powered is on
 
@@ -1313,9 +1139,9 @@ def test_a_reloaded_plc_knows_its_clocks() -> None:
 def test_why_answers_when_a_pointer_no_longer_fits() -> None:
     def build() -> None:
         with rung():
-            run_function(lambda: {"n": 2}, outs={"n": STEP})
+            copy(2, STEP)
         with rung():
-            run_function(lambda: {"n": 7}, outs={"n": Block("N", TagType.INT, 1, 3)[STEP]})
+            copy(7, Block("N", TagType.INT, 1, 3)[STEP])
         with rung(X == 0):
             out(LAMP)
         with rung():
@@ -1467,29 +1293,25 @@ def test_an_earlier_scan_reads_the_clock_of_its_time() -> None:
     assert "on  r1: out(Lamp) -- rtc.minute(30) == 30" in str(answer)
 
 
-def test_an_earlier_scan_does_not_call_a_function_that_keeps_state() -> None:
-    calls: list[bool] = []
+def test_a_list_of_rungs_shows_every_scan_of_a_long_run() -> None:
+    """The history keeps few states of a long run and runs the other scans again."""
     with Program(strict=False) as logic:
-        _tank(calls)()
-    for source in (logic, list(logic.rungs)):
-        plc = PLC(source, dt=0.01, cache=0)
-        plc.patch({"Go": True})
-        levels = {}
-        for scan in range(1, 61):
-            plc.step()
-            levels[scan] = plc.state.tags["X"]
-        called = len(calls)
-        for each in (plc, plc.fork()):
-            answer = each.why(LAMP, scan=50)
+        with rung(GO):
+            math(X + 1, X)
+        with rung(X >= 30):
+            out(LAMP)
+    plc = PLC(list(logic.rungs), dt=0.01, cache=0)
+    plc.patch({"Go": True})
+    plc.run(60)
+    for each in (plc, plc.fork()):
+        for scan in (5, 29, 30, 50):
+            answer = each.why(LAMP, scan=scan)
             assert not answer.ran
             assert str(answer).splitlines()[1] == (
                 "  why() cannot repeat this scan, so it reads the rungs with the values after it"
             )
-            assert f"X({levels[50]}) >= 30" in str(answer)
-            # The history dropped this state.  Only the function could bring it back.
-            with pytest.raises(ValueError, match="scan 5. .* The scans from 40 on are still"):
-                each.why(LAMP, scan=5)
-        assert len(calls) == called
+            assert f"X({scan}) >= 30" in str(answer)
+            assert answer.rungs[0].powered is (scan >= 30)
 
 
 def test_why_says_which_scans_it_can_show() -> None:

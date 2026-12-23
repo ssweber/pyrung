@@ -65,8 +65,6 @@ from pyrung.core import (
     return_early,
     rro,
     rsh,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -552,17 +550,6 @@ class TestGenerateCircuitPyAPI:
         assert "_SLOT_MODULES = []" in source_code
         assert "import digitalio" in source_code
 
-    def test_function_call_requires_inspectable_source(self):
-        hw = P1AM()
-        hw.slot(1, "P1-08SIM")
-
-        with Program(strict=False) as prog:
-            with rung(Bool("Enable")):
-                run_function(abs)
-
-        with pytest.raises(ValueError, match="cannot read the source of"):
-            generate_circuitpy(prog, hw, target_scan_ms=10.0)
-
     def test_strict_validation_blocks_io_untracked_findings(self):
         hw = P1AM()
         outputs = hw.slot(1, "P1-08TRS")
@@ -579,15 +566,10 @@ class TestGenerateCircuitPyAPI:
     def test_strict_validation_keeps_advisories_non_blocking(self):
         hw = P1AM()
         hw.slot(1, "P1-08SIM")
-        dest = Int("Dest")
-
-        def fn():
-            return {"result": 1}
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
                 on_delay(Tmr, preset=5, unit="Tms")
-                run_function(fn, outs={"result": dest})
 
         source_code = generate_circuitpy(prog, hw, target_scan_ms=10.0).code
         assert "def _run_main_rungs():" in source_code
@@ -1157,22 +1139,12 @@ class TestInstructionCoverage:
         assert at("_t_D = True") < leg_c3 < at("_t_C3_Acc = _acc")
         assert lines[leg_c3].endswith(" = bool(_t_D)")
 
-    def test_function_call_subroutine_and_return_emit(self):
+    def test_subroutine_and_return_emit(self):
         hw = P1AM()
         hw.slot(1, "P1-08SIM")
-        source = Int("Source")
-        dest = Int("Dest")
-
-        def plus_one(value):
-            return {"result": value + 1}
-
-        def gated(enabled, value):
-            return {"result": value + (1 if enabled else 0)}
 
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
-                run_function(plus_one, ins={"value": source}, outs={"result": dest})
-                run_enabled_function(gated, ins={"value": source}, outs={"result": dest})
                 call("worker")
 
             with subroutine("worker"):
@@ -1184,27 +1156,6 @@ class TestInstructionCoverage:
         source_code = generate_circuitpy(prog, hw, target_scan_ms=10.0).code
         assert "def _sub_worker():" in source_code
         assert "return" in source_code
-        assert "_fn_plus_one" in source_code
-        assert "_fn_gated" in source_code
-        assert "run_enabled_function" in source_code
-
-    def test_a_function_reading_the_math_module_by_another_name_runs(self, monkeypatch):
-        """code.py binds ``pymath`` for a function that reads the math module by that name.
-
-        This file imports ``math as pymath`` because pyrung's math() hides the name ``math``.
-        """
-        source, dest = Int("Source"), Int("Dest")
-
-        def floors_half(value):
-            return {"result": pymath.floor(value / 2)}
-
-        with Program(strict=False) as prog:
-            with rung():
-                copy(7, source)
-                run_function(floors_half, ins={"value": source}, outs={"result": dest})
-
-        results = _on_every_backend(prog, monkeypatch, (dest,), scans=1)
-        assert results == {name: (3,) for name in results}
 
     @pytest.mark.parametrize("value", [14, 0x1E, 255, 0xFFFF])
     def test_a_constant_copied_into_dh_stores_the_same_on_every_backend(self, monkeypatch, value):

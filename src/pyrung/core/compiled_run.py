@@ -4,11 +4,11 @@ This skips nothing.  Every scan executes, so a run cannot land anywhere that ste
 would not.  A run starts interpreted and moves to the kernel only once it has run long
 enough for that to pay.  It stays interpreted when something has to watch each scan (a
 ``when()``, a monitor, a callable stop predicate).  It stays interpreted when the program
-has no kernel, for example because it has a ``run_function`` that a kernel cannot copy.
-It stays interpreted while a tag that a rung writes is forced, because a compiled rung
-writes its tags directly and no force can stop that write.  It also stays interpreted for
-as long as a kernel cannot say what a scan adds to the state.  A rung may store a default
-into a tag that the state does not have yet.
+has no kernel, for example because it writes a read-only system tag.  It stays interpreted
+while a tag that a rung writes is forced, because a compiled rung writes its tags directly
+and no force can stop that write.  It also stays interpreted for as long as a kernel
+cannot say what a scan adds to the state.  A rung may store a default into a tag that the
+state does not have yet.
 
 Compiled scans record no causal timelines.  The runner lists their range as unrecorded
 scans.  The first question that reaches one of those scans steps it again.

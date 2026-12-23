@@ -234,11 +234,10 @@ for finding in report.errors + report.warnings + report.hints:
 
 | Code | Trigger | Description |
 |------|---------|-------------|
-| `CPY_FUNCTION_CALL_VERIFY` | `FunctionCallInstruction` in program | Callable will be embedded via `inspect.getsource()` — verify it uses only CircuitPython-compatible APIs |
 | `CPY_IO_BLOCK_UNTRACKED` | I/O tag not traceable to a `P1AM` slot | Tag was created outside `hw.slot()` — it won't be wired to physical I/O in generated code |
 | `CPY_TIMER_RESOLUTION` | `on_delay` / `off_delay` with `Tms` timing | Millisecond timer accuracy depends on scan time; effective resolution is one scan |
 
-In `"warn"` mode these produce hints. In `"strict"` mode, `CPY_IO_BLOCK_UNTRACKED` is an error, while `CPY_FUNCTION_CALL_VERIFY` and `CPY_TIMER_RESOLUTION` remain advisory hints. `generate_circuitpy()` runs strict validation internally and blocks on validation errors.
+In `"warn"` mode these produce hints. In `"strict"` mode, `CPY_IO_BLOCK_UNTRACKED` is an error, while `CPY_TIMER_RESOLUTION` remains an advisory hint. `generate_circuitpy()` runs strict validation internally and blocks on validation errors.
 
 ## Deploying to hardware
 
@@ -257,15 +256,12 @@ write_circuitpy(logic, hw, target_scan_ms=10.0, output_dir=".")
 
 Copy the generated `code.py` to the P1AM-200's `CIRCUITPY` drive. It runs automatically on boot.
 
-If your program uses `FunctionCallInstruction`, the callable's source is embedded verbatim. Ensure it only uses CircuitPython-compatible modules and APIs.
-
 ## CircuitPython constraints
 
 The P1AM-200 runs CircuitPython, which imposes limits beyond what the pyrung simulator allows:
 
 - **No hardware interrupts.** All I/O is polled each scan. Fast external signals can be missed between scans, so choose `target_scan_ms` accordingly.
 - **No TLS.** Modbus TCP and any network traffic run unencrypted. Keep the P1AM-200 on a trusted, isolated network.
-- **Single-threaded.** The scan loop is cooperative. Long-running `FunctionCallInstruction` callables block the entire scan (and may trip the watchdog).
 - **Limited memory.** CircuitPython has a small heap. Programs with many tags or large blocks may hit memory limits, so test on hardware early.
 - **No doubles.** A CLICK computes a `math()` into a `Real` in doubles. CircuitPython's floats have about 22 bits of precision, so `code.py` computes `+`, `-`, `*` and MOD of integer tags as exact integers. `DD1 - DD2` with 100000001 and 100000000 then stores 1.0. A zero from these is 0.0. A CLICK stores -0.0 for some of them, such as `-DS[1]` with DS1 = 0. `code.py` rounds each step of a `math()` past 2 ** 53, such as a power or a product of integers, to the board's float. So `3 ** 35` into a `Dint` should store 0 on the board (no one has read it on a P1AM-200). A CLICK stores -651126888.
 

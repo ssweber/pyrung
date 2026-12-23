@@ -6,45 +6,39 @@ from pyrung.core import (
     Bool,
     Int,
     Program,
+    math,
     out,
-    run_function,
     rung,
 )
 from pyrung.core.analysis.prove import Intractable
 from pyrung.core.analysis.prove.classify import _classify_dimensions
 
 
-class TestAnnotatedFunctionOutput:
-    """Item 16: annotated function outputs succeed verification."""
+class TestAnnotatedOutput:
+    """A tag that takes a value nothing bounds has the domain that its author declared."""
 
-    def test_choices_annotated_function_is_verifiable(self):
-        """run_function output with choices is not Intractable."""
+    def test_choices_bound_the_output(self):
         trigger = Bool("Trigger", external=True)
+        source = Int("Source", external=True)
         result_tag = Int("Result", choices={0: "off", 1: "on"})
-
-        def compute() -> dict:
-            return {"result": 1}
 
         with Program(strict=False) as logic:
             with rung(trigger):
-                run_function(compute, outs={"result": result_tag})
+                math(source * 1, result_tag)
             with rung(result_tag == 1):
                 out(Bool("Output"))
 
         result = _classify_dimensions(logic)
         assert not isinstance(result, Intractable)
 
-    def test_min_max_annotated_function_is_verifiable(self):
-        """run_function output with min/max is not Intractable."""
+    def test_min_and_max_bound_the_output(self):
         trigger = Bool("Trigger", external=True)
+        source = Int("Source", external=True)
         level = Int("Level", min=0, max=3)
-
-        def read_level() -> dict:
-            return {"level": 2}
 
         with Program(strict=False) as logic:
             with rung(trigger):
-                run_function(read_level, outs={"level": level})
+                math(source * 1, level)
             with rung(level == 2):
                 out(Bool("High"))
 

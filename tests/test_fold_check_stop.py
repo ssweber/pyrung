@@ -31,11 +31,11 @@ from pyrung import (
     on_delay,
     out,
     rise,
-    run_function,
     rung,
 )
 from pyrung.core import SystemState, Timer, coast_run, compiled_run, read_trace, scan_trace
 from pyrung.core.harness import Harness
+from pyrung.core.instruction import Instruction
 from pyrung.core.physical import Physical
 from pyrung.core.system_points import system
 from tests import fold_check
@@ -978,26 +978,20 @@ def test_a_long_short_landing_with_no_answer_is_listed(monkeypatch) -> None:
 # --- A run that raises is held to stepping's raise ----------------------------------------
 
 
-def _raises_at_1500(v):
-    if v >= 1500:
-        raise ValueError("boom")
-    return {"out": v}
+def _raising(at: int = 1500) -> PLC:
+    """Build a PLC with a timer and a count, whose scan raises when the count reaches *at*.
 
-
-def _raising(function: Any = _raises_at_1500) -> PLC:
-    """Build a PLC with a timer and a count.
-
-    A run of it lands in the loop. The run raises when the count reaches the value at which
-    *function* raises.
+    A run of it lands in the loop. The copy() raises because Bad is an Int that holds text,
+    which only a state made by hand can do.
     """
     with Program(strict=False) as program:
         with rung(Go):
             on_delay(Tm, 2000)
         with rung():
             math(Cnt + 1, Cnt)
-        with rung():
-            run_function(function, ins={"v": Cnt}, outs={"out": Hr})
-    plc = PLC(program, dt=0.01)
+        with rung(Cnt >= at):
+            copy(Int("Bad"), Hr)
+    plc = PLC(program, dt=0.01, initial_state=SystemState().with_tags({"Bad": "boom"}))
     plc.patch({"Go": True})
     return plc
 
@@ -1085,12 +1079,7 @@ def test_another_raise_too_long_to_compare_is_caught(monkeypatch) -> None:
 
 
 def test_another_exception_type_is_caught() -> None:
-    def raises_at_5(v):
-        if v >= 5:
-            raise ValueError("boom")
-        return {"out": v}
-
-    plc = _raising(raises_at_5)
+    plc = _raising(at=5)
 
     def call() -> None:
         for _ in range(4):
@@ -1137,12 +1126,16 @@ def test_a_raise_before_any_scan_is_listed() -> None:
 def test_stepping_raising_where_the_run_went_on_is_caught() -> None:
     raising = [False]
 
-    def raises_when_told(v):
-        if raising[0]:
-            raise ValueError("boom")
-        return {"out": v}
+    class _RaisesWhenTold(Instruction):
+        def execute(self, ctx: Any, enabled: bool) -> None:
+            if raising[0]:
+                raise ValueError("boom")
 
-    plc = _raising(raises_when_told)
+    with Program(strict=False) as program:
+        with rung():
+            math(Cnt + 1, Cnt)
+    program.rungs[0].add_instruction(_RaisesWhenTold())
+    plc = PLC(program, dt=0.01)
 
     def call() -> None:
         for _ in range(9):
@@ -1620,8 +1613,6 @@ def test_the_tests_using_own_twin_are_these() -> None:
         for use in _uses_of_own_twin(path)
     }
     assert users == {
-        "core/test_history_against_stepping.py::test_a_mutable_default_is_the_function_s_own_list",
-        "core/test_run_function_arguments.py::_a_run_lands_where_its_own_twin_does",
         *(
             f"test_fold_check_stop.py::{name}"
             for name in (

@@ -36,15 +36,9 @@ if TYPE_CHECKING:
 ValidationMode = Literal["warn", "strict"]
 FindingSeverity = Literal["error", "warning", "hint"]
 
-CPY_FUNCTION_CALL_VERIFY = "CPY_FUNCTION_CALL_VERIFY"
 CPY_IO_BLOCK_UNTRACKED = "CPY_IO_BLOCK_UNTRACKED"
 CPY_TIMER_RESOLUTION = "CPY_TIMER_RESOLUTION"
-_NON_BLOCKING_ADVISORY_CODES = frozenset(
-    {
-        CPY_FUNCTION_CALL_VERIFY,
-        CPY_TIMER_RESOLUTION,
-    }
-)
+_NON_BLOCKING_ADVISORY_CODES = frozenset({CPY_TIMER_RESOLUTION})
 
 
 @dataclass(frozen=True)
@@ -183,7 +177,6 @@ def _extract_io_tags(instruction: Any) -> list[Tag]:
             for item in value:
                 walk(item)
 
-    instruction_type = type(instruction).__name__
     fields = _instruction_fields(instruction)
 
     if fields is None:
@@ -193,50 +186,10 @@ def _extract_io_tags(instruction: Any) -> list[Tag]:
     for field_name in fields:
         walk(getattr(instruction, field_name))
 
-    if instruction_type in {"FunctionCallInstruction", "EnabledFunctionCallInstruction"}:
-        ins = getattr(instruction, "_ins", {})
-        if isinstance(ins, dict):
-            for key in sorted(ins):
-                walk(ins[key])
-
-        outs = getattr(instruction, "_outs", {})
-        if isinstance(outs, dict):
-            for key in sorted(outs):
-                walk(outs[key])
-
     if hasattr(instruction, "oneshot"):
         walk(instruction.oneshot)
 
     return found
-
-
-def _evaluate_function_call(
-    instruction: Any,
-    location: ProgramLocation,
-    mode: ValidationMode,
-) -> list[CircuitPyFinding]:
-    instruction_type = type(instruction).__name__
-    if instruction_type not in {"FunctionCallInstruction", "EnabledFunctionCallInstruction"}:
-        return []
-
-    location_text = _format_location(location)
-    code = CPY_FUNCTION_CALL_VERIFY
-    return [
-        CircuitPyFinding(
-            code=code,
-            severity=_route_severity(code, mode),
-            message=(
-                f"The code generator copies the source of the function in "
-                f"{dsl_call(instruction)} at {location_text} into code.py. CircuitPython "
-                "must be able to run that function."
-            ),
-            location=location_text,
-            suggestion=(
-                "Run the function on the board, or in CircuitPython on your computer. "
-                "Do not use modules or functions that only CPython has."
-            ),
-        )
-    ]
 
 
 def _tag_is_tracked_by_hw(tag: Tag, hw_blocks: set[int]) -> bool:
@@ -411,13 +364,9 @@ def validate_circuitpy_program(
 
     findings: list[CircuitPyFinding] = []
 
-    instruction_sites = _iter_instruction_sites(program)
-    for instruction, location in instruction_sites:
-        findings.extend(_evaluate_function_call(instruction, location, mode))
-
     if hw is not None:
         hw_blocks = _collect_hw_blocks(hw)
-        for instruction, location in instruction_sites:
+        for instruction, location in _iter_instruction_sites(program):
             findings.extend(_evaluate_io_provenance(instruction, location, hw_blocks, mode))
             findings.extend(_evaluate_timer_resolution(instruction, location, mode))
 
@@ -441,7 +390,6 @@ def validate_circuitpy_program(
 
 
 __all__ = [
-    "CPY_FUNCTION_CALL_VERIFY",
     "CPY_IO_BLOCK_UNTRACKED",
     "CPY_TIMER_RESOLUTION",
     "CircuitPyFinding",

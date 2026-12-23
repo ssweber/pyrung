@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import inspect
 import warnings
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core._source import (
@@ -16,10 +14,8 @@ from pyrung.core.instruction import (
     CallInstruction,
     ContinueInstruction,
     CopyInstruction,
-    EnabledFunctionCallInstruction,
     EndInstruction,
     FillInstruction,
-    FunctionCallInstruction,
     Instruction,
     LatchInstruction,
     OutInstruction,
@@ -81,48 +77,6 @@ def _add_instruction(
     instruction = instruction_cls(*args, **kwargs)
     _attach_instruction(ctx, instruction, source_file, source_line)
     return instruction
-
-
-def _validate_function_call(
-    fn: Any,
-    ins: dict[str, Any] | None,
-    outs: dict[str, Any] | None,
-    *,
-    func_name: str,
-    has_enabled: bool = False,
-) -> None:
-    """Validate callback contract for run_function/run_enabled_function DSL entry points."""
-    if not callable(fn):
-        raise TypeError(f"{func_name}() fn must be callable, got {type(fn).__name__}")
-
-    if inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(type(fn).__call__):
-        raise TypeError(f"{func_name}() fn must be synchronous (async def is not supported)")
-
-    try:
-        signature = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return
-
-    if ins is not None:
-        if not isinstance(ins, dict):
-            raise TypeError(f"{func_name}() ins must be a dict, got {type(ins).__name__}")
-    elif has_enabled:
-        ins = {}
-
-    if ins is not None:
-        bind_kwargs = {k: object() for k in ins}
-        bind_args = (object(),) if has_enabled else ()
-        try:
-            signature.bind(*bind_args, **bind_kwargs)
-        except TypeError as exc:
-            raise TypeError(
-                f"{func_name}() ins keys {sorted(ins.keys())} do not match the parameters of "
-                f"{getattr(fn, '__name__', repr(fn))!r}. Name each key after a parameter of "
-                "the function."
-            ) from exc
-
-    if outs is not None and not isinstance(outs, dict):
-        raise TypeError(f"{func_name}() outs must be a dict, got {type(outs).__name__}")
 
 
 def out(
@@ -204,48 +158,6 @@ def copy(
                 pass
     _add_instruction("copy", CopyInstruction, source, target, convert=convert, oneshot=oneshot)
     return target
-
-
-def run_function(
-    fn: Callable[..., dict[str, Any]],
-    *,
-    ins: dict[str, Tag | IndirectRef | IndirectExprRef | Any] | None = None,
-    outs: dict[str, Tag | IndirectRef | IndirectExprRef] | None = None,
-    oneshot: bool = False,
-) -> None:
-    """Execute a synchronous function when rung power is true."""
-    ctx, source_file, source_line = _capture_instruction_context(
-        "run_function",
-        source_depth=3,
-    )
-    _validate_function_call(fn, ins, outs, func_name="run_function")
-    _attach_instruction(
-        ctx,
-        FunctionCallInstruction(fn, ins=ins, outs=outs, oneshot=oneshot),
-        source_file,
-        source_line,
-    )
-
-
-def run_enabled_function(
-    fn: Callable[..., dict[str, Any]],
-    *,
-    ins: dict[str, Tag | IndirectRef | IndirectExprRef | Any] | None = None,
-    outs: dict[str, Tag | IndirectRef | IndirectExprRef] | None = None,
-) -> None:
-    """Execute a synchronous function every scan with rung enabled state."""
-    ctx, source_file, source_line = _capture_instruction_context(
-        "run_enabled_function",
-        source_depth=3,
-    )
-    _validate_function_call(fn, ins, outs, func_name="run_enabled_function", has_enabled=True)
-    enable_condition = ctx._rung._get_combined_condition()
-    _attach_instruction(
-        ctx,
-        EnabledFunctionCallInstruction(fn, ins=ins, outs=outs, enable_condition=enable_condition),
-        source_file,
-        source_line,
-    )
 
 
 def blockcopy(

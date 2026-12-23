@@ -35,6 +35,7 @@ from pyrung.core import fall, fill, forloop, rise, search, system
 from pyrung.core import runner as runner_module
 from pyrung.core.rung_firings import UnrecordedScansError
 from pyrung.core.runner import PLC
+from pyrung.core.state import SystemState
 from tests.core.scan_loop_counts import NEVER, ScansOutsideLoop
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
@@ -2156,25 +2157,22 @@ class TestLandingScanRaises:
     An unfolded scan that raises behaves the same way."""
 
     def test_tip_is_unchanged_when_the_landing_raises(self) -> None:
-        from pyrung import run_function
-
-        def boom() -> None:
-            raise RuntimeError("boom")
-
         def build() -> Program:
             Tmr = Timer("Tmr")
             with Program(strict=False) as prog:
                 with rung():
                     on_delay(Tmr, 5, "s")
                 with rung(Tmr.Done):
-                    run_function(boom)
+                    copy(Int("Bad"), Int("Copied"))
             return prog
 
+        # Only a state made by hand can put text in an Int.  The copy() of it raises.
+        bad = SystemState().with_tags({"Bad": "boom"})
         tips = []
         for jit in (False, True):
-            plc = PLC(build(), dt=0.01)
+            plc = PLC(build(), dt=0.01, initial_state=bad)
             plc.step()
-            with pytest.raises(RuntimeError):
+            with pytest.raises(ValueError, match="boom"):
                 plc.run_until(Bool("Never"), max_cycles=2_000, jit=jit)
             tips.append(plc.state)
         stepped, folded = tips

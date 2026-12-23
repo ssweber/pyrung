@@ -36,7 +36,6 @@ CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED = "CLK_INDIRECT_BLOCK_RANGE_NOT_ALLOWED"
 CLK_EXPR_ONLY_IN_MATH = "CLK_EXPR_ONLY_IN_MATH"
 CLK_TILDE_BOOL_CONTACT_ONLY = "CLK_TILDE_BOOL_CONTACT_ONLY"
 CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED = "CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED"
-CLK_FUNCTION_CALL_NOT_PORTABLE = "CLK_FUNCTION_CALL_NOT_PORTABLE"
 CLK_MATH_FLOOR_DIV = "CLK_MATH_FLOOR_DIV"
 # math() checks and the export both report these two.
 CLK_MATH_RANGE_MIXED_BANKS = "CLK_MATH_RANGE_MIXED_BANKS"
@@ -80,7 +79,6 @@ __all__ += [
     "CLK_EXPR_ONLY_IN_MATH",
     "CLK_TILDE_BOOL_CONTACT_ONLY",
     "CLK_INT_TRUTHINESS_EXPLICIT_COMPARE_REQUIRED",
-    "CLK_FUNCTION_CALL_NOT_PORTABLE",
     "CLK_MATH_FLOOR_DIV",
     "CLK_MATH_RANGE_MIXED_BANKS",
     "CLK_MATH_RANGE_NOT_CONTIGUOUS",
@@ -531,12 +529,6 @@ def _build_suggestion(code: str, fact: OperandFact | None, tag_map: TagMap) -> s
                 "with fixed ends, such as ds.select(1, 10)."
             )
         return "Use a block range with fixed ends, such as ds.select(1, 10)."
-
-    if code == CLK_FUNCTION_CALL_NOT_PORTABLE:
-        return (
-            "Replace run_function/run_enabled_function with Click-portable instructions "
-            "(copy/math/timer/counter/send/receive)."
-        )
 
     if code == CLK_MATH_FLOOR_DIV:
         return (

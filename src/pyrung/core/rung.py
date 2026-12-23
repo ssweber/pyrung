@@ -305,8 +305,6 @@ class Rung:
 # DSL names that do not follow from the instruction class name.
 _DSL_NAMES = {
     "CalcInstruction": "math",
-    "FunctionCallInstruction": "run_function",
-    "EnabledFunctionCallInstruction": "run_enabled_function",
     "BlockCopyInstruction": "blockcopy",
     "ForLoopInstruction": "forloop",
     "ReturnInstruction": "return_early",

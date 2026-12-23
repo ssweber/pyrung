@@ -8,12 +8,7 @@ from typing import TYPE_CHECKING, Any, assert_never
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.instruction.calc import CalcInstruction
 from pyrung.core.instruction.coils import LatchInstruction, OutInstruction, ResetInstruction
-from pyrung.core.instruction.control import (
-    CallInstruction,
-    EnabledFunctionCallInstruction,
-    ForLoopInstruction,
-    FunctionCallInstruction,
-)
+from pyrung.core.instruction.control import CallInstruction, ForLoopInstruction
 from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.instruction.operands import ConstArg, ExprArg, PointerArg, TagArg
 from pyrung.core.tag import Tag
@@ -29,12 +24,7 @@ if TYPE_CHECKING:
 
 
 TAG_DEAD_WRITE = "TAG_DEAD_WRITE"
-_AMBIGUOUS_INSTRUCTIONS = (
-    CallInstruction,
-    EnabledFunctionCallInstruction,
-    ForLoopInstruction,
-    FunctionCallInstruction,
-)
+_AMBIGUOUS_INSTRUCTIONS = (CallInstruction, ForLoopInstruction)
 
 
 @dataclass(frozen=True)

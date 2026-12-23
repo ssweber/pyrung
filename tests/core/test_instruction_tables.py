@@ -39,10 +39,8 @@ from pyrung.core.instruction.control import (
     BreakInstruction,
     CallInstruction,
     ContinueInstruction,
-    EnabledFunctionCallInstruction,
     EndInstruction,
     ForLoopInstruction,
-    FunctionCallInstruction,
     ReturnInstruction,
 )
 from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
@@ -111,8 +109,6 @@ KIND: dict[type, str] = {
     ModbusReceiveInstruction: "modbus",
     ForLoopInstruction: "runs_other_code",
     CallInstruction: "runs_other_code",
-    FunctionCallInstruction: "runs_other_code",
-    EnabledFunctionCallInstruction: "runs_other_code",
     BreakInstruction: "control",
     ContinueInstruction: "control",
     ReturnInstruction: "control",
@@ -185,8 +181,6 @@ _WRITES_CHECKED_ELSEWHERE: dict[tuple[str, str], str] = {
     (TimeDrumInstruction.__name__, "outputs"): "the drum family's CLICK check reads outputs",
     (TimeEventDrumInstruction.__name__, "outputs"): "the drum family's CLICK check reads outputs",
     (ForLoopInstruction.__name__, "idx_tag"): "no CLICK validation or export reads a loop's index",
-    (FunctionCallInstruction.__name__, "_outs"): "run_function has no CLICK form",
-    (EnabledFunctionCallInstruction.__name__, "_outs"): "run_function has no CLICK form",
 }
 
 

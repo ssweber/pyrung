@@ -33,8 +33,6 @@ These instructions parse their operands:
   ``unpack_to_words()``;
 - ``math()``, ``search()`` and ``shift()``;
 - ``forloop()``.  It parses only its count;
-- ``run_function()`` and ``run_enabled_function()``.  Each parses its ``outs`` and
-  passes each value of its ``ins`` to :func:`parse_value`;
 - ``send()`` and ``receive()``.  Each parses only its ``source`` or its ``dest``;
 - the coils ``out()``, ``latch()``, ``reset()``, ``toggle()``, ``debounce()``,
   ``flasher()`` and ``timed()``.  Each coil parses its target.  ``debounce()``,
@@ -617,37 +615,6 @@ class NumberOperand(ValueOperand):
                 raise AssertionError(f"{call} accepted a range as {arg}.")
             case _:
                 assert_never(result)
-
-
-@dataclass(frozen=True)
-class EachOperand(Operand):
-    """A dict whose every value fits *item*, such as the ``outs`` of ``run_function()``."""
-
-    item: TagOperand = TagOperand()
-
-    def _fits(self, value: Any) -> bool:
-        return isinstance(value, Mapping) and all(self.item._accepts(v) for v in value.values())
-
-    def wanted(self) -> str:
-        return f"a dict whose every value is {self.item.wanted()}"
-
-    def refusal(self, call: str, arg: str, value: Any) -> Exception | None:
-        """Return the error that refuses the first value in the dict that does not fit."""
-        if not isinstance(value, Mapping):
-            return super().refusal(call, arg, value)
-        for key, item in value.items():
-            error = self.item.refusal(call, f"{arg}[{key!r}]", item)
-            if error is not None:
-                return error
-        return None
-
-    def parse(self, call: str, arg: str, value: Any) -> dict[Any, Dest]:
-        """Return the dict with each value parsed, or raise the error that refuses one.
-
-        The result keeps the keys in the author's order.
-        """
-        self._refuse(call, arg, value)
-        return {key: self.item.parse(call, f"{arg}[{key!r}]", item) for key, item in value.items()}
 
 
 @dataclass(frozen=True)

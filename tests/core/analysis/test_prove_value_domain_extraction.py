@@ -18,7 +18,6 @@ from pyrung.core import (
     copy,
     math,
     out,
-    run_function,
     rung,
 )
 from pyrung.core.analysis.prove import Intractable
@@ -149,36 +148,32 @@ class TestValueDomainExtraction:
         _stateful, nd, _combinational, _done_acc, _done_presets, _done_kinds = result
         assert set(nd["Step"]) == {0, 4, 5, 6}
 
-    def test_unannotated_function_output_is_intractable(self):
-        """run_function output without choices/min/max returns Intractable."""
+    def test_unannotated_unbounded_output_is_intractable(self):
+        """A math() of an unbounded input, without choices/min/max, returns Intractable."""
         trigger = Bool("Trigger", external=True)
         result_tag = Int("Result")
 
-        def compute() -> dict:
-            return {"result": 42}
-
         with Program(strict=False) as logic:
             with rung(trigger):
-                run_function(compute, outs={"result": result_tag})
-            with rung(result_tag == 1):
+                math(Int("Source", external=True) * 1, result_tag)
+            with rung():
+                copy(result_tag, Int("Stored"))
+            with rung(result_tag > Int("Limit", external=True)):
                 out(Bool("Output"))
 
         result = _classify_dimensions(logic)
         assert isinstance(result, Intractable)
         assert "Result" in result.reason
 
-    def test_stateful_tag_with_min_max_written_by_unsupported_instruction(self):
-        """Stateful tag written by run_function but carrying min/max uses declared domain."""
+    def test_stateful_tag_with_min_max_written_from_an_unbounded_input(self):
+        """A stateful tag that math() writes, with min/max, uses its declared domain."""
         trigger = Bool("Trigger", external=True)
         result_tag = Int("Result", min=0, max=5)
         alarm = Bool("Alarm")
 
-        def compute() -> dict:
-            return {"result": 3}
-
         with Program(strict=False) as logic:
             with rung(trigger):
-                run_function(compute, outs={"result": result_tag})
+                math(Int("Source", external=True) * 1, result_tag)
             with rung():
                 copy(result_tag, Int("Stored"))
             with rung(result_tag > 3):

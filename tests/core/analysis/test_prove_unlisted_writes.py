@@ -24,7 +24,6 @@ from pyrung import (
     latch,
     math,
     out,
-    run_enabled_function,
     rung,
 )
 from pyrung.click import ClickBlocks
@@ -32,6 +31,7 @@ from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.prove import passes
 from pyrung.core.analysis.prove.classify import collect_produced_value_domains
 from pyrung.core.analysis.steerable import compute_steerable
+from pyrung.core.instruction import Instruction
 from pyrung.core.tag import TagType
 from pyrung.core.validation import CMP_OPERAND_NO_WRITER, check
 from pyrung.core.validation.stuck_bits import validate_stuck_bits
@@ -271,23 +271,32 @@ def test_a_pointer_listed_by_its_choices_reaches_only_those() -> None:
     assert _reach(prog) == frozenset(range(3009, 4000, 10))
 
 
-def _stamp(enabled: bool) -> dict[str, int]:
-    return {"v": 77}
+class _Stamp(Instruction):
+    """Store 77 in its target on every scan, whether its rung is true or false."""
+
+    INERT_WHEN_DISABLED = False
+    _writes = ("dest",)
+
+    def __init__(self, dest: Any) -> None:
+        self.dest = dest
+
+    def execute(self, ctx: Any, enabled: bool) -> None:
+        ctx.set_tag(self.dest.resolve_ctx(ctx).name, 77)
 
 
 def test_a_write_on_a_false_rung_gets_no_bound() -> None:
-    # run_enabled_function() writes its outs on every scan, whether its rung is true or
-    # false.  So P >= 1, P <= 10 does not bound P when it writes.  P can be 500, and then
-    # it stores into Big500.
+    # P >= 1, P <= 10 does not bound P when _Stamp writes.  P can be 500, and then the
+    # instruction stores into Big500.
     big = Block("Big", TagType.INT, 1, 2000)
     p = Int("P", default=1)
     with Program(strict=False) as prog:
         with rung(Bool("Go", external=True)):
             math(Int("Src", external=True) * 1, p)
         with rung(p >= 1, p <= 10):
-            run_enabled_function(_stamp, outs={"v": big[p]})
+            pass
         with rung(big[500] > 50):
             out(Bool("High"))
+    prog.rungs[1].add_instruction(_Stamp(big[p]))
     _listed, unlisted = _writer_nodes(prog, "Big500")
     assert unlisted
 

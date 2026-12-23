@@ -9,11 +9,6 @@ Tags partition into three roles:
   A read above the first write (the scan-entry version in the def-use
   chain) is a cross-scan reader.
 
-``run_function`` / ``run_enabled_function`` outputs are classified as
-stateful writes, but the function body is opaque.  Domain inference
-falls through to tag metadata (``choices=``, ``min=/max=``).  Unannotated
-outputs trigger ``_detect_function_escape_hatches`` → ``Intractable``.
-
 Domain inference stack (most to least specific):
 
 1. Bool → ``{False, True}``
@@ -550,9 +545,6 @@ def _compared_value_names(
                     walk(getattr(current, key))
         elif isinstance(current, (list, tuple)):
             for item in current:
-                walk(item)
-        elif isinstance(current, dict):
-            for item in current.values():
                 walk(item)
         else:
             # Anything else (a converter, a custom operand): every tag in it.
@@ -4094,44 +4086,6 @@ def _classify_dimensions_from_graph(
         )
         return result
 
-    fn_escape = _detect_function_escape_hatches(program, graph)
-    if profile:
-        profile_last = _classify_profile_mark(timings, "function_escape_hatches", profile_last)
-    if fn_escape:
-        total_dims = len(stateful) + len(nondeterministic) + len(fn_escape)
-        hints = [
-            f"  {name}: function output; add choices=, min=/max=, or readonly=True"
-            for name in sorted(fn_escape)
-        ]
-        done_presets_partial = {d: p for d, p in done_acc_info.presets.items() if d in done_acc}
-        done_presets_partial.update(
-            {d: p for d, p in absorptions.synthetic_presets.items() if d in done_acc}
-        )
-        done_kinds_partial = {d: done_acc_info.kinds[d] for d in done_acc}
-        result = Intractable(
-            reason=f"Nothing bounds the function outputs {', '.join(sorted(fn_escape))}.",
-            dimensions=total_dims,
-            estimated_space=0,
-            tags=sorted(fn_escape),
-            hints=hints,
-            _debug_context=(
-                stateful,
-                nondeterministic,
-                frozenset(combinational),
-                done_acc,
-                done_presets_partial,
-                done_kinds_partial,
-            ),
-        )
-        emit_profile(
-            "function_escape",
-            stateful=len(stateful),
-            nondeterministic=len(nondeterministic),
-            combinational=len(combinational),
-            escapes=len(fn_escape),
-        )
-        return result
-
     done_presets = {d: p for d, p in done_acc_info.presets.items() if d in done_acc}
     done_presets.update({d: p for d, p in absorptions.synthetic_presets.items() if d in done_acc})
     done_kinds = {d: done_acc_info.kinds[d] for d in done_acc}
@@ -4175,38 +4129,3 @@ def _classify_dimensions(program: Program) -> _ClassifyResult | Intractable:
         all_exprs,
         receive_dest_names=frozenset(_collect_receive_dest_names(program)),
     )
-
-
-def _detect_function_escape_hatches(
-    program: Program,
-    graph: ProgramGraph,
-) -> list[str]:
-    """Find function output tags that lack domain annotations."""
-    from pyrung.core.instruction.control import (
-        EnabledFunctionCallInstruction,
-        FunctionCallInstruction,
-    )
-    from pyrung.core.validation._common import _collect_write_sites
-
-    fn_targets: set[str] = set()
-
-    def _fn_write_targets(instr: Any) -> list[tuple[str, str]]:
-        if not isinstance(instr, (FunctionCallInstruction, EnabledFunctionCallInstruction)):
-            return []
-        return _all_write_targets(instr)
-
-    sites = _collect_write_sites(program, target_extractor=_fn_write_targets)
-    for site in sites:
-        fn_targets.add(site.target_name)
-
-    infeasible: list[str] = []
-    for name in fn_targets:
-        tag = graph.tags.get(name)
-        if tag is None:
-            continue
-        if tag.type == TagType.BOOL:
-            continue
-        if tag.choices is not None or (tag.min is not None and tag.max is not None):
-            continue
-        infeasible.append(name)
-    return infeasible

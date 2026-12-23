@@ -70,12 +70,9 @@ def site_evidence(
 
     def writes(instr: Any) -> set[str]:
         targets = instruction_write_targets(instr)
-        if type(instr).__name__ in {
-            "CallInstruction",
-            "ForLoopInstruction",
-            "FunctionCallInstruction",
-            "EnabledFunctionCallInstruction",
-        } or any(not static_write_target_names(target) for target in targets):
+        if type(instr).__name__ in {"CallInstruction", "ForLoopInstruction"} or any(
+            not static_write_target_names(target) for target in targets
+        ):
             return set(graph.tags)
         return {name for target in targets for name in static_write_target_names(target)}
 

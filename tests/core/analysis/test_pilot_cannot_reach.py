@@ -34,7 +34,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_function,
     rung,
     subroutine,
 )
@@ -1025,8 +1024,7 @@ class TestIndexExpressionsOverTheCap:
         assert _step_to(session(), hit, {"Go": True, "En": True}, 500) is not None
         assert _proved_on(session(), hit) is None
 
-    @pytest.mark.parametrize("through_a_function", [False, True], ids=["copy", "run_function"])
-    def test_a_second_route(self, index_of: Any, through_a_function: bool) -> None:
+    def test_a_second_route(self, index_of: Any) -> None:
         go, enable = Bool("Go", external=True), Bool("En", external=True)
         feedback = Bool("Fb", physical=Physical("Fb", on_delay="100ms"), link="En")
         hit = Bool("Hit")
@@ -1034,10 +1032,7 @@ class TestIndexExpressionsOverTheCap:
         watch = Timer("W")
         with Program(strict=False) as program:
             with rung(go):
-                if through_a_function:
-                    run_function(lambda: {"v": True}, outs={"v": bits[index_of(index, offset)]})
-                else:
-                    copy(1, bits[index_of(index, offset)])
+                copy(1, bits[index_of(index, offset)])
             with rung(enable, ~feedback):
                 on_delay(watch, 3000)
             with rung(watch.Done):
@@ -1107,12 +1102,8 @@ def _load_by_literal(watch: Any, _saved: Any) -> None:
     copy(3000, watch.Acc)
 
 
-def _load_by_function(watch: Any, saved: Any) -> None:
-    run_function(lambda s: {"v": s}, ins={"s": saved}, outs={"v": watch.Acc})
-
-
-def _done_by_function(watch: Any, _saved: Any) -> None:
-    run_function(lambda: {"v": True}, outs={"v": watch.Done})
+def _done_by_copy(watch: Any, _saved: Any) -> None:
+    copy(1, watch.Done)
 
 
 def _load_in_a_loop(watch: Any, saved: Any) -> None:
@@ -1123,8 +1114,8 @@ def _load_in_a_loop(watch: Any, saved: Any) -> None:
 class TestOtherWritesInTheTimersRung:
     @pytest.mark.parametrize(
         "extra",
-        [_load_by_copy, _load_by_literal, _load_by_function, _done_by_function, _load_in_a_loop],
-        ids=["copy a tag", "copy a literal", "function to Acc", "function to Done", "forloop"],
+        [_load_by_copy, _load_by_literal, _done_by_copy, _load_in_a_loop],
+        ids=["copy a tag", "copy a literal", "copy to Done", "forloop"],
     )
     def test_with_an_external_enable(self, extra: Any) -> None:
         enable = Bool("En", external=True)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pyrung.circuitpy import P1AM, board
 from pyrung.circuitpy.validation import (
-    CPY_FUNCTION_CALL_VERIFY,
     CPY_IO_BLOCK_UNTRACKED,
     CPY_TIMER_RESOLUTION,
     CircuitPyValidationReport,
@@ -24,8 +23,6 @@ from pyrung.core import (
     off_delay,
     on_delay,
     out,
-    run_enabled_function,
-    run_function,
     rung,
     subroutine,
 )
@@ -73,50 +70,6 @@ class TestCleanProgram:
 
         assert _finding_codes(report) == []
         assert report.summary() == "No findings."
-
-
-class TestFunctionCallVerify:
-    def test_run_function_warn_and_strict(self):
-        source = Int("Source")
-        dest = Int("Dest")
-
-        def fn(value):
-            return {"result": value}
-
-        def logic():
-            with rung():
-                run_function(fn, ins={"value": source}, outs={"result": dest})
-
-        prog = _build_program(logic)
-
-        warn_report = validate_circuitpy_program(prog, mode="warn")
-        strict_report = validate_circuitpy_program(prog, mode="strict")
-
-        assert any(f.code == CPY_FUNCTION_CALL_VERIFY for f in warn_report.hints)
-        assert any(f.code == CPY_FUNCTION_CALL_VERIFY for f in strict_report.hints)
-
-
-class TestEnabledFunctionCallVerify:
-    def test_run_enabled_function_warn_and_strict(self):
-        enable = Bool("Enable")
-        source = Int("Source")
-        dest = Int("Dest")
-
-        def fn(enabled, value):
-            _ = enabled
-            return {"result": value}
-
-        def logic():
-            with rung(enable):
-                run_enabled_function(fn, ins={"value": source}, outs={"result": dest})
-
-        prog = _build_program(logic)
-
-        warn_report = validate_circuitpy_program(prog, mode="warn")
-        strict_report = validate_circuitpy_program(prog, mode="strict")
-
-        assert any(f.code == CPY_FUNCTION_CALL_VERIFY for f in warn_report.hints)
-        assert any(f.code == CPY_FUNCTION_CALL_VERIFY for f in strict_report.hints)
 
 
 class TestIOBlockUntracked:
@@ -253,46 +206,41 @@ class TestOffDelayTimer:
         assert CPY_TIMER_RESOLUTION in _finding_codes(report)
 
 
+def _untracked_input():
+    """Return hardware, and an input tag that is not one of its modules'."""
+    hw = P1AM()
+    hw.slot(1, "P1-08TRS")
+    return hw, InputBlock("External", TagType.BOOL, 1, 8)[1]
+
+
 class TestNoHardware:
-    def test_hw_none_runs_stage2_only(self):
+    def test_hw_none_skips_the_hardware_checks(self):
         untracked_outputs = OutputBlock("RemoteOut", TagType.BOOL, 1, 8)
         remote_light = untracked_outputs[1]
-
-        def fn():
-            return {}
 
         def logic():
             with rung(Bool("Enable")):
                 out(remote_light)
-                run_function(fn)
             with rung(Bool("Enable")).continued():
                 on_delay(Timer4, preset=10, unit="Tms").reset(Bool("Reset"))
 
-        prog = _build_program(logic)
-        report = validate_circuitpy_program(prog, hw=None, mode="warn")
-        codes = _finding_codes(report)
-
-        assert CPY_FUNCTION_CALL_VERIFY in codes
-        assert CPY_IO_BLOCK_UNTRACKED not in codes
-        assert CPY_TIMER_RESOLUTION not in codes
+        report = validate_circuitpy_program(_build_program(logic), hw=None, mode="warn")
+        assert _finding_codes(report) == []
 
 
 class TestHardwareValidate:
     def test_hw_validate_convenience_matches_direct(self):
-        hw = P1AM()
-
-        def fn():
-            return {}
+        hw, external = _untracked_input()
 
         def logic():
-            with rung():
-                run_function(fn)
+            with rung(external):
+                out(Bool("Light"))
 
         prog = _build_program(logic)
         direct = validate_circuitpy_program(prog, hw=hw, mode="warn")
         via_hw = hw.validate(prog, mode="warn")
 
-        assert _finding_codes(direct) == _finding_codes(via_hw)
+        assert _finding_codes(direct) == _finding_codes(via_hw) == [CPY_IO_BLOCK_UNTRACKED]
 
 
 class TestReportSummary:
@@ -300,68 +248,53 @@ class TestReportSummary:
         empty = CircuitPyValidationReport()
         assert empty.summary() == "No findings."
 
-        def fn():
-            return {}
-
+        hw, external = _untracked_input()
         with Program(strict=False) as prog:
-            with rung():
-                run_function(fn)
+            with rung(external):
+                out(Bool("Light"))
+            with rung(Bool("Enable")):
+                on_delay(Tmr, preset=10, unit="Tms")
 
-        warn_report = validate_circuitpy_program(prog, mode="warn")
-        strict_report = validate_circuitpy_program(prog, mode="strict")
+        warn_report = validate_circuitpy_program(prog, hw=hw, mode="warn")
+        strict_report = validate_circuitpy_program(prog, hw=hw, mode="strict")
 
         assert "hint(s)" in warn_report.summary()
+        assert "error(s)" in strict_report.summary()
         assert "hint(s)" in strict_report.summary()
 
 
 class TestLocationFormatting:
     def test_location_is_deterministic_and_human_readable(self):
-        def fn():
-            return {}
-
         def logic():
             with rung():
                 out(Bool("Filler"))
-                run_function(fn)
+                on_delay(Tmr, preset=10, unit="Tms")
 
         prog = _build_program(logic)
-        report = validate_circuitpy_program(prog, mode="warn")
-        finding = [f for f in report.hints if f.code == CPY_FUNCTION_CALL_VERIFY][0]
+        report = validate_circuitpy_program(prog, hw=P1AM(), mode="warn")
+        finding = [f for f in report.hints if f.code == CPY_TIMER_RESOLUTION][0]
 
         assert finding.location.startswith("main.rung[1].")
-        assert "instruction[1](FunctionCallInstruction)" in finding.location
+        assert "instruction[1](OnDelayInstruction)" in finding.location
 
     def test_location_is_stable_across_runs(self):
-        def fn():
-            return {}
+        hw, external = _untracked_input()
 
         def logic():
-            with rung():
-                run_function(fn)
+            with rung(external):
+                out(Bool("Light"))
 
         prog = _build_program(logic)
-        r1 = validate_circuitpy_program(prog, mode="warn")
-        r2 = validate_circuitpy_program(prog, mode="warn")
+        r1 = validate_circuitpy_program(prog, hw=hw, mode="warn")
+        r2 = validate_circuitpy_program(prog, hw=hw, mode="warn")
 
         locs1 = [f.location for f in _all_findings(r1)]
         locs2 = [f.location for f in _all_findings(r2)]
+        assert locs1
         assert locs1 == locs2
 
 
 class TestSuggestionContent:
-    def test_function_call_suggestion_is_actionable(self):
-        def fn():
-            return {}
-
-        def logic():
-            with rung():
-                run_function(fn)
-
-        report = validate_circuitpy_program(_build_program(logic), mode="warn")
-        finding = [f for f in report.hints if f.code == CPY_FUNCTION_CALL_VERIFY][0]
-        assert finding.suggestion is not None
-        assert "CircuitPython" in finding.suggestion
-
     def test_io_suggestion_mentions_hw_slot_usage(self):
         hw = P1AM()
         outputs = hw.slot(1, "P1-08TRS")
@@ -392,31 +325,25 @@ class TestSuggestionContent:
 
 class TestSubroutines:
     def test_findings_include_subroutine_location(self):
-        def fn():
-            return {}
-
         with Program(strict=False) as prog:
             with subroutine("worker"):
                 with rung():
-                    run_function(fn)
+                    on_delay(Tmr, preset=10, unit="Tms")
 
-        report = validate_circuitpy_program(prog, mode="warn")
-        finding = [f for f in report.hints if f.code == CPY_FUNCTION_CALL_VERIFY][0]
+        report = validate_circuitpy_program(prog, hw=P1AM(), mode="warn")
+        finding = [f for f in report.hints if f.code == CPY_TIMER_RESOLUTION][0]
         assert finding.location.startswith("subroutine[worker].rung[1].")
 
 
 class TestBranches:
     def test_findings_include_branch_path(self):
-        def fn():
-            return {}
-
         with Program(strict=False) as prog:
             with rung(Bool("Enable")):
                 with branch(Bool("BranchEnable")):
-                    run_function(fn)
+                    on_delay(Tmr, preset=10, unit="Tms")
 
-        report = validate_circuitpy_program(prog, mode="warn")
-        finding = [f for f in report.hints if f.code == CPY_FUNCTION_CALL_VERIFY][0]
+        report = validate_circuitpy_program(prog, hw=P1AM(), mode="warn")
+        finding = [f for f in report.hints if f.code == CPY_TIMER_RESOLUTION][0]
         assert ".branch[0]." in finding.location
 
 
@@ -427,22 +354,17 @@ class TestStrictMode:
         light = outputs[1]
         external_input = InputBlock("External", TagType.BOOL, 1, 8)[1]
 
-        def fn():
-            return {}
-
         def logic():
             with rung(external_input):
                 out(light)
-                run_function(fn)
             with rung(external_input).continued():
                 on_delay(Timer6, preset=5, unit="Tms").reset(Bool("Reset"))
 
         report = validate_circuitpy_program(_build_program(logic), hw=hw, mode="strict")
         codes = set(_finding_codes(report))
 
-        assert {CPY_FUNCTION_CALL_VERIFY, CPY_IO_BLOCK_UNTRACKED, CPY_TIMER_RESOLUTION} <= codes
+        assert {CPY_IO_BLOCK_UNTRACKED, CPY_TIMER_RESOLUTION} <= codes
         assert any(f.code == CPY_IO_BLOCK_UNTRACKED for f in report.errors)
-        assert any(f.code == CPY_FUNCTION_CALL_VERIFY for f in report.hints)
         assert any(f.code == CPY_TIMER_RESOLUTION for f in report.hints)
 
 
@@ -453,20 +375,16 @@ class TestWarnMode:
         light = outputs[1]
         external_input = InputBlock("External", TagType.BOOL, 1, 8)[1]
 
-        def fn():
-            return {}
-
         def logic():
             with rung(external_input):
                 out(light)
-                run_function(fn)
             with rung(external_input).continued():
                 on_delay(Timer7, preset=5, unit="Tms").reset(Bool("Reset"))
 
         report = validate_circuitpy_program(_build_program(logic), hw=hw, mode="warn")
         codes = set(_finding_codes(report))
 
-        assert {CPY_FUNCTION_CALL_VERIFY, CPY_IO_BLOCK_UNTRACKED, CPY_TIMER_RESOLUTION} <= codes
+        assert {CPY_IO_BLOCK_UNTRACKED, CPY_TIMER_RESOLUTION} <= codes
         assert report.errors == ()
 
 

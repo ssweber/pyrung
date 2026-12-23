@@ -192,7 +192,6 @@ def _meta(kernel: Any) -> str:
         ),
         "edge_tags": sorted(kernel.edge_tags),
         "has_io_gaps": kernel.has_io_gaps,
-        "calls_functions": kernel.calls_functions,
     }
     return "".join(f"{name}: {value!r}\n" for name, value in fields.items())
 

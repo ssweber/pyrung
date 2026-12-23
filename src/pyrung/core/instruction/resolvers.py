@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.tag import ImmediateRef, Tag
@@ -244,7 +243,3 @@ def _termination_char(termination_code: int | str | None) -> str:
     if not isinstance(termination_code, int):
         raise TypeError("termination_code must be int, str, or None")
     return _ascii_char_from_code(termination_code)
-
-
-def _fn_name(fn: Callable[..., Any]) -> str:
-    return getattr(fn, "__name__", type(fn).__name__)

@@ -51,8 +51,6 @@ from pyrung import (
     pack_text,
     pack_words,
     reset,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -222,18 +220,6 @@ _RUNS: dict[str, tuple[Callable[[], object], tuple[dict[str, Any], ...], Any]] =
     "off_delay": (lambda: off_delay(_TON, 20), _NOTHING, set()),
     "count_up": (lambda: count_up(_COUNT, 2).reset(_NEVER), _NOTHING, set()),
     "count_down": (lambda: count_down(_COUNT, -2).reset(_NEVER), _NOTHING, set()),
-    "run_function": (
-        lambda: run_function(lambda x: {"y": x}, ins={"x": _SRC}, outs={"y": _DEST}),
-        _NOTHING,
-        set(),
-    ),
-    "run_enabled_function": (
-        lambda: run_enabled_function(
-            lambda enabled, x: {"y": x}, ins={"x": _SRC}, outs={"y": _DEST}
-        ),
-        _NOTHING,
-        set(),
-    ),
     "forloop": (lambda: _loop(2), _NOTHING, set()),
     # A pointer decides these. Each block's elements start at 1.
     "copy into a pointer": (

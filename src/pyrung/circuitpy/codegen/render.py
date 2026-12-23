@@ -30,9 +30,7 @@ from pyrung.circuitpy.codegen._helpers import (
     _with_helper_deps,
 )
 from pyrung.circuitpy.codegen._util import (
-    _first_defined_name,
     _global_line,
-    _refuse_a_def_over_a_generated_name,
     _ret_defaults_literal,
     _ret_types_literal,
     _subroutine_symbol,
@@ -464,7 +462,6 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
     sub_fn_lines = _render_subroutine_functions(ctx)
     io_lines = _render_io_helpers(ctx)
     helper_lines = _render_helper_section(ctx, helpers_in_runtime=has_runtime)
-    function_source_lines = _render_embedded_functions(ctx)
     modbus_imports_enabled = ctx.modbus_server is not None or ctx.modbus_client is not None
     modbus_bootstrap_lines = _render_ethernet_setup(ctx)
     if has_runtime:
@@ -871,27 +868,24 @@ def _render_code(ctx: CodegenContext, *, has_runtime: bool = False) -> str:
     elif modbus_accessor_lines:
         lines.extend(modbus_protocol_lines)
 
-    # 9) embedded user function sources
-    lines.extend(function_source_lines)
+    lines.extend(["# Embedded function call targets.", "# None emitted in foundation step.", ""])
 
-    # 10) compiled subroutine functions
+    # 9) compiled subroutine functions
     lines.extend(sub_fn_lines)
 
-    # 11) compiled main-rung function
+    # 10) compiled main-rung function
     lines.append(_section("Ladder logic"))
     lines.extend(main_fn_lines)
 
-    # 12) scan-time I/O read/write helpers
+    # 11) scan-time I/O read/write helpers
     lines.append(_section("I/O"))
     lines.extend(io_lines)
 
-    # 13) main scan loop
+    # 12) main scan loop
     lines.append(_section("Main scan loop"))
     lines.extend(_render_scan_loop(ctx, has_runtime=has_runtime))
 
-    source = "\n".join(lines).rstrip() + "\n"
-    _refuse_a_def_over_a_generated_name(source, ctx.function_sources)
-    return source
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _render_helper_section(ctx: CodegenContext, *, helpers_in_runtime: bool = False) -> list[str]:
@@ -1013,26 +1007,6 @@ def _render_helper_section(ctx: CodegenContext, *, helpers_in_runtime: bool = Fa
         lines.extend(
             _render_helper_defs(_with_helper_deps(ctx.used_helpers), kernel=ctx.kernel_runtime)
         )
-    return lines
-
-
-def _render_embedded_functions(ctx: CodegenContext) -> list[str]:
-    lines: list[str] = []
-    if not ctx.function_sources:
-        lines.append("# Embedded function call targets.")
-        lines.append("# None emitted in foundation step.")
-        lines.append("")
-        return lines
-    lines.extend(ctx.function_constant_lines())
-    # A function that imports the math module under another name uses it by that name.
-    lines.extend(f"{alias} = math" for alias in sorted(ctx.math_aliases))
-    for symbol in sorted(ctx.function_sources):
-        src = ctx.function_sources[symbol].rstrip()
-        lines.append(src)
-        fn_name = _first_defined_name(src)
-        if fn_name is not None and fn_name != symbol:
-            lines.append(f"{symbol} = {fn_name}")
-        lines.append("")
     return lines
 
 

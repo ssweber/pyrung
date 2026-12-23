@@ -140,7 +140,7 @@ runner = PLC(prog, SCAN_TIME)
 
 _RAISING_PROGRAM = """\
 from pyrung.click import ClickBlocks, TagMap
-from pyrung.core import Bool, Int, PLC, Program, rung, math, run_function
+from pyrung.core import Bool, Int, PLC, Program, rung, math, system
 
 blocks = ClickBlocks()
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = blocks
@@ -148,14 +148,11 @@ x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = block
 bad = Bool("Bad")
 count = Int("Count")
 
-def boom():
-    raise RuntimeError("boom")
-
 with Program(strict=False) as prog:
     with rung():
         math(count + 1, count)
     with rung(bad):
-        run_function(boom)
+        math(count + 0, system.sys.scan_time_max_ms)  # read-only
 
 mapping = TagMap({bad: c[1], count: ds[1]})
 runner = PLC(prog, dt=0.010)
@@ -459,7 +456,7 @@ class TestWaits:
             for _ in range(2):
                 response = session.request("evaluate", {"expression": "step", "context": "repl"})
                 assert response["success"] is False
-                assert "boom" in response["message"]
+                assert "read-only system point" in response["message"]
             assert session.scan_id == 0
             session.say("patch Bad false")
             session.say("step 2")

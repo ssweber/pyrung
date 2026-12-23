@@ -23,7 +23,6 @@ from pyrung import (
     fill,
     immediate,
     on_delay,
-    run_function,
     rung,
     to_text,
 )
@@ -44,14 +43,13 @@ from pyrung.core.storage import BLANK_CHAR, REAL_MAX
 
 
 class _MixedDestinations:
-    _writes = ("primary", "grouped", "outputs")
+    _writes = ("primary", "grouped")
     _status_fields = ("status",)
 
     def __init__(self) -> None:
-        block = Block("MixedFlags", TagType.BOOL, 1, 4)
+        block = Block("MixedFlags", TagType.BOOL, 1, 3)
         self.primary = Bool("MixedPrimary")
         self.grouped = [immediate(block[1]), (block.select(2, 3),)]
-        self.outputs = {"result": block[4]}
         self.status = Bool("MixedStatus")
 
 
@@ -67,7 +65,6 @@ def test_declared_destination_shapes_share_one_enumerator() -> None:
         "MixedFlags1",
         "MixedFlags2",
         "MixedFlags3",
-        "MixedFlags4",
         "MixedStatus",
     }
     assert instruction_writes_tag(instr, "MixedFlags3")
@@ -92,7 +89,6 @@ def test_dynamic_range_stays_opaque_to_exact_writer_lookup() -> None:
     instr = _MixedDestinations()
     instr.primary = target  # ty: ignore[invalid-assignment]
     instr.grouped = []
-    instr.outputs = {}
     instr.status = None  # ty: ignore[invalid-assignment]
 
     assert instruction_write_targets(instr) == (target,)
@@ -140,24 +136,6 @@ def test_static_copy_fanout_is_shared_by_pdg_and_writer_lookup() -> None:
     )
     for name in graph.rung_nodes[0].writes:
         assert _writer_for_tag(logic.rungs[0], name) is instr
-
-
-def test_function_output_mapping_is_shared_by_pdg_and_writer_lookup() -> None:
-    first = Int("FunctionFirst")
-    second = Int("FunctionSecond")
-
-    def values() -> dict[str, int]:
-        return {"first": 1, "second": 2}
-
-    with Program(strict=False) as logic:
-        with rung():
-            run_function(values, outs={"first": first, "second": second})
-
-    instr = logic.rungs[0]._instructions[0]
-    graph = build_program_graph(logic)
-    assert graph.rung_nodes[0].writes == frozenset({"FunctionFirst", "FunctionSecond"})
-    assert _writer_for_tag(logic.rungs[0], "FunctionFirst") is instr
-    assert _writer_for_tag(logic.rungs[0], "FunctionSecond") is instr
 
 
 def test_declared_status_fields_are_shared_by_pdg_and_writer_lookup() -> None:

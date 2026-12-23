@@ -59,8 +59,6 @@ from pyrung import (
     reset,
     return_early,
     rise,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -661,25 +659,6 @@ def _click_pack() -> None:
     unpack_to_bits(click.ds[2], click.c.select(17, 32))
 
 
-def _double(x: int) -> dict[str, int]:
-    return {"y": x * 2}
-
-
-def _gated(enabled: bool, x: int) -> dict[str, int]:
-    return {"y": x if enabled else 0}
-
-
-def _control() -> Iterator[tuple[str, Body]]:
-    yield (
-        "run_function(Int -> Int)",
-        lambda: run_function(_double, ins={"x": Int("X")}, outs={"y": Int("Y")}),
-    )
-    yield (
-        "run_enabled_function(Int -> Int)",
-        lambda: run_enabled_function(_gated, ins={"x": Int("X")}, outs={"y": Int("Y")}),
-    )
-
-
 def _modbus() -> Iterator[tuple[str, Body]]:
     yield (
         "send(Int[1..2])",
@@ -748,7 +727,6 @@ def variants() -> list[tuple[str, Body]]:
         _drums,
         _coil_variants,
         _packing,
-        _control,
         _modbus,
         _modbus_raw,
         _named,

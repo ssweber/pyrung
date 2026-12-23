@@ -471,18 +471,15 @@ class TestRunUntil:
 def _setup_failing_scan(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO]:
     # The third scan raises partway, after Ticks reaches 3.
     script = (
-        "from pyrung.core import Int, PLC, Program, rung, math, run_function\n"
+        "from pyrung.core import Int, PLC, Program, rung, math, system\n"
         "\n"
         "ticks = Int('Ticks')\n"
-        "\n"
-        "def boom(t):\n"
-        "    raise RuntimeError('boom')\n"
         "\n"
         "with Program(strict=False) as prog:\n"
         "    with rung():\n"
         "        math(ticks + 1, ticks)\n"
         "    with rung(ticks >= 3):\n"
-        "        run_function(boom, ins={'t': ticks})\n"
+        "        math(ticks + 0, system.sys.scan_time_max_ms)  # read-only\n"
         "\n"
         "runner = PLC(prog, dt=0.010)\n"
     )

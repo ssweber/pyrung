@@ -22,7 +22,6 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -45,8 +44,6 @@ from pyrung import (
     pack_text,
     pack_words,
     randint,
-    run_enabled_function,
-    run_function,
     rung,
     search,
     shift,
@@ -59,10 +56,8 @@ from pyrung.core import to_ascii, to_binary, to_text, to_value
 from pyrung.core.instruction import (
     CalcInstruction,
     CopyInstruction,
-    EnabledFunctionCallInstruction,
     FillInstruction,
     ForLoopInstruction,
-    FunctionCallInstruction,
     Instruction,
     LatchInstruction,
     OutInstruction,
@@ -74,7 +69,6 @@ from pyrung.core.instruction import (
     UnpackToBitsInstruction,
     UnpackToWordsInstruction,
 )
-from pyrung.core.instruction.operands import EachOperand
 from pyrung.core.rung import Rung
 
 Tmr = Timer("Timer")
@@ -172,19 +166,6 @@ def _search(found: Any, result: Any) -> None:
     search(ds.select(1, 2) >= 0, result=result, found=found)
 
 
-def _returns_r(*_args: Any, **_kwargs: Any) -> dict[str, str]:
-    # A function's result of "1" stores into a tag of each type, a Char tag too.
-    return {"r": "1"}
-
-
-def _run_function(outs: Any) -> None:
-    run_function(_returns_r, ins={"a": ds[1]}, outs={"r": outs})
-
-
-def _run_enabled_function(outs: Any) -> None:
-    run_enabled_function(_returns_r, ins={"a": ds[1]}, outs={"r": outs})
-
-
 @dataclass(frozen=True)
 class Builder:
     """The call that builds an instruction, and an operand that it accepts for each argument.
@@ -224,10 +205,6 @@ BUILDERS: dict[type[Instruction], Builder] = {
     CalcInstruction: Builder("math()", math, {"expression": "Int tag", "dest": "Int tag"}),
     SearchInstruction: Builder("search()", _search, {"found": "Bool tag", "result": "Int tag"}),
     ForLoopInstruction: Builder("forloop()", _forloop, {"count": "int constant"}),
-    FunctionCallInstruction: Builder("run_function()", _run_function, {"outs": "Int tag"}),
-    EnabledFunctionCallInstruction: Builder(
-        "run_enabled_function()", _run_enabled_function, {"outs": "Int tag"}
-    ),
     OutInstruction: Builder("out()", out, {"target": "Bool tag"}),
     LatchInstruction: Builder("latch()", latch, {"target": "Bool tag"}),
 }
@@ -470,9 +447,6 @@ def _declared_refusal(
         arg = operand.arg or field
         if arg in args:
             value = args[arg]()
-            if isinstance(operand, EachOperand):
-                # The function builders pass the operand as outs={"r": ...}.
-                value = {"r": value}
             try:
                 operand.parse(builder.call, arg, value)
             except (TypeError, ValueError) as error:
@@ -713,10 +687,6 @@ def test_every_rule_has_a_refused_case_and_a_running_case() -> None:
             "The expression (DS1 + '5') got the text '5'. An expression reads only numbers. "
             "Pass a number in its place.",
         ),
-        (
-            lambda: run_function(_returns_r, outs={"r": 5}),
-            "run_function() got the constant 5 as outs['r']. Pass one tag, or a pointer to one.",
-        ),
     ],
     ids=[
         "17 bits into Word",
@@ -741,7 +711,6 @@ def test_every_rule_has_a_refused_case_and_a_running_case() -> None:
         "count of 0",
         "structure inside a target expression",
         "text inside a dest expression",
-        "constant in outs",
     ],
 )
 def test_a_refusal_says_what_to_pass(build: Callable[[], None], message: str) -> None:
@@ -782,22 +751,6 @@ def test_text_or_a_char_that_holds_a_digit_writes(build: Callable[[], None]) -> 
         with rung(x[3]):
             build()
     assert _run(program, DATA[1])
-
-
-class _NoSignature:
-    """A callable whose signature ``inspect`` cannot read, so ``outs`` goes unchecked."""
-
-    __signature__ = "none"
-
-    def __call__(self, **_kwargs: Any) -> dict[str, int]:
-        return {"r": 1}
-
-
-def test_outs_may_be_any_mapping() -> None:
-    with Program(strict=False) as program:
-        with rung(x[3]):
-            run_function(_NoSignature(), outs=MappingProxyType({"r": ds[5]}))
-    assert _run(program, DATA[0]) == {"DS5"}
 
 
 def test_shift_refuses_a_wrong_range_before_clock_and_reset() -> None:
