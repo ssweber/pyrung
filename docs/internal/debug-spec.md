@@ -258,6 +258,7 @@ While a scan is paused, each of these drops it:
 - a force, an unforce or `clear_forces` that changes the forces
 - a patch
 - a mode change
+- an `rtc` line that sets the clock
 - a change to the links or the harness
 - a Modbus write
 
@@ -293,13 +294,14 @@ Each `pyrungScanFrame` carries `linksRevision`. It changes whenever the wiring c
 
 ### State frames
 
-`pyrungScanFrame` is sent while Continue runs. It is also sent after any state change, whether the change came from a DAP request, a `pyrung live` command, a Modbus write, or auto-reload. A state change is a step, run, force, patch, mode change, speed change or reload.
+`pyrungScanFrame` is sent while Continue runs. It is also sent after any state change, whether the change came from a DAP request, a `pyrung live` command, a Modbus write, or auto-reload. A state change is a step, run, force, patch, mode change, speed change, clock change or reload.
 
 Each frame carries `trace` (whose `forces` always holds the full force map), `changes`, `monitors`, `snapshots` and `outputs`. It also carries these fields:
 
 | Field | Meaning |
 |---|---|
 | `mode` | `"run"` or `"stop"` |
+| `rtc` | The PLC's date and time in whole seconds, such as `"2026-12-31T23:59:50"`. The `rtc.*` tags change only at the next scan, so a client that shows the clock in STOP reads this field. |
 | `running` | Continue is executing |
 | `speed` | Requested pacing, `0` = unpaced |
 | `actualSpeed` | Measured simulation time / wall time while running, else `null` |
@@ -330,6 +332,7 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `links` | `{bench, revision, links}`, the body that `pyrungListLinks` returns. `links bench` and `links enable` or `disable` return it after their change. |
 | `reload` | `{carried}` |
 | `speed` | `{speed}` |
+| `rtc` | `{rtc}`, the date and time after the line, as in a [state frame](#state-frames) |
 | `why` | `{why}`, the answer of [`plc.why()`](../guides/analysis-diagnosis.md) as data (`to_dict()`). An infinite or NaN value is the string `"inf"`, `"-inf"` or `"nan"`. |
 | `monitor` | `{id, tag, enabled}`. `pyrungAddMonitor` returns the same fields. |
 | `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. `pyrungRemoveMonitor` returns the same fields. |

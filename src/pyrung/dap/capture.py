@@ -918,11 +918,9 @@ def _apply_rtc(adapter: Any, header: RecordingHeader) -> None:
     """
     if header.rtc is None:
         return
-    from pyrung.dap import execution_flow
+    from pyrung.dap.handlers.simulation import set_clock_locked
 
-    adapter._require_runner_locked().set_rtc(header.rtc)
-    # A scan in progress may have read the old clock already.
-    execution_flow.invalidate_mid_scan(adapter)
+    set_clock_locked(adapter, header.rtc)
 
 
 def _scan_time_text(mode: TimeMode, dt: float) -> str:

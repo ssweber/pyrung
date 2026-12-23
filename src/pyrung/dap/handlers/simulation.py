@@ -1,6 +1,6 @@
 """Control the simulator for the DAP server.
 
-The console's ``mode`` and ``speed`` verbs call the functions here.  This module also
+The console's ``mode``, ``speed`` and ``rtc`` verbs call the functions here.  This module also
 answers the pyrungModbusInfo request, resolves Click addresses for force and patch
 targets, and builds the ``pyrungScanFrame`` bodies that go out after state changes
 outside continue.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from pyrung.dap import execution_flow, waiting
@@ -338,6 +339,29 @@ def parse_speed(adapter: Any, raw: Any, *, prefix: str) -> float:
 
 
 # ---------------------------------------------------------------------------
+# Clock
+# ---------------------------------------------------------------------------
+
+
+def clock_locked(adapter: Any) -> datetime:
+    """Return the PLC's date and time.  They stand still in STOP, because no scan runs."""
+    runner = adapter._require_runner_locked()
+    return runner._rtc_at_sim_time(runner.current_state.timestamp)
+
+
+def set_clock_locked(adapter: Any, value: datetime) -> None:
+    """Set the PLC's date and time, which the next scan reads."""
+    adapter._require_runner_locked().set_rtc(value)
+    # A scan in progress may have read the old clock already.
+    execution_flow.invalidate_mid_scan(adapter)
+
+
+def clock_body_locked(adapter: Any) -> dict[str, Any]:
+    """Return the ``rtc`` field of a state frame and of the console's ``rtc`` answer."""
+    return {"rtc": clock_locked(adapter).isoformat(timespec="seconds")}
+
+
+# ---------------------------------------------------------------------------
 # Modbus
 # ---------------------------------------------------------------------------
 
@@ -414,6 +438,8 @@ def state_fingerprint_locked(adapter: Any) -> tuple[Any, ...] | None:
         adapter._speed,
         executing,
         adapter._links_revision,
+        # Every ``rtc`` line that sets the clock makes a new object, even at the same time.
+        _Same(runner._rtc_base),
     )
 
 
@@ -455,6 +481,7 @@ def frame_body_locked(
         "snapshots": snapshots or [],
         "outputs": outputs or [],
         "mode": runner.mode,
+        **clock_body_locked(adapter),
         "running": running,
         "speed": adapter._speed,
         "actualSpeed": adapter._actual_speed if running else None,

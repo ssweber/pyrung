@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from pyrung.core import AvoidCheckError
@@ -479,6 +480,50 @@ def _cmd_speed(adapter: Any, expression: str) -> ConsoleResult:
     if speed <= 0:
         return ConsoleResult("Speed: unpaced", body={"speed": speed})
     return ConsoleResult(f"Speed: {speed:g}x real time", body={"speed": speed})
+
+
+_RTC_USAGE = "rtc [YYYY-MM-DD] [HH:MM[:SS]]"
+
+#: What ``rtc`` accepts, as ``strptime`` formats.
+_RTC_FORMS = ("%H:%M:%S", "%H:%M", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M")
+
+
+def _parse_rtc(adapter: Any, text: str, now: datetime) -> datetime:
+    """Return the date and time in *text*, taking the part that it leaves out from *now*."""
+    for form in _RTC_FORMS:
+        try:
+            given = datetime.strptime(text, form)
+        except ValueError:
+            continue
+        return datetime.combine(
+            given.date() if "%Y" in form else now.date(),
+            given.time() if "%H" in form else now.time(),
+        )
+    raise adapter.DAPAdapterError(
+        f"'{text}' is not a valid date or time. Usage: {_RTC_USAGE}, such as "
+        "rtc 2026-12-31, rtc 17:59 or rtc 2026-12-31 23:59:50"
+    )
+
+
+@register(
+    "rtc",
+    usage=_RTC_USAGE,
+    group="execution",
+    hint="(the PLC's date and time)",
+    # Declare the slots, because the derived grammar would offer YYYY-MM-DD as a literal word.
+    slots=(
+        Slot(kind="text", label="YYYY-MM-DD", required=False),
+        Slot(kind="text", label="HH:MM[:SS]", required=False),
+    ),
+)
+def _cmd_rtc(adapter: Any, expression: str) -> ConsoleResult:
+    from pyrung.dap.handlers.simulation import clock_body_locked, clock_locked, set_clock_locked
+
+    text = " ".join(expression.split()[1:])
+    if text:
+        set_clock_locked(adapter, _parse_rtc(adapter, text, clock_locked(adapter)))
+    body = clock_body_locked(adapter)
+    return ConsoleResult(f"Clock: {body['rtc'].replace('T', ' ')}", body=body)
 
 
 @register("stop", usage="stop", group="execution", hint="(ends a running run, step, how or replay)")

@@ -14,7 +14,7 @@ During Continue, the adapter emits `pyrungScanFrame` compound events at ~30fps (
 
 The extension fans out `pyrungScanFrame` in `extension.js` `onDidSendMessage` to all consumers. Views never poll the adapter during continue.
 
-Frames are also sent after any state change outside continue (step, force, patch, mode/speed change, reload, `pyrung live` commands, Modbus writes). Those carry `changes: []` and, when paused, the same trace as the latest `pyrungTrace`, so decorations keep the step view. Every frame also has `mode`, `running`, `speed`, `actualSpeed`, `pendingPatches`, `waiting` and `source` (see `docs/guides/dap-vscode.md`, Simulator controls). The Data View marks a row whose tag is in `waiting.forces`, and its Unforce button removes that force.
+Frames are also sent after any state change outside continue (step, force, patch, mode/speed/clock change, reload, `pyrung live` commands, Modbus writes). Those carry `changes: []` and, when paused, the same trace as the latest `pyrungTrace`, so decorations keep the step view. Every frame also has `mode`, `rtc`, `running`, `speed`, `actualSpeed`, `pendingPatches`, `waiting` and `source` (see `docs/guides/dap-vscode.md`, Simulator controls). The Data View marks a row whose tag is in `waiting.forces`, and its Unforce button removes that force.
 
 ### Request-Based When Stopped (Pull)
 

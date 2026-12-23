@@ -23,6 +23,7 @@ execution:
   mode [run|stop] [<json>]                              (PLC RUN/STOP mode)
   pause
   reload [<json>]
+  rtc [YYYY-MM-DD] [HH:MM[:SS]]                         (the PLC's date and time)
   run <N | duration> | run until <expression> within <N | duration>
   speed [N|max]                                         (1 = real time; 0 or max = unpaced)
   step [N]
@@ -153,6 +154,21 @@ mode run {"forces": {"X001": true}, "patches": {"DS1": 5}}
 - Every patch names a tag that the program doesn't have or that no rung uses.
 
 A force on a tag that no rung uses [waits](#forces-that-wait-for-a-rung). A patch on a tag that the program doesn't have, or that no rung uses, is skipped and named in the reply. The other patches still apply. A line whose JSON doesn't parse shows the usage and changes nothing. A running `continue` keeps running.
+
+### The PLC's clock
+
+```text
+rtc                        # show the PLC's date and time
+rtc 17:59:50               # set the time and keep the date (17:59 means 17:59:00)
+rtc 2026-12-31             # set the date and keep the time
+rtc 2026-12-31 23:59:50    # set both
+```
+
+Use `rtc` to test a shift change or midnight without waiting for it. Each form answers with the full date and time, such as `Clock: 2026-12-31 23:59:50`. It works in RUN, in STOP and while `continue` runs.
+
+The next scan reads the new time in the `rtc.*` tags. The clock moves only when scans run, so it stands still in STOP. It keeps its time when the PLC goes back to RUN.
+
+A date or time that doesn't exist, such as `2026-02-30`, is an error, and the clock stays as it was.
 
 ### A rung that stops the PLC
 
