@@ -8,8 +8,9 @@ name: CI
 on:
   pull_request:
     branches: ["main", "master"]
-    # The first three are GitHub's default. A draft runs no tests until it is marked ready.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # The first three are GitHub's default. A draft runs no tests until it is marked ready, and
+    # going back to a draft stops the tests that are running.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_dispatch:
 
 # A new push stops the run of the commit that it replaces.
