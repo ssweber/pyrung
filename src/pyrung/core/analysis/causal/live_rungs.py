@@ -95,6 +95,8 @@ class LiveInstruction:
 
     text: str
     reads: tuple[LiveValue, ...]
+    #: The tags that it writes and that lead to the answer, or ``a call`` or ``a return``.
+    leads_to: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -110,8 +112,8 @@ class LiveRung:
     powered: bool | None
     #: False when the scan did not reach the rung.  The values are then those after the scan.
     ran: bool
-    #: What the rung leads to: a tag that it writes, or a call of a subroutine.
-    leads_to: str
+    #: What the rung leads to: the tags that it writes, ``a call`` or ``a return``.
+    leads_to: tuple[str, ...]
     writes: tuple[str, ...]
     #: The instructions that lead there.  ``others`` counts the rest.
     instructions: tuple[LiveInstruction, ...]
@@ -147,9 +149,10 @@ class LiveRung:
             "source_line": self.source_line,
             "powered": self.powered,
             "ran": self.ran,
-            "leads_to": self.leads_to,
+            "leads_to": list(self.leads_to),
             "writes": list(self.writes),
             "instructions": [each.text for each in self.instructions],
+            "others": self.others,
             "contacts": [each.to_dict() for each in self.conditions.contacts()],
             "pins": {
                 name: {"on": pin.on, "contacts": [each.to_dict() for each in pin.contacts()]}
@@ -222,7 +225,7 @@ class LiveRungs:
         lines = [*self._heading(shown), *(self._rung(each) for each in shown)]
         if rest := self.rungs[len(shown) :]:
             lines.append(
-                f"  and {len(rest)} more rungs for {_few([each.leads_to for each in rest])}:"
+                f"  and {len(rest)} more rungs for {_few([n for each in rest for n in each.leads_to])}:"
                 f" {_few([each.label for each in rest])}"
             )
         return "\n".join(lines)
@@ -266,10 +269,18 @@ class LiveRungs:
 
     def _lines(self, rung: LiveRung) -> list[str]:
         """Return the instructions, the contacts, each pin and the other operands as text."""
-        boxes = [self._with_values(each.text, each.reads) for each in rung.instructions]
+        shown = list(rung.instructions)
+        if len(shown) > _MOST_ITEMS:
+            # Those that lead to the nearest tags come first.
+            shown.sort(key=lambda each: rung.leads_to.index(each.leads_to[0]))
+            shown = shown[:_MOST_ITEMS]
+        boxes = [self._with_values(each.text, each.reads) for each in shown]
         text, rest = ", ".join(box for box, _rest in boxes), [v for _box, vs in boxes for v in vs]
-        others = f" and {rung.others} more" if rung.others else ""
-        parts = [text + others, self._group(rung.conditions) or "no condition"]
+        others = rung.others + len(rung.instructions) - len(shown)
+        parts = [
+            text + (f" and {others} more" if others else ""),
+            self._group(rung.conditions) or "no condition",
+        ]
         parts += [f"{name}: {self._group(pin)}" for name, pin in rung.pins.items()]
         return [*parts, f"reads {_few(rest)}"] if rest else parts
 
@@ -295,13 +306,13 @@ class LiveRungs:
 
     def _with_values(self, text: str, values: Sequence[LiveValue]) -> tuple[str, list[str]]:
         """Add each value to *text* behind its tag, and return those of tags that it lacks."""
-        rest = []
-        for each in values:
-            found = f"{each.text}({self._value(each)})"
-            place = rf"(?<![\w.\]]){re.escape(each.text)}(?![\w.\[(])"
-            text, count = re.subn(place, lambda _match, new=found: new, text, count=1)
-            rest += [] if count else [found]
-        return text, rest
+        left = {each.text: f"{each.text}({self._value(each)})" for each in values}
+        # One pass, because a choice label in a value can be the name of another tag.
+        names = "|".join(re.escape(name) for name in sorted(left, key=len, reverse=True))
+        if names:
+            place = rf"(?<![\w.\]])(?:{names})(?![\w.\[(])"
+            text = re.sub(place, lambda match: left.pop(match[0], match[0]), text)
+        return text, list(left.values())
 
 
 def _few(names: Sequence[str]) -> str:

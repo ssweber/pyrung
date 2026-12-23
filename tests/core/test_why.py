@@ -22,6 +22,7 @@ from pyrung import (
     Program,
     TagType,
     Timer,
+    blockcopy,
     branch,
     break_loop,
     call,
@@ -37,6 +38,7 @@ from pyrung import (
     reset,
     return_early,
     rise,
+    run_enabled_function,
     run_function,
     rung,
     shift,
@@ -191,7 +193,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Motor = True  [why]",
             "  off r2: latch(Motor) -- Request(True), *~Jam(True)",
-            "  off r3: reset(Motor) and 1 more -- *Stop(False)",
+            "  off r3: reset(Request), reset(Motor) -- *Stop(False)",
             "  off r1: latch(Request) -- *Go(False)",
         ],
     ),
@@ -310,7 +312,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
             "X = 7  [why]",
             "  on  r1: copy(0, X) -- no condition",
             # The last pass added 3 to the 4 that was there.
-            "  on  r2: forloop(3), math((X(4) + Picked(3)), X) and 1 more -- Go(True)",
+            "  on  r2: forloop(3), copy(Q[(_forloop_idx(2) + 1)], Picked),"
+            " math((X(4) + Picked(3)), X) -- Go(True); reads Q3(3)",
         ],
     ),
     "a register that a later rung uses": (
@@ -345,6 +348,120 @@ def test_one_contact_can_read_two_values_in_a_rung() -> None:
         "  off r1 branch 2: latch(Motor) -- Go(True), *Lamp(False)",
         "  on  r1 branch 1: reset(Lamp) -- Go(True), Lamp(True)",
     ]
+
+
+def _two_copies() -> None:
+    with rung(GO):
+        copy(A, X)
+        copy(PTR, STEP)
+    with rung(X > 3, STEP > 3):
+        out(LAMP)
+
+
+def _two_calculations() -> None:
+    with rung(GO):
+        math(A * 2, STEP)
+        math(STEP + PTR, X)
+    with rung(X > 100):
+        out(LAMP)
+
+
+def _two_rungs_in_a_loop() -> None:
+    with rung(GO):
+        with forloop(2):
+            with rung(JAM):
+                latch(MOTOR)
+            with rung(PE):
+                latch(REQUEST)
+    with rung(MOTOR, REQUEST):
+        out(LAMP)
+
+
+def _copies_beside_a_call_and_a_return() -> None:
+    with rung(GO):
+        copy(A, X)
+        call("Sub")
+    with rung(X > 3, STEP > 3):
+        out(LAMP)
+    with subroutine("Sub"):
+        with rung(JAM):
+            copy(PTR, STEP)
+            return_early()
+        with rung():
+            copy(0, X)
+
+
+#: Rungs with several instructions that lead to the lamp, and the lines below that of the lamp.
+SEVERAL: dict[str, tuple[Callable[[], None], list[str]]] = {
+    "two copies": (
+        _two_copies,
+        ["  on  r1: copy(A(5), X), copy(Ptr(1), Step) -- Go(True)"],
+    ),
+    "a calculation in two steps": (
+        _two_calculations,
+        ["  on  r1: math((A(5) * 2), Step), math((Step(10) + Ptr(1)), X) -- Go(True)"],
+    ),
+    "two rungs in a loop": (
+        _two_rungs_in_a_loop,
+        [
+            "  on  r1: forloop(2) -- Go(True)",
+            "  off r1: latch(Motor) -- Go(True), *Jam(False)",
+            "  off r1: latch(Request) -- Go(True), *PE(False)",
+        ],
+    ),
+    "a call and an early return": (
+        _copies_beside_a_call_and_a_return,
+        [
+            '  on  r1: copy(A(5), X), call("Sub") -- Go(True)',
+            "  on  Sub r2: copy(0, X) -- no condition",
+            "  off Sub r1: copy(Ptr(1), Step), return_early() -- *Jam(False)",
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", SEVERAL)
+def test_a_rung_shows_each_instruction_that_leads_to_the_tag(case: str) -> None:
+    build, expected = SEVERAL[case]
+    plc = run(build, {"Go": True, "A": 5, "Ptr": 1}, {})
+    for each in (plc, dump(plc)):
+        assert lines(each.why(LAMP))[2:] == expected
+
+
+def test_two_asked_tags_can_share_a_rung() -> None:
+    def build() -> None:
+        with rung(GO):
+            latch(MOTOR)
+            copy(A, X)
+            latch(LAMP)
+
+    answer = run(build, {"Go": True}).why(MOTOR, LAMP)
+    assert lines(answer)[2:] == ["  on  r1: latch(Motor), latch(Lamp) and 1 more -- Go(True)"]
+    (shown,) = answer.to_dict()["rungs"]
+    assert (shown["instructions"], shown["others"]) == (["latch(Motor)", "latch(Lamp)"], 1)
+    assert shown["leads_to"] == ["Motor", "Lamp"]
+
+
+def test_a_block_copy_shows_the_element_that_leads_to_the_tag_first() -> None:
+    source, dest = Block("Src", TagType.INT, 1, 20), Block("Dst", TagType.INT, 1, 20)
+
+    def build() -> None:
+        with rung():
+            blockcopy(source.select(1, 20), dest.select(1, 20))
+        with rung(dest[17] > 3):
+            out(LAMP)
+
+    text = lines(run(build, {"Src17": 9}).why(LAMP))[2]
+    assert "; reads Src17(9), Src1(0), Src2(0)," in text
+
+
+def test_a_choice_label_can_be_the_name_of_a_tag() -> None:
+    def build() -> None:
+        with rung(STEP == Int("FILL")):
+            out(LAMP)
+
+    plc = run(build, {"Step": 1, "FILL": 1})
+    assert lines(plc.why(LAMP))[1] == "  on  r1: out(Lamp) -- Step(FILL) == FILL(1)"
 
 
 def test_each_call_of_a_subroutine_has_its_entry() -> None:
@@ -514,31 +631,109 @@ def test_an_edge_that_no_scan_looked_at_is_unknown() -> None:
     assert lines(dump(plc).why(LAMP))[1:] == expected
 
 
-def test_a_program_that_cannot_run_a_scan_shows_the_present_values() -> None:
-    raising: list[bool] = []
+def test_a_dump_shows_the_time_that_turned_a_contact_on() -> None:
+    def build() -> None:
+        with rung(GO):
+            on_delay(TIMER, 50)
+        with rung(TIMER.Acc >= 30):
+            out(LAMP)
 
-    def poll() -> dict[str, Any]:
-        if raising:
-            raise RuntimeError("device gone")
-        return {}
+    # The PLC has counted 20 ms, and the scan from the dump counts 10 more.
+    plc = run(build, {"Go": True}, {})
+    assert lines(dump(plc).why(LAMP)) == [
+        "Lamp = False  [why]",
+        "  these values do not last: one scan from them stores T_Acc = 30, Lamp = True",
+        "  on  r2: out(Lamp) -- T.Acc(30) >= 30",
+        "  on  r1: on_delay(T, preset=50) -- Go(True); reads T.Acc(20)",
+    ]
+
+
+def _tank(calls: list[bool]) -> Callable[[], None]:
+    """A function that keeps the level of a tank, and a rung that stops the pump."""
+
+    def fill(pump: bool) -> dict[str, Any]:
+        calls.append(pump)
+        return {"level": 10 * sum(calls)}
 
     def build() -> None:
         with rung():
-            run_function(poll)
-        with rung(rise(GO), ~STOP):
-            latch(LAMP)
+            run_function(fill, ins={"pump": MOTOR}, outs={"level": X})
+        with rung(GO, ~LAMP):
+            out(MOTOR)
+        with rung(X >= 30):
+            out(LAMP)
 
-    plc = run(build, {"Go": True})
-    raising.append(True)
-    for each in (plc, dump(plc)):
+    return build
+
+
+@pytest.mark.parametrize("scans", [3, 60])
+@pytest.mark.parametrize("history", [None, 0])
+def test_why_calls_no_function_of_the_program(scans: int, history: int | None) -> None:
+    calls: list[bool] = []
+    with Program(strict=False) as logic:
+        _tank(calls)()
+    plc = PLC(logic, dt=0.01, history=history)
+    plc.patch({"Go": True})
+    plc.run(scans)
+    level, full, called = plc.state.tags["X"], plc.state.tags["Lamp"], len(calls)
+    for each in (plc, plc.fork(), dump(plc)):
         answer = each.why(LAMP)
-        assert not answer.ran
-        assert lines(answer) == [
-            "Lamp = True  [why]",
-            "  why() cannot run a scan here, so it reads the rungs with the present values",
-            "  (? = cannot tell)",
-            "  ?   r2: latch(Lamp) -- ?rise(Go(True)), ~Stop(False)",
+        # The rung read the level that the last call returned, and not that of one more call.
+        assert (answer.ran, answer.rungs[0].powered) == (True, full)
+        assert lines(answer)[1].endswith(f"X({level}) >= 30")
+        assert "run_function(X) -- no condition; reads Motor(" in str(answer)
+    assert len(calls) == called
+
+
+def test_why_calls_no_enabled_function() -> None:
+    calls: list[bool] = []
+
+    def count(enabled: bool) -> dict[str, Any]:
+        calls.append(enabled)
+        return {"n": len(calls)}
+
+    def build() -> None:
+        with rung(GO):
+            run_enabled_function(count, outs={"n": X})
+        with rung(X > 2):
+            out(LAMP)
+
+    plc = run(build, {"Go": True}, {})
+    for each in (plc, dump(plc)):
+        assert lines(each.why(LAMP))[1:] == [
+            "  off r2: out(Lamp) -- *X(2) > 2",
+            "  on  r1: run_enabled_function(X) -- Go(True)",
         ]
+    assert len(calls) == 2
+
+
+def test_a_function_result_that_a_rung_replaced_shows_the_present_values() -> None:
+    def build() -> None:
+        with rung(rise(GO), ~STOP):
+            run_function(lambda: {"n": 5}, outs={"n": X})
+        with rung(X > 3, system.sys.scan_counter < 9):
+            latch(LAMP)
+        with rung():
+            copy(0, X)
+
+    # No tag holds the 5 that turned the lamp on.
+    answer = run(build, {"Go": True}).why(LAMP)
+    assert not answer.ran
+    assert lines(answer) == [
+        "Lamp = True  [why]",
+        "  why() cannot run a scan here, so it reads the rungs with the present values",
+        "  off r2: latch(Lamp) -- *X(0) > 3, sys.scan_counter(0) < 9",
+        "  on  r3: copy(0, X) -- no condition",
+        "  ?   r1: run_function(X) -- ?rise(Go(True)), ~Stop(False)",
+    ]
+
+
+def test_tags_that_the_last_scan_did_not_store_show_the_present_values() -> None:
+    plc = run(sealed_motor, {"Go": True})
+    plc._edit_tip_tags({"Motor": False})
+    answer = plc.why(MOTOR)
+    assert not answer.ran
+    assert lines(answer)[-1] == "  on  r1: out(Motor) -- Or(Go(True), *Motor(False)), ~Stop(False)"
 
 
 def test_a_plc_made_from_a_list_of_rungs_shows_the_present_values() -> None:

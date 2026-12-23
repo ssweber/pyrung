@@ -2,7 +2,8 @@
 
 The programs hold what makes a dump misleading.  Some examples are a scratch tag that a
 later rung overwrites, a pulse that the last rung clears, rungs that hold each other on, a
-one-shot, a counter, a pointer and a pulse that clears a value and stores it again.
+one-shot, a counter, a pointer and a pulse that clears a value and stores it again.  Some
+programs also have rungs with several instructions, which can include a call or an early return.
 """
 
 from __future__ import annotations
@@ -40,8 +41,12 @@ from pyrung import (
     subroutine,
 )
 from pyrung.core.analysis.causal import LiveRung, LiveRungs
+from pyrung.core.analysis.write_sites import instruction_written_tags
+from pyrung.core.memory_block import IndirectRef
+from pyrung.core.rung import Rung
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.system_points import system
+from pyrung.core.validation.render import render_instruction
 
 INPUTS = [Int("A", external=True), Int("D", external=True)]
 SWITCHES = [Bool(name, external=True) for name in ("Go", "Stop", "Mode")]
@@ -120,32 +125,40 @@ def _clear_and_store_again(pick: random.Random) -> None:
             math(number + pick.choice(INPUTS), number)
 
 
-def _rung(pick: random.Random) -> None:
+def _some(pick: random.Random, several: bool) -> None:
+    """Add an instruction, or up to four with *several*."""
+    for _ in range(pick.randint(1, 4) if several else 1):
+        _instruction(pick)
+
+
+def _rung(pick: random.Random, several: bool = False) -> None:
     contacts = [_contact(pick) for _ in range(pick.choice([0, 1, 1, 2]))]
     both = pick.choice([And, And, Or])
     with rung(*([both(*contacts)] if len(contacts) == 2 else contacts)):
         if pick.random() < 0.25:
             for _ in range(2):
                 with branch(_contact(pick)):
-                    _instruction(pick)
+                    _some(pick, several)
         else:
-            _instruction(pick)
+            _some(pick, several)
 
 
-def _leave(pick: random.Random, leave: Callable[[], None]) -> None:
+def _leave(pick: random.Random, leave: Callable[[], None], several: bool = False) -> None:
     """Add a rung that skips the rungs below it, often because of a clock."""
     count = system.sys.scan_counter
     with rung(pick.choice([count > 2, count < 3, _contact(pick)])):
+        if several:
+            _some(pick, several)
         leave()
 
 
-def _program(pick: random.Random, ends_early: bool) -> Program:
+def _program(pick: random.Random, ends_early: bool, several: bool) -> Program:
     with Program(strict=False) as program:
         with subroutine("Sub", strict=False):
             if ends_early:
-                _rung(pick)
-                _leave(pick, return_early)
-            _rung(pick)
+                _rung(pick, several)
+                _leave(pick, return_early, several)
+            _rung(pick, several)
         with rung(SWITCHES[0]):
             on_delay(TIMER, 20, "ms")
         with rung(Or(rise(pick.choice(SWITCHES)), _contact(pick))):
@@ -157,15 +170,19 @@ def _program(pick: random.Random, ends_early: bool) -> Program:
         with rung(Or(_contact(pick), HELD[1])):
             out(HELD[0])
         for _ in range(pick.randint(3, 7)):
-            _rung(pick)
+            _rung(pick, several)
         if ends_early and pick.random() < 0.7:
-            _leave(pick, end_early)
-            _rung(pick)
+            _leave(pick, end_early, several)
+            _rung(pick, several)
         if pick.random() < 0.5:
             _clear_and_store_again(pick)
         with rung(_contact(pick)):
+            if several:
+                _some(pick, several)
             call("Sub")
-        _rung(pick)
+            if several:
+                _some(pick, several)
+        _rung(pick, several)
         with rung(HELD[0]):
             out(HELD[1])
         with rung():
@@ -176,6 +193,8 @@ def _program(pick: random.Random, ends_early: bool) -> Program:
 
 #: The programs of these seeds can end a scan or leave a subroutine early.
 ENDS_EARLY = 200_000
+#: Those of these seeds can also have several instructions in a rung.
+SEVERAL = 400_000
 
 
 def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
@@ -184,7 +203,7 @@ def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
     The inputs do not change in the last *quiet_scans*.
     """
     pick = random.Random(seed)
-    program = _program(pick, ends_early=seed >= ENDS_EARLY)
+    program = _program(pick, ends_early=seed >= ENDS_EARLY, several=seed >= SEVERAL)
     plc = PLC(program, dt=0.01)
     for _ in range(pick.randint(1, 6)):
         patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
@@ -213,13 +232,23 @@ def _writers(plc: PLC, name: str) -> set[Place]:
     return {(node.subroutine, node.rung_index, node.branch_path) for node in nodes}
 
 
+def _rung_at(plc: PLC, place: Place) -> Rung:
+    program = plc._program
+    subroutine_name, index, branches = place
+    rungs = program.rungs if subroutine_name is None else program.subroutines[subroutine_name]
+    found = rungs[index]
+    for each in branches:
+        found = found._branches[each]
+    return found
+
+
+def _place(shown: LiveRung) -> Place:
+    return shown.subroutine, shown.rung_index, shown.branch_path
+
+
 def _run_of(plc: PLC, journal: Any, shown: LiveRung) -> Any:
     """Return the run of a rung in the journal, or None if the scan did not reach it."""
-    program = plc._program
-    rungs = program.rungs if shown.subroutine is None else program.subroutines[shown.subroutine]
-    rung = rungs[shown.rung_index]
-    for index in shown.branch_path:
-        rung = rung._branches[index]
+    rung = _rung_at(plc, _place(shown))
     # No program calls its subroutine twice, so each rung runs once at most.
     return next((run for run in journal.runs if run.rung is rung), None)
 
@@ -256,9 +285,39 @@ def check_rungs(plc: PLC, answer: LiveRungs, journal: Any) -> str | None:
     return None
 
 
+def _may_write(instr: Any, name: str) -> bool:
+    if name in {tag.name for tag in instruction_written_tags(instr)}:
+        return True
+    dest = getattr(getattr(instr, "dest", None), "ref", None)
+    return isinstance(dest, IndirectRef) and name in {TABLE[at].name for at in (1, 2, 3)}
+
+
+def check_instructions(plc: PLC, answer: LiveRungs, followed: set[str]) -> str | None:
+    """Check that each rung shows all of its instructions that write a followed tag."""
+    for shown in answer.rungs:
+        inside = [
+            each
+            for each in _rung_at(plc, _place(shown))._instructions
+            if not isinstance(each, Rung)
+        ]
+        # The text of an answer leaves out the pins, and ends with where a pointer stores.
+        texts = [each.text for each in shown.instructions]
+        wanted = [
+            render_instruction(each, "")[0].split(").")[0]
+            for each in inside
+            if any(_may_write(each, name) for name in followed)
+        ]
+        for text in wanted:
+            if sum(each.startswith(text) for each in texts) < wanted.count(text):
+                return f"{shown.label} leaves out {text}"
+        if len(texts) + shown.others != len(inside):
+            return f"{shown.label} counts {shown.others} other instructions"
+    return None
+
+
 def check_nothing_is_left_out(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
-    """Check that the answer holds every rung that writes the tag, and what those lead to."""
-    places = {(each.subroutine, each.rung_index, each.branch_path) for each in answer.rungs}
+    """Check that the answer holds every instruction that writes the tag, and what it read."""
+    places = {_place(each) for each in answer.rungs}
     followed = {asked}
     for shown in answer.rungs:
         contacts = shown.contacts() if not shown.powered else []
@@ -267,7 +326,7 @@ def check_nothing_is_left_out(plc: PLC, answer: LiveRungs, asked: str) -> str | 
     for name in followed:
         if left := _writers(plc, name) - places:
             return f"{left} writes {name}"
-    return None
+    return check_instructions(plc, answer, followed)
 
 
 def check_inputs(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
@@ -333,6 +392,7 @@ _FOUND = [10113, 10148, 10223, 30073, 30132, 40008, 60028, 80080, 80234, 80235, 
 _FOUND += [300199, 300262, 300434]
 _SEEDS = [*(range(start, start + 25) for start in range(0, 100, 25)), _FOUND]
 _SEEDS += [range(start, start + 25) for start in range(ENDS_EARLY, ENDS_EARLY + 50, 25)]
+_SEEDS += [range(start, start + 25) for start in range(SEVERAL, SEVERAL + 100, 25)]
 
 
 @pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))

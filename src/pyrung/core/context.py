@@ -329,6 +329,7 @@ class ScanContext:
         "_node_firings",
         "_node_firing_varied",
         "_runner",
+        "held_results",
         "_io_submit_staging",
         "_io_drain_staging",
         "_replay_io_submits",
@@ -414,6 +415,8 @@ class ScanContext:
         self._node_firings: dict[RungId, dict[str, Any]] = {}
         self._node_firing_varied: dict[RungId, frozenset[str]] = {}
         self._runner = runner
+        # In why()'s scan, a run_function() stores these tags again and calls nothing.
+        self.held_results: Mapping[str, Any] | None = getattr(runner, "_held_results", None)
         self._io_submit_staging: dict[str, IoSubmitRecord] = {}
         self._io_drain_staging: dict[str, IoResultRecord] = {}
         self._is_replay_io: bool = replay_io is not None

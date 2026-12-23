@@ -38,6 +38,8 @@ class ScanRecord:
     and date that the dump lacks.  The trial scan invents those values, so a rung that reads
     one may behave differently on the PLC.  ``unknown`` holds them and every tag that such a
     rung may write.  The answer does not rely on what the scan did with any of them.
+
+    *system* is a view that knows the system tags, for a rung that the scan did not run.
     """
 
     def __init__(
@@ -49,12 +51,14 @@ class ScanRecord:
         missing: frozenset[str] = frozenset(),
         written_by: Callable[..., Iterable[str]] = lambda *_place: (),
         ran: bool = True,
+        system: Any = None,
     ) -> None:
         self.journal = journal
         self.tags = tags
         self.trial = trial
         #: False when no scan can run.  The journal is then empty.
         self.ran = ran
+        self.system = journal.runs[-1].view if journal.runs else system
         self.missing = missing
         self._written_by = written_by
         self.last_writes = {write.transition.tag_name: write for write in journal.writes}

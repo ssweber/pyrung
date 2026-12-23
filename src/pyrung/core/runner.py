@@ -1895,6 +1895,8 @@ class PLC:
         # A runner that rebuilds recorded scans for cause() or the epoch does no Modbus I/O.
         # ScanContext.modbus_io reads both flags and ``_replay_mode``.
         self._reconstructs_history = False
+        # why() sets this on the copy that runs its scan (ScanContext.held_results).
+        self._held_results: Mapping[str, Any] | None = None
         # Each live send()/receive() request in flight.  A fork starts with none, so it
         # can't collect a request its parent sent.
         self._modbus_requests: dict[int, Any] = {}
@@ -2763,8 +2765,9 @@ class PLC:
         scan and says nothing about how a value came about. ``cause()`` does that.
 
         The scan is the last one that this PLC ran. It is stepped again on a throwaway
-        copy, so a function that the program calls runs again. A PLC that starts from a
-        tag dump has run no scan. It steps one on a copy, starting from the tags.
+        copy. A PLC that starts from a tag dump has run no scan. It steps one on a copy,
+        starting from the tags. Neither calls the program's functions. A ``run_function()``
+        stores what its tags hold already.
 
         ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
@@ -2797,22 +2800,21 @@ class PLC:
 
         Without a last scan, as in a PLC that starts from a dump, it is a trial scan that
         starts from the present tags.  When no scan can run, the record holds only the tags.
+        So it does when the last scan does not read the same when it is stepped again.
         """
         from pyrung.core.analysis.causal._rung_writes import ScanRungWriteProjection
         from pyrung.core.analysis.causal._scan_record import ScanRecord
 
         last, tags = self._state.scan_id, self._state.tags
-        try:
-            journal = self._replay_rung_write_projection_at(last)
-        except Exception:
-            # A function that the program calls can raise when the scan runs again.
-            journal = None
+        nothing = ScanRungWriteProjection(last, tags, tags, (), (), ())
+        journal, exact = self._last_scan_again()
         if journal is not None:
-            return ScanRecord(journal, tags)
+            if exact:
+                return ScanRecord(journal, tags)
+            return ScanRecord(nothing, tags, ran=False, system=journal.runs[-1].view)
         journal = self._projection_from_capture(last, self._trial_scan(self._state))
         ran = journal is not None
-        if journal is None:
-            journal = ScanRungWriteProjection(last, tags, tags, (), (), ())
+        journal = journal or nothing
         # The operator can put a clock among the tags, or call set_rtc().
         missing = NOT_IN_A_DUMP.difference(tags)
         if self._scan_log.rtc_base_at(last + 1) is not None:
@@ -2820,6 +2822,45 @@ class PLC:
         written_by = self._written_by
         return ScanRecord(
             journal, tags, trial=True, missing=missing, written_by=written_by, ran=ran
+        )
+
+    def _last_scan_again(self) -> tuple[Any, bool]:
+        """Step the last scan again without calling a function of the program.
+
+        Return its journal, or None, and whether the rungs read what they read the first time.
+        """
+        from pyrung.core.instruction.control import (
+            EnabledFunctionCallInstruction,
+            FunctionCallInstruction,
+        )
+
+        last, tags = self._state.scan_id, self._state.tags
+        calls = (FunctionCallInstruction, EnabledFunctionCallInstruction)
+        owner, program = self._causal_lineage.owner_at(last), self._soft_exec_program()
+        if owner is None or program is None:
+            return None, False
+        if any(isinstance(each, calls) for each in walk_instructions(program)):
+            runner, before = owner._runner(), last - 1
+            if before not in runner._recent_state_cache and before != runner._initial_scan_id:
+                # A replay up to the scan would call the functions.
+                return None, False
+            capture = runner._build_replay_capture_at(last, held_results=tags)
+            journal = self._projection_from_capture(last, capture)
+        else:
+            journal = self._replay_rung_write_projection_at(last)
+        if journal is None or not journal.runs:
+            return None, False
+        final = {write.transition.tag_name: write for write in journal.writes}
+        # A rung may have read a function's result before another rung replaced it.
+        replaced = any(
+            write.instruction is not None
+            and isinstance(write.instruction.instruction, calls)
+            and final[write.transition.tag_name] is not write
+            for write in journal.writes
+        )
+        ends = journal.exit_tags
+        return journal, not replaced and not any(
+            value_changed(ends.get(name), value) for name, value in tags.items()
         )
 
     def _written_by(
@@ -2850,6 +2891,8 @@ class PLC:
         or first scan is then left in it.  A flasher() changes its memory for ever.  Then the
         method returns the scan that changed the fewest tags.
 
+        A ``run_function()`` stores what *start* holds, and is not called.
+
         The copy keeps the forces that *start* shows in effect.  It leaves out a pending force
         or patch, because that cannot explain a present value.  This PLC never sees the copy.
         The method returns None when no scan can run here or when the scan raises.
@@ -2874,6 +2917,7 @@ class PLC:
                 replay_mode=False,
             )
             trial._last_step_time = self._last_step_time
+            trial._held_results = start.tags
             try:
                 trial._run_single_scan(
                     consume_pause_request=False,
@@ -2881,7 +2925,6 @@ class PLC:
                     capture_sink=lambda _scan_id, capture: captured.append(capture),
                 )
             except Exception:
-                # A function the program calls may raise.
                 return None
             if _edge_memory(at) == _edge_memory(trial._state):
                 return captured[-1]
@@ -4159,8 +4202,13 @@ class PLC:
     def _build_replay_capture_at(
         self,
         target_scan_id: int,
+        *,
+        held_results: Mapping[str, Any] | None = None,
     ) -> ConditionViewCapture | None:
-        """Build one exact historical capture without retaining it."""
+        """Build one exact historical capture without retaining it.
+
+        With *held_results*, a ``run_function()`` stores those tags and is not called.
+        """
         if self._program is None:
             return None
         if target_scan_id <= self._initial_scan_id or target_scan_id > self._state.scan_id:
@@ -4188,6 +4236,7 @@ class PLC:
             replay_mode=True,
         )
 
+        replay._held_results = held_results
         # Final scan: run the live program path with a capturing observer.
         self._apply_log_entries_for_scan(replay, target_scan_id, log, lifecycle_by_scan)
         capture = ConditionViewCapture()
