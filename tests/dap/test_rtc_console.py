@@ -268,6 +268,20 @@ def test_the_clock_in_the_frames_moves_with_the_scans(session: _Session):
     assert frames[-1]["rtc"] == "2026-03-06T00:00:00"
 
 
+def test_a_clock_that_runs_past_the_year_9999_keeps_the_session(tmp_path: Path):
+    source = _PROGRAM.replace("system.rtc.hour == 18", "evening")
+    for name in ("day", "hour", "minute", "second"):
+        source = source.replace(f"system.rtc.{name}", "1")
+    adapter, out = _launch(tmp_path, source)
+    _request(adapter, out, "evaluate", {"expression": "rtc 9999-12-31 23:59:59"})
+    messages = _request(adapter, out, "evaluate", {"expression": "run 2 s"})
+    assert _response(messages)["success"], messages
+    assert _events(messages, "pyrungScanFrame")[-1]["rtc"] == "9999-12-31T23:59:59"
+    said = _response(_request(adapter, out, "evaluate", {"expression": "rtc 2026-12-31 08:00"}))
+    assert said["body"] == _answer("2026-12-31T08:00:00")
+    _shutdown(adapter, out)
+
+
 def test_an_rtc_line_from_pyrung_live_sends_a_frame(tmp_path: Path):
     adapter, out = _launch(tmp_path, _PROGRAM, session="rtc-live", startMode="stop")
     assert adapter._runner is not None

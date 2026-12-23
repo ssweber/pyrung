@@ -346,7 +346,12 @@ def parse_speed(adapter: Any, raw: Any, *, prefix: str) -> float:
 def clock_locked(adapter: Any) -> datetime:
     """Return the PLC's date and time.  They stand still in STOP, because no scan runs."""
     runner = adapter._require_runner_locked()
-    return runner._rtc_at_sim_time(runner.current_state.timestamp)
+    try:
+        return runner._rtc_at_sim_time(runner.current_state.timestamp)
+    except OverflowError:
+        # The clock ran past the year 9999.  Every state frame reads it, so an error here
+        # would end the debug session.
+        return datetime.max
 
 
 def set_clock_locked(adapter: Any, value: datetime) -> None:

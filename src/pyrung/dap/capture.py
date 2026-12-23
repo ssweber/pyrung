@@ -550,6 +550,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
             f"Already recording '{capture.action}'. Use 'record stop' first."
         )
 
+    from pyrung.dap.handlers.simulation import clock_locked
     from pyrung.dap.start_state import capture_start_locked
 
     action_name = sub
@@ -566,7 +567,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         scan_time=None if realtime else runner.dt,
         realtime=realtime,
         harness=adapter._harness is not None,
-        rtc=runner._rtc_at_sim_time(runner.current_state.timestamp),
+        rtc=clock_locked(adapter),
         keep_forces_on_run=runner.keep_forces_on_run,
     )
     capture.start(
