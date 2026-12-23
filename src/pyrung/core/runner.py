@@ -1895,7 +1895,8 @@ class PLC:
         # A runner that rebuilds recorded scans for cause() or the epoch does no Modbus I/O.
         # ScanContext.modbus_io reads both flags and ``_replay_mode``.
         self._reconstructs_history = False
-        # The last stepped scan, and what each function returned in it.  A compiled run leaves it.
+        # The last stepped scan, and what each function returned in it.  A compiled run does
+        # not update it.
         self._last_function_calls: tuple[int, list[tuple[Any, Any]]] = (-1, [])
         # why() sets this on the copy that steps its scan (ScanContext.call_user_function).
         self._known_result: Callable[[Any], tuple[Any] | None] | None = None
@@ -2951,7 +2952,13 @@ class PLC:
                 replay_mode=False,
             )
             trial._last_step_time = self._last_step_time
-            trial._known_result = lambda instruction: held.get(id(instruction))
+            left = dict(held)
+
+            def known_result(instruction: Any, left: dict[int, Any] = left) -> Any:
+                # A second call in the scan raises here, because the tags hold one result only.
+                return left.pop(id(instruction)) if id(instruction) in held else None
+
+            trial._known_result = known_result
             try:
                 trial._run_single_scan(
                     consume_pause_request=False,

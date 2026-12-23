@@ -762,6 +762,38 @@ CALLS: dict[str, Callable[[Any], None]] = {
 }
 
 
+@pytest.mark.parametrize("place", ["a loop", "a subroutine"])
+def test_a_dump_does_not_know_each_result_of_a_function_that_ran_twice(place: str) -> None:
+    first, second = Int("First"), Int("Second")
+    calls: list[int] = []
+    count = _counting(calls)
+    with Program(strict=False) as logic:
+        if place == "a loop":
+            seen = Block("Seen", TagType.INT, 1, 2)
+            first = seen[1]
+            with rung(), forloop(2) as i:
+                run_function(count, outs={"n": X})
+                copy(X, seen[i.idx + 1])
+        else:
+            with subroutine("Sub"), rung():
+                run_function(count, outs={"n": X})
+            for result in (first, second):
+                with rung():
+                    call("Sub")
+                    copy(X, result)
+        with rung(first == 1):
+            out(LAMP)
+    plc = PLC(logic, dt=0.01)
+    plc.step()
+    assert (plc.state.tags["Lamp"], plc.state.tags["X"], len(calls)) == (True, 2, 2)
+    # X holds the second result only, so a scan from the dump would turn the lamp off.
+    for each, ran in ((plc, True), (dump(plc), False)):
+        answer = each.why(LAMP)
+        assert (answer.ran, answer.rungs[0].powered) == (ran, True)
+        assert (PRESENT in str(answer)) is not ran
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize("place", CALLS)
 def test_why_shows_what_a_function_returned_before_a_rung_replaced_it(place: str) -> None:
     calls: list[int] = []
