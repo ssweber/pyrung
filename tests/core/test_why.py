@@ -478,6 +478,31 @@ def test_a_program_that_cannot_run_a_scan_shows_the_present_values() -> None:
         ]
 
 
+def test_a_plc_made_from_a_list_of_rungs_shows_the_present_values() -> None:
+    with Program(strict=False) as logic:
+        sealed_motor()
+    plc = PLC(list(logic.rungs), dt=0.01)
+    plc.patch({"Go": True})
+    plc.step()
+    answer = plc.why(MOTOR)
+    assert not answer.ran
+    assert lines(answer)[-1] == "  on  r1: out(Motor) -- Or(Go(True), Motor(True)), ~Stop(False)"
+
+
+def test_a_rung_in_a_loop_shows_its_last_pass() -> None:
+    def build() -> None:
+        with rung(GO):
+            with forloop(2):
+                with rung(~LAMP, PE):
+                    latch(LAMP)
+
+    # The first pass turned the lamp on.
+    assert lines(run(build, {"Go": True, "PE": True}).why(LAMP))[1:] == [
+        "  on  r1: forloop(2) -- Go(True)",
+        "  off r1: latch(Lamp) -- Go(True), *~Lamp(True), PE(True)",
+    ]
+
+
 def test_a_stopped_plc_says_so() -> None:
     plc = run(sealed_motor, *push("Go"))
     plc.stop()

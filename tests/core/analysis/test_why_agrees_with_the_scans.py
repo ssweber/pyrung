@@ -280,7 +280,7 @@ def check_inputs(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
         return trial.state.tags[asked]
 
     tags = plc.state.tags
-    patches = [{tag.name: not tags[tag.name]} for tag in SWITCHES]
+    patches: list[dict[str, Any]] = [{tag.name: not tags[tag.name]} for tag in SWITCHES]
     patches += [{name: value} for name in ("A", "D") for value in (0, 3, 5, 9)]
     patches += [{"Ptr": value} for value in (1, 2, 3)]
     named, same = answer.tags(), after({})

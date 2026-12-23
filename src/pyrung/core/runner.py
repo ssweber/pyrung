@@ -2854,7 +2854,7 @@ class PLC:
         or patch, because that cannot explain a present value.  This PLC never sees the copy.
         The method returns None when no scan can run here or when the scan raises.
         """
-        if self._user_calls_running:
+        if self._program is None or self._user_calls_running:
             return None
         forces = {
             name: value
