@@ -307,6 +307,9 @@ StepKind = Literal[
     "overwritten",
     "maybe",
     "transient",
+    "elsewhere",
+    "off_elsewhere",
+    "not_reached",
     "held",
 ]
 
@@ -329,7 +332,9 @@ class ChainStep:
     the value), ``"waiting"`` (the rung is on, and has not changed the value yet),
     ``"overwritten"`` (a later rung replaced what this rung stored), ``"maybe"`` (a dump
     does not show whether the rung is on), ``"transient"`` (the trial scan of a dump stored
-    another value than the dump holds).
+    another value than the dump holds), ``"elsewhere"`` and ``"off_elsewhere"`` (the rung is on
+    or off, and its pointer aims at another tag), ``"not_reached"`` (the scan ended or returned
+    before the rung).
     Recorded mode adds ``"held"``: a why-held step for a tag that never
     transitioned — the rung shown is why the tag *holds* its value, and
     ``enablers`` are its stable supports (the absence hop).
@@ -695,6 +700,7 @@ class CausalChain:
         for kind, text in _END_LINES.items():
             if found := ends.get(kind):
                 alone = not self.effects and [x.tag_name for x in found] == [e.tag_name]
+                alone = alone and found[0].value == e.to_value
                 names = [_fmt_contact(x.tag_name, x.value, cl) for x in found]
                 lines.append("  " + (text[0] if alone else f"{text[1]}: {_first_few(names)}"))
         for held in self.held:
@@ -844,10 +850,17 @@ def _fmt_read(
 
 
 #: The rungs of these steps did not store the value.  A why report marks them with an asterisk.
-_HOLDS_NOTHING = ("latch_blocked", "reset_blocked", "overwritten")
+_HOLDS_NOTHING = ("latch_blocked", "reset_blocked", "overwritten", "off_elsewhere", "not_reached")
 
 #: What a why report says after a step of these kinds.
-_NOTES = {"waiting": ", waiting", "overwritten": ", overwritten", "maybe": ", may be on"}
+_NOTES = {
+    "waiting": ", waiting",
+    "overwritten": ", overwritten",
+    "maybe": ", may be on",
+    "elsewhere": ", stores elsewhere",
+    "off_elsewhere": ", would store elsewhere",
+    "not_reached": ", not reached",
+}
 
 #: What a why report says where the trail stops, for the asked tag alone and for others.
 _END_LINES = {
@@ -859,7 +872,7 @@ _END_LINES = {
         "no rung is storing it now, and it is at its default",
         "no rung is storing this now, and it is at its default",
     ),
-    "earlier_scan": ("an earlier scan stored it",) * 2,
+    "earlier_scan": ("a rung read what an earlier scan stored",) * 2,
     "earlier_counts": ("earlier counts are not shown",) * 2,
     "no_scan": ("why() cannot step a scan here, so it shows no rungs",) * 2,
 }
@@ -887,7 +900,7 @@ def _fmt_because(
     """Return the contacts of a why step, then the tags that its rung read for the value."""
     contacts: dict[str, None] = {}
     for t in step.triggers:
-        blocked = step.kind in ("reset_blocked", "latch_blocked")
+        blocked = step.kind in ("reset_blocked", "latch_blocked", "off_elsewhere")
         edge = t.edge.removeprefix("no ") if t.edge is not None and blocked else t.edge
         label = _fmt_read(t, t.to_value, choice_labels, edge)
         contacts[f"blocked {label}" if blocked else label] = None
@@ -899,4 +912,6 @@ def _fmt_because(
     ]
     reads = [text for text in reads if text not in contacts]
     parts = [*contacts, *([f"reads {_first_few(reads)}"] if reads else [])]
+    if step.kind == "not_reached":
+        return ""
     return ", ".join(parts) or ("no condition" if step.unconditional else "")
