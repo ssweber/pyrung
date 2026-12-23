@@ -95,7 +95,7 @@ from pyrung.core.validation.readonly_write import _any_write_targets
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from pyrung.core.analysis.causal import CausalChain
+    from pyrung.core.analysis.causal import CausalChain, LiveRungs
     from pyrung.core.analysis.causal._scan_record import ScanRecord
     from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
@@ -2756,47 +2756,42 @@ class PLC:
                 remaining.append((last + 1, end))
         self._unrecorded_scans[:] = remaining
 
-    def why(self, *tags: Tag | str) -> CausalChain:
-        """Explain why tags have their current values.
+    def why(self, *tags: Tag | str) -> LiveRungs:
+        """Show the rungs that write *tags*, whole, with the value that each contact read.
 
-        Reads the exact record of one scan. Each rung that writes a tag gets a step with
-        the contacts that decided it, and in ``reads`` the tags that it read to work out
-        the value. The walk goes on from those, back to the inputs. Active forces on tags
-        in the chain are named in it.
+        The answer goes on to the rungs that lead to those, back to the inputs. It shows one
+        scan and says nothing about how a value came about. ``cause()`` does that.
 
         The scan is the last one that this PLC ran. It is stepped again on a throwaway
         copy, so a function that the program calls runs again. A PLC that starts from a
         tag dump has run no scan. It steps one on a copy, starting from the tags.
 
-        When no rung stores a value now, or only rungs that hold each other do,
-        ``held`` names the inputs or the rungs that can have set it.
+        ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
-        Several tags produce one tree. It is a single explanation that is
-        consistent with all observations.
-
-        Args:
-            tags: One or more Tag objects or tag name strings.
-
-        Returns:
-            A :class:`~pyrung.core.analysis.causal.CausalChain` with
-            ``mode='why'``.
+        Raises:
+            KeyError: A named tag is not a tag of this program.
+            ValueError: No tags are given.
         """
         if not tags:
             raise ValueError("why() requires at least one tag")
 
-        from pyrung.core.analysis.causal import why_cause
+        from pyrung.core.analysis.causal import why_rungs
+        from pyrung.core.program import Program
 
-        chain = why_cause(
+        program = self._program
+        if program is None:
+            program = Program.__new__(Program)
+            program.rungs, program.subroutines = list(self._logic), {}
+        answer = why_rungs(
             self._scan_for_why(),
-            logic=self._logic,
-            state=self._state,
-            tags=[self._normalize_tag_name(t, method="why") for t in tags],
-            pdg=self._ensure_pdg(),
-            program=self._program,
-            forces=self._forces,
+            self._state,
+            [self._normalize_tag_name(t, method="why") for t in tags],
+            self._ensure_pdg(),
+            program,
+            self._forces,
         )
-        chain.stopped = not self._running
-        return chain
+        answer.stopped = not self._running
+        return answer
 
     def _scan_for_why(self) -> ScanRecord:
         """Return the record of the last scan.
@@ -2823,7 +2818,10 @@ class PLC:
         missing = NOT_IN_A_DUMP.difference(tags)
         if self._scan_log.rtc_base_at(last + 1) is not None:
             missing -= RTC_FIELD_TAG_NAMES
-        return ScanRecord(journal, tags, missing=missing, written_by=self._written_by, ran=ran)
+        written_by = self._written_by
+        return ScanRecord(
+            journal, tags, trial=True, missing=missing, written_by=written_by, ran=ran
+        )
 
     def _written_by(
         self, subroutine: str | None, first: int = 0, last: float = math.inf

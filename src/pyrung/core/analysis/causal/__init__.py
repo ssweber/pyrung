@@ -11,8 +11,8 @@ evidence models:
 - Projected ``cause(to=...)`` and ``effect(from_=...)`` reason from the current
   snapshot and static program graph.  They return ``mode="projected"`` for a
   viable path or ``mode="unreachable"`` with blocking evidence.
-- ``why()`` explains the present values from the record of one scan and returns
-  ``mode="why"``.
+- ``why()`` shows the rungs that write a tag, whole, as one scan solved them.  It
+  returns :class:`LiveRungs`, not a chain, and claims nothing about earlier scans.
 
 Recorded evidence is layered.  Committed history owns transition endpoints.
 When interpreted replay is available, its ordered rung-run journal identifies
@@ -25,10 +25,11 @@ selection, not the committed historical result.
 
 Implementation modules are split by responsibility: :mod:`recorded` owns the
 historical walks, :mod:`projected` owns what-if reachability, :mod:`why` owns
-the walk over one scan, :mod:`history` resolves transitions, and
-:mod:`models` defines the shared result objects.
+the live rungs, :mod:`history` resolves transitions, and :mod:`models` defines
+the shared result objects.
 """
 
+from .live_rungs import LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue
 from .models import (
     BlockerReason,
     BlockingCondition,
@@ -39,11 +40,10 @@ from .models import (
     EnablingCondition,
     RootCause,
     Transition,
-    ValueRead,
 )
 from .projected import projected_cause, projected_effect
 from .recorded import recorded_cause, recorded_effect
-from .why import why_cause
+from .why import why_rungs
 
 __all__ = [
     "BlockerReason",
@@ -53,10 +53,14 @@ __all__ = [
     "CausalChain",
     "ChainStep",
     "EnablingCondition",
+    "LiveContact",
+    "LiveGroup",
+    "LiveRung",
+    "LiveRungs",
+    "LiveValue",
     "RootCause",
     "Transition",
-    "ValueRead",
-    "why_cause",
+    "why_rungs",
     "projected_cause",
     "projected_effect",
     "recorded_cause",

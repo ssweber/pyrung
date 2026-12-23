@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Literal
 
@@ -19,15 +18,6 @@ class Transition:
     # shape that cannot identify one retained rung write. Kept optional for
     # projected and legacy callers.
     occurrence_ordinal: int | None = None
-    # In a why step, "rise" or "fall" for an edge contact, or "no rise" or "no fall" when
-    # the contact is off.
-    edge: str | None = None
-    # False in a why answer from a tag dump, for a value that is not certain.  A clock, a scan
-    # counter or a date is not in the dump, and to_value is None.  A tag that a rung may have
-    # written because of one has its value in the dump.
-    known: bool = True
-    # True in a why step for a readonly tag, which a contact compares with another tag.
-    constant: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -38,12 +28,6 @@ class Transition:
         }
         if self.occurrence_ordinal is not None:
             result["occurrence"] = self.occurrence_ordinal
-        if self.edge is not None:
-            result["edge"] = self.edge
-        if not self.known:
-            result["known"] = False
-        if self.constant:
-            result["constant"] = True
         return result
 
 
@@ -189,137 +173,6 @@ class BlockingCondition:
 
 
 @dataclass(frozen=True)
-class ValueRead:
-    """A tag that a rung read to work out the value it stored, in why mode.
-
-    ``value`` is the value that the rung read.  For a timer or a counter that ran in a
-    recorded scan, it is the count that the scan stored.  From a tag dump, it is the count in
-    the dump.  ``value`` is ``None`` for the tag that the rung wrote.  *known* is False
-    for a value that is not certain, as in :class:`Transition`.
-    """
-
-    tag_name: str
-    value: Any
-    known: bool = True
-
-    def to_dict(self) -> dict[str, Any]:
-        found = {"tag": self.tag_name, "value": self.value}
-        return found if self.known else {**found, "known": False}
-
-
-@dataclass(frozen=True)
-class Setter:
-    """A rung that can store a value in a tag, in why mode.  It may not have done so.
-
-    ``needs`` holds its conditions as you write them in ``rung()``.  ``source`` is the tag
-    that must hold the value, for a plain copy.
-    """
-
-    rung_index: int
-    subroutine: str | None
-    instruction: str
-    needs: str
-    source: str | None = None
-
-
-@dataclass(frozen=True)
-class Held:
-    """A value that no rung stores now, or that only rungs that hold each other store.
-
-    ``inputs`` maps each input that can have set it to the rungs that read the input.
-    ``inputs_known`` is False when the program does not name them all, as with a pointer.
-    ``setters`` are the rungs that can store the value.
-    """
-
-    tag_name: str
-    value: Any
-    inputs: dict[str, tuple[str, ...]]
-    inputs_known: bool
-    setters: tuple[Setter, ...]
-
-    def is_short(self) -> bool:
-        """Return whether the report names the inputs.  Otherwise it names the rungs."""
-        readers = {rung for rungs in self.inputs.values() for rung in rungs}
-        most = _MAX_NAMES if len(readers) == 1 else _MAX_STARTERS
-        return self.inputs_known and 0 < len(self.inputs) <= most
-
-    def rungs(self) -> set[str]:
-        """Return the rungs that the report names for this value."""
-        if self.is_short():
-            return {rung for rungs in self.inputs.values() for rung in rungs}
-        return {rung_label(each.rung_index, each.subroutine) for each in self.setters}
-
-    def to_dict(self) -> dict[str, Any]:
-        found = asdict(self)
-        return {"tag": found.pop("tag_name"), **found}
-
-
-@dataclass(frozen=True)
-class Folded:
-    """Rungs that write a tag and are off, which a why answer only counts.
-
-    ``waits`` rungs need another value of the tag itself.  ``same`` rungs would store the
-    value that the tag has.
-    """
-
-    tag_name: str
-    kind: Literal["waits", "same"]
-    rungs: tuple[str, ...]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"tag": self.tag_name, "kind": self.kind, "rungs": list(self.rungs)}
-
-
-@dataclass(frozen=True)
-class TrailEnd:
-    """Where a path of a why answer stops without an input.
-
-    - ``kept``: no rung stores the tag now, and it keeps its value.
-    - ``default``: the same, for a tag that is at its default.
-    - ``loop``: rungs that read each other hold the tag.
-    - ``earlier_scan``: a rung read a value that an earlier scan stored.
-    - ``earlier_counts``: earlier scans counted or added up a part of the value.
-    - ``changing``: one scan that starts from the dump stores ``value`` instead.
-    - ``not_in_dump``: the tag is a clock, a scan counter or a date, or a rung that depends on
-      one can be storing it.
-    - ``no_scan``: no scan can run here, as when a function of the program raises.
-    """
-
-    tag_name: str
-    value: Any
-    kind: Literal[
-        "kept",
-        "default",
-        "loop",
-        "earlier_scan",
-        "earlier_counts",
-        "changing",
-        "not_in_dump",
-        "no_scan",
-    ]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"tag": self.tag_name, "value": self.value, "kind": self.kind}
-
-
-StepKind = Literal[
-    "attributed",
-    "latch_blocked",
-    "reset_blocked",
-    "reset_active",
-    "waiting",
-    "overwritten",
-    "maybe",
-    "transient",
-    "elsewhere",
-    "off_elsewhere",
-    "not_reached",
-    "present",
-    "held",
-]
-
-
-@dataclass(frozen=True)
 class ChainStep:
     """One causal link: a rung fired and wrote a tag.
 
@@ -331,27 +184,9 @@ class ChainStep:
     ``"timeline"`` is retained for serialized compatibility with older
     timeline-only chains; current recorded walks reconstruct historical state
     instead of changing fidelity on a cache miss.
-    ``kind`` is set for why mode to indicate step semantics:
-    ``"attributed"`` (this rung stored the value), ``"reset_active"`` (the same, by a
-    reset), ``"latch_blocked"`` and ``"reset_blocked"`` (the rung is off, and would change
-    the value), ``"waiting"`` (the rung is on, and has not changed the value yet),
-    ``"overwritten"`` (a later rung replaced what this rung stored), ``"maybe"`` (a dump
-    does not show whether the rung is on), ``"transient"`` (the trial scan of a dump stored
-    another value than the dump holds), ``"elsewhere"`` and ``"off_elsewhere"`` (the rung is on
-    or off, and its pointer aims at another tag), ``"not_reached"`` (the scan ended or returned
-    before the rung), ``"present"`` (no scan can run, so the step shows the contacts as the
-    present tags have them).
-    Recorded mode adds ``"held"``: a why-held step for a tag that never
-    transitioned — the rung shown is why the tag *holds* its value, and
-    ``enablers`` are its stable supports (the absence hop).
-    ``uncertain`` is True in why mode for a rung whose write the scan discards,
-    because a force holds the tag.  It is also True for a rung that is off, when its
-    write through a pointer may aim at another tag.
-    ``reads`` are the tags that the rung read to work out the value, in why mode.  They
-    are the source of a copy, the operands of a calculation, or a timer's preset and
-    accumulator.  Recorded mode puts them among ``triggers`` and ``enablers``.
-    ``unconditional`` is True in why mode for a rung with no condition of its own.
-    ``branch_path`` is the position of the writing branch in its rung, in why mode.
+    ``kind`` is ``"held"`` for a tag that never transitioned: the rung shown is why
+    the tag *holds* its value, and ``enablers`` are its stable supports (the absence
+    hop).  ``"reset_blocked"`` marks a reset that did not fire while the tag held.
     """
 
     transition: Transition
@@ -359,18 +194,13 @@ class ChainStep:
     triggers: tuple[Transition, ...]
     enablers: tuple[EnablingCondition, ...]
     fidelity: Literal["full", "timeline", "structural"] = "full"
-    kind: StepKind | None = None
-    instruction: str | None = None
+    kind: Literal["held", "reset_blocked"] | None = None
     subroutine: str | None = None
     caller_rung_index: int | None = None
     # Fidelity of the crossing-derived predecessor conclusion attached to this
     # causal step. ``None`` means the step came from ordinary SP-tree/timeline
     # attribution rather than a ReverseResult adapter.
     crossing_exact: bool | None = None
-    uncertain: bool = False
-    reads: tuple[ValueRead, ...] = ()
-    unconditional: bool = False
-    branch_path: tuple[int, ...] = ()
 
     def with_caller(
         self,
@@ -409,22 +239,12 @@ class ChainStep:
             d["fidelity"] = self.fidelity
         if self.kind is not None:
             d["kind"] = self.kind
-        if self.instruction is not None:
-            d["instruction"] = self.instruction
         if self.subroutine is not None:
             d["subroutine"] = self.subroutine
         if self.caller_rung_index is not None:
             d["caller_rung_index"] = self.caller_rung_index
         if self.crossing_exact is not None:
             d["crossing_exact"] = self.crossing_exact
-        if self.uncertain:
-            d["uncertain"] = True
-        if self.reads:
-            d["reads"] = [r.to_dict() for r in self.reads]
-        if self.unconditional:
-            d["unconditional"] = True
-        if self.branch_path:
-            d["branch"] = list(self.branch_path)
         return d
 
 
@@ -442,49 +262,24 @@ class CausalChain:
     the transition lists cannot represent.
     ``blockers`` are populated when ``mode == 'unreachable'`` — the contacts
     that would need to transition but can't be reached.
-    ``confidence`` is 1.0 without ``ambiguous_roots``, and ``1 / len(ambiguous_roots)`` with
-    them.  In why mode it is 1.0 when ``complete``, and at most 0.5 otherwise.
-    ``forced`` (why mode) holds the forces on tags in the chain that the snapshot
-    shows in effect; ``force_pending`` holds those no scan has applied yet.
-
-    In why mode, ``conjunctive_roots`` are the inputs that the paths end at, and ``resets``
-    the inputs that only keep a reset off.  ``held`` has each value that no rung stores now,
-    or that a loop of rungs holds, with the inputs and rungs that can have set it.
-    ``ambiguous_roots`` are the inputs of ``held``.  An input can be in both lists, when
-    another value of it can have set the tag.  ``folded`` counts the rungs that are off and do
-    not matter now.  ``ends`` says where a path stops.  ``complete`` is True when every path
-    ends at an input or a constant.  ``stopped`` is True when the PLC is in STOP.
+    ``confidence`` is 1.0 when unambiguous; ``1 / len(ambiguous_roots)`` otherwise.
     """
 
     effect: Transition
-    mode: Literal["recorded", "projected", "unreachable", "why"]
+    mode: Literal["recorded", "projected", "unreachable"]
     steps: list[ChainStep] = field(default_factory=list)
     conjunctive_roots: list[Transition] = field(default_factory=list)
     ambiguous_roots: list[Transition] = field(default_factory=list)
     roots: list[RootCause] = field(default_factory=list)
     blockers: list[BlockingCondition] = field(default_factory=list)
     effects: list[Transition] = field(default_factory=list)
-    choice_labels: dict[str, dict[Any, str]] = field(default_factory=dict)
-    forced: dict[str, Any] = field(default_factory=dict)
-    force_pending: dict[str, Any] = field(default_factory=dict)
-    resets: list[Transition] = field(default_factory=list)
-    held: list[Held] = field(default_factory=list)
-    folded: list[Folded] = field(default_factory=list)
-    ends: list[TrailEnd] = field(default_factory=list)
-    complete: bool = True
-    stopped: bool = False
 
     @property
     def confidence(self) -> float:
-        """Return 1.0 for an answer that is certain, and less for one that is not.
-
-        The number of ``ambiguous_roots`` decides how much less.  A why answer is certain when
-        it is ``complete``.
-        """
-        count = len(self.ambiguous_roots)
-        if self.mode == "why":
-            return 1.0 if self.complete else 1.0 / max(count, 2)
-        return 1.0 / max(count, 1)
+        """Return ``1 / len(ambiguous_roots)``, or 1.0 when there are no ambiguous roots."""
+        if not self.ambiguous_roots:
+            return 1.0
+        return 1.0 / len(self.ambiguous_roots)
 
     @property
     def duration_scans(self) -> int:
@@ -511,8 +306,6 @@ class CausalChain:
                 _add(pc.tag_name)
             for ec in step.enablers:
                 _add(ec.tag_name)
-            for read in step.reads:
-                _add(read.tag_name)
         for t in self.conjunctive_roots:
             _add(t.tag_name)
         for t in self.ambiguous_roots:
@@ -548,17 +341,6 @@ class CausalChain:
             d["blockers"] = [b.to_dict() for b in self.blockers]
         if self.effects:
             d["effects"] = [t.to_dict() for t in self.effects]
-        if self.forced:
-            d["forced"] = dict(self.forced)
-        if self.force_pending:
-            d["force_pending"] = dict(self.force_pending)
-        if self.mode == "why":
-            d["complete"] = self.complete
-            d["resets"] = [t.to_dict() for t in self.resets]
-            d["held"] = [each.to_dict() for each in self.held]
-            d["folded"] = [each.to_dict() for each in self.folded]
-            d["stopped"] = self.stopped
-            d["ends"] = [end.to_dict() for end in self.ends]
         return d
 
     def to_config(self) -> dict[str, Any]:
@@ -583,9 +365,6 @@ class CausalChain:
 
     def __str__(self) -> str:
         """Human-readable chain report."""
-        if self.mode == "why":
-            return self._str_why()
-
         e = self.effect
         lines: list[str] = []
 
@@ -665,207 +444,6 @@ class CausalChain:
             ),
         )
 
-    def _str_why(self) -> str:
-        """Print the inputs first, then where the trail stops, then the rungs."""
-        lines, held, steps = self._head_lines(), self.held, self.steps[:_LONG_REPORT]
-        first = len(lines)
-        lines += [self._could_line(each) for each in held if each.is_short()]
-        lines += [line for line, _names in self._end_lines(self.ends)]
-        lines += [line for each in held if not each.is_short() for line in self._setter_lines(each)]
-        has_subs = any(step.subroutine is not None for step in steps)
-        current_sub: str | None = ""  # sentinel: not None, not a real name
-        for step in steps:
-            if step.subroutine != current_sub:
-                current_sub = step.subroutine
-                if has_subs:
-                    lines.append(f"  --- {current_sub or 'main'} ---")
-            lines.append(self._step_line(step, f"r{step.rung_index + 1}"))
-        shown = {_label(step) for step in steps}
-        rest = [each for each in dict.fromkeys(map(_label, self.steps)) if each not in shown]
-        if rest:
-            lines.append(f"  and {_rungs(len(rest))}: {_first_few(rest)}")
-        lines += [_folded_line(each) for each in self.folded]
-        if len(lines) > _LONG_ANSWER:
-            lines[first:] = self._most_important_lines(_LONG_ANSWER - first)
-        return "\n".join(lines)
-
-    def _head_lines(self) -> list[str]:
-        """Return the value of each asked tag, the forces and the inputs."""
-        cl = self.choice_labels or None
-        lines = [
-            f"{each.tag_name} = {_fmt_value(each.tag_name, each.to_value, cl)}"
-            for each in self.effects or [self.effect]
-        ]
-        lines[0] += "  [why]" + ("  (the PLC is in STOP)" if self.stopped else "")
-        if self._has_no_scan():
-            lines.append(
-                "  why() cannot run a scan here, so it reads the rungs with the present values"
-            )
-        for name, value in self.forced.items():
-            if any(step.transition.tag_name == name for step in self.steps):
-                lines.append(
-                    f"  {name} is forced {_fmt_value(name, value, cl)}: the scan discards"
-                    " every rung write to it"
-                )
-        for name, value in self.force_pending.items():
-            lines.append(f"  {name} is forced {_fmt_value(name, value, cl)} from the next scan")
-        if changing := [end for end in self.ends if end.kind == "changing"]:
-            stores = [f"{x.tag_name} = {_fmt_value(x.tag_name, x.value, cl)}" for x in changing]
-            lines.append(
-                f"  these values do not last: one scan from them stores {_first_few(stores)}"
-            )
-        roots = {
-            _fmt_contact(r.tag_name, r.to_value, cl)
-            + (" forced" if r.tag_name in self.forced else "")
-            + note: None
-            for found, note in ((self.conjunctive_roots, ""), (self.resets, " blocks reset"))
-            for r in found
-        }
-        if roots:
-            lines.append(f"  roots: {_first_few(list(roots))}")
-        return lines
-
-    def _most_important_lines(self, room: int) -> list[str]:
-        """Return the lines of a long answer that fit in *room*, with a count of the others.
-
-        What the answer says about an asked tag comes first.
-        """
-        asked = {each.tag_name for each in self.effects or [self.effect]}
-        # Lines that belong together, the tags that they are about and the rungs that they name.
-        blocks: list[tuple[list[str], Sequence[str], Sequence[str]]] = []
-        for first in (True, False):
-            held = [each for each in self.held if (each.tag_name in asked) == first]
-            blocks += [([self._could_line(h)], [h.tag_name], ()) for h in held if h.is_short()]
-            ends = [end for end in self.ends if (end.tag_name in asked) == first]
-            blocks += [([line], names, ()) for line, names in self._end_lines(ends)]
-            setters = [
-                (self._setter_lines(h), [h.tag_name], [_label(each) for each in h.setters])
-                for h in held
-                if not h.is_short()
-            ]
-            steps = [
-                ([self._step_line(step, _label(step))], [step.transition.tag_name], [_label(step)])
-                for step in self.steps
-                if (step.transition.tag_name in asked) == first
-            ]
-            blocks += [*setters, *steps] if first else [*steps, *setters]
-            folded = [each for each in self.folded if (each.tag_name in asked) == first]
-            blocks += [([_folded_line(f)], [f.tag_name], f.rungs) for f in folded]
-        lines: list[str] = []
-        cut = []
-        shown: set[tuple[str, str]] = set()
-        for block in blocks:
-            if len(lines) + len(block[0]) < room:
-                lines += block[0]
-                shown.update((block[1][0], rung) for rung in block[2])
-            else:
-                cut.append(block)
-        tags = list(dict.fromkeys(name for _, names, _ in cut for name in names))
-        count = len({r for _, names, rungs in cut for r in rungs if (names[0], r) not in shown})
-        rest = f"  and {_rungs(count) if count else 'more'} about {_first_few(tags)}"
-        return [*lines, rest] if cut else lines
-
-    def _has_no_scan(self) -> bool:
-        return any(end.kind == "no_scan" for end in self.ends)
-
-    def _could_line(self, held: Held) -> str:
-        return f"  could have {self._verb(held)}: {_with_rungs(held.inputs)}"
-
-    def _end_lines(self, ends: Sequence[TrailEnd]) -> list[tuple[str, list[str]]]:
-        """Return a line for each way in which *ends* stop, with the tags that it names."""
-        lines = []
-        for kind, (alone, others) in _END_LINES.items():
-            found = [end for end in ends if end.kind == kind]
-            tags = [end.tag_name for end in found]
-            names = [_fmt_contact(x.tag_name, x.value, self.choice_labels) for x in found]
-            is_asked = tags == [self.effect.tag_name] and not self.effects
-            if is_asked and found[0].value == self.effect.to_value:
-                lines.append((f"  {alone}", tags))
-            elif found:
-                lines.append((f"  {others}: {_first_few(names)}", tags))
-        return lines
-
-    def _step_line(self, step: ChainStep, label: str) -> str:
-        name = step.transition.tag_name
-        note = _NOTES.get(step.kind or "", "")
-        if step.uncertain and name not in self.forced:
-            note += ", may store elsewhere"
-        missing = "not known" if self._has_no_scan() else "not in the dump"
-        because = _fmt_because(step, self.choice_labels, missing)
-        return (
-            f"{' *' if step.kind in _HOLDS_NOTHING else '  '}{label}:"
-            f" {step.instruction or 'write'}({name}){note}" + (f" -- {because}" if because else "")
-        )
-
-    def _verb(self, held: Held) -> str:
-        """Return what the inputs could have done, as in "turned it on"."""
-        name, value = held.tag_name, held.value
-        name = "it" if name == self.effect.tag_name and not self.effects else name
-        if isinstance(value, bool):
-            return f"turned {name} {'on' if value else 'off'}"
-        if TrailEnd(held.tag_name, value, "earlier_scan") in self.ends:
-            name = f"{name} to {_fmt_value(held.tag_name, value, self.choice_labels)}"
-        return f"set {name}"
-
-    def _setter_lines(self, held: Held) -> list[str]:
-        """Name the rungs that can store a value, and what each of them needs."""
-        alone = held.tag_name == self.effect.tag_name and not self.effects
-        label = _fmt_contact(held.tag_name, held.value, self.choice_labels)
-        which = "" if alone else f"{held.tag_name} "
-        if TrailEnd(held.tag_name, held.value, "earlier_scan") in self.ends:
-            alone, which = False, f"{label} "
-        if not held.setters:
-            return [f"  no rung stores {'this value' if alone else label}"]
-        loop = TrailEnd(held.tag_name, held.value, "loop") in self.ends
-        if loop and held.inputs_known and not held.inputs:
-            which = "it" if alone else held.tag_name
-            return [f"  no input holds {which}: these rungs read back their own values"]
-        lines = [f"  {which}can be set by:"]
-        for each in held.setters[:_MAX_STARTERS]:
-            needs = [each.needs] if each.needs else []
-            if each.source is not None:
-                value = _fmt_value(held.tag_name, held.value, self.choice_labels)
-                needs.append(f"{each.source} == {value}")
-            # An out() stores False when its rung is off.
-            is_off = each.instruction.startswith("out(") and not held.value
-            verb = "off unless" if is_off else "needs"
-            lines.append(
-                f"    {rung_label(each.rung_index, each.subroutine)}: {each.instruction}"
-                + (f" -- {verb} {', '.join(needs)}" if needs else "")
-            )
-        if len(held.setters) > _MAX_STARTERS:
-            lines.append(f"    and {_rungs(len(held.setters) - _MAX_STARTERS)}")
-        return lines
-
-
-def _label(rung: ChainStep | Setter) -> str:
-    return rung_label(rung.rung_index, rung.subroutine)
-
-
-def _folded_line(folded: Folded) -> str:
-    does = "would store the same value in"
-    if folded.kind == "waits":
-        does = f"wait{'s' if len(folded.rungs) == 1 else ''} for another value of"
-    rungs = _first_few(folded.rungs)
-    return f"  {_rungs(len(folded.rungs))} {does} {folded.tag_name}: {rungs}"
-
-
-def rung_label(rung_index: int, subroutine: str | None) -> str:
-    """Return a rung as a why report names it, as in ``r1`` or ``Mixer r2``."""
-    return f"r{rung_index + 1}" if subroutine is None else f"{subroutine} r{rung_index + 1}"
-
-
-def _rungs(count: int) -> str:
-    return f"{count} more rung{'' if count == 1 else 's'}"
-
-
-def _with_rungs(inputs: Mapping[str, tuple[str, ...]]) -> str:
-    """Return inputs with the rungs that read them, as in ``Stop, OL (r1), Go2 (r3)``."""
-    by_rungs: dict[tuple[str, ...], list[str]] = {}
-    for name, rungs in inputs.items():
-        by_rungs.setdefault(rungs, []).append(name)
-    return ", ".join(f"{', '.join(names)} ({', '.join(r)})" for r, names in by_rungs.items())
-
 
 def _recorded_rung_label(step: ChainStep) -> str:
     """Render stable writer identity without exposing bracket offsets."""
@@ -876,117 +454,6 @@ def _recorded_rung_label(step: ChainStep) -> str:
     return str(step.rung_index + 1)
 
 
-def _fmt_value(
-    tag_name: str,
-    value: Any,
-    choice_labels: dict[str, dict[Any, str]] | None = None,
-) -> str:
-    if choice_labels:
-        tag_choices = choice_labels.get(tag_name)
-        if tag_choices and value in tag_choices:
-            return tag_choices[value]
-    return repr(value)
-
-
-def _fmt_contact(
-    tag_name: str,
-    value: Any,
-    choice_labels: dict[str, dict[Any, str]] | None = None,
-) -> str:
-    if value is True:
-        return tag_name
-    if choice_labels:
-        tag_choices = choice_labels.get(tag_name)
-        if tag_choices and value in tag_choices:
-            return f"{tag_name}({tag_choices[value]})"
-    return f"{tag_name}({value!r})"
-
-
-def _fmt_read(
-    read: Transition | ValueRead,
-    value: Any,
-    choice_labels: dict[str, dict[Any, str]] | None,
-    edge: str | None = None,
-    missing: str = "not in the dump",
-) -> str:
-    """Return a tag that a why step read, with a note when a clock makes its value uncertain."""
-    name = read.tag_name
-    if edge is not None:
-        label = f"{edge}({name})"
-    else:
-        label = name if value is None else _fmt_contact(name, value, choice_labels)
-    if read.known:
-        return label
-    return f"{label} ({missing if value is None else 'may have been different'})"
-
-
-#: The rungs of these steps did not store the value.  A why report marks them with an asterisk.
-_HOLDS_NOTHING = ("latch_blocked", "reset_blocked", "overwritten", "off_elsewhere", "not_reached")
-
-#: What a why report says after a step of these kinds.
-_NOTES = {
-    "waiting": ", waiting",
-    "overwritten": ", overwritten",
-    "maybe": ", may be on",
-    "elsewhere": ", stores elsewhere",
-    "off_elsewhere": ", would store elsewhere",
-    "not_reached": ", not reached",
-}
-
-#: What a why report says where the trail stops, for the asked tag alone and for others.
-_END_LINES = {
-    "kept": (
-        "no rung is storing it now, so it keeps its value",
-        "no rung is storing this now, so it keeps its value",
-    ),
-    "default": (
-        "no rung is storing it now, and it is at its default",
-        "no rung is storing this now, and it is at its default",
-    ),
-    "earlier_scan": ("a rung read what an earlier scan stored",) * 2,
-    "earlier_counts": ("earlier counts are not shown",) * 2,
-}
-
-#: A why report prints at most this many names in one list.
-_MAX_NAMES = 8
-
-#: A why report names at most this many inputs that can have set a value, unless one rung
-#: reads them all.  With more, it names as many of the rungs that can store the value.
-_MAX_STARTERS = 4
-
-#: A why report prints at most this many steps, and gives the rung numbers of the others.
-_LONG_REPORT = 12
-
-#: A why report with more lines than this keeps the lines about the asked tags, and as many
-#: others as fit.
-_LONG_ANSWER = 15
-
-
-def _first_few(names: Sequence[str]) -> str:
-    more = len(names) - _MAX_NAMES
-    return ", ".join(names if more <= 0 else [*names[:_MAX_NAMES], f"and {more} more"])
-
-
-def _fmt_because(
-    step: ChainStep,
-    choice_labels: dict[str, dict[Any, str]] | None = None,
-    missing: str = "not in the dump",
-) -> str:
-    """Return the contacts of a why step, then the tags that its rung read for the value."""
-    contacts: dict[str, None] = {}
-    for t in step.triggers:
-        blocked = step.kind in ("reset_blocked", "latch_blocked", "off_elsewhere")
-        edge = t.edge.removeprefix("no ") if t.edge is not None and blocked else t.edge
-        label = _fmt_read(t, t.to_value, choice_labels, edge, missing)
-        contacts[f"blocked {label}" if blocked and not t.constant else label] = None
-    reads = [
-        f"{read.tag_name} before the write"
-        if read.tag_name == step.transition.tag_name
-        else _fmt_read(read, read.value, choice_labels)
-        for read in step.reads
-    ]
-    reads = [text for text in reads if text not in contacts]
-    parts = [*contacts, *([f"reads {_first_few(reads)}"] if reads else [])]
-    if step.kind == "not_reached":
-        return ""
-    return ", ".join(parts) or ("no condition" if step.unconditional else "")
+# ---------------------------------------------------------------------------
+# SP tree leaf collection (for projected walks)
+# ---------------------------------------------------------------------------
