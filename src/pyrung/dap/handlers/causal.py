@@ -14,7 +14,8 @@ Query grammar:
 - ``recovers:Tag``        — bool + witness/blockers chain
 - ``why:Tag``             — the rungs that lead to the tag, with live values
 - ``why:Tag1,Tag2``       — multi-tag why (comma-separated)
-- ``why:Tag@N``           — the same rungs as they ran in scan N
+- ``why:Tag@N``           — the same rungs as they ran in scan N.  A name that holds ``@`` or
+  ``:`` needs quotes, as in ``why:"Mot@or"@5``
 - ``how:Tag``             — forward reachability path to target
 - ``how:Tag1,Tag2``       — multi-tag how (comma-separated, implicit AND)
 - ``how:Tag == value``    — expression with comparison (==, !=, <, >, <=, >=)
@@ -37,7 +38,6 @@ Response envelope::
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -85,34 +85,6 @@ class _ParsedQuery:
     value: Any
 
 
-def one_scan(scans: Iterable[int | None]) -> int | None:
-    """Return the scan that a ``why`` question names behind any of its tags, or None."""
-    named = sorted({scan for scan in scans if scan is not None})
-    if len(named) > 1:
-        raise ValueError(
-            f"why shows one scan at a time, and this question names scans {named[0]} and "
-            f"{named[1]}. Ask about each scan in a question of its own."
-        )
-    return named[0] if named else None
-
-
-def _split_scan(text: str, query: str) -> tuple[str, int | None]:
-    """Split ``Tag@N`` into the tag and the scan.  The scan of a plain ``Tag`` is None."""
-    tag, at, scan_s = text.partition("@")
-    tag = tag.strip()
-    if not at:
-        return tag, None
-    try:
-        scan = int(scan_s.strip())
-    except ValueError as e:
-        raise ValueError(
-            f"The scan after '@' must be a whole number, and the query has {scan_s!r}."
-        ) from e
-    if not tag:
-        raise ValueError(f"The query {query!r} has no tag name before '@'.")
-    return tag, scan
-
-
 def _parse_query(query: str) -> _ParsedQuery:
     q = query.strip()
     if ":" not in q:
@@ -128,16 +100,20 @@ def _parse_query(query: str) -> _ParsedQuery:
     if not rest:
         raise ValueError(f"The query {query!r} has no tag name. Write the tag after the colon.")
 
-    if cmd_lower == "how":
+    if cmd_lower in ("why", "how"):
         return _ParsedQuery(cmd_lower, rest, None, has_value=False, value=None)
 
-    if cmd_lower == "why":
-        asked = [_split_scan(each, query) for each in rest.split(",")]
-        tags, scan = ",".join(tag for tag, _scan in asked), one_scan(at for _tag, at in asked)
-        return _ParsedQuery(cmd_lower, tags, scan, has_value=False, value=None)
-
     if "@" in rest:
-        tag, scan = _split_scan(rest, query)
+        tag, _, scan_s = rest.partition("@")
+        tag = tag.strip()
+        try:
+            scan = int(scan_s.strip())
+        except ValueError as e:
+            raise ValueError(
+                f"The scan after '@' must be a whole number, and the query has {scan_s!r}."
+            ) from e
+        if not tag:
+            raise ValueError(f"The query {query!r} has no tag name before '@'.")
         if cmd_lower == "recovers":
             raise ValueError("recovers:Tag does not accept @scan. Remove the @ and the scan.")
         return _ParsedQuery(cmd_lower, tag, scan, has_value=False, value=None)
@@ -203,10 +179,12 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
                 "changes": dict(path.changes),
             }, []
         elif pq.command == "why":
-            tags = [t.strip() for t in pq.tag.split(",") if t.strip()]
+            from pyrung.dap.console import why_question
+
+            tags, scan = why_question([t.strip() for t in pq.tag.split(",") if t.strip()])
             if not tags:
                 raise adapter.DAPAdapterError("why requires at least one tag")
-            chain = runner.why(*tags, scan=pq.scan)
+            chain = runner.why(*tags, scan=scan)
             chain_dict = chain.to_dict() if chain is not None else None
             return {
                 "query": parsed_args.query,

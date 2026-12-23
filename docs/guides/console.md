@@ -199,7 +199,7 @@ how State == HELD avoid State == FAULTED
 how Burner avoid ProdMode, MaintFault
 ```
 
-`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. That is the last scan, unless you add `@scan` behind a tag. One `@scan` counts for all the tags of the question.
+`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. Without `@scan`, `why` shows the last scan. One `@scan` counts for all the tags of the question.
 
 `how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
 

@@ -613,6 +613,9 @@ class TestCausalVerbs:
             ("why Light@99", "why() can show scans 1 to 1, got scan 99"),
             ("why Light@", "scan after '@' must be an integer"),
             ("why Light @1", "Write the tag right before the '@'"),
+            ('why "Light":true@1', "why takes no value"),
+            ("why Light:true@1", "why takes no value"),
+            ("why Light:true", "why takes no value"),
         ],
     )
     def test_why_refuses_a_scan_it_cannot_show(self, tmp_path: Path, line: str, message: str):
