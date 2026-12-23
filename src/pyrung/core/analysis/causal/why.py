@@ -91,6 +91,11 @@ class _Walk:
         self._runs: dict[int, list[RungRun]] = {}
         for run in scan.journal.runs:
             self._runs.setdefault(id(run.rung), []).append(run)
+        self._returns = [
+            index
+            for index in range(len(pdg.rung_nodes))
+            if any(_returns(instr) for _row, instr in _outputs(self._rung(index)))
+        ]
         self._seen: set[_Goal] = set()
         self.rungs: list[LiveRung] = []
 
@@ -122,13 +127,8 @@ class _Walk:
         if kind == "call":
             return [site.node_index for site in pdg.call_sites() if site.callee == name]
         if kind == "return":
-            return [
-                index
-                for index, node in enumerate(pdg.rung_nodes)
-                if node.subroutine == name
-                and node.rung_index < before
-                and any(_returns(instr) for _row, instr in _outputs(self._rung(index)))
-            ]
+            nodes = ((index, pdg.rung_nodes[index]) for index in self._returns)
+            return [i for i, node in nodes if node.subroutine == name and node.rung_index < before]
         assert name is not None
         # A patch or a force can aim a pointer where the program does not.
         aimed = {
