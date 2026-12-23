@@ -574,8 +574,11 @@ class _Walk:
                 if not scan.state(run)
             ]
             triggers = [read for run in calls for read in scan.contacts(run, False)]
-            triggers += scan.contacts_not_run(rung)
+            own = scan.contacts_not_run(rung)
+            triggers += own
             kind = blocked if triggers else "not_reached"
+            if not all(read.known for read in triggers) and not (own and all(r.known for r in own)):
+                kind = "maybe"
         elif wrote:
             run, write = wrote[-1], scan.writes(wrote[-1], name)[-1]
             instr = instruction_of(write)
@@ -584,6 +587,8 @@ class _Walk:
             holds = self.is_forced(name) or not any(value_changed(each, value) for each in made)
             kind = "reset_active" if resets else "attributed"
             kind = kind if holds else "overwritten"
+            if scan.state(run) is None and not isinstance(instr, OutInstruction):
+                kind = "maybe"
             stored_on = bool(made[0]) if isinstance(instr, OutInstruction) else True
             rows = scan.rows_of(run)
             triggers = [r for row in rows for r in scan.contacts(row, stored_on or row is not run)]

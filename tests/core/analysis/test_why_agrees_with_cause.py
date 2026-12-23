@@ -237,16 +237,16 @@ def check_steps(answer: CausalChain, journal: Any, now: Mapping[str, Any]) -> st
                 return f"{_label(place)} was on, and is called blocked for {name}"
         if step.kind in ("waiting", "elsewhere") and not any(run.enabled for run in runs):
             return f"{_label(place)} was off, and is called on for {name}"
-        read = {
-            (r.occurrence.name, repr(r.occurrence.value))
-            for run in journal.runs
-            for r in journal.reads_for_run(run)
-        }
+        # A rung does not read the contacts that come after the one that decides it.  Such a
+        # contact shows a value that the tag had in the scan.
+        read = {(r.occurrence.name, repr(r.occurrence.value)) for r in journal.reads}
+        for w in journal.writes:
+            read.add((w.transition.tag_name, repr(w.transition.from_value)))
+            read.add((w.transition.tag_name, repr(w.transition.to_value)))
         shown = [(t.tag_name, repr(t.to_value)) for t in step.triggers]
         shown += [(r.tag_name, repr(r.value)) for r in step.reads if r.tag_name != name]
         for tag, text in shown:
-            # A timer and a counter show the count that they stored.  A rung does not read
-            # the contacts that come after the one that decides it.
+            # A timer and a counter show the count that they stored.
             if not tag.startswith(("T_", "Ct_")) and tag in dict(read) and (tag, text) not in read:
                 return f"no rung read {tag} as {text}"
     return None
@@ -356,7 +356,9 @@ def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
                 return f"a rung stores {end.tag_name}"
     if any(t.tag_name == "sys.scan_counter" and t.known for s in answer.steps for t in s.triggers):
         return "the dump does not hold the scan counter"
-    if "not_in_dump" not in {end.kind for end in answer.ends} and "T_" not in str(answer):
+    # The two differ in what they know of the clock and in how far the timer has come.
+    reads = plc._ensure_pdg().readers_of
+    if not any(name.startswith("sys.") for name in reads) and "T_" not in str(answer):
         if str(answer) != str(plc.why(tag)):
             return "the PLC that ran says something else"
     return check_nothing_is_left_out(plc, answer, tag) or check_held(plc, answer)

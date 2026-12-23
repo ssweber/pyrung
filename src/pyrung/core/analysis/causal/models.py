@@ -722,7 +722,11 @@ class CausalChain:
                 f"{' *' if step.kind in _HOLDS_NOTHING else '  '}r{step.rung_index + 1}:"
                 f" {step.instruction or 'write'}({step.transition.tag_name})"
                 + _NOTES.get(step.kind or "", "")
-                + (", may store elsewhere" if step.uncertain and step.transition.tag_name not in self.forced else "")
+                + (
+                    ", may store elsewhere"
+                    if step.uncertain and step.transition.tag_name not in self.forced
+                    else ""
+                )
                 + (f" -- {because}" if because else "")
             )
         rest = dict.fromkeys(

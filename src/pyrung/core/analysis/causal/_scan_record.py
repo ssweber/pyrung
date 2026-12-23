@@ -8,7 +8,7 @@ scan that starts from a tag dump.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -140,7 +140,9 @@ class ScanRecord:
 
     def contacts_not_run(self, rung: Rung) -> list[Read]:
         """Return the contacts that are off in a rung that the scan did not reach."""
-        tree, view = rung.sp_tree(), _Values(self.tags)
+        # A run knows the system tags, which the PLC works out as a rung reads them.
+        system = self.journal.runs[-1].view if self.journal.runs else None
+        tree, view = rung.sp_tree(), _Values(self.tags, system)
         found = self._look(tree, lambda _condition: view)
         if _is_on(tree, found):
             return []
@@ -277,13 +279,16 @@ class Reader:
 
 
 class _Values:
-    """A view of tag values without a scan."""
+    """A view of tag values.  *others* is the view that knows any other tag."""
 
-    def __init__(self, values: Mapping[str, Any]) -> None:
+    def __init__(self, values: Mapping[str, Any], others: Any = None) -> None:
         self._values = values
+        self._others = others
 
     def get_tag(self, name: str, default: Any = None) -> Any:
-        return self._values.get(name, default)
+        if name in self._values or self._others is None:
+            return self._values.get(name, default)
+        return self._others.get_tag(name, default)
 
     def get_memory(self, _key: str, default: Any = None) -> Any:
         return default
