@@ -36,7 +36,7 @@ def action_caused_change(
     """Whether one pulse caused a change, using only its executed suffix.
 
     The inherited prefix is established context. Exact occurrences inside the
-    pulse may cross execution epochs transparently through ``PLC.cause()``, but
+    pulse may cross execution epochs transparently through the deep walk, but
     this optional agency observation never asks why the window-entry state was
     already true.
     """
@@ -84,7 +84,7 @@ def action_caused_change(
             continue
         visited.add(key)
         try:
-            local = fork.cause(tag, scan=exact_scan, deep=False, since=first_scan)
+            local = fork._deep_cause(tag, scan=exact_scan, deep=False, since=first_scan)
         except Exception:  # noqa: BLE001
             continue
         if local is None:
@@ -222,7 +222,7 @@ def _program_written_changes(
             # interpreted at-fire replay; consume that writer identity rather
             # than falling back to a tag-name ownership guess.
             try:
-                chain = plc.cause(tag, scan=scan_id, deep=False)
+                chain = plc._deep_cause(tag, scan=scan_id, deep=False)
             except Exception:  # noqa: BLE001
                 chain = None
             if chain is not None:
@@ -418,12 +418,12 @@ def _shared_cause(
     try:
         if scan is not None:
             result = (
-                owner.cause(plc._causal_lineage, tag, scan=scan, since=since)
+                owner.deep_cause(plc._causal_lineage, tag, scan=scan, since=since)
                 if owner is not None
-                else plc.cause(tag, scan=scan, since=since)
+                else plc._deep_cause(tag, scan=scan, since=since)
             )
         else:
-            result = plc.cause(tag)
+            result = plc._deep_cause(tag)
     except Exception:  # noqa: BLE001
         logger.debug("pilot causal: cause(%s) raised", tag, exc_info=True)
         result = None

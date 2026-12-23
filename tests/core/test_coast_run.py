@@ -306,6 +306,8 @@ class TestAgainstStepping:
         for tag in tags:
             for scan in (start + 1, start + SCANS // 2, tip):
                 assert str(plc.cause(tag, scan)) == str(twin.cause(tag, scan)), (tag, scan)
+                deep, stepped = plc._deep_cause(tag, scan), twin._deep_cause(tag, scan)
+                assert str(deep) == str(stepped), (tag, scan)
             assert str(plc.effect(tag, start + 1, max_scans=50)) == str(
                 twin.effect(tag, start + 1, max_scans=50)
             ), tag

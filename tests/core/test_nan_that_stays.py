@@ -76,7 +76,7 @@ def test_cause_and_previous_transition_find_the_scan_it_became_nan() -> None:
         transition = plc.history.previous_transition(tag)
         assert transition is not None and transition.scan_id == 1, tag
         chain = plc.cause(tag)
-        assert chain is not None and chain.effect.scan_id == 1, tag
+        assert chain is not None and chain.scan_id == 1, tag
         assert plc.cause(tag, 10) is None, tag
 
 
@@ -152,8 +152,8 @@ def test_cause_lists_the_rungs_it_lists_for_a_number() -> None:
 
 @pytest.mark.parametrize("tag", ["Mid", "Copied"])
 def test_cause_names_the_write_that_stored_the_nan(tag: str) -> None:
-    expected = _same_scan_plc(2.0).cause(tag)
-    chain = _same_scan_plc(NAN).cause(tag)
+    expected = _same_scan_plc(2.0)._deep_cause(tag)
+    chain = _same_scan_plc(NAN)._deep_cause(tag)
     assert expected is not None and chain is not None
     assert expected.effect.occurrence_ordinal is not None
     assert chain.effect.occurrence_ordinal == expected.effect.occurrence_ordinal

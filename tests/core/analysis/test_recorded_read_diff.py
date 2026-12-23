@@ -182,7 +182,7 @@ def test_cause_crosses_calc_sum_to_changed_operand() -> None:
     runner.patch({"DS2": 5})
     runner.step()  # Total 0 -> 5 through the opaque Math
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     assert "DS2" in chain.tags()  # crossed the Math to its changed operand
@@ -200,7 +200,7 @@ def test_cause_attributes_nonzero_to_truthy_operands() -> None:
     runner.patch({"DS2": 5})
     runner.step()  # DS2 flips this scan; Total 3 -> 8
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "Total")
@@ -234,7 +234,7 @@ def test_cause_crosses_gated_calc_sum() -> None:
     runner.patch({"DS2": 5})
     runner.step()  # DS2 flips, Total -> 5 with the gate a held enabler
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "Total")
@@ -269,7 +269,7 @@ def test_cause_crosses_subroutine_aggregate_writer() -> None:
     runner.patch({"DS2": 5})
     runner.step()  # Total -> 5 inside the subroutine
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "Total")
@@ -302,7 +302,7 @@ def test_cause_uses_exact_nested_caller_reads_instead_of_static_leaves() -> None
 
     runner = PLC(program)
     runner.step()
-    chain = runner.cause(result.name)
+    chain = runner._deep_cause(result.name)
 
     assert chain is not None
     step = next(item for item in chain.steps if item.transition.tag_name == result.name)
@@ -334,7 +334,7 @@ def test_cause_crosses_branch_writer() -> None:
     runner.patch({"DS2": 5})
     runner.step()
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "Total")
@@ -370,7 +370,7 @@ def test_cause_crosses_multi_branch_writer_union() -> None:
     runner.patch({"DS11": 7})
     runner.step()  # DS11 (branch B operand) flips Total -> 7
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     # The real operand is recovered via the unioned footprint (it was missed
@@ -415,7 +415,7 @@ def test_cause_gate_precise_multi_branch() -> None:
     runner.patch({"DS11": 7})
     runner.step()  # DS11 (branch B operand) flips Total -> 7
 
-    chain = runner.cause("Total")
+    chain = runner._deep_cause("Total")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "Total")
@@ -453,7 +453,7 @@ def test_cause_multi_writer_branches_no_cross_contamination() -> None:
     runner.patch({"DS2": 5, "DS11": 7})
     runner.step()  # X -> 5 (via DS2), Y -> 7 (via DS11)
 
-    chain = runner.cause("X")
+    chain = runner._deep_cause("X")
 
     assert chain is not None
     calc_step = next(s for s in chain.steps if s.transition.tag_name == "X")
@@ -498,7 +498,7 @@ def test_cause_crosses_unbounded_indirect_to_resolved_address() -> None:
     runner.patch({"DS50": 9})
     runner.step()  # DS50 0 -> 9, so Dest 0 -> 9 through the indirect copy
 
-    chain = runner.cause("Dest")
+    chain = runner._deep_cause("Dest")
 
     assert chain is not None
     copy_step = next(s for s in chain.steps if s.transition.tag_name == "Dest")

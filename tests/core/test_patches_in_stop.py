@@ -170,7 +170,8 @@ def test_why_and_cause_see_the_patches_in_the_first_scan() -> None:
     assert "Start(True), Recipe(7) == 7" in str(plc.why(Motor))
     chain = plc.cause(Motor)
     assert chain is not None
-    assert chain.effect.scan_id == 1
+    assert chain.scan_id == 1
+    assert "Start(True), Recipe(7) == 7" in str(chain)
 
 
 def test_a_feedback_that_was_due_does_not_come_with_the_patches() -> None:

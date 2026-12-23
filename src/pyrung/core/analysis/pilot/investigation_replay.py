@@ -464,7 +464,7 @@ def investigate_excursion(
                     candidate_holds.append(hold)
 
             try:
-                chain = fork.cause(tag, deep=False)
+                chain = fork._deep_cause(tag, deep=False)
             except Exception:  # noqa: BLE001
                 continue
             if chain is None:
@@ -547,7 +547,7 @@ def investigate_excursion(
 def _implicated_writers(plc: PLC, tag: str, pdg: Any) -> list[int]:
     """Return writer-node indices causally implicated in *tag*'s deviation."""
     try:
-        chain = plc.cause(tag, deep=False)
+        chain = plc._deep_cause(tag, deep=False)
     except Exception:  # noqa: BLE001
         chain = None
     if chain is None:

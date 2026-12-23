@@ -186,11 +186,11 @@ The next command that runs scans restarts the PLC, as `mode run` does. The resta
 These four answer "what happened" and "how do I make it happen". The [Cause & Effect](analysis-causal.md) and [Diagnosis](analysis-diagnosis.md) guides cover the same questions from Python.
 
 ```text
-cause Light                # why did Light last change?
-cause Light@5              # why did Light change at scan 5?
+cause Light                # what differed in the scan that last changed Light?
+cause Light@5              # what differed in scan 5, which changed Light?
 cause Light:true           # how could Light reach true? (projected)
 effect Button              # what did Button's last change cause?
-effect Button:true         # what would happen if Button became true?
+effect Button:false        # what would happen if Button changed from false to true?
 recovers Light             # can Light return to its resting value?
 why Light Button           # show the rungs that write these tags, with live values
 why Light Button@5         # show them as they ran in scan 5
@@ -198,6 +198,8 @@ how Running                # find a verified input-change sequence
 how State == HELD avoid State == FAULTED
 how Burner avoid ProdMode, MaintFault
 ```
+
+`cause` compares the scan that changed the tag with the scan before. Below a rung, it prints the line to type next for a value that did not change, as in `same in scan 4: Motor (cause Motor@2)`. If the tag did not change, the reply says so. See [What changed?](analysis-causal.md#recorded-cause-what-changed).
 
 `cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. Without `@scan`, `why` shows the last scan. One `@scan` counts for all the tags of the question.
 

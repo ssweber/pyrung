@@ -429,7 +429,7 @@ class TestCompassObservations:
         plc.patch({action.name: True})
         plc.step()
 
-        original_cause = PLC.cause
+        original_cause = PLC._deep_cause
         calls = []
 
         def bounded_cause(self, *args, **kwargs):
@@ -438,7 +438,7 @@ class TestCompassObservations:
             assert kwargs["since"] == plc.state.scan_id
             return original_cause(self, *args, **kwargs)
 
-        monkeypatch.setattr(PLC, "cause", bounded_cause)
+        monkeypatch.setattr(PLC, "_deep_cause", bounded_cause)
         assert _action_caused_change(
             plc,
             action.name,
@@ -494,7 +494,7 @@ class TestCompassObservations:
         def no_cause(*_args, **_kwargs):
             raise AssertionError("pre-window motion is established context")
 
-        monkeypatch.setattr(PLC, "cause", no_cause)
+        monkeypatch.setattr(PLC, "_deep_cause", no_cause)
         assert not _action_caused_change(
             plc,
             action.name,

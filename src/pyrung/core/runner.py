@@ -24,7 +24,7 @@ from itertools import count
 
 logger = logging.getLogger(__name__)
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast, overload
 
 from pyrsistent import PMap, pmap
 
@@ -85,10 +85,11 @@ from pyrung.core.validation.readonly_write import _any_write_targets
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from pyrung.core.analysis.causal import CausalChain, LiveRungs
+    from pyrung.core.analysis.causal import CausalChain, LiveRungs, StepCause
     from pyrung.core.analysis.causal._scan_record import ScanRecord
     from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
+    from pyrung.core.program import Program
     from pyrung.core.rung import Rung
     from pyrung.core.tag import Tag, TagType
 
@@ -1205,7 +1206,7 @@ class EpochQuery:
         log = live._scan_log if live is not None else self.epoch.scan_log
         return log.forces_at(scan_id)
 
-    def cause(
+    def deep_cause(
         self,
         lineage: CausalLineage,
         tag: Tag | str,
@@ -1214,7 +1215,7 @@ class EpochQuery:
         since: int | None = None,
     ) -> CausalChain | None:
         """Explain *scan* through the caller's complete epoch lineage."""
-        return lineage.cause(tag, scan=scan, since=since)
+        return lineage.deep_cause(tag, scan=scan, since=since)
 
 
 class CausalLineage:
@@ -1300,7 +1301,7 @@ class CausalLineage:
         self._detached_epoch_queries.append((epoch, query))
         return query
 
-    def cause(
+    def deep_cause(
         self,
         tag: Tag | str,
         *,
@@ -1308,7 +1309,7 @@ class CausalLineage:
         since: int | None = None,
     ) -> CausalChain | None:
         """Run a recorded query against this lineage's complete history."""
-        return self._plc.cause(tag, scan=scan, since=since)
+        return self._plc._deep_cause(tag, scan=scan, since=since)
 
     def owner_at(self, scan_id: int) -> EpochQuery | None:
         """Return the epoch that executed *scan_id*, if it is retained."""
@@ -1445,6 +1446,16 @@ class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
             ),
             before_scan_id - 1,
             scan_of=lambda candidate: candidate[0],
+        )
+
+    def only_wrote(self, tag_name: str, value: Any, first: int, last: int) -> bool:
+        pdg = self._plc._ensure_pdg()
+        written = pdg.all_writers_of(tag_name) or pdg.pointer_writers_of(tag_name)
+        return all(
+            epoch.rung_firing_timelines.only_wrote(tag_name, value, low, high)
+            # The record leaves out the writes to a tag that no rung names as an input.
+            and not (written and tag_name not in (epoch.firing_retained_tags or (tag_name,)))
+            for epoch, low, high in self._plc._causal_lineage.epochs_covering(first, last)
         )
 
     def rung_writes_at(self, rung_index: Any, scan_id: int) -> PMap | None:
@@ -2246,6 +2257,12 @@ class PLC:
             self._ensure_pdg()
         return self._pdg_consumed_tags
 
+    @overload
+    def cause(self, tag: Tag | str, scan: int | None = None) -> StepCause | None: ...
+    @overload
+    def cause(
+        self, tag: Tag | str, *, to: Any, assume: dict[str, Any] | None = None
+    ) -> CausalChain: ...
     def cause(
         self,
         tag: Tag | str,
@@ -2253,54 +2270,34 @@ class PLC:
         *,
         to: Any = _SENTINEL,
         assume: dict[str, Any] | None = None,
-        deep: bool = True,
-        since: int | None = None,
-    ) -> CausalChain | None:
-        """Explain what caused a tag to transition.
+    ) -> StepCause | CausalChain | None:
+        """Show what differs between the scan in which a tag changed and the scan before it.
 
-        **Recorded** (default, ``to`` omitted): walks recorded history
-        backward from the transition. Returns ``None`` if no transition
-        was found. With ``deep=True``, each fired rung's steady enablers
-        are recursively explained through their establishing transitions
-        or an observed writer of their current value. Non-firing static
-        writers are not swept into the result. Terminals are classified in
-        :attr:`~pyrung.core.analysis.causal.CausalChain.roots`.
+        The answer holds each rung that leads to the tag and differs between the two scans, with
+        the old and the new values. It does not say which difference is the cause. A value that
+        did not differ comes with the scan in which it last changed. Ask about that tag and
+        scan next to go further back. ``why()`` shows every rung that leads to a tag, as one
+        scan ran it.
 
-        **Projected** (``to=value``): projects forward from the current
-        state, finding reachable paths that would drive the tag to *value*.
-        Returns a ``CausalChain`` with ``mode='projected'`` (reachable) or
-        ``mode='unreachable'`` (stranded, with ``blockers``).  Never
-        returns ``None`` in projected mode.
+        With *to*, the method looks ahead from the current state instead, for a path that would
+        drive the tag to that value. It then returns a ``CausalChain`` with ``mode='projected'``,
+        or with ``mode='unreachable'`` and ``blockers``.
 
         Args:
             tag: Tag object or tag name string.
-            scan: Specific scan to examine (recorded mode only).
-            to: Target value for projected mode.  When provided, the
-                method returns the path that would drive *tag* to this
-                value from the current state.
-            assume: Tag-to-value overrides for projected mode.  Pins
-                the given tags to specified values during analysis.
+            scan: The scan in which the tag changed. Without it, the method takes the last
+                scan that changed the tag.
+            to: The value to look for a path to.
+            assume: The values that some tags have while the method looks for a path.
                 Raises ``ValueError`` if used without ``to=`` or if
                 any key is a ``readonly`` tag.
-            deep: Recorded mode only. ``False`` restores the shallow
-                trigger-only walk (no recursive enabler explanation).
-            since: Recorded mode only. Inclusive earliest transition scan for
-                an incident-local explanation. The state immediately before
-                this scan is boundary context, not a cause to chase. Omit it
-                to traverse the runner's complete inherited epoch lineage.
 
         Returns:
-            A :class:`~pyrung.core.analysis.causal.CausalChain`, or ``None``
-            (recorded mode only, when no transition was found).
+            A :class:`~pyrung.core.analysis.causal.StepCause`. Without *to*, the method returns
+            None if the tag did not change in *scan*, or in any scan of the history.
         """
         if assume and to is _SENTINEL:
             raise ValueError("assume= requires projected mode (provide to=)")
-        if since is not None and to is not _SENTINEL:
-            raise ValueError("since= cannot be used with to=. Leave one of them out.")
-        if since is not None and not isinstance(since, int):
-            raise TypeError("since must be an int or None")
-        if since is not None and scan is not None and since > scan:
-            return None
 
         if to is not _SENTINEL:
             if assume:
@@ -2319,6 +2316,65 @@ class PLC:
                 timelines=self._rung_firing_timelines,
                 program=self._program,
             )
+
+        from pyrung.core.analysis.causal import step_cause
+
+        name = self._normalize_tag_name(tag, method="cause")
+        self._settle_compiled_ranges(None, scan)
+        history = self._history
+        change = (
+            history._last_committed_transition_before(name, history.newest_scan_id + 1)
+            if scan is None
+            else history._committed_transition_at(name, scan)
+        )
+        if change is None or change.scan_id <= history.oldest_scan_id:
+            return None
+        scans, oldest = (change.scan_id, change.scan_id - 1), history.oldest_scan_id
+        known = self._tag_known_or_reached
+        return step_cause(
+            self._shown_program(),
+            self._ensure_pdg(),
+            change,
+            [self._scan_for_why(self._plc_after(at)) if at > oldest else None for at in scans],
+            [self._forces_held_at(at) for at in scans],
+            history=history,
+            timelines=self._causal_rung_firing_timelines,
+            start_of=lambda n: getattr(SYSTEM_TAGS_BY_NAME.get(n, known(n)), "default", None),
+            first_scan="_dt" not in history.at(scans[1]).memory,
+        )
+
+    def _shown_program(self) -> Program:
+        """Return the program for ``why()`` and ``cause()``, also when the PLC has only rungs."""
+        from pyrung.core.program import Program
+
+        if self._program is not None:
+            return self._program
+        program = Program.__new__(Program)
+        program.rungs, program.subroutines = list(self._logic), {}
+        return program
+
+    def _deep_cause(
+        self,
+        tag: Tag | str,
+        scan: int | None = None,
+        *,
+        deep: bool = True,
+        since: int | None = None,
+    ) -> CausalChain | None:
+        """Walk back from a change of a tag to what set it off, for how() only.
+
+        With *deep*, the walk also explains each value that a fired rung only held, and lists
+        where it ended in :attr:`~pyrung.core.analysis.causal.CausalChain.roots`.
+
+        *since* is the earliest scan whose changes the walk may explain. The state right before
+        that scan is taken as given. Without it, the walk reads the whole history.
+
+        Return None if the tag did not change.
+        """
+        if since is not None and not isinstance(since, int):
+            raise TypeError("since must be an int or None")
+        if since is not None and scan is not None and since > scan:
+            return None
 
         self._settle_compiled_ranges(since, scan)
         from pyrung.core.analysis.causal import recorded_cause
@@ -2557,18 +2613,13 @@ class PLC:
         after = self if scan is None else self._plc_after(scan)
 
         from pyrung.core.analysis.causal import why_rungs
-        from pyrung.core.program import Program
 
-        program = self._program
-        if program is None:
-            program = Program.__new__(Program)
-            program.rungs, program.subroutines = list(self._logic), {}
         answer = why_rungs(
             self._scan_for_why(after),
             after._state,
             [self._normalize_tag_name(t, method="why") for t in tags],
             self._ensure_pdg(),
-            program,
+            self._shown_program(),
             after._forces,
         )
         answer.stopped = not after._running

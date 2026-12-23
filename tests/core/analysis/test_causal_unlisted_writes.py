@@ -155,7 +155,7 @@ def test_cause_names_a_pointer_write_through_an_index_sum() -> None:
     prog, _big = _program(listed=True, dest=lambda big: big[AT + OFF])
     plc = _write_once(prog, Off=0)
 
-    for chain in (plc.cause("Big5"), plc.cause(HIGH)):
+    for chain in (plc._deep_cause("Big5"), plc._deep_cause(HIGH)):
         assert chain is not None
         assert _writers(chain, "Big5") == [1]
         assert "Big5" not in {r.tag_name for r in chain.roots}
@@ -175,7 +175,7 @@ def test_cause_does_not_call_a_tag_a_pointer_may_write_never_written() -> None:
     plc.patch({"Big5": 7})
     plc.step()
 
-    chain = plc.cause("Big5")
+    chain = plc._deep_cause("Big5")
     assert chain is not None
     assert not chain.steps
     assert [(r.tag_name, r.kind) for r in chain.roots] == [("Big5", "unattributed")]
@@ -195,7 +195,7 @@ def test_cause_does_not_credit_a_pointer_write_to_a_tag_of_another_block() -> No
     plc.patch({"At": 1500, "Source": 100, "Write": True, "Other5": 99})
     plc.step()
 
-    chain = plc.cause("Other5")
+    chain = plc._deep_cause("Other5")
     assert chain is not None
     assert not chain.steps
 
@@ -222,7 +222,7 @@ def test_cause_finds_a_pointer_write_into_a_tag_mapped_onto_two_banks() -> None:
     plc.step()
     assert plc.current_state.tags["Twice"] == 100
 
-    chain = plc.cause("Twice")
+    chain = plc._deep_cause("Twice")
     assert chain is not None
     assert _writers(chain, "Twice") == [1]
 
@@ -237,7 +237,7 @@ def test_a_patched_pointer_reaches_past_what_the_program_stores_in_it() -> None:
     assert not build_program_graph(prog).unlisted_writers_of("Big5")
     plc = _write_once(prog, Ptr=5)
 
-    chain = plc.cause("Big5")
+    chain = plc._deep_cause("Big5")
     assert chain is not None
     assert _writers(chain, "Big5") == [1]
 
@@ -283,7 +283,7 @@ def _aimed_away_run() -> PLC:
 def test_cause_calls_an_element_the_program_never_aims_at_never_written() -> None:
     plc = _aimed_away_run()
 
-    chain = plc.cause("Big5")
+    chain = plc._deep_cause("Big5")
     assert chain is not None
     assert not chain.steps
     assert [(r.tag_name, r.kind) for r in chain.roots] == [("Big5", "never_written")]
@@ -310,7 +310,7 @@ def test_cause_does_not_credit_a_pointer_write_whose_rung_did_not_run() -> None:
     plc.patch({"At": 5, "Source": 100, "Big5": 100})
     plc.step()
 
-    chain = plc.cause("Big5")
+    chain = plc._deep_cause("Big5")
     assert chain is not None
     assert not _writers(chain, "Big5")
 
@@ -323,6 +323,6 @@ def test_cause_does_not_credit_a_pointer_write_that_stored_elsewhere() -> None:
     plc.step()
     assert plc.current_state.tags["Big7"] == 100
 
-    chain = plc.cause("Big5")
+    chain = plc._deep_cause("Big5")
     assert chain is not None
     assert not _writers(chain, "Big5")

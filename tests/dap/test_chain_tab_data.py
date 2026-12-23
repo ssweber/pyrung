@@ -1,4 +1,4 @@
-"""The VS Code Chain tab reads the field names of a ``cause()`` answer."""
+"""The VS Code Chain tab reads the field names of an ``effect()`` answer."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def test_the_extension_tests_use_a_real_step() -> None:
     plc.patch({start: True})
     plc.step()
 
-    chain = plc.cause(motor)
+    chain = plc.effect(start)
 
     assert chain is not None
     assert chain.to_dict()["steps"][0] == json.loads(STEP.read_text(encoding="utf-8"))

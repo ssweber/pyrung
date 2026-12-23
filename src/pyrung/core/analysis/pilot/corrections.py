@@ -355,7 +355,7 @@ def causal_channel_guard(
             )
             continue
         try:
-            chain = plc.cause(source, scan=source_scan, deep=True)
+            chain = plc._deep_cause(source, scan=source_scan, deep=True)
         except Exception:  # noqa: BLE001
             logger.debug(
                 "causal exposure: cause(%s@%s) raised",

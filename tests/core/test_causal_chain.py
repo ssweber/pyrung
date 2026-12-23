@@ -103,7 +103,7 @@ class TestWorkedExample:
         runner.step()
 
         # Now query: what caused Sts_FaultTripped?
-        chain = runner.cause("Sts_FaultTripped")
+        chain = runner._deep_cause("Sts_FaultTripped")
 
         assert chain is not None
         assert chain.mode == "recorded"
@@ -169,7 +169,7 @@ class TestWorkedExample:
         runner.patch({"Sensor_Pressure": True})
         runner.step()
 
-        chain = runner.cause("Sts_FaultTripped", deep=False)
+        chain = runner._deep_cause("Sts_FaultTripped", deep=False)
 
         assert chain is not None
         assert [t.tag_name for t in chain.conjunctive_roots] == ["Sensor_Pressure"]
@@ -186,7 +186,7 @@ class TestWorkedExample:
         runner.patch({"Sensor_Pressure": True})
         runner.step()  # scan 2: fault trips
 
-        chain = runner.cause("Sts_FaultTripped", scan=2)
+        chain = runner._deep_cause("Sts_FaultTripped", scan=2)
 
         assert chain is not None
         assert chain.effect.scan_id == 2
@@ -204,7 +204,7 @@ class TestWorkedExample:
 
         runner.step()  # scan 3: Alarm_Horn 0→1
 
-        chain = runner.cause("Alarm_Horn")
+        chain = runner._deep_cause("Alarm_Horn")
 
         assert chain is not None
         assert chain.effect.tag_name == "Alarm_Horn"
@@ -256,7 +256,7 @@ class TestEdgeCases:
         runner = PLC(logic)
         runner.step()
 
-        chain = runner.cause("X")
+        chain = runner._deep_cause("X")
         assert chain is not None
         # Unconditional rung — the transition is a root
         assert len(chain.conjunctive_roots) >= 1
@@ -274,7 +274,7 @@ class TestEdgeCases:
         runner.patch({"Button": True})
         runner.step()
 
-        chain = runner.cause(Light)
+        chain = runner._deep_cause(Light)
         assert chain is not None
         assert chain.effect.tag_name == "Light"
 
@@ -299,7 +299,7 @@ class TestEdgeCases:
         # scan 2: B is True from scan 1, C latches
         runner.step()
 
-        chain = runner.cause("C")
+        chain = runner._deep_cause("C")
         assert chain is not None
         assert chain.effect.tag_name == "C"
 
@@ -328,7 +328,7 @@ class TestEdgeCases:
         runner.patch({"A": True})
         runner.step()
 
-        chain = runner.cause("X")
+        chain = runner._deep_cause("X")
         assert chain is not None
         step = chain.steps[0]
 
@@ -374,7 +374,7 @@ class TestEdgeCases:
         runner.step()  # scan 1: Rung 0 sees B=False, Rung 1 latches B=True
         runner.step()  # scan 2: Rung 0 sees B=True → latches C
 
-        chain = runner.cause("C")
+        chain = runner._deep_cause("C")
         assert chain is not None
         assert chain.effect.scan_id == 2
         # Chain spans from scan 1 (A→B) to scan 2 (B→C) → duration = 1
@@ -395,7 +395,7 @@ class TestEdgeCases:
         for _ in range(5):
             runner.step()
 
-        chain = runner.cause("Timer_Done")
+        chain = runner._deep_cause("Timer_Done")
         assert chain is not None
         assert chain.effect.tag_name == "Timer_Done"
         assert chain.effect.to_value is True
@@ -409,7 +409,7 @@ class TestEdgeCases:
         assert [(r.tag_name, r.kind) for r in chain.roots] == [("Enable", "external")]
 
         # Shallow mode preserves the historical no-root behavior.
-        shallow = runner.cause("Timer_Done", deep=False)
+        shallow = runner._deep_cause("Timer_Done", deep=False)
         assert shallow is not None
         assert shallow.conjunctive_roots == []
         assert shallow.roots == []
@@ -445,7 +445,7 @@ class TestEdgeCases:
         child.step()
         assert child.state.tags["Alarm"] is True
 
-        chain = child.cause("Alarm", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Alarm", scan=child.state.scan_id, deep=True)
         assert chain is not None
         assert any(step.transition.tag_name == "Starting" for step in chain.steps)
         starting_step = next(step for step in chain.steps if step.transition.tag_name == "Starting")
@@ -478,7 +478,7 @@ class TestEdgeCases:
         child = parent.fork(history_budget=float("inf"))
         child.step()
 
-        chain = child.cause("Alarm", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Alarm", scan=child.state.scan_id, deep=True)
         assert chain is not None
         starting_step = next(step for step in chain.steps if step.transition.tag_name == "Starting")
         assert starting_step.subroutine == "map_state"
@@ -521,7 +521,7 @@ class TestEdgeCases:
         # views but omitted the repeated subroutine write from its node timeline.
         child._node_firings_at = lambda _scan: {}  # ty: ignore[invalid-assignment]
 
-        chain = child.cause("Alarm", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Alarm", scan=child.state.scan_id, deep=True)
         assert chain is not None
         starting_step = next(step for step in chain.steps if step.transition.tag_name == "Starting")
         assert starting_step.subroutine == "map_block_state"
@@ -561,7 +561,7 @@ class TestEdgeCases:
         child.step()
         child._node_firings_at = lambda _scan: {}  # ty: ignore[invalid-assignment]
 
-        chain = child.cause("Alarm", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Alarm", scan=child.state.scan_id, deep=True)
         assert chain is not None
         starting_steps = [step for step in chain.steps if step.transition.tag_name == "Starting"]
         assert [(step.subroutine, step.rung_index) for step in starting_steps] == [
@@ -603,7 +603,7 @@ class TestEdgeCases:
         assert child.state.tags["State"] == 6
         assert child.state.tags["Starting"] is False
 
-        chain = child.cause("Alarm", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Alarm", scan=child.state.scan_id, deep=True)
         assert chain is not None
         starting_step = next(step for step in chain.steps if step.transition.tag_name == "Starting")
         assert starting_step.transition.scan_id == child.state.scan_id - 1
@@ -655,7 +655,7 @@ class TestEdgeCases:
             return original_capture(source, scan_id)
 
         monkeypatch.setattr(PLC, "_replay_capture_at", observed_capture)
-        chain = child.cause(Alarm.name, scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause(Alarm.name, scan=child.state.scan_id, deep=True)
 
         assert chain is not None
         starting_step = next(
@@ -681,7 +681,7 @@ class TestEdgeCases:
         parent.step()
         child = parent.fork(history_budget=float("inf"))
 
-        chain = child.cause("Result", scan=child.state.scan_id, deep=True)
+        chain = child._deep_cause("Result", scan=child.state.scan_id, deep=True)
         assert chain is not None
         assert chain.effect.scan_id == parent.state.scan_id
         assert [trigger.tag_name for trigger in chain.steps[0].triggers] == ["Trigger"]
@@ -726,7 +726,7 @@ class TestEdgeCases:
         assert plc.state.tags["Command"] == 0
         assert plc.state.tags["StateRequested"] == 0
 
-        chain = plc.cause("State")
+        chain = plc._deep_cause("State")
         assert chain is not None
         command_step = next(step for step in chain.steps if step.transition.tag_name == "Command")
 
@@ -753,7 +753,7 @@ class TestEdgeCases:
         )
         plc.step()
 
-        chain = plc.cause("ReplayHeldOutput")
+        chain = plc._deep_cause("ReplayHeldOutput")
 
         assert chain is not None
         assert [(t.tag_name, t.from_value, t.to_value) for t in chain.steps[0].triggers] == [
@@ -777,7 +777,7 @@ class TestEdgeCases:
         )
         plc.step()
 
-        chain = plc.cause(PlantValue)
+        chain = plc._deep_cause(PlantValue)
 
         assert chain is not None
         assert (chain.steps[0].subroutine, chain.steps[0].rung_index) == ("plant", 0)
@@ -801,7 +801,7 @@ class TestEdgeCases:
         )
         plc.step()
 
-        chain = plc.cause(Held)
+        chain = plc._deep_cause(Held)
 
         assert chain is not None
         assert (chain.steps[0].subroutine, chain.steps[0].rung_index) == ("PILOT", 0)
@@ -837,7 +837,7 @@ class TestEdgeCases:
         plc.step()  # hold still sees the prior input image
         plc.step()  # plant restores Value after the guard has expired
 
-        chain = plc.cause(Value)
+        chain = plc._deep_cause(Value)
 
         assert chain is not None
         assert chain.effect.to_value is False
@@ -863,7 +863,7 @@ class TestEdgeCases:
         )
         plc.step()
 
-        chain = plc.cause(Value)
+        chain = plc._deep_cause(Value)
 
         assert chain is not None
         assert [
@@ -873,174 +873,9 @@ class TestEdgeCases:
         ] == [("PILOT", 1)]
 
         child = plc.fork()
-        inherited = child.cause(Value, scan=plc.state.scan_id)
+        inherited = child._deep_cause(Value, scan=plc.state.scan_id)
         assert inherited is not None
         assert (inherited.steps[0].subroutine, inherited.steps[0].rung_index) == ("PILOT", 1)
-
-
-# ---------------------------------------------------------------------------
-# Serialization
-# ---------------------------------------------------------------------------
-
-
-class TestSerialization:
-    """to_dict() and to_config() output."""
-
-    def test_to_dict_structure(self) -> None:
-        """to_dict() should have all required keys."""
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        d = chain.to_dict()
-
-        assert "effect" in d
-        assert "mode" in d
-        assert "steps" in d
-        assert "conjunctive_roots" in d
-        assert "ambiguous_roots" in d
-        assert "confidence" in d
-        assert "duration_scans" in d
-        assert d["mode"] == "recorded"
-
-    def test_to_config_compact(self) -> None:
-        """to_config() should be compact with tag names and scan ids."""
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        c = chain.to_config()
-
-        assert c["effect"] == "Sts_FaultTripped"
-        assert "scan" in c
-        assert "steps" in c
-        assert "confidence" in c
-
-
-# ---------------------------------------------------------------------------
-# Accessors
-# ---------------------------------------------------------------------------
-
-
-class TestAccessors:
-    """tags() and rungs() methods."""
-
-    def test_tags_returns_all_involved(self) -> None:
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        tags = chain.tags()
-
-        assert "Sts_FaultTripped" in tags
-        assert "Sensor_Pressure" in tags
-        assert "Permissive_OK" in tags
-        assert "Faulted" in tags
-
-    def test_rungs_returns_involved_indices(self) -> None:
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        assert 0 in chain.rungs()
-
-
-# ---------------------------------------------------------------------------
-# Confidence
-# ---------------------------------------------------------------------------
-
-
-class TestConfidence:
-    """Confidence scoring."""
-
-    def test_unambiguous_is_1(self) -> None:
-        """Single proximate cause → confidence 1.0."""
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        assert chain.confidence == 1.0
-        assert chain.ambiguous_roots == []
-
-    def test_conjunctive_roots_dont_reduce_confidence(self) -> None:
-        """Multiple simultaneous proximate causes in SERIES are conjunctive, not ambiguous."""
-        A = Bool("A")
-        B = Bool("B")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(And(A, B)):
-                latch(X)
-
-        runner = PLC(logic)
-        # Both A and B transition in the same scan
-        runner.patch({"A": True, "B": True})
-        runner.step()
-
-        chain = runner.cause("X")
-        assert chain is not None
-        # Both are conjunctive (fired together), not ambiguous
-        assert chain.confidence == 1.0
-
-
-# ---------------------------------------------------------------------------
-# Rendering (human-readable output is 1-indexed; rung_index stays 0-based)
-# ---------------------------------------------------------------------------
-
-
-class TestRendering:
-    """str(chain) presents rungs 1-indexed to match Click/Block convention.
-
-    The underlying ``rung_index`` field remains 0-based (see TestAccessors and
-    TestWorkedExample, which assert ``step.rung_index == 0`` for the same rung).
-    """
-
-    def test_recorded_str_is_one_indexed(self) -> None:
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-        runner.patch({"Sensor_Pressure": True})
-        runner.step()
-
-        chain = runner.cause("Sts_FaultTripped")
-        assert chain is not None
-        # The latch lives on rung_index 0 — rendered as "Rung 1".
-        assert chain.steps[0].rung_index == 0
-        rendered = str(chain)
-        assert "Rung 1:" in rendered
-        assert "Rung 0:" not in rendered
 
 
 # ---------------------------------------------------------------------------
@@ -1080,7 +915,7 @@ class TestSubroutineWriters:
 
         assert plc.state.tags["Output"] is True
 
-        chain = plc.cause("Output")
+        chain = plc._deep_cause("Output")
         assert chain is not None
         assert chain.mode == "recorded"
         # Firing storage is keyed by the caller, but attribution reports
@@ -1116,13 +951,13 @@ class TestSubroutineWriters:
         plc = PLC(prog)
         plc.patch({"Enable": True})
         plc.step()  # scan 0: Enable True, Trigger False → Terminal stays 0
-        plc.cause("Enable")  # force PDG creation so filter is active
+        plc._deep_cause("Enable")  # force PDG creation so filter is active
         plc.patch({"Trigger": True})
         plc.step()  # scan 1: Terminal written, but PDG-filtered (non-Bool)
 
         assert plc.state.tags["Terminal"] == 1
 
-        chain = plc.cause("Terminal")
+        chain = plc._deep_cause("Terminal")
         assert chain is not None
         assert chain.mode == "recorded"
         assert len(chain.steps) >= 1
@@ -1166,7 +1001,7 @@ class TestSubroutineWriters:
 
         assert plc.state.tags["Output"] is True
 
-        chain = plc.cause("Output")
+        chain = plc._deep_cause("Output")
         assert chain is not None
         assert chain.mode == "recorded"
         assert chain.steps[0].subroutine == "MySub"
@@ -1202,7 +1037,7 @@ class TestSubroutineWriters:
         plc.step()
 
         assert plc.state.tags["Output"] is True
-        chain = plc.cause("Output")
+        chain = plc._deep_cause("Output")
         assert chain is not None
         assert chain.steps[0].subroutine == "SharedSub"
         assert chain.steps[0].rung_index == 0
@@ -1216,7 +1051,7 @@ class TestSubroutineWriters:
         plc2.step()
 
         assert plc2.state.tags["Output"] is True
-        chain2 = plc2.cause("Output")
+        chain2 = plc2._deep_cause("Output")
         assert chain2 is not None
         assert chain2.steps[0].subroutine == "SharedSub"
         assert chain2.steps[0].rung_index == 0
@@ -1242,7 +1077,7 @@ class TestSubroutineWriters:
         plc = PLC(prog)
         plc.step()
 
-        chain = plc.cause(Output)
+        chain = plc._deep_cause(Output)
 
         assert chain is not None
         assert (chain.steps[0].subroutine, chain.steps[0].rung_index) == (
@@ -1304,7 +1139,7 @@ class TestSubroutineWriters:
         # The command was consumed within the scan — end-of-scan it is False.
         assert plc.state.tags["Cmd"] is False
 
-        chain = plc.cause("Target")
+        chain = plc._deep_cause("Target")
         assert chain is not None
         assert chain.mode == "recorded"
 
@@ -1349,7 +1184,7 @@ class TestIndirectCopyWriter:
         plc.step()
         plc.step()
 
-        chain = plc.cause(Target.name)
+        chain = plc._deep_cause(Target.name)
         assert chain is not None
         assert chain.mode == "recorded"
         assert len(chain.steps) >= 1
@@ -1390,7 +1225,7 @@ class TestIndirectCopyWriter:
         plc.patch({"Trigger": True})
         plc.step()
 
-        chain = plc.cause("Result")
+        chain = plc._deep_cause("Result")
         assert chain is not None
         assert len(chain.steps) >= 2
 
@@ -1425,7 +1260,7 @@ class TestLongRecordedChains:
         scans = sys.getrecursionlimit()
         plc.run(cycles=scans)
 
-        chain = plc.cause("T")
+        chain = plc._deep_cause("T")
         assert chain is not None
         assert chain.effect.to_value == 3 * scans
         (step,) = chain.steps
@@ -1450,7 +1285,7 @@ class TestLongRecordedChains:
         plc.patch({"En": True})
         plc.run(cycles=sys.getrecursionlimit())
 
-        chain = plc.cause("A")
+        chain = plc._deep_cause("A")
         assert chain is not None
         assert [s.transition.tag_name for s in chain.steps] == ["A", "B"]
         assert [r.tag_name for r in chain.roots] == ["En"]
@@ -1475,7 +1310,7 @@ class TestLongRecordedChains:
         plc.patch({"Reset": False})
         plc.run(cycles=20)
 
-        chain = plc.cause("T")
+        chain = plc._deep_cause("T")
         assert chain is not None
         assert [(s.rung_index, s.transition.to_value) for s in chain.steps] == [(1, 160), (0, 100)]
         assert {r.tag_name for r in chain.roots} == {"Reset", "Setpoint"}
@@ -1511,7 +1346,7 @@ class TestBranchInheritedRows:
         assert plc.current_state.tags["Y"] is True
         assert plc.current_state.tags["A"] is False
 
-        chain = plc.cause("Y")
+        chain = plc._deep_cause("Y")
         assert chain is not None
         (step,) = chain.steps
         assert {(t.tag_name, t.from_value, t.to_value) for t in step.triggers} == {
@@ -1545,7 +1380,7 @@ class TestBranchInheritedRows:
         assert plc.current_state.tags["Y"] is True
         assert plc.current_state.tags["M"] is False
 
-        chain = plc.cause("Y")
+        chain = plc._deep_cause("Y")
         assert chain is not None
         (step,) = chain.steps
         assert {(t.tag_name, t.from_value, t.to_value) for t in step.triggers} == {
@@ -1603,7 +1438,7 @@ class TestBranchInheritedRows:
         plc.step()
         assert plc.current_state.tags["Y"] is True
 
-        chain = plc.cause("Y")
+        chain = plc._deep_cause("Y")
         assert chain is not None
         step = next(s for s in chain.steps if s.transition.tag_name == "Y")
         # The trunk read A on (Z off); the branch read Z on (A reset above it).

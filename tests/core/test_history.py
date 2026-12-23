@@ -155,10 +155,10 @@ def test_previous_transition_validates_compressed_candidate_against_committed_bo
     # it was overwritten before commit and is not an observed History boundary.
     assert runner.history.previous_transition(ProcessStep, to=10) is None
 
-    # Public cause preserves the committed boundary while attributing it to the
+    # The walk that how() uses preserves the committed boundary while attributing it to the
     # final writer. Exact immediate values live only in the ephemeral replay
     # projection built after the compressed query has selected scan 2.
-    exact = runner.cause(ProcessStep, scan=boundary.scan_id, deep=True)
+    exact = runner._deep_cause(ProcessStep, scan=boundary.scan_id)
     assert exact is not None
     assert (
         exact.effect.scan_id,
@@ -727,7 +727,7 @@ def test_fork_inf_budget_never_evicts() -> None:
     fork.patch({"A": True})
     fork.step()
 
-    chain = fork.cause("B")
+    chain = fork._deep_cause("B")
     assert chain is not None
     for step in chain.steps:
         assert step.fidelity == "full"
