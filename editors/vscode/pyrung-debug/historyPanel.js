@@ -764,7 +764,8 @@ class PyrungHistoryPanelProvider {
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
-  .mode-badge.recorded {
+  .mode-badge.recorded,
+  .mode-badge.on {
     background: var(--vscode-testing-iconPassed, #3fb950);
     color: var(--vscode-editor-background);
   }
@@ -949,6 +950,7 @@ class PyrungHistoryPanelProvider {
           <option value="cause">cause</option>
           <option value="effect">effect</option>
           <option value="recovers">recovers</option>
+          <option value="why">why</option>
         </select>
         <input id="chain-tag" class="composer-tag" type="text" placeholder="Tag name" autocomplete="off" />
       </div>
@@ -1332,8 +1334,8 @@ class PyrungHistoryPanelProvider {
     const cmd = chainCmd.value;
     const tag = chainTag.value.trim();
     if (!tag) return "";
-    if (cmd === "recovers") {
-      return "recovers:" + tag;
+    if (cmd === "recovers" || cmd === "why") {
+      return cmd + ":" + tag;
     }
     const scan = chainScan.value.trim();
     const value = chainValue.value.trim();
@@ -1345,7 +1347,7 @@ class PyrungHistoryPanelProvider {
 
   function renderComposer() {
     const cmd = chainCmd.value;
-    chainArgsRow.classList.toggle("hidden", cmd === "recovers");
+    chainArgsRow.classList.toggle("hidden", cmd === "recovers" || cmd === "why");
     const query = buildCausalQuery();
     chainPreview.textContent = query || "\u2014";
     chainRun.disabled = !query;
@@ -1567,26 +1569,39 @@ class PyrungHistoryPanelProvider {
       conjunctive || ambiguous
         ? '<div class="chain-roots">' + conjunctive + ambiguous + "</div>"
         : "";
-    return renderForces(chain) + steps + footer;
+    return steps + footer;
   }
 
-  function renderForces(chain) {
-    const group = (title, forces) => {
-      const rows = Object.keys(forces || {})
-        .map(
-          (tag) =>
-            '<div><span class="change-tag">' +
-            esc(tag) +
-            "</span> = " +
-            formatValue(tag, forces[tag]) +
-            "</div>"
-        )
-        .join("");
-      return rows ? '<div class="chain-roots-title">' + title + "</div>" + rows : "";
-    };
-    const body =
-      group("Forced", chain.forced) + group("Forced from the next scan", chain.force_pending);
-    return body ? '<div class="chain-roots">' + body + "</div>" : "";
+  // A why() answer holds whole rungs and not the steps of a chain.
+  function renderWhy(answer) {
+    const rows = (lines) => lines.map((line) => "<div>" + esc(line) + "</div>").join("");
+    const rungs = answer.rungs.map((rung) => {
+      const power = { true: "on", false: "off", null: "?" }[rung.powered];
+      const [instructions, ...rest] = rung.lines;
+      return (
+        '<div class="chain-step">' +
+        '<div class="chain-step-header">' +
+        '<div class="chain-step-meta">' +
+        '<span class="mode-badge ' +
+        (rung.ran ? power : "") +
+        '">' +
+        (rung.ran ? power : "not run") +
+        "</span>" +
+        '<span class="rung-tag">' +
+        esc(rung.label) +
+        "</span>" +
+        "<span>" +
+        esc(instructions) +
+        "</span>" +
+        "</div>" +
+        "</div>" +
+        '<div class="chain-step-body">' +
+        rows(rest) +
+        "</div>" +
+        "</div>"
+      );
+    });
+    return '<div class="chain-effect">' + rows(answer.heading) + "</div>" + rungs.join("");
   }
 
   function renderChainResult() {
@@ -1627,8 +1642,9 @@ class PyrungHistoryPanelProvider {
     chainContent.innerHTML =
       '<div class="chain">' +
       banner +
-      renderEffectCard(chain, command) +
-      renderChainBody(chain) +
+      (command === "why"
+        ? renderWhy(chain)
+        : renderEffectCard(chain, command) + renderChainBody(chain)) +
       "</div>";
   }
 

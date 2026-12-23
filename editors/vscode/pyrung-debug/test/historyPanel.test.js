@@ -427,3 +427,64 @@ test("a window renders as a range, explains nothing and forks at its two ends", 
     ["0", "2400"]
   );
 });
+
+// Return a function of the webview's script. *names* are the globals that it uses.
+async function webviewFunction(name, next, names) {
+  const { provider } = await stoppedPanelWith(() => ({ entries: [] }));
+  const source = provider._html();
+  const begin = source.indexOf("function " + name + "(");
+  const end = source.indexOf("function " + next + "(");
+  assert.ok(begin > 0 && end > begin);
+  return new Function(...Object.keys(names), source.slice(begin, end) + "\nreturn " + name + ";")(
+    ...Object.values(names)
+  );
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+test("a why answer draws every rung with its power, contacts and pins", async () => {
+  const render = await webviewFunction("renderWhy", "renderChainResult", { esc: escapeHtml });
+
+  const html = render({
+    heading: ["Lamp = False  [why]", "(* = passes no power)"],
+    rungs: [
+      { label: "r2", powered: false, ran: true, lines: ["out(Lamp)", "*Ct.Done(False)"] },
+      {
+        label: "r1",
+        powered: true,
+        ran: true,
+        lines: ["count_up(Ct, preset=3)", "PE(True)", "reset: *Stop(False)", "reads Ct.Acc(2)"],
+      },
+      { label: "Fill r1", powered: null, ran: true, lines: ["latch(Lamp)", "?rise(PE(True))"] },
+      { label: "Fill r2", powered: true, ran: false, lines: ["latch(Lamp)", "<b>X</b>(5) > 3"] },
+    ],
+  });
+
+  assert.match(html, /<div>Lamp = False {2}\[why\]<\/div>/);
+  assert.deepEqual(
+    [...html.matchAll(/mode-badge[^>]*>([^<]*)<.*?rung-tag">([^<]*)</g)].map((m) => [m[1], m[2]]),
+    [
+      ["off", "r2"],
+      ["on", "r1"],
+      ["?", "Fill r1"],
+      ["not run", "Fill r2"],
+    ]
+  );
+  assert.match(html, /<div>PE\(True\)<\/div><div>reset: \*Stop\(False\)<\/div>/);
+  assert.match(html, /<div>&lt;b&gt;X&lt;\/b&gt;\(5\) &gt; 3<\/div>/);
+  assert.doesNotMatch(html, /<b>/);
+});
+
+test("the Chain tab asks why with the tag alone", async () => {
+  const field = (value) => ({ value });
+  const query = await webviewFunction("buildCausalQuery", "renderComposer", {
+    chainCmd: field("why"),
+    chainTag: field(" Lamp "),
+    chainScan: field("5"),
+    chainValue: field("true"),
+  });
+
+  assert.equal(query(), "why:Lamp");
+});
