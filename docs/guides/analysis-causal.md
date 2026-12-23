@@ -59,7 +59,7 @@ Some changes reach a rung one scan late, because a rung further down made them. 
 
 A line such as `changed by a rung after this rung read it: Hmi` names no scan. In the scan before, `Hmi` got another value and a rung then put the old value back. `Hmi` ended that scan as it began, so `cause()` has no answer for it there.
 
-A value can also come from the [physical harness](physical-harness.md). The answer then says `the physical harness stored Opened, driven by Valve (since scan 2)`. Ask about `Valve` at scan 2.
+A value can also come from the [physical harness](physical-harness.md). The answer then says `the physical harness stored Opened, driven by Valve (since scan 2)`. Ask about `Valve` at scan 2. The line does not name a setpoint that the feedback approaches (`approach_to=`).
 
 `cause()` returns `None` if the tag did not change. It also returns `None` for a clock such as `sys.clock_1s`, because the PLC sets it and the history does not record it. Use [`why()`](analysis-diagnosis.md) to see why a rung is off now.
 
@@ -94,7 +94,7 @@ rung["crumbs"]
 
 `before` holds the same rung in the scan before. If that scan did not run the rung, `ran` is `False` there, and the values are those that the scan ended with. If this scan did not run the rung, the rung itself shows the values of the scan before. `before` is `None` and `crumbs` is empty when nothing can be compared, and `not_compared` then says why.
 
-`place` tells two calls of one subroutine apart, as in `called by r2`. `outside` lists each value that came from outside the program, with the value before it. `force_ended` lists the forces that ended between the two scans. `harness` lists each tag that the physical harness stored. For each tag that drives it, it has the scan to ask about.
+`place` tells two calls of one subroutine apart, as in `called by r2`. `outside` lists each value that came from outside the program, with the value before it. `force_ended` lists the forces that ended between the two scans. `harness` lists each tag that the physical harness stored. For each tag that drives it, it has the scan to ask about. `0` and `None` mean the same there as in `crumbs`.
 
 ## Recorded effect — what did this cause?
 

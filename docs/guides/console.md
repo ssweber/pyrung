@@ -190,7 +190,7 @@ cause Light                # what differed in the scan that last changed Light?
 cause Light@5              # what differed in scan 5, which changed Light?
 cause Light:true           # how could Light reach true? (projected)
 effect Button              # what did Button's last change cause?
-effect Button:true         # what would happen if Button became true?
+effect Button:false        # what would happen if Button changed from false to true?
 recovers Light             # can Light return to its resting value?
 why Light Button           # show the rungs that write these tags, with live values
 why Light Button@5         # show them as they ran in scan 5
