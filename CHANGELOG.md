@@ -20,6 +20,7 @@
 - `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
 - `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
 - `why(tag, scan=12)` shows the rungs as they ran in scan 12, for any scan that the history can still repeat. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
+- The data of a `why()` answer now names the scan that set each value, in the `crumbs` of each rung. Call `cause(tag, scan)` to see what happened in that scan. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
 - `cause()` now shows what differed between the scan that changed the tag and the scan before it. It prints each rung that differs, with the old and the new values. For a value that did not change, it names the scan to ask about next, so you can go back step by step. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
 - The console commands `why` and `cause` now also send their answer as data, in the `why` or `cause` field of the `evaluate` response.
 - The Chain tab of the VS Code History panel can now run `why`, for the last scan or an earlier one.

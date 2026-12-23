@@ -10,18 +10,26 @@ ask about that scan next.
 
 from __future__ import annotations
 
-import math
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.state import value_changed
-from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 
 from ._scan_record import instruction_of
-from .live_rungs import _MOST_ITEMS, LiveContact, LiveGroup, LiveRung, LiveRungs, LiveValue, _few
-from .why import _distance, _Goal, _own_state, _Row, _Walk
+from .crumbs import ADDED_RUNGS, Crumbs, reads_of
+from .live_rungs import (
+    _MOST_ITEMS,
+    LiveContact,
+    LiveGroup,
+    LiveRung,
+    LiveRungs,
+    LiveValue,
+    RungCrumbs,
+    _few,
+)
+from .why import _distance, _Goal, _Row, _Walk
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
@@ -32,19 +40,12 @@ if TYPE_CHECKING:
     from ._scan_record import ScanRecord
     from .models import Transition
 
-#: The rungs that the physical harness and how() add to a scan.  They are not in the program.
-_ADDED_RUNGS = ("plant", "PILOT")
-
 
 @dataclass
-class RungStep:
+class RungStep(RungCrumbs):
     """What differs in one rung of a :class:`StepCause`."""
 
     before: LiveRung
-    #: The crumb of each tag that the rung read, from its contacts where it read the tag twice.
-    crumbs: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: The crumbs of later reads of a tag that differ from its first one, by the id of the value.
-    later: dict[int, dict[str, Any]] = field(default_factory=dict)
     #: The tags with a crumb in the text.  A contact that stayed off has one if it keeps the rung off.
     told: set[str] = field(default_factory=set)
     #: Which of its tags the rung stored in only one of the scans, with the same power in both.
@@ -90,11 +91,8 @@ class StepCause(LiveRungs):
         Each rung has ``before``, the same rung in the scan before.  If that scan did not run the
         rung, ``ran`` is False there, and the values are those that the scan ended with.
 
-        Each rung also has ``crumbs``, with a ``kind`` and a ``scan`` for each tag that it read.
-        The kind is ``changed`` for a change in this scan, and ``late`` for one in the scan before
-        that came after the rung had read the tag.  Otherwise it is ``same``.  The scan is 0 when
-        the tag got the value before the oldest scan of the history, and None when no scan can be
-        named.  A later read with another crumb has its own.
+        The ``kind`` of a crumb is ``changed`` for a change in this scan, and ``late`` for one in
+        the scan before that came after the rung had read the tag.  Otherwise it is ``same``.
         """
         data = super().to_dict()
         data["mode"] = "cause"
@@ -103,15 +101,6 @@ class StepCause(LiveRungs):
             step = self.steps[at] if self.steps else None
             entry["place"] = rung.place
             entry["before"] = step and step.before.to_dict()
-            entry["crumbs"] = step.crumbs if step else {}
-            later = step.later if step else {}
-            pins = [each for pin in entry["pins"].values() for each in pin["contacts"]]
-            for contact, item in zip(rung.contacts(), [*entry["contacts"], *pins], strict=True):
-                if own := {v.tag_name: later[id(v)] for v in contact.values if id(v) in later}:
-                    item["crumbs"] = own
-            for value, item in zip(rung.reads, entry["reads"], strict=True):
-                if id(value) in later:
-                    item["crumb"] = later[id(value)]
         return data | {
             "not_compared": self.not_compared,
             "outside": {name: list(values) for name, values in self.outside.items()},
@@ -234,13 +223,10 @@ class _Compare:
         program: Program,
         pdg: ProgramGraph,
         scans: Sequence[ScanRecord],
-        history: Any,
-        timelines: Any,
-        start_of: Callable[[str], Any],
+        crumbs: Crumbs,
         answer: StepCause,
     ) -> None:
-        self._pdg, self._scans, self._answer = pdg, scans, answer
-        self._history, self._timelines, self._start_of = history, timelines, start_of
+        self._pdg, self._scans, self._answer, self._crumbs = pdg, scans, answer, crumbs
         self._walks = [_Walk(program, pdg, scan) for scan in scans]
         self._calls = [_calls(scan.journal) for scan in scans]
         self._pairs: dict[Any, _Pair] = {}
@@ -308,20 +294,6 @@ class _Compare:
             and any(instruction_of(write) is each for each in pair.rows[at].instructions)
         ]
 
-    def _end(self, at: int, pair: _Pair, by: Sequence[Any]) -> int:
-        """Return the moment of the last read of the instructions *by*, or else of the contacts.
-
-        A branch whose shared contacts pass no power reads none of its own.
-        """
-        journal, run = self._scans[at].journal, pair.runs[at][-1] if pair.runs[at] else None
-        reads = [] if run is None else journal.reads_for_run(run)
-        moments = [r.ordinal for r in reads if any(instruction_of(r) is each for each in by)]
-        while run is not None and not moments:
-            reads = journal.reads_for_run(run)
-            moments = [read.ordinal for read in reads if read.instruction is None]
-            run = journal.parent_run(run) if run.kind in ("branch", "loop_body") else None
-        return max(moments, default=-1)
-
     def _draw(self, pair: _Pair) -> None:
         """Read the rung in both scans."""
         entries = []
@@ -339,7 +311,8 @@ class _Compare:
                 if order[id(pair.runs[at][0])] <= order[id(reader.runs[at][-1])]:
                     return True
                 # A branch writes before the next instruction of the rung that holds it reads.
-                end = self._end(at, reader, reader.rows[at].instructions)
+                run, by = reader.runs[at][-1], reader.rows[at].instructions
+                end = self._crumbs.end(scan, run, by)
                 if any(write.ordinal < end for write in self._writes(at, pair, goal)):
                     return True
         return reader is None
@@ -397,10 +370,10 @@ class _Compare:
         off = {id(v) for each in self._answer._keep_off(now.conditions) for v in each.values}
         for value, was, _by, matters, crumb in values:
             name = value.tag_name
-            if step.crumbs.setdefault(name, crumb) != crumb:
-                step.later[id(value)] = crumb
+            step.add(value, crumb)
             constant = getattr(self._pdg.tags.get(name), "readonly", False)
-            matters = (matters and not constant or id(value) in off) and not self._derived(name)
+            matters = matters and not constant or id(value) in off
+            matters = matters and not self._crumbs.derived(self._scans[0], name)
             # The rung may have read another tag before, because a pointer moved.
             unsure = name != was.tag_name and crumb["scan"] in (None, self._answer.scan_id - 1)
             known = crumb["scan"] is not None or name in self._scans[1].journal._writes_by_tag
@@ -418,29 +391,19 @@ class _Compare:
             read = {r.occurrence.name: r.occurrence.value for r in reads if not r.instruction}
             # The harness keeps its own state in tags whose names start with two underscores.
             drivers = {n: v for n, v in read.items() if not n.startswith("__")}
-            answer.harness[name] = {n: self._since(n, drivers[n], answer.scan_id) for n in drivers}
-
-    def _derived(self, name: str) -> bool:
-        """Return whether the system computes a tag, such as a clock, instead of storing it."""
-        return name in SYSTEM_TAGS_BY_NAME and name not in self._scans[0].journal.entry_tags
+            since = self._crumbs.since
+            answer.harness[name] = {n: since(n, v, answer.scan_id) for n, v in drivers.items()}
 
     def _crumb(
         self, pair: _Pair, value: LiveValue, was: LiveValue, by: Sequence[Any]
     ) -> dict[str, Any]:
         """Return where to look next for a value that a rung read, and note it if it differs."""
         name, at = value.tag_name, 0 if pair.entries[0].ran else 1
-        scan, number = self._scans[at], self._answer.scan_id - at
-        entry, history = scan.journal.entry_tags, self._history
-        # why() shows the state of a timer as the timer left it.
-        own = any(name in _own_state(instr) for instr in by)
-        end = math.inf if own else self._end(at, pair, by)
-        writes = [
-            write.transition
-            for write in scan.journal._writes_by_tag.get(name, ())
-            if write.ordinal < end and write.rung_id.subroutine not in _ADDED_RUNGS
-        ]
-        derived = self._derived(name)
-        before = value.value if derived else entry[name] if name in entry else self._start_of(name)
+        scan, number, crumbs = self._scans[at], self._answer.scan_id - at, self._crumbs
+        run = pair.runs[at][-1] if pair.runs[at] else None
+        writes = crumbs.writes(scan, name, crumbs.end(scan, run, by, name))
+        derived = crumbs.derived(self._scans[0], name)
+        before = value.value if derived else crumbs.entry(scan, name)
         other_tag = name != was.tag_name
         moved = other_tag or value_changed(was.value, value.value)
         if moved:
@@ -453,26 +416,13 @@ class _Compare:
         here = derived or came_in or any(value_changed(w.to_value, value.value) for w in writes)
         if here and (moved or at) or moved and not other_tag:
             number -= not here
-            change = history._committed_transition_at(name, number)
+            change = crumbs.history._committed_transition_at(name, number)
             if change is None or value_changed(change.to_value, value.value):
                 number = None
             kind = "same" if not moved else "changed" if here else "late"
             return {"scan": number, "kind": kind}
-        return {"scan": None if here else self._since(name, value.value, number), "kind": "same"}
-
-    def _since(self, name: str, value: Any, scan: int) -> int | None:
-        """Return the scan since which a tag has had a value, without reading the scans between.
-
-        Return 0 for a scan that is not in the history, and None if a rung stored another value since.
-        """
-        history, oldest = self._history, self._history.oldest_scan_id
-        change = history._last_committed_transition_before(name, scan)
-        since = change.scan_id if change is not None and change.scan_id > oldest else 0
-        if change is not None and change.from_value is None:
-            # The first write of a slot is no change if it stores the value that the slot had.
-            since = since if value_changed(self._start_of(name), value) else 0
-        first = max(since, oldest) + 1
-        return since if self._timelines.only_wrote(name, value, first, scan - 1) else None
+        since = None if here else crumbs.since(name, value.value, number)
+        return {"scan": since, "kind": "same"}
 
 
 def _calls(journal: Any) -> dict[int, Any]:
@@ -507,14 +457,9 @@ def _values(pair: _Pair) -> Iterator[tuple[LiveValue, LiveValue, Sequence[Any], 
     now, old = pair.entries
     now = now if now.ran else old
     instructions = [pair.rows[0].instructions[at] for at in sorted(pair.places)]
-    own = len([*now.conditions.contacts()])
-    groups: list[Any] = []
-    for at, (contact, was) in enumerate(zip(now.contacts(), old.contacts(), strict=True)):
-        passed = contact.on is not False or was.on is not False
-        groups.append((contact.values, was.values, () if at < own else instructions, passed))
-    boxes = zip(now.instructions, old.instructions, instructions, strict=True)
-    groups += [(box.reads, was.reads, (instr,), True) for box, was, instr in boxes]
-    for values, before, by, matters in groups:
+    both = zip(reads_of(now, instructions), reads_of(old, instructions), strict=True)
+    for (values, by, on), (before, _by, was_on) in both:
+        matters = on is not False or was_on is not False
         named = {each.tag_name: each for each in before}
         for at, value in enumerate(values):
             # A pointer can aim at another tag than before.
@@ -539,27 +484,25 @@ def step_cause(
     scans: Sequence[ScanRecord | None],
     forces: Sequence[Mapping[str, Any]],
     *,
-    history: Any,
-    timelines: Any,
-    start_of: Callable[[str], Any],
+    crumbs: Crumbs,
     first_scan: bool,
 ) -> StepCause | None:
     """Return how the scan of a change differs from the scan before.
 
     *scans* and *forces* start with those of that scan.  The record of the scan before may be
-    missing.  *start_of* returns the value that a tag starts with.  Return None if the scan wrote
-    the tag for the first time and stored that value.
+    missing.  Return None if the scan wrote the tag for the first time and stored the value that
+    the tag starts with.
     """
     name, now, old = change.tag_name, scans[0], scans[1]
     assert now is not None
     # The history has no value for a tag until something writes it.
-    before = start_of(name) if change.from_value is None else change.from_value
+    before = crumbs.start_of(name) if change.from_value is None else change.from_value
     if not value_changed(before, change.to_value):
         return None
     asked, write = [LiveValue(name, name, change.to_value)], now.last_writes.get(name)
     answer = StepCause(change.scan_id, asked, [], from_value=before)
-    answer.ran, answer.whole_history = now.ran, history.oldest_scan_id == 0
-    answer.stored = not now.ran or bool(write and write.rung_id.subroutine not in _ADDED_RUNGS)
+    answer.ran, answer.whole_history = now.ran, crumbs.history.oldest_scan_id == 0
+    answer.stored = not now.ran or bool(write and write.rung_id.subroutine not in ADDED_RUNGS)
     if first_scan:
         answer.not_compared = "it is the first scan, so there is no scan before to compare with"
     elif old is None:
@@ -575,12 +518,13 @@ def step_cause(
         answer.rungs = [each for each in walk.rungs if each.powered and each.ran]
     else:
         assert old is not None
-        compare = _Compare(program, pdg, (now, old), history, timelines, start_of, answer)
+        compare = _Compare(program, pdg, (now, old), crumbs, answer)
         for pair in compare.run(name):
             entry, was = pair.entries
             answer.rungs.append(entry if entry.ran else replace(was, ran=False, powered=False))
             answer.steps.append(compare.step(pair))
             answer.looped |= bool(pair.rows[0].loop)
+        answer.crumbs = answer.steps
         for tag, (_old, new) in {name: (before, change.to_value), **answer.outside}.items():
             compare.note_harness(tag, new)
     for tag in dict.fromkeys([*answer.tags(), *answer.outside]):

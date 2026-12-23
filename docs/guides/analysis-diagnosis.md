@@ -170,6 +170,26 @@ C 6->8 at scan 3  [cause]
 
 `plc.cause(B, scan=2)` then shows how `B` became 7.
 
+The data of a `why()` answer names those scans too, so you can go from `why()` to `cause()`:
+
+```python
+for entry in plc.why(C).to_dict()["rungs"]:
+    print(entry["label"], entry["crumbs"])
+```
+
+```
+r2 {'Go': {'scan': 3, 'kind': 'changed'}, 'B': {'scan': 2, 'kind': 'same'}}
+r1 {'A': {'scan': 2, 'kind': 'same'}}
+```
+
+`crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`.
+
+- `0` means that the tag got its value before the oldest scan in the history. In a PLC that starts from a tag dump, that is so for every value of the dump.
+- `None` means that `why()` cannot name a scan. Clocks have none. Neither does a value that a rung replaced before the scan ended.
+- After a long run you can also get `None`, because pyrung [does not record](runner.md#history) every scan of it. `cause()` steps those scans again, and `why()` does not. Call `cause()` once, and then ask `why()` again.
+
+A rung can store a value in a tag and then read it again. That second read can have [a crumb of its own](analysis-causal.md#read-the-answer-as-data).
+
 ### Which scan it reads
 
 `why()` steps the last scan of the PLC again, on a throwaway copy. A PLC that starts from a tag dump has run no scan. `why()` then steps one on a copy that starts from the dump. Your PLC does not change.

@@ -92,6 +92,8 @@ rung["crumbs"]
 
 `scan` is `0` if the tag got its value before the oldest scan in the history. It is `None` if no scan can be named. A rung can store a value in a tag and then read it again. That second read has a crumb of its own, in the `crumbs` of the contact or the `crumb` of the entry in `reads`.
 
+[`why()`](analysis-diagnosis.md#how-the-value-came-about) has `crumbs` too. It shows one scan, so its kinds are only `changed` and `same`.
+
 `before` holds the same rung in the scan before. If that scan did not run the rung, `ran` is `False` there, and the values are those that the scan ended with. If this scan did not run the rung, the rung itself shows the values of the scan before. `before` is `None` and `crumbs` is empty when nothing can be compared, and `not_compared` then says why.
 
 `place` tells two calls of one subroutine apart, as in `called by r2`. `outside` lists each value that came from outside the program, with the value before it. `force_ended` lists the forces that ended between the two scans. `harness` lists each tag that the physical harness stored. For each tag that drives it, it has the scan to ask about. `0` and `None` mean the same there as in `crumbs`.

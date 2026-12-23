@@ -1,7 +1,7 @@
 """Show the rungs that write a tag, whole, with live values: ``why()`` mode.
 
 ``cause()`` explains the last change of a tag.  ``why()`` says what is there now, as a CLICK
-screen does.  It reads the exact record of one scan and claims nothing about earlier scans.
+screen does.  It reads the exact record of one scan, and names the scan that set each value.
 
 The walk shows every rung that writes an asked tag, and then the same for each tag that such a
 rung leads back to.  A rung leads back to each tag that it names, except a contact on a path
@@ -11,6 +11,7 @@ scan reaches it, which is each call of its subroutine and each early return abov
 
 from __future__ import annotations
 
+import math
 import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -20,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 from pyrung.core._messages import internal_error
 from pyrung.core.analysis.pdg import (
     _extract_instruction_writes,
-    _extract_tag_names,
     resolve_rung,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
@@ -49,7 +49,16 @@ from pyrung.core.tag import ImmediateRef
 from pyrung.core.validation.render import operand_name, render_condition, render_instruction
 
 from ._scan_record import Reader, aimed_at, instruction_of
-from .live_rungs import LiveContact, LiveGroup, LiveInstruction, LiveRung, LiveRungs, LiveValue
+from .crumbs import Crumbs, own_state, reads_of
+from .live_rungs import (
+    LiveContact,
+    LiveGroup,
+    LiveInstruction,
+    LiveRung,
+    LiveRungs,
+    LiveValue,
+    RungCrumbs,
+)
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
@@ -67,6 +76,7 @@ def why_rungs(
     pdg: ProgramGraph,
     program: Program,
     forces: Mapping[str, Any],
+    crumbs: Crumbs,
 ) -> LiveRungs:
     """Return the rungs that write *tags* and those that lead to them.
 
@@ -76,6 +86,7 @@ def why_rungs(
     walk = _Walk(program, pdg, scan)
     walk.run(tags)
     answer = LiveRungs(state.scan_id, [walk.present(name) for name in tags], walk.rungs)
+    answer.crumbs = [walk.crumbs(rung, crumbs) for rung in walk.rungs]
     answer.ran = scan.ran
     answer.changing = walk.changing()
     for name in answer.tags():
@@ -142,6 +153,8 @@ class _Walk:
         #: The timers of a dump that a contact read after the trial scan had moved them on.
         self._moved: set[str] = set()
         self.rungs: list[LiveRung] = []
+        #: The row of each of these rungs, by the id of the rung.
+        self._row_of: dict[int, _Row] = {}
 
     def run(self, tags: Sequence[str]) -> None:
         """Collect the rungs, those of the asked tags first and the nearest ones next.
@@ -178,7 +191,9 @@ class _Walk:
                         continue
                     loops.add(id(row.loop))
                     rows = [each for each in self._rows[row.index] if each.loop is row.loop]
-                shown = [r for each in rows if each.chosen for r in self._entries(each)]
+                drawn = [(r, each) for each in rows if each.chosen for r in self._entries(each)]
+                self._row_of |= {id(rung): each for rung, each in drawn}
+                shown = [rung for rung, _row in drawn]
                 blocks += [shown] if row.loop is not None else [[rung] for rung in shown]
             blocks.sort(key=lambda block: min(map(_distance, block)))
             self.rungs += [rung for block in blocks for rung in block]
@@ -252,15 +267,30 @@ class _Walk:
         the loop is in another loop and its count is then 0.
         """
         places = sorted(row.chosen) if places is None else places
-        runs: dict[int, RungRun | None] = {}
-        for run in self._runs_of(row.rung):
-            if row.alone is None or id(row.alone) in self._ran_in(run):
-                runs[self._call_of[id(run)]] = run
         entries: list[LiveRung] = []
-        for call, run in (runs or {1: None}).items():
+        for call, run in (self._last_runs(row) or {1: None}).items():
             entry = replace(self._entry(row, places, run), run=call)
             entries += [] if entry in entries else [entry]
         return entries
+
+    def _last_runs(self, row: _Row) -> dict[int, RungRun]:
+        """Return the last run of a rung in each call of its subroutine, by the number of the call."""
+        runs = self._runs_of(row.rung)
+        reached = [r for r in runs if row.alone is None or id(row.alone) in self._ran_in(r)]
+        return {self._call_of[id(run)]: run for run in reached}
+
+    def crumbs(self, rung: LiveRung, crumbs: Crumbs) -> RungCrumbs:
+        """Return the crumb of each value in a rung of the answer."""
+        row, scan, found = self._row_of[id(rung)], self._scan, RungCrumbs()
+        run = self._last_runs(row).get(rung.run)
+        for values, by, _on in reads_of(rung, [row.instructions[at] for at in sorted(row.chosen)]):
+            for value in values:
+                name = value.tag_name
+                # A rung that the scan did not run shows the values after the scan.
+                late = run is None or name not in scan.last_writes
+                end = math.inf if late else crumbs.end(scan, run, by, name)
+                found.add(value, crumbs.in_scan(scan, value, end))
+        return found
 
     def _ran_in(self, run: RungRun) -> set[int]:
         """Return the id of each instruction that a run of a rung reached, those in a loop too."""
@@ -322,7 +352,7 @@ class _Walk:
             writes.update(names if pointers else faults.intersection(names))
             tags, memory = self._read_by(run, instr)
             box = _View(tags, view, memory)
-            own, on_pins = _own_state(instr), set()
+            own, on_pins = own_state(instr), set()
             for pin, condition in _pins(instr):
                 pins[pin] = self._group(conditions_to_sp([condition]), lambda _, v=box: v)
                 on_pins |= {v.tag_name for each in pins[pin].contacts() for v in each.values}
@@ -438,7 +468,7 @@ class _Walk:
         if name in scan.missing:
             return LiveValue(name, self._name(name), None, known=False)
         write, unknown = scan.last_writes.get(name), name in scan.unknown
-        if unknown or (scan.trial and write and name in _own_state(instruction_of(write))):
+        if unknown or (scan.trial and write and name in own_state(instruction_of(write))):
             # The trial scan moves a timer on.  The dump holds what is true now.
             value = scan.tags.get(name, value)
         return LiveValue(name, self._name(name), value, known=not unknown)
@@ -458,7 +488,7 @@ class _Walk:
             if scan.trial
             and ("tag", name, 0) in self._seen
             and name not in scan.unknown
-            and (name in self._moved or name not in _own_state(instruction_of(write)))
+            and (name in self._moved or name not in own_state(instruction_of(write)))
             and value_changed(write.transition.to_value, self.present(name).value)
         ]
 
@@ -544,12 +574,6 @@ def _pins(instr: Any) -> Iterator[tuple[str, Any]]:
             yield from ((f"event {step}", each) for step, each in events if each is not None)
         else:
             yield name.removesuffix("_condition"), value
-
-
-def _own_state(instr: Any) -> set[str]:
-    """Return the tags in which a timer, a counter or a drum keeps its own state."""
-    fields = getattr(type(instr), "_exclusive_fields", ())
-    return set().union(*(_extract_tag_names(getattr(instr, each, None), {}) for each in fields))
 
 
 def _operands(instr: Any, view: Any) -> dict[str, Any]:

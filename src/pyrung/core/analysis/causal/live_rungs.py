@@ -170,6 +170,30 @@ class LiveRung:
         }
 
 
+@dataclass(kw_only=True)
+class RungCrumbs:
+    """The crumbs of a rung.  Each names the scan in which a tag got the value that the rung read."""
+
+    #: The crumb of each tag that the rung read, from its contacts where it read the tag twice.
+    crumbs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The crumbs of later reads of a tag that differ from its first one, by the id of the value.
+    later: dict[int, dict[str, Any]] = field(default_factory=dict)
+
+    def add(self, value: LiveValue, crumb: dict[str, Any]) -> None:
+        if self.crumbs.setdefault(value.tag_name, crumb) != crumb:
+            self.later[id(value)] = crumb
+
+    def add_to(self, entry: dict[str, Any], rung: LiveRung) -> None:
+        entry["crumbs"], later = self.crumbs, self.later
+        pins = [each for pin in entry["pins"].values() for each in pin["contacts"]]
+        for contact, item in zip(rung.contacts(), [*entry["contacts"], *pins], strict=True):
+            if own := {v.tag_name: later[id(v)] for v in contact.values if id(v) in later}:
+                item["crumbs"] = own
+        for value, item in zip(rung.reads, entry["reads"], strict=True):
+            if id(value) in later:
+                item["crumb"] = later[id(value)]
+
+
 @dataclass
 class LiveRungs:
     """The answer of ``why()``.
@@ -194,6 +218,8 @@ class LiveRungs:
     ran: bool = True
     #: True when the question named the scan.  The heading then names it too.
     names_scan: bool = False
+    #: The crumbs of each rung, in the same order.
+    crumbs: Sequence[RungCrumbs] = ()
 
     def tags(self) -> list[str]:
         """Return each tag of the answer once."""
@@ -216,21 +242,30 @@ class LiveRungs:
 
         A rung of a subroutine that ran twice can have two entries, which
         differ in ``run``.
+
+        Each rung has ``crumbs``, with a ``kind`` and a ``scan`` for each tag that it read.  The
+        kind is ``changed`` if the tag got the value in this scan, and otherwise ``same``.  The
+        scan is 0 when the tag got the value before the oldest scan of the history, and None when
+        no scan can be named.  A later read with another crumb has its own.
         """
         effects = [
             {"tag": each.tag_name, "scan": self.scan_id, "from": None, "to": each.value}
             for each in self.asked
         ]
+        rungs = [
+            {**each.to_dict(), "label": each.label, "lines": self._lines(each)}
+            for each in self.rungs
+        ]
+        crumbs = self.crumbs or [RungCrumbs()] * len(rungs)
+        for found, entry, rung in zip(crumbs, rungs, self.rungs, strict=True):
+            found.add_to(entry, rung)
         return {
             "mode": "why",
             "effect": effects[0],
             "effects": effects,
             # The printed lines, for a reader that draws them. Every rung is here.
             "heading": [line.strip() for line in self._heading(self.rungs)],
-            "rungs": [
-                {**each.to_dict(), "label": each.label, "lines": self._lines(each)}
-                for each in self.rungs
-            ],
+            "rungs": rungs,
             "forced": self.forced,
             "force_pending": self.force_pending,
             "changing": {each.tag_name: each.value for each in self.changing},

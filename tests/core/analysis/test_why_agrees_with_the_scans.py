@@ -14,6 +14,7 @@ from __future__ import annotations
 import random
 from collections import Counter as Counts
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from datetime import datetime
 from typing import Any
 
@@ -518,6 +519,26 @@ def _data(answer: LiveRungs) -> dict[str, Any]:
     return data | {"text": [first.replace(f" at scan {answer.scan_id}  [why]", "  [why]"), *rest]}
 
 
+def _take_crumbs(data: Any) -> list[tuple[str, dict[str, Any]]]:
+    """Remove the crumbs from an answer, and return each with its tag."""
+    if isinstance(data, list):
+        return [each for item in data for each in _take_crumbs(item)]
+    if not isinstance(data, dict):
+        return []
+    found = [*data.pop("crumbs", {}).items()]
+    if "crumb" in data:
+        found.append((data["tag"], data.pop("crumb")))
+    return found + [each for item in data.values() for each in _take_crumbs(item)]
+
+
+def _check_crumbs(then: Any, now: Any, oldest: int) -> None:
+    """Check that the crumbs did not change, except for those that the history no longer holds."""
+    for (tag, was), (other, crumb) in zip(_take_crumbs(then), _take_crumbs(now), strict=True):
+        dropped = {"scan": 0, "kind": "same"}
+        assert tag == other
+        assert crumb == was or crumb == dropped and (was["scan"] or 0) <= oldest, (tag, was, crumb)
+
+
 def _ask_now(plc: PLC, kept: Answers) -> None:
     """Keep the answers for all tags together and for one tag, another in each scan."""
     scan, tags = plc.current_state.scan_id, _asked(plc)
@@ -570,7 +591,9 @@ def _check_each_scan(plc: PLC, kept: Answers) -> int:
         for asked, answer in kept[scan].items():
             again = plc.why(*asked, scan=scan)
             assert f" at scan {scan}  [why]" in str(again).splitlines()[0]
-            assert again.ran and _data(again) == answer, (scan, asked)
+            then, now = deepcopy(answer), deepcopy(_data(again))
+            _check_crumbs(then, now, plc.history.oldest_scan_id)
+            assert again.ran and now == then, (scan, asked)
     assert plc.current_state is state and dict(plc._forces) == forces
     return sum(len(kept[scan]) for scan in scans)
 
