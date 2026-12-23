@@ -391,7 +391,10 @@ _DATE_AND_TIME = (
 
 
 def clock_in_tags(tags: Mapping[str, Any]) -> datetime | None:
-    """Return the date and time that a dump's *tags* hold, or None if it is not a whole one."""
+    """Return the date and time that a dump's *tags* hold.
+
+    Return None if a field is missing or the date is impossible.
+    """
     try:
         return datetime(*(tags[name] for name in _DATE_AND_TIME))
     except (KeyError, TypeError, ValueError, OverflowError):

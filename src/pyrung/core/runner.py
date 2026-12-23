@@ -5356,7 +5356,7 @@ class PLC:
         """Return a tag's value as ``Tag.value`` reads it now.
 
         The value is the tag's force, if it has one.  Otherwise it is a write that no scan
-        has stored yet, then the system value, then the committed tag.  A tag that has none
+        has stored yet, then the committed tag, then the system value.  A tag that has none
         of these returns *default*, or the tag's own default when you pass a ``Tag``.
         """
         from pyrung.core.tag import Tag as TagClass
@@ -5402,21 +5402,22 @@ class PLC:
         synthesis_observer: ConditionViewCapture | None = None,
     ) -> tuple[ScanContext, float]:
         """Create and initialize scan context before logic evaluation."""
-        last_dt = self._state.memory.get("_dt", _SENTINEL)
+        state = self._state
+        last_dt = state.memory.get("_dt", _SENTINEL)
         if last_dt is _SENTINEL:
             # No scan has run yet, so the tags can be those of a dump.  A replay from the first
-            # state comes through here too.
-            self._state = without_derived_points(self._state)
+            # state comes through here too.  The PLC keeps the dump until the scan commits.
+            state = without_derived_points(state)
         replay_io = getattr(self, "_next_scan_replay_io", None)
         self._next_scan_replay_io = None
         state_tags_read: Mapping[str, Any] | None = None
         if fast_reads:
-            if self._state_tags_read_cache_state is not self._state:
-                self._state_tags_read_cache = snapshot_dict(self._state.tags)
-                self._state_tags_read_cache_state = self._state
+            if self._state_tags_read_cache_state is not state:
+                self._state_tags_read_cache = snapshot_dict(state.tags)
+                self._state_tags_read_cache_state = state
             state_tags_read = self._state_tags_read_cache
         ctx = ScanContext(
-            self._state,
+            state,
             resolver=self._system_runtime.resolve,
             read_only_tags=self._system_runtime.read_only_tags,
             runner=self,
@@ -5632,7 +5633,7 @@ class PLC:
         if before_callbacks is not None:
             before_callbacks()
         if not self._replay_mode:
-            self._evaluate_monitors(previous_state=previous_state, current_state=self._state)
+            self._evaluate_monitors(previous_state=ctx._state, current_state=self._state)
             self._evaluate_breakpoints(state=self._state)
         self._sync_runtime_flags_from_state()
 

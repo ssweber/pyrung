@@ -823,7 +823,7 @@ class DAPAdapter:
         if ctx is None:
             # committed state: outside a paused scan, a trace shows the scan that it traced
             return runner.current_state.tags
-        return runner.current_state.with_tags(runner._live_overlay(ctx)).tags
+        return ctx.original_state.with_tags(runner._live_overlay(ctx)).tags
 
     def _committed_tags_shown_locked(self, runner: PLC) -> Mapping[str, Any]:
         """Return the tags that a trace between scans shows.

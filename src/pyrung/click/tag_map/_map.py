@@ -566,7 +566,8 @@ class TagMap:
         except ValueError as exc:
             raise ValueError(f"Cannot load snapshot: {exc}") from exc
         if skip_default:
-            # SD24 to SD26 are the hour, minute and second. Without its zeros, a time is not whole.
+            # SD24 to SD26 are the hour, minute and second. At 14:00:00 two of them are 0, and
+            # the PLC's clock needs all three.
             data = {a: v for a, v in data.items() if v or a in ("SD24", "SD25", "SD26")}
         tags = self.tags_from_plc_data(data, blocks=blocks)
         return SystemState().with_tags(tags), skipped

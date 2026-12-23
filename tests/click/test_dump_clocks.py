@@ -222,9 +222,59 @@ def test_why_reads_the_dump_until_the_first_scan() -> None:
         assert "sys.scan_counter(500)" in str(plc.why(Count))
         assert "rtc.hour(23)" in str(plc.why(Clock["hour"]))
         assert plc.state.tags["sys.clock_1s"] is True
+        assert plc.live_value(system.sys.clock_1s) is True
     plc.step()
+    assert plc.live_value(system.sys.clock_1s) is False
     assert "sys.clock_1s(False)" in str(plc.why(Beacon))
     assert "sys.scan_counter(0)" in str(plc.why(Count))
+
+
+def _still_shows_the_dump(plc: PLC, start: SystemState) -> None:
+    assert plc.state == start
+    assert plc.history.at(0) == start
+    assert start.tags["sys.clock_1s"] is True
+    assert "sys.clock_1s(True)" in str(plc.why(Beacon))
+
+
+@pytest.mark.parametrize("steps", ["scan_steps", "scan_steps_debug"])
+@pytest.mark.parametrize("closed", [False, True], ids=["finished", "closed"])
+def test_a_paused_first_scan_leaves_the_dump(steps: str, closed: bool) -> None:
+    data = {**DUMP, **DATE, **TIME, "SC7": True}
+    plc, stepped = _from(data), _from(data)
+    start = plc.state
+    scan = getattr(plc.debug, steps)()
+    step = next(scan)
+    ctx = step.ctx if steps == "scan_steps_debug" else step[2]
+    assert ctx.get_tag("sys.clock_1s") is False
+    _still_shows_the_dump(plc, start)
+    if closed:
+        scan.close()
+        _still_shows_the_dump(plc, start)
+        plc.step()
+    else:
+        for _ in scan:
+            _still_shows_the_dump(plc, start)
+    assert plc.state == stepped.step()
+
+
+def test_a_first_scan_that_raises_leaves_the_dump() -> None:
+    with Program(strict=False) as logic:
+        with rung(system.sys.clock_1s):
+            out(Beacon)
+        with rung(Kept > 3):
+            out(Rose)
+    # A text in an Int makes the comparison raise.
+    tags = {**MAPPING.tags_from_plc_data({**DUMP, "SC7": True}), "Kept": "text"}
+    plc = PLC(logic, dt=0.01, initial_state=SystemState().with_tags(tags))
+    start = plc.state
+    for _ in range(2):
+        with pytest.raises(TypeError):
+            plc.step()
+        _still_shows_the_dump(plc, start)
+    plc.patch({Kept: 7})
+    plc.step()
+    assert (plc.state.tags["Beacon"], plc.state.tags["Rose"]) == (False, True)
+    assert _stored_points(plc.state) == set()
 
 
 def test_the_records_hold_no_change_of_a_dumped_clock() -> None:

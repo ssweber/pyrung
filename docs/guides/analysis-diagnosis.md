@@ -249,7 +249,7 @@ Beacon = False, depends on a value not in the dump  [why]
 
 To get a certain answer, put `sys.clock_1s` or `rtc.hour` in the dump, or call `set_rtc()` for the date and time. `load_snapshot()` leaves out a clock that is off, unless you pass `skip_default=False`.
 
-The PLC runs the clocks and the scan counter itself from its first scan. If the dump holds a whole date and time, the PLC's clock starts there.
+The PLC runs the clock bits and the scan counter itself from its first scan. If the dump holds a whole date and time, `rtc.*` starts at that time and runs on.
 
 An input can change just before the dump, so that the rungs have not used it yet. The answer then has a line such as `these values do not last: one scan from them stores Lamp = False`.
 
