@@ -382,7 +382,8 @@ class _Walk:
         write = None if scan is None else scan.last_write(name)
         writers = self._writers(name)
         stops_here = self._frontier is not None and self._frontier(name)
-        if self.is_forced(name) or stops_here or (write is None and not writers):
+        may_write = write is not None or writers or self._pdg.all_writers_of(name)
+        if self.is_forced(name) or stops_here or not may_write:
             self.roots.setdefault(name, Transition(name, self._scan_id, None, value))
             for index in writers if self.is_forced(name) else ():
                 self._show_other(name, index, True)
@@ -401,7 +402,8 @@ class _Walk:
         elif run is None:
             at_default = not value_changed(value, self._default(name))
             self._end(name, value, "default" if at_default else "kept")
-            self._hold(name, value, {name}, brief=at_default and name not in self._asked)
+            shown = name not in self._asked and writers.keys() >= self._pdg.all_writers_of(name)
+            self._hold(name, value, {name}, brief=at_default and shown)
         elif (
             write is not None
             and value_changed(write.transition.to_value, value)
@@ -581,6 +583,8 @@ class _Walk:
             run = (on or runs)[-1]
             state = scan.state(run)
             kind = blocked if state is False else "waiting" if state else "maybe"
+            # A force hides what the rung did.
+            kind = "attributed" if state and self.is_forced(name) else kind
             triggers = scan.contacts(run, bool(on))
             reads = scan.instruction_reads(run, instr)
         reads = [read for read in reads if not self._is_named_constant(read.tag_name)]
@@ -665,18 +669,18 @@ class _Walk:
             if scan is None or any(scan.writes(run, name) for run in runs):
                 found[index] = scan is None
             elif not any(run.enabled for run in runs):
-                parts = [
-                    self._rung(at)
-                    for at, each in enumerate(pdg.rung_nodes)
-                    if (each.subroutine, each.rung_index) == (node.subroutine, node.rung_index)
-                ]
+                dests = self._instructions_for(index, name)
+                before = list(_instructions(rung))
+                if not any(isinstance(instr, ForLoopInstruction) for instr in before):
+                    before = before[: before.index(dests[-1])]
+                for at, each in enumerate(pdg.rung_nodes):
+                    # The rung's branches can run before the write.
+                    if at != index and each.rung_index == node.rung_index:
+                        if each.subroutine == node.subroutine:
+                            before += _instructions(self._rung(at))
                 moved = {
-                    tag
-                    for part in parts
-                    for instr in _instructions(part)
-                    for tag in _extract_instruction_writes(instr, {})[0]
+                    tag for instr in before for tag in _extract_instruction_writes(instr, {})[0]
                 }
-                dests = list(self._instructions_for(index, name))
                 pointers = {
                     tag for instr in dests for tag in _extract_instruction_writes(instr, {})[1]
                 }
@@ -877,7 +881,8 @@ class _Walk:
                 self._end_of_total(name, self.value(name))
         only_reset = on is None and value is not _ANY
         # A one-shot stored its value when the rung turned on, and the rung can still be on.
-        once = any(getattr(instr, "oneshot", False) for instr in instrs)
+        # Without a scan, a contact that is on now can have started it too.
+        once = self._scan is None or any(getattr(instr, "oneshot", False) for instr in instrs)
         rungs = [] if only_reset else [(self._rung(index), on)]
         rungs += [(self._rung(caller), True) for caller in self._callers(node.subroutine)]
         for rung, wanted in rungs:
