@@ -30,6 +30,7 @@ class TestAnnotatedOutput:
 
         result = _classify_dimensions(logic)
         assert not isinstance(result, Intractable)
+        assert result[0]["Result"] == (0, 1)
 
     def test_min_and_max_bound_the_output(self):
         trigger = Bool("Trigger", external=True)
@@ -44,6 +45,7 @@ class TestAnnotatedOutput:
 
         result = _classify_dimensions(logic)
         assert not isinstance(result, Intractable)
+        assert result[0]["Level"] == (0, 1, 2, 3)
 
 
 def test_to_ascii_target_domain_covers_every_byte():
