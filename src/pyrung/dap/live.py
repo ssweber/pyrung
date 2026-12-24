@@ -109,8 +109,10 @@ class LiveServer:
             conn.close()
 
     def _handle(self, conn: Any) -> None:
+        from pyrung.dap.console import dispatch, strip_comment
+
         raw = conn.recv_bytes()
-        command = raw.decode("utf-8").strip()
+        command = strip_comment(raw.decode("utf-8"))
         if not command:
             conn.send_bytes(b"ERROR: empty command")
             return
@@ -120,8 +122,6 @@ class LiveServer:
         if is_stop_line(command):
             conn.send_bytes(self._adapter._cancel.stop().encode("utf-8"))
             return
-
-        from pyrung.dap.console import dispatch
 
         adapter = self._adapter
         changed = False
@@ -325,11 +325,13 @@ def main() -> None:
                 f"multiple sessions active ({', '.join(sessions)}), use --session to pick one"
             )
 
-    if not args.command:
-        parser.error("No command given")
+    from pyrung.dap.console import strip_comment
 
-    raw = " ".join(args.command)
+    # The comment may hold a ``;`` of its own.
+    raw = strip_comment(" ".join(args.command))
     commands = [c.strip() for c in raw.split(";") if c.strip()]
+    if not commands:
+        parser.error("No command given")
 
     def _print_progress(text: str) -> None:
         sys.stdout.write(text)

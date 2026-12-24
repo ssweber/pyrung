@@ -3904,11 +3904,14 @@ def test_pyrung_list_forces_returns_current_map(tmp_path: Path):
     assert response["body"]["forces"] == {"Button": True}
 
 
+_FORCE_USAGE = "Usage: force <tag> <value>. Put quotes around a #."
+
+
 @pytest.mark.parametrize(
     ("line", "usage"),
     [
-        ("force", "Usage: force <tag> <value>"),
-        ("force Button", "Usage: force <tag> <value>"),
+        ("force", _FORCE_USAGE),
+        ("force Button", _FORCE_USAGE),
         ("unforce", "Usage: unforce <tag>"),
     ],
 )

@@ -25,7 +25,7 @@ from typing import Any
 
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.time_mode import TimeMode
-from pyrung.dap.console import ConsoleResult, refuse_words, register, without_comment
+from pyrung.dap.console import ConsoleResult, refuse_words, register, strip_comment
 from pyrung.dap.execution_flow import in_stop, scans_ended_body
 from pyrung.dap.expressions import Compare, ExpressionParseError
 from pyrung.dap.expressions import parse as parse_condition
@@ -523,7 +523,7 @@ _RECORD_USAGE = "record <action> | record stop | record save [file]"
 
 @register("record", usage=_RECORD_USAGE, group="capture")
 def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
-    parts = without_comment(expression.split())
+    parts = expression.split()
     if len(parts) < 2:
         raise adapter.DAPAdapterError(f"Usage: {_RECORD_USAGE}")
 
@@ -546,8 +546,8 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
         )
 
     if sub.lower() == "save":
-        rest = expression.strip().split(None, 2)
-        return _save_recording(adapter, capture, rest[2] if len(parts) > 2 else None)
+        rest = expression.split(None, 2)[2:]
+        return _save_recording(adapter, capture, rest[0] if rest else None)
 
     if capture.recording:
         raise adapter.DAPAdapterError(
@@ -778,6 +778,7 @@ def replay_file(adapter: Any, filepath: Path, harness_mode: str | None) -> Conso
         raise error from exc
     if harness_mode is None:
         harness_mode = "off" if header.harness is False else "current"
+    lines = [strip_comment(line) for line in lines]
     commands = _replay_commands(lines, harness_mode=harness_mode)
 
     scan_time_note = _apply_scan_time(adapter, header)

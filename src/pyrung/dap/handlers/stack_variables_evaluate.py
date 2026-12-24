@@ -184,8 +184,10 @@ def on_evaluate(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     if evaluate_context != "watch":
         # The last command wins.  Step, run, reload and a mode change pause a running
         # continue first.
+        from pyrung.dap.console import strip_comment
         from pyrung.dap.handlers.simulation import pause_before_console_command
 
+        expression = strip_comment(expression)
         pause_before_console_command(adapter, expression)
 
     with adapter._state_lock:
@@ -199,7 +201,7 @@ def on_evaluate(adapter: Any, args: dict[str, Any]) -> HandlerResult:
 
             # A stop from the console or from ``pyrung live`` ends the command.
             try:
-                with adapter._cancel.running(expression.strip()):
+                with adapter._cancel.running(expression):
                     console_result = dispatch(adapter, expression)
             except ConsoleCancelled as exc:
                 raise adapter.DAPAdapterError(str(exc)) from exc
