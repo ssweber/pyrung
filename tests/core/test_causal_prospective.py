@@ -31,6 +31,8 @@ from pyrung.core import (
     call,
     copy,
     count_up,
+    event_drum,
+    fall,
     forloop,
     latch,
     math,
@@ -40,6 +42,7 @@ from pyrung.core import (
     reset,
     rise,
     rung,
+    shift,
     subroutine,
     system,
 )
@@ -2294,15 +2297,15 @@ def test_timers_go_back_without_power() -> None:
 def _do_what_it_says(plc: PLC, tag: Any, to: Any = False) -> str:
     """Change what the answer names, check that the tag gets the value, and return the answer.
 
-    A rung that has to lose power loses the first contact that the answer names for it.
+    A rung that has to lose power loses the first contact that no trigger needs.
     """
     chain = plc.cause(tag, to=to)
     assert chain.mode == "projected", str(chain)
-    patch: dict[Any, Any] = {}
+    patch: dict[Any, Any] = {t.tag_name: t.to_value for s in chain.steps for t in s.triggers}
     for step in chain.steps:
         if step.kind == "loses_power":
-            patch[step.enablers[0].tag_name] = not step.enablers[0].value
-        patch.update((each.tag_name, each.to_value) for each in step.triggers)
+            contact = next(each for each in step.enablers if each.tag_name not in patch)
+            patch[contact.tag_name] = not contact.value
     trial = plc.fork()
     trial.patch(patch)
     trial.step()
@@ -2392,8 +2395,10 @@ def test_a_later_latch_that_always_has_power_is_no_path() -> None:
         with rung(A):
             latch(Motor)
 
-    for build in always, same_contact, shared_contact:
-        assert not _run(build, {A: True}).recovers(Motor)
+    for build, by in (always, 2), (same_contact, 2), (shared_contact, 2):
+        assert str(_run(build, {A: True}).cause(Motor, to=False)) == (
+            f"Motor -> False  [unreachable]\n  Rung {by} stores another value and cannot lose power"
+        )
 
 
 def test_a_contact_that_the_reset_can_do_without_may_change() -> None:
@@ -2424,6 +2429,122 @@ def test_a_latch_in_a_branch_of_the_reset_has_to_lose_power() -> None:
                 latch(Motor)
 
     assert not _run(same_contact, {A: True}).recovers(Motor)
+
+
+def test_a_box_below_a_branch_or_a_call_writes_last() -> None:
+    @subroutine("init")
+    def init() -> None:
+        with rung():
+            latch(Motor)
+
+    def after_a_call() -> None:
+        with rung(B):
+            latch(Motor)
+        with rung(A):
+            call(init)
+            reset(Motor)
+
+    def after_a_branch() -> None:
+        with rung(B):
+            latch(Motor)
+        with rung(A):
+            with branch(~C):
+                latch(Motor)
+            reset(Motor)
+
+    for build in after_a_call, after_a_branch:
+        chain = _run(build, {B: True}, {B: False}).cause(Motor, to=False)
+        assert str(chain) == (
+            "Motor -> False  [projected]\n  Rung 2: Motor -> False\n    trigger:  A False->True"
+        )
+
+
+def test_a_reset_that_cannot_help_does_not_end_the_search() -> None:
+    def build() -> None:
+        with rung(B):
+            out(Motor)
+        with rung(A):
+            reset(Motor)
+        with rung(A):
+            latch(Motor)
+
+    assert _power_from(_run(build, {A: True}), Motor) == [(2, {"A"})]
+
+
+def test_a_plc_made_from_a_list_of_rungs_finds_a_reset() -> None:
+    with Program(strict=False) as logic:
+        _reset_above_latch()
+    plc = PLC(logic.rungs)
+    plc.patch({A: True})
+    plc.step()
+    assert "Rung 2 loses power" in str(plc.cause(Motor, to=False))
+    assert plc.recovers(Motor)
+    assert plc.effect(B, from_=False).mode == "projected"
+
+
+@pytest.mark.parametrize("edge", [rise, fall])
+def test_an_edge_contact_has_to_change_again(edge: Any) -> None:
+    def build() -> None:
+        with rung(A):
+            latch(Motor)
+        with rung(edge(B)):
+            reset(Motor)
+
+    now = edge is rise
+    plc = _run(build, {B: now}, {A: True}, {A: False})
+    chain = plc.cause(Motor, to=False)
+    (step,) = chain.steps
+    assert f"trigger:  B {not now}->{now}" in str(chain)
+    for value in not now, now:
+        assert plc.current_state.tags["Motor"] is True
+        plc.patch({B: value})
+        plc.step()
+    assert plc.current_state.tags["Motor"] is False
+
+
+def test_an_out_that_an_edge_turned_on_goes_off_by_itself() -> None:
+    def build() -> None:
+        with rung(rise(A)):
+            out(Motor)
+
+    plc = _run(build, {A: False}, {A: True})
+    assert plc.current_state.tags["Motor"] is True
+    assert _power_from(plc, Motor) == [(0, set())]
+
+
+def test_a_pin_counts_only_if_it_gives_the_value() -> None:
+    bits = Block("Bits", TagType.BOOL, 1, 4)
+
+    def build() -> None:
+        with rung(A):
+            shift(bits.select(1, 4)).clock(B).reset(C)
+
+    plc = _run(build, {A: True}, {B: True}, {B: False})
+    # The clock would load A, which is on.
+    assert "trigger:  C False->True" in _do_what_it_says(plc, bits[1])
+    plc.patch({C: True})
+    plc.step()
+    plc.patch({C: False})
+    plc.step()
+    assert "trigger:  B False->True" in _do_what_it_says(plc, bits[1], True)
+
+
+def test_the_reset_pin_of_a_drum() -> None:
+    step, done = Int("DrumStep"), Bool("DrumDone")
+
+    def build() -> None:
+        with rung(A):
+            event_drum(
+                outputs=[Inner, Motor],
+                events=[C, C],
+                pattern=[[1, 0], [0, 1]],
+                current_step=step,
+                completion_flag=done,
+            ).reset(B)
+
+    plc = _run(build, {A: True}, {C: True}, {C: False}, {C: True}, {C: False})
+    assert plc.current_state.tags["DrumDone"] is True
+    assert "trigger:  B False->True" in _do_what_it_says(plc, done)
 
 
 def test_the_answer_prefers_the_rung_that_needs_fewer_changes() -> None:

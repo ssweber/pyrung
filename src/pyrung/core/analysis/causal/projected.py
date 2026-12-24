@@ -15,9 +15,11 @@ from pyrung.core.analysis.sp_values import (
     _writer_for_tag,
     projected_writer_overlay,
 )
+from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.context import ScanContext
 from pyrung.core.crossing import CrossingContext, Eq, eq_target
 from pyrung.core.executor import ConditionViewCapture, execute_program
+from pyrung.core.instruction.control import iter_loop_body_rungs
 from pyrung.core.instruction.operands import TagArg
 from pyrung.core.site_memory import edge_memory_seeding
 from pyrung.core.state import nan_bits, value_changed
@@ -45,6 +47,7 @@ from .why import _pins
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
     from pyrung.core.condition import Condition
+    from pyrung.core.executor import RungRun
     from pyrung.core.history import History
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
@@ -405,13 +408,15 @@ def _rung_produces_value(
     # write False (accumulator below preset) but the rung WILL produce True
     # after enough enabled scans.  Accept the rung as a candidate so
     # projected_cause classifies its enabling conditions correctly.
-    if enabled and value is True and tag_name in writes:
-        if any(
-            isinstance(done := getattr(i, "done_bit", None), TagArg) and done.tag.name == tag_name
-            for i in rung._instructions
-        ):
-            return True
-    return False
+    return enabled and value is True and tag_name in writes and _owns_done_bit(rung, tag_name)
+
+
+def _owns_done_bit(rung: Rung, tag_name: str) -> bool:
+    """Return whether the tag is the Done bit of a box in the rung."""
+    return any(
+        isinstance(done := getattr(i, "done_bit", None), TagArg) and done.tag.name == tag_name
+        for i in rung._instructions
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -424,92 +429,121 @@ def _power_loss_steps(
     program: Program,
     state: SystemState,
     effect: Transition,
-    fixed: Collection[str],
+    held: Collection[str],
     writer: Rung | None = None,
-    tree: SPNode | None = None,
-    changed: Collection[str] = (),
-) -> list[ChainStep] | None:
+    pin: SPNode | None = None,
+) -> list[ChainStep] | BlockingCondition | None:
     """Return the rungs that have to lose power for the tag to get its value.
 
-    A scan on a copy says which rungs write the tag, in the order in which they run.  Each step
-    names the contacts that give the rung power in that scan.  It does not say how those
-    contacts can change.  A further ``cause()`` on one of them does.
+    A scan on a copy says what each rung stores in the tag.  Each step names the contacts that
+    give a rung power in that scan.  It does not say how those contacts can change.  A further
+    ``cause()`` on one of them does.
 
-    With *writer*, a rung that is to store the value, only the rungs that write the tag after it
-    count.  *tree* holds the contacts that let it do so, and *changed* names those that have to
-    change first.  They have their new values in *state*.
+    *writer* is the rung that has to store the value.  With it, only what comes after that rung
+    counts, and an empty list means that nothing is in the way.  *pin* holds the contacts of the
+    pin that makes the rung store the value.  The tags in *held* keep the values of *state*.
 
-    Return None if the tag cannot get the value this way.  One reason is a rung with power that
-    cannot go away: from a tag in *fixed*, from a contact that *writer* needs, from the tag
-    itself or from always_on.
+    Return the first rung in the way that cannot lose power, or None if no rung stores the value.
     """
     tag_name, value = effect.tag_name, effect.to_value
     # An off-delay timer turns off only after its time has passed.
     later = state.with_memory({"_dt": 1e6})
-    held: dict[str, Any] = {k: v for k, v in history._plc.forces.items() if k != tag_name}
-    held.update((name, state.tags.get(name)) for name in (*fixed, *changed))
-    ctx = ScanContext(state.with_tags(held), resolver=history._plc._system_runtime.resolve)
-    ctx._pin_forces(held)
+    forces: dict[str, Any] = {k: v for k, v in history._plc.forces.items() if k != tag_name}
+    forces.update((name, state.tags.get(name)) for name in held)
+    ctx = ScanContext(state.with_tags(forces), resolver=history._plc._system_runtime.resolve)
+    ctx._pin_forces(forces)
     journal = ConditionViewCapture()
     execute_program(program, ctx, observer=journal)
-    if writer is not None and not any(run.rung is writer for run in journal.runs):
-        return []  # The scan does not call the subroutine, so it does not say what comes later.
+    if writer is not None and (
+        any(iter_loop_body_rungs(writer._instructions))
+        or not any(run.rung is writer for run in journal.runs)
+    ):
+        return []  # The scan does not say what the rung would store.
 
-    stays = {*fixed, tag_name, system.sys.always_on.name}
-    view = cast(Any, _HistoricalView(state))
-    if tree is not None and evaluate_sp(tree, lambda cond: cond.evaluate(view)):
-        stays |= {
-            name
-            for name in (_condition_tag_name(leaf.condition) for leaf in _collect_sp_leaves(tree))
-            if name is not None
-            and isinstance(state.tags.get(name), bool)
-            and not evaluate_sp(
-                tree, lambda c, n=name: _condition_tag_name(c) != n and c.evaluate(view)
-            )
-        }
+    in_the_way: list[RungRun] = []
 
-    steps: list[ChainStep] = []
-    for run in reversed(journal.runs):
-        if run.rung is writer:
-            return steps[::-1]
-        written = dict(run.direct_writes)
-        if tag_name not in written:
-            continue
-        settles = _rung_produces_value(run.rung, 0, tag_name, value, later, enabled=False)
-        if not settles and not value_changed(written[tag_name], value):
-            if writer is not None:
-                return steps[::-1]
-            # A reset, for example.  It counts once the rungs below it lose power, and it has to
-            # keep its own.
-            return _power_loss_steps(
-                history, program, state, effect, fixed, run.rung, run.sp_tree()
-            )
-        contacts: list[EnablingCondition] = []
-        if run.enabled:
-            power, view_of = run.sp_tree(), run.condition_view
+    def lose_power(run: RungRun | None = None) -> list[ChainStep] | BlockingCondition:
+        """Return a step for each rung in the way.  *run* stores the value and keeps its power."""
+        stays = {*held, tag_name, system.sys.always_on.name}
+        if run is not None and (tree := pin or run.sp_tree()) is not None:
+            stays |= _needed_contacts(tree, run.condition_view)
+        steps: list[ChainStep] = []
+        for each in reversed(in_the_way):
+            power, view_of = each.sp_tree(), each.condition_view
             if power is None or evaluate_sp(
                 power,
                 lambda cond, view_of=view_of: (
                     _condition_tag_name(cond) in stays and cond.evaluate(view_of(cond))
                 ),
             ):
-                return None
+                return BlockingCondition(
+                    rung_index=each.caller_rung,
+                    blocked_tag=tag_name,
+                    needed_value=value,
+                    reason=BlockerReason.OVERWRITTEN,
+                )
             contacts = _enablers(power, view_of, None, history, effect.scan_id)
-        elif not settles:
-            return None  # An out() without power, for example, below a latch.
-        steps.append(
-            ChainStep(
+            step = ChainStep(
                 transition=effect,
-                rung_index=run.rung_id.rung_index,
+                rung_index=each.rung_id.rung_index,
                 triggers=(),
-                enablers=tuple(contacts),
+                enablers=tuple(contacts) if each.enabled else (),
                 kind="loses_power",
-                subroutine=run.rung_id.subroutine,
+                subroutine=each.rung_id.subroutine,
             )
-        )
+            if step not in steps:
+                steps.append(step)
+        return steps
+
+    writes = sorted(
+        (
+            (write.ordinal, run, write.after)
+            for run in journal.runs
+            for write in run.direct_write_occurrences
+            if write.domain == "tag" and write.name == tag_name
+        ),
+        key=lambda each: each[0],
+    )
+    blocker: BlockingCondition | None = None
+    for _ordinal, run, stored in reversed(writes):
+        right = not value_changed(stored, value)
+        settles = _rung_produces_value(run.rung, 0, tag_name, value, later, enabled=False)
+        if run.rung is writer:
+            counts = pin is None and value is True and _owns_done_bit(run.rung, tag_name)
+            return lose_power(run) if right or counts else None
+        if right and not settles:
+            # A reset, for example.  It helps if it can keep its power while the others lose it.
+            answer = lose_power(run)
+            if isinstance(answer, list):
+                return answer
+            blocker = blocker or answer
+            continue
+        if not run.enabled and not settles:
+            return blocker  # This rung stores another value without power, as an out() does.
+        if not right or (writer is None and not in_the_way):
+            # A rung that stores the value now, as an out() behind a rise() does, is a step too.
+            in_the_way.append(run)
         if settles:
-            return steps[::-1]  # This rung overwrites what the rungs above it store.
-    return None
+            return lose_power()  # This rung overwrites what the rungs above it store.
+    return blocker
+
+
+def _needed_contacts(tree: SPNode, view_of: Callable[[Condition], Any]) -> set[str]:
+    """Return the tags whose contacts all paths of a tree with power go through."""
+    names = {_condition_tag_name(leaf.condition) for leaf in _collect_sp_leaves(tree)}
+    if not evaluate_sp(tree, lambda cond: cond.evaluate(view_of(cond))):
+        return set()
+    return {
+        name
+        for name in names
+        if name is not None
+        and not evaluate_sp(
+            tree,
+            lambda cond, name=name: (
+                _condition_tag_name(cond) != name and cond.evaluate(view_of(cond))
+            ),
+        )
+    }
 
 
 def _has_observed_transition(
@@ -702,7 +736,12 @@ def _classify_leaf(
             [],
         )
 
-    needed_value = _condition_needed_value(leaf.condition, state, cond_value)
+    if isinstance(leaf.condition, (RisingEdgeCondition, FallingEdgeCondition)):
+        # The contact has to change to this value, also when it already has it.
+        needed_value = isinstance(leaf.condition, RisingEdgeCondition)
+        cond_value = not needed_value
+    else:
+        needed_value = _condition_needed_value(leaf.condition, state, cond_value)
 
     # A FALSE leaf on a pinned tag is counterfactual — the writer is gated by a
     # state we are committed to (held one-hot peer, or a projected affine source
@@ -802,7 +841,9 @@ def projected_cause(
     walks the static PDG to find rungs that could write the desired value, then
     evaluates their SP trees against the current state to identify which
     conditions are already met (enabling) vs which need to transition
-    (projected proximate causes).
+    (projected proximate causes).  The contacts of a pin, such as the reset of a
+    counter, count in the same way.  A later rung that would store another value
+    has to lose power too.
 
     Returns ``mode='projected'`` when a reachable path exists, or
     ``mode='unreachable'`` with populated ``blockers`` when not.
@@ -870,7 +911,7 @@ def projected_cause(
     fixed = {*(assume or ()), *pinned}
     if program is not None:
         steps = _power_loss_steps(history, program, state, effect_transition, fixed)
-        if steps:
+        if steps and not isinstance(steps, BlockingCondition):
             return CausalChain(effect=effect_transition, mode="projected", steps=steps)
 
     # Find candidate rungs: those whose instructions would produce to_value.
@@ -886,7 +927,6 @@ def projected_cause(
             int,
             Rung,
             SPNode | None,
-            bool,
             str | None,
             tuple[str, Any] | None,
             bool | None,
@@ -915,9 +955,8 @@ def projected_cause(
         instruction = _writer_for_tag(rung, tag_name)
         if instruction is not None:
             for _name, pin in _pins(instruction):
-                tree = conditions_to_sp([pin])
-                where = node.rung_index, rung, tree, True, node.subroutine
-                candidate_rungs.append((*where, None, None, state, pinned))
+                place = node.rung_index, rung, conditions_to_sp([pin]), node.subroutine
+                candidate_rungs.append((*place, None, None, state, pinned))
         reverse_result = None
         source_req: tuple[str, Any] | None = None
         crossing_exact: bool | None = None
@@ -958,8 +997,7 @@ def projected_cause(
                 (
                     node.rung_index,
                     rung,
-                    rung.sp_tree(),
-                    False,
+                    None,
                     node.subroutine,
                     source_req,
                     crossing_exact,
@@ -968,16 +1006,14 @@ def projected_cause(
                 )
             )
 
-    # Try each candidate rung, collect the best viable path and blockers
-    best_steps: list[ChainStep] | None = None
-    best_proximate: list[Transition] = []
+    # Classify the contacts of each candidate, and collect the viable paths and the blockers
+    paths: list[tuple[ChainStep, SystemState, set[str], Rung, SPNode | None]] = []
     all_blockers: list[BlockingCondition] = []
 
     for (
         rung_idx,
         rung,
-        sp_tree,
-        is_pin,
+        pin,
         sub_name,
         source_req,
         crossing_exact,
@@ -1051,7 +1087,7 @@ def projected_cause(
             return cond.evaluate(_v)  # type: ignore[arg-type]
 
         sp_prox, sp_enab, sp_block = _classify_sp_needs(
-            sp_tree,
+            pin or rung.sp_tree(),
             _eval,
             cand_state,
             history,
@@ -1075,22 +1111,10 @@ def projected_cause(
             all_blockers.extend(rung_blockers)
             continue
 
-        # Give the contacts their new values, and see what the rungs below this one do then.
+        before = {t.tag_name: t.from_value for t in proximate}
         after = cand_state.with_tags({t.tag_name: t.to_value for t in proximate}).with_memory(
-            edge_memory_seeding(program or logic, {t.tag_name: t.from_value for t in proximate})
+            edge_memory_seeding(program or logic, before)
         )
-        if is_pin and not _rung_produces_value(
-            rung, rung_idx, tag_name, to_value, after, enabled=False
-        ):
-            continue
-        below: list[ChainStep] | None = []
-        if program is not None:
-            changed = [t.tag_name for t in proximate]
-            below = _power_loss_steps(
-                history, program, after, effect_transition, fixed, rung, sp_tree, changed
-            )
-        if below is None:
-            continue
         step = ChainStep(
             transition=effect_transition,
             rung_index=rung_idx,
@@ -1100,18 +1124,32 @@ def projected_cause(
             subroutine=sub_name,
             crossing_exact=crossing_exact,
         )
-        if best_steps is None or len(proximate) + len(below) < len(best_proximate) + (
-            len(best_steps) - 1
-        ):
-            best_steps = [step, *below]
-            best_proximate = proximate
+        held = {*fixed, *before, *cand_pinned} - {tag_name}
+        paths.append((step, after, held, rung, pin))
 
-    if best_steps is not None:
+    # Run a scan with the new values for each path, and take the one that needs the fewest changes.
+    best: list[ChainStep] = []
+    fewest = 0
+    for step, after, held, rung, pin in sorted(paths, key=lambda path: len(path[0].triggers)):
+        if best and len(step.triggers) >= fewest:
+            break
+        below = (
+            _power_loss_steps(history, program, after, effect_transition, held, rung, pin)
+            if program is not None
+            else []
+        )
+        if isinstance(below, BlockingCondition):
+            if below not in all_blockers:
+                all_blockers.append(below)
+        elif below is not None and (not best or len(step.triggers) + len(below) < fewest):
+            best, fewest = [step, *below], len(step.triggers) + len(below)
+
+    if best:
         return CausalChain(
             effect=effect_transition,
             mode="projected",
-            steps=best_steps,
-            conjunctive_roots=list(best_proximate),
+            steps=best,
+            conjunctive_roots=list(best[0].triggers),
         )
 
     # No viable path — unreachable

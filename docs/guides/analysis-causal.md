@@ -86,6 +86,8 @@ print(plc.cause(Fault, to=False))
 #     trigger:  ResetBtn False->True
 ```
 
+If a later rung would turn the tag on again, the answer names that rung too. All the changes have to be in place in the same scan.
+
 `chain.mode` is `'unreachable'` if pyrung finds no way, such as for a latch that no rung resets. `chain.blockers` then names the contacts that are in the way.
 
 !!! note "Reachability rules"

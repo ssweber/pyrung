@@ -1560,7 +1560,7 @@ def edge_memory_seeding(logic: Any, values: Mapping[str, Any]) -> dict[str, bool
         return out
     from pyrung.core.rung import Rung as RungLogic
 
-    for rung in logic:
+    for rung in getattr(logic, "rungs", logic):
         if not isinstance(rung, RungLogic):
             continue
         for row in edge_rows(rung).values():

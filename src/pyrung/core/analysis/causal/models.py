@@ -102,6 +102,7 @@ class BlockerReason(Enum):
     NO_OBSERVED_TRANSITION = "NO_OBSERVED_TRANSITION"
     BLOCKED_UPSTREAM = "BLOCKED_UPSTREAM"
     STRUCTURAL_CONTRADICTION = "STRUCTURAL_CONTRADICTION"
+    OVERWRITTEN = "OVERWRITTEN"
 
 
 @dataclass(frozen=True)
@@ -375,6 +376,11 @@ class CausalChain:
             for b in self.blockers:
                 if b.rung_index < 0:
                     lines.append("  Found no path to this value from the current state")
+                    continue
+                if b.reason is BlockerReason.OVERWRITTEN:
+                    lines.append(
+                        f"  Rung {b.rung_index + 1} stores another value and cannot lose power"
+                    )
                     continue
                 lines.append(
                     f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"
