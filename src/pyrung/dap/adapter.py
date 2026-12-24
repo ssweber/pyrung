@@ -448,13 +448,21 @@ class DAPAdapter:
         if self._take_queued("state_frame"):
             self._send_state_frame()
 
-    def _take_queued(self, kind: str) -> list[dict[str, Any]]:
-        """Remove the items of *kind* from the queue and return them in their order."""
+    def _take_queued(self, kind: str, *, up_to_last_frame: bool = False) -> list[dict[str, Any]]:
+        """Remove the items of *kind* from the queue and return them in their order.
+
+        With *up_to_last_frame*, leave every item that is behind the last queued
+        ``pyrungScanFrame``.  If no frame is queued, take nothing.
+        """
         with self._queue.mutex:
-            taken = [item for item in self._queue.queue if item.get("kind") == kind]
-            rest = [item for item in self._queue.queue if item.get("kind") != kind]
+            items = list(self._queue.queue)
+            end = len(items)
+            while up_to_last_frame and end and items[end - 1].get("event") != "pyrungScanFrame":
+                end -= 1
+            taken = [item for item in items[:end] if item.get("kind") == kind]
+            rest = [item for item in items[:end] if item.get("kind") != kind]
             self._queue.queue.clear()
-            self._queue.queue.extend(rest)
+            self._queue.queue.extend(rest + items[end:])
         return taken
 
     def _state_fingerprint_locked(self) -> tuple[Any, ...] | None:
@@ -467,7 +475,7 @@ class DAPAdapter:
 
         The continue worker builds and queues each of its frames under the state lock.  So a
         worker frame that is in the queue when this frame is built shows no later state, and
-        it goes out first.  The other queued events go out with it, in the order of the queue.
+        it goes out first.  The events queued before that worker frame go out before it.
         """
         if source is None:
             with self._state_frame_lock:
@@ -476,7 +484,7 @@ class DAPAdapter:
                 self._state_frame_source = None
         with self._state_lock:
             body = simulation.state_frame_body_locked(self, source)
-            earlier = self._take_queued("internal_event")
+            earlier = self._take_queued("internal_event", up_to_last_frame=True)
         for item in earlier:
             self._send_event(item["event"], item.get("body"))
         if body is not None:

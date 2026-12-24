@@ -311,6 +311,11 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 
 After a request, the last `pyrungScanFrame` describes the state that the request left.
 
+Frames arrive in the order of the states that they show, so a client can draw each one as it arrives. `scanId` goes back in two cases:
+
+- The scan count restarts at STOP -> RUN.
+- The PLC is paused inside a scan, and the frame shows that open scan. After a force, a patch or `continue`, the next frame can show the last committed scan, which is one scan earlier.
+
 After a `pause` with `"pyrungFinishScan": true`, `running` stays true until the open scan ends. Until then each frame shows the last committed scan.
 
 Frames sent outside Continue carry an empty `changes` list and, when paused, the same trace as the latest `pyrungTrace`.
