@@ -609,6 +609,115 @@ class TestCausalVerbs:
         assert resp["success"] is True
         assert "recovers:" in resp["body"]["result"]
 
+    @pytest.mark.parametrize(
+        "line, hint",
+        [
+            (
+                "cause Light to=false",
+                "right after the tag, as in cause Motor@5 or cause Motor:false.",
+            ),
+            (
+                "effect Button from=false",
+                "right after the tag, as in effect Motor@5 or effect Motor:false.",
+            ),
+            ("Recovers Light Button", "in quotes. Usage: recovers <tag>"),
+            ("upstream Light Button", "in quotes. Usage: upstream <tag>"),
+            ("downstream Light Button", "in quotes. Usage: downstream <tag>"),
+            ("simplified Light Button", "in quotes. Usage: simplified [tag]"),
+            ("monitor Light Button", "in quotes. Usage: monitor <tag>"),
+            ("unmonitor Light Button", "in quotes. Usage: unmonitor <tag>"),
+        ],
+    )
+    def test_a_command_for_one_tag_refuses_more_words(self, tmp_path: Path, line: str, hint: str):
+        adapter, out = _setup(tmp_path)
+        resp, _ = _repl(adapter, out, line)
+        assert resp["success"] is False
+        message = resp["message"]
+        assert message.startswith(f"{line.split()[0].lower()} takes one tag.")
+        assert hint in message
+
+    @pytest.mark.parametrize(
+        "line, unused",
+        [
+            ("clear_forces Button", "Button"),
+            ("autoreload stop", "stop"),
+            ("autoreload off now", "now"),
+            ("step 1 2", "2"),
+            ("step 1 scan 2", "2"),
+            ("run 1 2", "2"),
+            ("run 10 ms extra", "extra"),
+            ("run 10ms scans", "scans"),
+            ("run until Light within 5 scans 2", "2"),
+            ("record my test", "test"),
+            ("bounds Light", "Light"),
+            ("bounds clear Light", "Light"),
+        ],
+    )
+    def test_a_command_refuses_a_word_it_does_not_use(self, tmp_path: Path, line: str, unused: str):
+        adapter, out = _setup(tmp_path)
+        _repl(adapter, out, "force Button true")
+        scan = adapter._runner.current_state.scan_id
+        resp, _ = _repl(adapter, out, line)
+        assert resp["success"] is False
+        verb = line.split()[0]
+        assert resp["message"].startswith(f"{verb} does not use '{unused}'.")
+        assert f"Usage: {verb}" in resp["message"]
+        if verb == "clear_forces":
+            assert "type unforce Button." in resp["message"]
+        assert dict(adapter._runner.forces) == {"Button": True}
+        assert adapter._runner.current_state.scan_id == scan
+        assert not adapter._capture.recording
+        assert getattr(adapter, "_autoreload_thread", None) is None
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "cause Light",
+            "effect Button",
+            "recovers Light",
+            "why Light Button",
+            "get Button Light",
+            "upstream Light",
+            "simplified",
+            "simplified Light",
+            "monitor Button",
+            "unmonitor Button",
+            "unforce Button",
+            "clear_forces",
+            "bounds",
+            "bounds clear",
+            "step",
+            "step 5",
+            "run 100",
+            "run 500ms",
+            "run 2 s",
+            "run until Button within 500",
+            "record start_machine",
+            "autoreload off",
+        ],
+    )
+    def test_a_line_of_the_guide_works_with_its_comment(self, tmp_path: Path, line: str):
+        replies = []
+        for number, text in enumerate((line, f"{line}   # what the guide says, in 5 words")):
+            (tmp_path / str(number)).mkdir()
+            adapter, out = _setup(tmp_path / str(number))
+            _repl(adapter, out, "force Button true")
+            _repl(adapter, out, "step")
+            resp, _ = _repl(adapter, out, text)
+            assert resp["success"] is True, resp
+            replies.append((resp["body"]["result"], adapter._runner.current_state.scan_id))
+        assert replies[0] == replies[1]
+
+    def test_a_scan_count_can_end_with_the_word_scans(self, tmp_path: Path):
+        adapter, out = _setup(tmp_path)
+        start = adapter._runner.current_state.scan_id
+        lines = ("step 1 scan", "run 2 scans", "run until Light within 3 scans", "run 10 ms")
+        for line, ran in zip(lines, (1, 3, 6, 7), strict=True):
+            resp, _ = _repl(adapter, out, line)
+            # The light never comes on, so "run until" ends with an error of its own.
+            assert "does not use" not in resp.get("message", "")
+            assert adapter._runner.current_state.scan_id == start + ran
+
     def test_why_single_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         _repl(adapter, out, "patch Button true", seq=10)

@@ -54,12 +54,15 @@
   Remove them. The answer always covers one scan, and a further call covers an earlier one.
 - The JSON of a `why` or `cause` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`. A `cause` about a value, such as `cause:Lamp:true`, still has `steps`.
   If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
+- The Console commands that take one tag, such as `cause`, `effect` and `monitor`, now refuse a second word. 0.27.1 ignored it, so `cause Motor to=false` answered another question. The `AGENTS.pyrung.md` file that 0.27.1 put in a generated project shows that form.
+  Type `cause Motor:false`. If a replay stops at such a line, correct the line in the recording.
+- `clear_forces`, `autoreload`, `step`, `run`, `record` and `bounds` in the Console now refuse a word that they do not use. 0.27.1 ignored it, so `clear_forces Start` cleared every force and `autoreload stop` turned auto-reload on.
+  Type `unforce Start` or `autoreload off`. If a replay stops at such a line, correct the line in the recording.
 
 ### Fixes
 
 - The Console's `run 2 s` and `run until ... within 2 s` now count their time from the restart when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so `run 2 s` on a PLC that stopped at 0.5 s ran for 2.5 s.
 - The Chain tab of the VS Code History panel now lists the triggers and enablers of each step of an `effect` answer (it showed only the steps). It numbers the rungs as the Console does.
-- The `AGENTS.pyrung.md` file of a generated project now shows `cause Tag:false` and `effect Tag:false` for the Console. 0.27.1 showed `to=false` and `from=false`, and the Console ignores both.
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
@@ -67,6 +70,7 @@
 - A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
 - A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - The history now keeps a force that you clear and set again before the next scan. 0.27.1 could show that scan and the scans after it as if nothing was forced.
+- `step`, `get`, `why`, `unforce`, `simplified`, `record save` and the link commands now accept a comment at the end of the line, as the Console guide shows it (`step  # advance one scan`).
 
 ## v0.27.1 (2026-12-18)
 

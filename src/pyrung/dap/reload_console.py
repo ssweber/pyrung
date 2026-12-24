@@ -38,7 +38,7 @@ from pyrung.core.site_memory import (
 )
 from pyrung.core.state import SystemState
 from pyrung.dap.breakpoints import BreakpointManager
-from pyrung.dap.console import ConsoleResult, json_argument, register
+from pyrung.dap.console import ConsoleResult, json_argument, refuse_words, register, without_comment
 from pyrung.dap.handlers.lifecycle_launch import (
     ClickBinding,
     commit_click_project,
@@ -1581,8 +1581,10 @@ def stop_autoreload(adapter: Any) -> None:
 
 @register("autoreload", usage="autoreload [off]", group="execution")
 def _cmd_autoreload(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
-    if len(parts) >= 2 and parts[1].lower() == "off":
+    parts = without_comment(expression.split())
+    switch = parts[1].lower() if len(parts) >= 2 else "on"
+    refuse_words(adapter, "autoreload", parts[2 if switch in ("on", "off") else 1 :])
+    if switch == "off":
         stop_autoreload(adapter)
         return ConsoleResult("Auto-reload disabled")
     msg = start_autoreload(adapter)
