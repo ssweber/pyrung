@@ -311,10 +311,11 @@ Each frame carries `trace` (whose `forces` always holds the full force map), `ch
 
 After a request, the last `pyrungScanFrame` describes the state that the request left.
 
-Frames arrive in the order of the states that they show, so a client can draw each one as it arrives. `scanId` goes back in two cases:
+Frames arrive in the order of the states that they show. Draw each frame as it arrives, and never drop one because its `scanId` is lower than the one before. For example, `scanId` goes back in these cases:
 
 - The scan count restarts at STOP -> RUN.
-- The PLC is paused inside a scan, and the frame shows that open scan. After a force, a patch or `continue`, the next frame can show the last committed scan, which is one scan earlier.
+- `pyrungForkAt` goes back to an earlier scan.
+- The PLC is paused inside a scan, and the frame shows that open scan. After a command that drops the open scan, such as a force, a patch, `mode stop` or `reload`, or after `continue`, the next frame can show the last committed scan. That scan is one earlier.
 
 After a `pause` with `"pyrungFinishScan": true`, `running` stays true until the open scan ends. Until then each frame shows the last committed scan.
 

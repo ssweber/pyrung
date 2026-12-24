@@ -808,7 +808,7 @@ def _queue_worker_frame(adapter: DAPAdapter, *, running: bool = True) -> None:
             changes_scan_id=scan_id,
             source=WORKER_SOURCE,
         )
-        adapter._enqueue_internal_event("pyrungScanFrame", body)
+        adapter._enqueue_internal_event("pyrungScanFrame", body, worker_stop=not running)
 
 
 def _scan_and_origin(messages: list[dict[str, Any]]) -> list[tuple[int, str]]:
@@ -854,6 +854,32 @@ def test_a_queued_state_frame_follows_the_last_worker_frame(tmp_path: Path):
 
     expected = [(1, "worker"), (2, "worker"), (2, "modbus"), (2, "dap")]
     assert _scan_and_origin(seen) == expected
+    _shutdown(adapter, out_stream)
+
+
+def test_a_worker_stop_goes_out_before_the_answer_to_a_waiting_request(tmp_path: Path):
+    # A Modbus frame and a `next` wait in the queue while the worker stops. The Modbus frame
+    # takes the worker's last frame out of the queue, and the `stopped` event stays behind.
+    adapter, out_stream = _launch_and_pause(tmp_path)
+    worker_items = list(adapter._queue.queue)
+    adapter._queue.queue.clear()
+    assert [item["event"] for item in worker_items[-2:]] == ["stopped", "pyrungTrace"]
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    request = {"seq": 2, "type": "request", "command": "next", "arguments": {}}
+    for item in [{"kind": "request", "message": request}, *worker_items]:
+        adapter._queue.put(item)
+
+    adapter.run()  # Ends when the queue is empty, because the input stream is empty.
+
+    messages = _drain_messages(out_stream)
+    order = [
+        "answer" if m["type"] == "response" else m["body"].get("reason", "trace")
+        for m in messages
+        if m["type"] == "response" or m["event"] in ("stopped", "pyrungTrace")
+    ]
+    assert order == ["pause", "trace", "answer", "step", "trace"]
+    scans = [scan for scan, _origin in _scan_and_origin(messages)]
+    assert scans == sorted(scans)
     _shutdown(adapter, out_stream)
 
 

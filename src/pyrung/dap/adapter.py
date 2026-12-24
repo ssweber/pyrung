@@ -325,6 +325,9 @@ class DAPAdapter:
 
     def handle_request(self, request: dict[str, Any]) -> None:
         """Handle one already-parsed DAP request object."""
+        # The worker may have stopped while this request waited in the queue. The client must
+        # learn of that stop before it gets the answer or an event of this request.
+        stop_sent = self._send_worker_stop()
         command = request.get("command")
         if not isinstance(command, str):
             self._send_response(request, success=False, message="Invalid request command")
@@ -348,11 +351,10 @@ class DAPAdapter:
             try:
                 body, events = handler(request.get("arguments") or {})
             finally:
-                # If the continue worker stopped before or during this request, its ``stopped``
-                # event may still be queued. Sent later, that event would follow a ``stopped``
-                # event of this request, and the client would show the older stop.
+                # The handler may have paused the continue worker. A later ``stopped`` event of
+                # that worker would hide the ``stopped`` event of this request.
                 if check_state:
-                    self._send_queued_events()
+                    stop_sent = self._send_worker_stop() or stop_sent
             self._send_response(request, success=True, body=body)
             for event_name, event_body in events:
                 self._send_event(event_name, event_body)
@@ -368,6 +370,10 @@ class DAPAdapter:
             changed = self._state_fingerprint_locked() != before
             stale = self._take_stale_stack_locked()
         if changed:
+            # After a stop, the frame of an earlier Modbus write or live command goes first, so
+            # that the last frame names this request.
+            if stop_sent and self._take_queued("state_frame", lambda _item: True):
+                self._send_state_frame()
             self._send_state_frame(simulation.request_source(command, request.get("arguments")))
         if stale:
             self._send_event(*self._stack_invalidated_event())
@@ -422,43 +428,41 @@ class DAPAdapter:
         """
         return "invalidated", {"areas": ["stacks"], "threadId": self.THREAD_ID}
 
-    def _enqueue_internal_event(self, event: str, body: dict[str, Any] | None = None) -> None:
+    def _enqueue_internal_event(
+        self, event: str, body: dict[str, Any] | None = None, *, worker_stop: bool = False
+    ) -> None:
+        """Queue *event* for the main thread to send.
+
+        The continue worker sets *worker_stop* on the events that tell the client it stopped.
+        """
         if event == "stopped":
             # The queued stop goes out after this request's answer.  An "invalidated" event
             # sent now would make the client fetch the call stack twice.
             self._stack_stale_threads.clear()
-        self._queue.put({"kind": "internal_event", "event": event, "body": body})
+        self._queue.put(
+            {"kind": "internal_event", "event": event, "body": body, "worker_stop": worker_stop}
+        )
 
-    def _send_queued_events(self) -> None:
-        """Send the queued internal events now, then the state frame if one is queued.
+    def _send_worker_stop(self) -> bool:
+        """Send the queued events of a continue worker's stop now, and the events before them.
 
-        Does nothing unless the continue worker has queued a frame with ``running`` False.  Only
-        a worker that is stopping queues such a frame.  Requests stay queued in their own order.
+        Return False if no such event is queued.
         """
-        with self._queue.mutex:
-            if not any(
-                item.get("kind") == "internal_event"
-                and item.get("event") == "pyrungScanFrame"
-                and not (item.get("body") or {}).get("running")
-                for item in self._queue.queue
-            ):
-                return
-        for item in self._take_queued("internal_event"):
+        events = self._take_queued("internal_event", lambda item: item.get("worker_stop"))
+        for item in events:
             self._send_event(item["event"], item.get("body"))
-        if self._take_queued("state_frame"):
-            self._send_state_frame()
+        return bool(events)
 
-    def _take_queued(self, kind: str, *, up_to_last_frame: bool = False) -> list[dict[str, Any]]:
+    def _take_queued(
+        self, kind: str, up_to: Callable[[dict[str, Any]], object]
+    ) -> list[dict[str, Any]]:
         """Remove the items of *kind* from the queue and return them in their order.
 
-        With *up_to_last_frame*, leave every item that is behind the last queued
-        ``pyrungScanFrame``.  If no frame is queued, take nothing.
+        Leave every item that is behind the last one for which *up_to* is true.
         """
         with self._queue.mutex:
             items = list(self._queue.queue)
-            end = len(items)
-            while up_to_last_frame and end and items[end - 1].get("event") != "pyrungScanFrame":
-                end -= 1
+            end = max((i for i, item in enumerate(items, start=1) if up_to(item)), default=0)
             taken = [item for item in items[:end] if item.get("kind") == kind]
             rest = [item for item in items[:end] if item.get("kind") != kind]
             self._queue.queue.clear()
@@ -484,7 +488,9 @@ class DAPAdapter:
                 self._state_frame_source = None
         with self._state_lock:
             body = simulation.state_frame_body_locked(self, source)
-            earlier = self._take_queued("internal_event", up_to_last_frame=True)
+            earlier = self._take_queued(
+                "internal_event", lambda item: item.get("event") == "pyrungScanFrame"
+            )
         for item in earlier:
             self._send_event(item["event"], item.get("body"))
         if body is not None:
