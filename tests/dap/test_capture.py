@@ -312,6 +312,12 @@ class TestTranscriptFormat:
         assert parsed.source == "harness:analog:thermal"
         assert parsed.command == "patch Temp 1.5"
 
+    def test_a_colon_in_a_quoted_name_is_part_of_the_command(self):
+        parsed = parse_provenance_line('harness:analog:thermal: patch "A: B" 1.5')
+        assert parsed.source == "harness:analog:thermal"
+        assert parsed.command == 'patch "A: B" 1.5'
+        assert parse_provenance_line('patch "A: B" 1.5').source is None
+
     def test_transcript_starts_with_action_comment(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         _repl(adapter, out, "record hello_world", seq=10)
