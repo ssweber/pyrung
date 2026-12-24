@@ -411,7 +411,7 @@ pyrung live -h                             # show all available commands
 
 Commands chained with `;` run in order over one connection and halt on the first error. The exit code is 0 on success and 1 on error.
 
-Your shell removes the quotes around each argument. For a tag name that holds a space, or a value that is a `#`, pass the whole line as one argument, with single quotes inside it:
+Your shell removes the quotes around each argument. For a tag name that holds a space, or a value that is a `#` or a `;`, pass the whole line as one argument, with single quotes inside it:
 
 ```text
 pyrung live "force 'Start PB' true"

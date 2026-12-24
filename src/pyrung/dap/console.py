@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import MAXYEAR, datetime
+from itertools import pairwise
 from typing import Any
 
 from pyrung.core import AvoidCheckError
@@ -135,9 +136,10 @@ def _format_verb_line(usage: str, hint: str | None) -> str:
 # A quote opens after a space or a punctuation mark, so the one in "don't" is an ordinary
 # character.  So is a quote with no partner, and one whose partner touches a letter, a digit
 # or another quote.
-_QUOTED_OR_COMMENT = re.compile(
+_LINE_PARTS = re.compile(
     r"""
       (?P<comment> (?<!\S) \# (?!\S) .* )
+    | ;
     | (?<![\w"']) (["']) (?: (?!\2). )* \2 (?![\w"'])
     """,
     re.VERBOSE,
@@ -151,9 +153,19 @@ def strip_comment(line: str) -> str:
     not inside quotes.  Call this where a line comes in, before anything reads the line.  The
     commands and the recording then never see a comment.
     """
-    return _QUOTED_OR_COMMENT.sub(
-        lambda match: match[0] if match["comment"] is None else "", line
-    ).strip()
+    return _LINE_PARTS.sub(lambda match: match[0] if match["comment"] is None else "", line).strip()
+
+
+def split_commands(line: str) -> list[str]:
+    """Split a typed line such as ``step 5; get Motor  # look`` into its commands.
+
+    The list has no comment and no empty command.  A ``;`` inside quotes does not split the
+    line.
+    """
+    line = strip_comment(line)
+    ends = [match.start() for match in _LINE_PARTS.finditer(line) if match[0] == ";"]
+    commands = (line[a + 1 : b].strip() for a, b in pairwise([-1, *ends, len(line)]))
+    return [command for command in commands if command]
 
 
 def dispatch(adapter: Any, expression: str, *, provenance: str = "console") -> ConsoleResult:

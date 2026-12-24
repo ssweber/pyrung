@@ -10,6 +10,7 @@ import pytest
 
 import pyrung.dap.live as live
 from pyrung.dap.console import strip_comment
+from pyrung.live import split_commands
 from tests.dap.test_recording_waits import _commands, _Session, _wait
 
 _GUIDES = Path(__file__).parents[2] / "docs" / "guides"
@@ -363,3 +364,41 @@ def test_live_with_only_a_comment_says_that_it_got_no_command(
     with pytest.raises(SystemExit):
         live.main()
     assert "No command given" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("line", "commands"),
+    [
+        ("step", ["step"]),
+        ("force Button true; step 5;get Light", ["force Button true", "step 5", "get Light"]),
+        ("patch Sep ';'; step", ["patch Sep ';'", "step"]),
+        ('patch Sep ";";step', ['patch Sep ";"', "step"]),
+        ('cause "Tank; 1"@5 ; step', ['cause "Tank; 1"@5', "step"]),
+        ("step 5  # one; two", ["step 5"]),
+        ("force Msg don't; step", ["force Msg don't", "step"]),
+        (
+            'mode run {"patches": {"Sep": ";"}}; step',
+            ['mode run {"patches": {"Sep": ";"}}', "step"],
+        ),
+        (" ; ;step; ", ["step"]),
+        ("# a; b", []),
+        ("", []),
+    ],
+)
+def test_a_line_splits_into_its_commands(line: str, commands: list[str]):
+    assert split_commands(line) == commands
+
+
+def test_live_sends_each_command_of_a_line(monkeypatch: pytest.MonkeyPatch):
+    sent: list[str] = []
+
+    def send(_session: str, command: str, **_options: Any) -> tuple[bool, str]:
+        sent.append(command)
+        return True, ""
+
+    monkeypatch.setattr(live, "send_command", send)
+    monkeypatch.setattr("sys.argv", ["pyrung live", "-s", "any", "patch Sep ';'; step"])
+    with pytest.raises(SystemExit) as ended:
+        live.main()
+    assert ended.value.code == 0
+    assert sent == ["patch Sep ';'", "step"]

@@ -49,6 +49,7 @@
 - `why()` and `cause()` now name the scans to look at next, so you can go back step by step to where a value came from. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
 - The Chain tab in VS Code can now run `why`, for the last scan or an earlier one.
 - The Console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
+- `pyrung.live` now exports `split_commands()`, which splits a typed line into its Console commands.
 - For DAP client authors, `why` and `cause` now also return their answer as data in the `evaluate` response, and each `pyrungScanFrame` has the PLC's time in `rtc`.
 
 ### Changed
@@ -59,6 +60,7 @@
 
 - A `reload` in the debugger now keeps the patches that wait for the next scan. 0.27.1 dropped them and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - A PLC that starts from a CLICK data dump now runs its clocks and date from its first scan. In 0.27.1, a light that blinks on `sys.clock_1s` stopped.
+- `pyrung live` no longer splits a line at a `;` inside quotes, as in `pyrung live "patch Sep ';'; step"`.
 - `cause(tag, to=False)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable. An input now counts as reachable too. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
 - P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.
 - The Console's `run 2 s` and `run until ... within 2 s` now count from the restart when the PLC starts in STOP. 0.27.1 could run longer.
