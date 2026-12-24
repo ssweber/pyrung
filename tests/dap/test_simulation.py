@@ -475,9 +475,9 @@ def _launch_and_pause(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO]:
     adapter, out_stream = _launch(tmp_path)
     _request(adapter, out_stream, "continue")
     _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
-    _request(adapter, out_stream, "pause")
-    thread = adapter._continue_thread
+    thread = adapter._continue_thread  # The worker clears it when it ends.
     assert thread is not None
+    _request(adapter, out_stream, "pause")
     thread.join(timeout=5.0)
     assert not thread.is_alive()
     return adapter, out_stream
@@ -880,6 +880,44 @@ def test_a_worker_stop_goes_out_before_the_answer_to_a_waiting_request(tmp_path:
     assert order == ["pause", "trace", "answer", "step", "trace"]
     scans = [scan for scan, _origin in _scan_and_origin(messages)]
     assert scans == sorted(scans)
+    _shutdown(adapter, out_stream)
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments"),
+    [("continue", {}), ("evaluate", {"expression": "continue"})],
+)
+def test_a_stop_goes_out_after_the_answer_to_the_request_that_started_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, arguments: dict[str, Any]
+):
+    # The worker meets the breakpoint on the first rung and ends before the request is answered.
+    adapter, out_stream = _launch(tmp_path)
+    script = tmp_path / "logic.py"
+    line = script.read_text(encoding="utf-8").splitlines().index("        out(light)") + 1
+    breakpoints = {"source": {"path": str(script)}, "breakpoints": [{"line": line}]}
+    _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    _request(adapter, out_stream, "setBreakpoints", breakpoints)
+    _flush(adapter, out_stream)
+    handler = getattr(DAPAdapter, f"_on_{command}")
+
+    def wait_for_the_worker(self: DAPAdapter, args: dict[str, Any]) -> Any:
+        result = handler(self, args)
+        deadline = time.monotonic() + 5.0
+        while self._continue_thread is not None:
+            assert time.monotonic() < deadline, "the worker did not stop"
+            time.sleep(0.001)
+        return result
+
+    monkeypatch.setattr(DAPAdapter, f"_on_{command}", wait_for_the_worker)
+    messages = _request(adapter, out_stream, command, arguments)
+    messages += _flush(adapter, out_stream)
+
+    order = [
+        "answer" if m["type"] == "response" else m["body"]["reason"]
+        for m in messages
+        if m["type"] == "response" or m["event"] == "stopped"
+    ]
+    assert order == ["answer", "breakpoint"]
     _shutdown(adapter, out_stream)
 
 

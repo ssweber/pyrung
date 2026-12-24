@@ -2838,7 +2838,8 @@ def test_snapshot_logpoint_labels_active_scan(tmp_path: Path):
     )
     _drain_messages(out_stream)
 
-    # Tick changes in the first scan only, and its frame can already follow this answer.
+    # Tick changes only in the first scan. The frame of that scan can arrive with the answer
+    # to `continue`, so keep these messages.
     flushed = _send_request(adapter, out_stream, seq=4, command="continue")
 
     snapshot_scan_id = None
@@ -3257,7 +3258,8 @@ def test_monitor_callback_emits_custom_event(tmp_path: Path):
     )
     _drain_messages(out_stream)
 
-    # Tick changes in the first scan only, and its frame can already follow this answer.
+    # Tick changes only in the first scan. The frame of that scan can arrive with the answer
+    # to `continue`, so keep these messages.
     flushed = _send_request(adapter, out_stream, seq=4, command="continue")
 
     found_monitor = None
@@ -4283,18 +4285,22 @@ def test_variables_and_changes_leave_out_internal_tags(tmp_path: Path):
         _assert_only_program_tags(entry["changes"])
 
     # Check the changes that a scan frame carries during Continue.
-    _send_request(adapter, out_stream, seq=7, command="continue")
-    _drain_messages(out_stream)
-    time.sleep(0.05)
-    _send_request(adapter, out_stream, seq=8, command="pause")
-    _drain_messages(out_stream)
+    runner = adapter._runner
+    assert runner is not None
+    first_scan = runner.current_state.scan_id
+    flushed = _send_request(adapter, out_stream, seq=7, command="continue")
+    deadline = time.monotonic() + 5.0
+    while runner.current_state.scan_id < first_scan + 2:
+        assert time.monotonic() < deadline, "the worker committed no scan"
+        time.sleep(0.001)
+    flushed += _send_request(adapter, out_stream, seq=8, command="pause")
     frames: list[dict[str, Any]] = []
     for _ in range(200):
-        _drain_internal_events_with_wait(adapter)
-        flushed = _drain_messages(out_stream)
         frames.extend(_scan_frame_events(flushed))
         if _stopped_events(flushed):
             break
+        _drain_internal_events_with_wait(adapter)
+        flushed = _drain_messages(out_stream)
     changed = [frame["body"]["changes"] for frame in frames if frame["body"]["changes"]]
     assert changed, "Expected a scan frame with changes"
     for changes in changed:
