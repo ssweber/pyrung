@@ -184,7 +184,10 @@ class TestWhyAborted:
 
         tags = dict(plc.current_state.tags)
         dump = PLC(logic, initial_state=SystemState().with_tags(tags))
-        assert str(dump.why("StateCurrent")) == str(answer)
+        # A dump has no earlier scans, so only the running PLC can say where to look next.
+        *text, trail = str(answer).splitlines()
+        assert trail == "  to trace back: StateCurrent (since scan 3), InitDone (since scan 1)"
+        assert str(dump.why("StateCurrent")).splitlines() == text
 
 
 class TestHowIntoModeDisabledState:

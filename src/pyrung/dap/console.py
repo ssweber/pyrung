@@ -868,12 +868,12 @@ def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
     return f"cause can answer for the scans {oldest + 1} to {newest}, not for scan {scan}."
 
 
-def _cause_question(name: str, scan: int) -> str:
-    """Return the console line that asks why a tag got its value in *scan*."""
+def _cause_question(name: str, scan: int | None) -> str:
+    """Return the console line that asks why a tag got its value in *scan*, or last changed."""
     word = quote_name(name)
     if word == name and ("@" in name or ":" in name):
         word = f'"{name}"'
-    return f"cause {word}@{scan}"
+    return f"cause {word}" if scan is None else f"cause {word}@{scan}"
 
 
 @register("effect", usage="effect <tag>[@scan|:value]", group="analysis")
@@ -948,6 +948,7 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         answer = adapter._require_runner_locked().why(*tags, scan=scan)
     except ValueError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
+    answer.question = _cause_question
     return ConsoleResult(str(answer), body={"why": answer.to_dict()})
 
 

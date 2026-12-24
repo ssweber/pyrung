@@ -24,8 +24,9 @@ selection, not the committed historical result.
 
 Implementation modules are split by responsibility: :mod:`recorded` owns the
 historical walks, :mod:`projected` owns what-if reachability, :mod:`why` owns
-the live rungs, :mod:`one_step` compares two scans, :mod:`history` resolves
-transitions, and :mod:`models` defines the shared result objects.
+the live rungs, :mod:`one_step` compares two scans, :mod:`crumbs` finds the scan
+that set a value, :mod:`history` resolves transitions, and :mod:`models` defines
+the shared result objects.
 """
 
 from .live_rungs import (

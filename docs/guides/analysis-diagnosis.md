@@ -106,6 +106,7 @@ Full = False  [why]
   (* = passes no power)
   off r2: out(Full) -- *Box.Done(False)
   off r1: count_up(Box, preset=3) -- *Part(False); reset: *Clear(False); reads Box.Acc(2)
+  to trace back: Part (since scan 4)
 ```
 
 ### Copied and calculated values
@@ -134,11 +135,12 @@ print(plc.why(C))
 C = 6  [why]
   on  r2: math((B(5) + 1), C) -- Go(True)
   on  r1: copy(A(5), B) -- no condition
+  to trace back: C (since scan 1), Go (since scan 1), B (since scan 1), A (since scan 1)
 ```
 
 ### How the value came about
 
-`why()` shows one scan. It does not say what stored a value earlier. Turn `Go` off and change `A`, and `C` keeps its 6:
+`why()` shows one scan. Its last line names the earlier scans to look at next. Turn `Go` off and change `A`, and `C` keeps its 6:
 
 ```python
 plc.patch({A: 7, Go: False})
@@ -151,7 +153,18 @@ C = 6  [why]
   (* = passes no power)
   off r2: math((B(7) + 1), C) -- *Go(False)
   on  r1: copy(A(7), B) -- no condition
+  to trace back: C (since scan 1), Go (since scan 2), A (since scan 2)
 ```
+
+`C` has had its 6 since scan 1, so `plc.cause(C, scan=1)` shows what stored it. The line starts with the tag that you asked about. The others follow, the last change first:
+
+- each contact that gives a rung its power, and each contact that keeps a rung off
+- every contact of a pin, such as a reset
+- each value that an instruction with power read, such as `A` in `copy(A, B)`
+
+After eight tags, the line counts the rest. It leaves out a tag that has not changed since the oldest scan in the history. After a long run, it also leaves out the other tags whose scan is unknown. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
+
+After a long run the line can read `C (cause(C))`. pyrung [did not record](runner.md#history) every scan of that run, so `why()` cannot name the scan. `plc.cause(C)` steps those scans again and shows the last change. It returns `None` if `C` never changed, and raises `UnrecordedScansError` if it would have to step more than 250,000 scans.
 
 [`cause()`](analysis-causal.md#recorded-cause-what-changed) reads the scan history. It shows what differed in the scan that changed `C`. Turn `Go` on again, and ask:
 
@@ -169,6 +182,31 @@ C 6->8 at scan 3  [cause]
 ```
 
 `plc.cause(B, scan=2)` then shows how `B` became 7.
+
+The data of a `why()` answer names the scan for every tag that a rung read:
+
+```python
+for entry in plc.why(C).to_dict()["rungs"]:
+    print(entry["label"], entry["crumbs"])
+```
+
+```
+r2 {'Go': {'scan': 3, 'kind': 'changed'}, 'B': {'scan': 2, 'kind': 'same'}}
+r1 {'A': {'scan': 2, 'kind': 'same'}}
+```
+
+`crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`. Each entry in `effects` has the `crumb` of a tag that you asked about.
+
+The number of the scan can also be `0` or `None`:
+
+- `0` means that the tag got its value before the oldest scan in the history. In a PLC that starts from a tag dump, that is so for every value of the dump.
+- `None` means that `why()` cannot name a scan. These are the usual reasons:
+    - The tag is a clock.
+    - A rung replaced the value before the scan ended, or stored another value for a moment in a scan since then.
+    - No rung names the tag as an input. The count of a timer or a counter is the usual case. The history does not record each write to such a tag, so its crumb on a rung becomes `None` soon after the tag last changed. Ask about the tag itself: `plc.why(Box.Acc)` names the scan in `effects`, and `plc.cause(Box.Acc)` shows it.
+    - After a long run, scans without a record lie in between. Call `cause()` once about any tag, without `scan`. Then ask `why()` again.
+
+A rung can store a value in a tag and then read it again. That second read can have [a crumb of its own](analysis-causal.md#read-the-answer-as-data).
 
 ### Which scan it reads
 
@@ -188,6 +226,7 @@ print(plc.why(C, scan=1))
 C = 6 at scan 1  [why]
   on  r2: math((B(5) + 1), C) -- Go(True)
   on  r1: copy(A(5), B) -- no condition
+  to trace back: C (since scan 1), Go (since scan 1), B (since scan 1), A (since scan 1)
 ```
 
 The answer is the one that `why(C)` gave right after scan 1. The values, the forces and the clock are those of that scan.
@@ -217,6 +256,7 @@ Last = 3  [why]
   on  r1: forloop(3) -- no condition
   on  r1: math((Sum(2) + 1), Sum) -- no condition
   on  r1: copy(Sum(3), Last) -- no condition
+  to trace back: Last (since scan 1), Sum (since scan 1)
 ```
 
 All lines of a loop have the number of the rung that holds it. Each line shows the last pass that reached it.
@@ -286,6 +326,7 @@ ConveyorMotor = False  [why]
   off r1: latch(Running) -- *StartBtn(False), Auto(True)
   off r2: reset(Running) -- *~StopBtn(True)
   off r3: reset(Running) -- *~EstopOK(True)
+  to trace back: EstopOK (since scan 1)
 ```
 
 The E-stop no longer holds the conveyor, and `StartBtn` is what remains. Work in this loop: load the dump, call `why()`, force a tag, step, and call `why()` again.

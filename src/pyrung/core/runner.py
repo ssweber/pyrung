@@ -87,6 +87,7 @@ if TYPE_CHECKING:
 
     from pyrung.core.analysis.causal import CausalChain, LiveRungs, StepCause
     from pyrung.core.analysis.causal._scan_record import ScanRecord
+    from pyrung.core.analysis.causal.crumbs import Crumbs
     from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
     from pyrung.core.program import Program
@@ -1448,10 +1449,15 @@ class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
             scan_of=lambda candidate: candidate[0],
         )
 
+    def recorded(self, first: int, last: int) -> bool:
+        """Return whether every scan of a range ran with records."""
+        return not self._plc._unrecorded_in(first, last)
+
     def only_wrote(self, tag_name: str, value: Any, first: int, last: int) -> bool:
         pdg = self._plc._ensure_pdg()
         written = pdg.all_writers_of(tag_name) or pdg.pointer_writers_of(tag_name)
-        return all(
+        # A scan that ran without records can have stored any value.
+        return self.recorded(first, last) and all(
             epoch.rung_firing_timelines.only_wrote(tag_name, value, low, high)
             # The record leaves out the writes to a tag that no rung names as an input.
             and not (written and tag_name not in (epoch.firing_retained_tags or (tag_name,)))
@@ -2330,17 +2336,25 @@ class PLC:
         if change is None or change.scan_id <= history.oldest_scan_id:
             return None
         scans, oldest = (change.scan_id, change.scan_id - 1), history.oldest_scan_id
-        known = self._tag_known_or_reached
         return step_cause(
             self._shown_program(),
             self._ensure_pdg(),
             change,
             [self._scan_for_why(self._plc_after(at)) if at > oldest else None for at in scans],
             [self._forces_held_at(at) for at in scans],
-            history=history,
-            timelines=self._causal_rung_firing_timelines,
-            start_of=lambda n: getattr(SYSTEM_TAGS_BY_NAME.get(n, known(n)), "default", None),
+            crumbs=self._crumbs(),
             first_scan="_dt" not in history.at(scans[1]).memory,
+        )
+
+    def _crumbs(self) -> Crumbs:
+        """Return what finds the scan of each value in a ``why()`` or ``cause()`` answer."""
+        from pyrung.core.analysis.causal.crumbs import Crumbs
+
+        known = self._tag_known_or_reached
+        return Crumbs(
+            self._history,
+            self._causal_rung_firing_timelines,
+            lambda name: getattr(SYSTEM_TAGS_BY_NAME.get(name, known(name)), "default", None),
         )
 
     def _shown_program(self) -> Program:
@@ -2593,14 +2607,16 @@ class PLC:
         """Show the rungs that write *tags*, whole, with the value that each contact read.
 
         The answer goes on to the rungs that lead to those, back to the inputs. It shows one
-        scan and says nothing about how a value came about. ``cause()`` does that.
+        scan. The ``crumbs`` in its ``to_dict()`` name the scan that set each value, and
+        ``cause()`` shows what happened in that scan.
 
         The scan is the last one that this PLC ran. It is stepped again on a throwaway
         copy. A PLC that starts from a tag dump has run no scan. It steps one on a copy,
         starting from the tags.
 
         *scan* asks for an earlier scan that the history still holds. The answer is the one
-        that this method gave right after that scan.
+        that this method gave right after that scan. Only its crumbs can differ, because they
+        depend on the scans that the history holds.
 
         ``str()`` of the answer cuts a long one. ``rungs`` holds them all.
 
@@ -2621,6 +2637,7 @@ class PLC:
             self._ensure_pdg(),
             self._shown_program(),
             after._forces,
+            self._crumbs(),
         )
         answer.stopped = not after._running
         answer.names_scan = scan is not None

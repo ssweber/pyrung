@@ -51,8 +51,9 @@ def _writers(chain: CausalChain, tag_name: str) -> list[int]:
 
 
 def _lines(answer: LiveRungs) -> list[str]:
-    """Return the lines of the text, without the header and the one that explains the star."""
-    return [line for line in str(answer).splitlines()[1:] if "(* =" not in line]
+    """Return the lines about the rungs, without the header and the notes on marks and scans."""
+    every = str(answer).splitlines()[1:]
+    return [each for each in every if not each.startswith(("  (* =", "  to trace back: "))]
 
 
 def _snapshot_why(plc: PLC, tag: Bool | str, **moved: int) -> LiveRungs:
