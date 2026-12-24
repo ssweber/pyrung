@@ -11,7 +11,7 @@ listed failing test(s) against a deliberately broken ``replay_to``
 (reverted after verifying):
 
 - Skip applying forces → ``forces_add_remove`` +
-  ``lifecycle_clear_forces`` + ``across_multiple_checkpoints`` +
+  ``clear_forces`` + ``across_multiple_checkpoints`` +
   ``forces_across_checkpoint`` fail.
   (``forces_interact_with_patches`` passes because the force map is
   cleared by the test's end — redundant coverage from the others.)
@@ -30,9 +30,6 @@ listed failing test(s) against a deliberately broken ``replay_to``
   making the per-channel RTC test load-bearing.
 - Skip a lifecycle event → ``lifecycle_stop`` +
   ``lifecycle_battery_present_toggle`` fail.
-  (``lifecycle_clear_forces`` passes on this mutation because the
-  empty force map is also captured in ``force_changes_by_scan`` —
-  redundant capture.)
 - Ignore ``dts`` in REALTIME → ``realtime_dt`` fails.
 """
 
@@ -291,7 +288,7 @@ def test_replay_lifecycle_battery_present_toggle() -> None:
     assert_plc_state_equal(source, replay)
 
 
-def test_replay_lifecycle_clear_forces() -> None:
+def test_replay_clear_forces() -> None:
     """``clear_forces()`` between scans clears the force map."""
     source = PLC(dt=0.01)
 

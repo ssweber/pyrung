@@ -66,7 +66,7 @@
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
 - A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
 - A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
-- The history now keeps a force that you clear and set again before the next scan. It also keeps the forces of a paused scan when you clear them during the pause. 0.27.1 could show those scans as if nothing was forced.
+- The history now keeps a force that you clear and set again before the next scan. 0.27.1 could show that scan and the scans after it as if nothing was forced.
 
 ## v0.27.1 (2026-12-18)
 
