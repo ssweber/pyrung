@@ -29,8 +29,8 @@ plc = PLC(logic, initial_state=SystemState().with_tags(tags))
 
 ```python
 from pyrung import (
-    And, Bool, Counter, Int, PLC, Program, SystemState,
-    copy, count_up, forloop, latch, math, out, reset, rung, system,
+    And, Bool, Int, PLC, Program, SystemState,
+    copy, latch, math, out, reset, rung,
 )
 
 StartBtn    = Bool(external=True)
@@ -68,50 +68,21 @@ ConveyorMotor = False  [why]
 
 `EstopOK` is off. It opens rung 4, and it turns on the reset in rung 3.
 
-Each line starts with the state of the rung:
-
-- `on` and `off` say whether the rung had power.
-- `not run` marks a rung that the scan did not reach, such as one in a subroutine that no rung called. The line shows the values after the scan.
-- `?` marks a rung whose state a tag dump cannot show. See [Clocks and tag dumps](#clocks-and-tag-dumps).
-
-The instructions that write the tag come next, and the contacts follow the `--`. The value in brackets is the tag's value. `*` marks a contact that passes no power, so `*~StopBtn(True)` is a normally closed contact that is open. A tag with choices shows its label, as in `State(IDLE)`. `and 5 more` after an instruction counts the other instructions of the rung.
+Each line starts with the state of the rung. `on` and `off` say whether it had power, and `not run` marks a rung that the scan did not reach. The instructions come next, then the contacts with their values. `*` marks a contact that passes no power, so `*~StopBtn(True)` is a normally closed contact that is open.
 
 `why()` does not judge which rung matters. Read the rungs as you would read them on the CLICK screen.
 
-### Counters, timers and other boxes
-
-A box shows each of its pins with the pin's own contacts. `reads` lists the values that the text of the box does not show, such as the count:
+`why()` follows copied and calculated values back too, and it shows the pins of a counter or a timer. Pass several tags to get one answer about all of them:
 
 ```python
-Part  = Bool(external=True)
-Clear = Bool(external=True)
-Full  = Bool()
-Box   = Counter()
-
-with Program() as logic:
-    with rung(Part):
-        count_up(Box, preset=3).reset(Clear)
-    with rung(Box.Done):
-        out(Full)
-
-plc = PLC(logic)
-for part in (True, False, True, False):
-    plc.patch({Part: part})
-    plc.step()
-print(plc.why(Full))
+plc.why(FaultAlarm, MotorStall, CoolingPumpOff)
 ```
 
-```
-Full = False  [why]
-  (* = passes no power)
-  off r2: out(Full) -- *Box.Done(False)
-  off r1: count_up(Box, preset=3) -- *Part(False); reset: *Clear(False); reads Box.Acc(2)
-  to trace back: Part (since scan 4)
-```
+A long answer prints the first 15 rungs. `rungs` holds all of them, and `to_dict()` returns the answer as JSON data.
 
-### Copied and calculated values
+### How the value came about
 
-`why()` also goes on to the tags that a copy or a calculation read:
+`why()` shows one scan. Its last line names the earlier scans to look at next:
 
 ```python
 A    = Int(external=True)
@@ -126,23 +97,9 @@ with Program() as logic:
         math(B + 1, C)
 
 plc = PLC(logic)
+plc.step()
 plc.patch({A: 5, Go: True})
 plc.step()
-print(plc.why(C))
-```
-
-```
-C = 6  [why]
-  on  r2: math((B(5) + 1), C) -- Go(True)
-  on  r1: copy(A(5), B) -- no condition
-  to trace back: C (since scan 1), Go (since scan 1), B (since scan 1), A (since scan 1)
-```
-
-### How the value came about
-
-`why()` shows one scan. Its last line names the earlier scans to look at next. Turn `Go` off and change `A`, and `C` keeps its 6:
-
-```python
 plc.patch({A: 7, Go: False})
 plc.step()
 print(plc.why(C))
@@ -153,128 +110,31 @@ C = 6  [why]
   (* = passes no power)
   off r2: math((B(7) + 1), C) -- *Go(False)
   on  r1: copy(A(7), B) -- no condition
-  to trace back: C (since scan 1), Go (since scan 2), A (since scan 2)
+  to trace back: C (since scan 2), Go (since scan 3), A (since scan 3)
 ```
 
-`C` has had its 6 since scan 1, so `plc.cause(C, scan=1)` shows what stored it. The line starts with the tag that you asked about. The others follow, the last change first:
-
-- each contact that gives a rung its power, and each contact that keeps a rung off
-- every contact of a pin, such as a reset
-- each value that an instruction with power read, such as `A` in `copy(A, B)`
-
-After eight tags, the line counts the rest. It leaves out a tag that has not changed since the oldest scan in the history. After a long run, it also leaves out the other tags whose scan is unknown. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
-
-After a long run the line can read `C (cause(C))`. pyrung [did not record](runner.md#history) every scan of that run, so `why()` cannot name the scan. `plc.cause(C)` steps those scans again and shows the last change. It returns `None` if `C` never changed, and raises `UnrecordedScansError` if it would have to step more than 250,000 scans.
-
-[`cause()`](analysis-causal.md#recorded-cause-what-changed) reads the scan history. It shows what differed in the scan that changed `C`. Turn `Go` on again, and ask:
+`C` has had its 6 since scan 2, so ask [`cause()`](analysis-causal.md#recorded-cause-what-changed) what happened there:
 
 ```python
-plc.patch({Go: True})
-plc.step()
-print(plc.cause(C))
+print(plc.cause(C, scan=2))
 ```
 
 ```
-C 6->8 at scan 3  [cause]
-  from outside the program: Go False->True
-  on  r2: math((B(7) + 1), C) -- Go(False->True)    [was off]
-        same in scan 2: B (since scan 2)
+C 0->6 at scan 2  [cause]
+  from outside the program: Go False->True, A 0->5
+  on  r2: math((B(0->5) + 1), C) -- Go(False->True)    [was off]
+  on  r1: copy(A(0->5), B) -- no condition
 ```
 
-`plc.cause(B, scan=2)` then shows how `B` became 7.
-
-The data of a `why()` answer names the scan for every tag that a rung read:
-
-```python
-for entry in plc.why(C).to_dict()["rungs"]:
-    print(entry["label"], entry["crumbs"])
-```
-
-```
-r2 {'Go': {'scan': 3, 'kind': 'changed'}, 'B': {'scan': 2, 'kind': 'same'}}
-r1 {'A': {'scan': 2, 'kind': 'same'}}
-```
-
-`crumbs` has an entry for each tag that the rung read. `scan` is the scan that set the value. `kind` is `changed` if that is the scan that the answer shows, and otherwise `same`. Each entry in `effects` has the `crumb` of a tag that you asked about.
-
-The number of the scan can also be `0` or `None`:
-
-- `0` means that the tag got its value before the oldest scan in the history. In a PLC that starts from a tag dump, that is so for every value of the dump.
-- `None` means that `why()` cannot name a scan. These are the usual reasons:
-    - The tag is a clock.
-    - A rung replaced the value before the scan ended, or stored another value for a moment in a scan since then.
-    - No rung names the tag as an input. The count of a timer or a counter is the usual case. The history does not record each write to such a tag, so its crumb on a rung becomes `None` soon after the tag last changed. Ask about the tag itself: `plc.why(Box.Acc)` names the scan in `effects`, and `plc.cause(Box.Acc)` shows it.
-    - After a long run, scans without a record lie in between. Call `cause()` once about any tag, without `scan`. Then ask `why()` again.
-
-A rung can store a value in a tag and then read it again. That second read can have [a crumb of its own](analysis-causal.md#read-the-answer-as-data).
-
-### Which scan it reads
-
-`why()` steps the last scan of the PLC again, on a throwaway copy. A PLC that starts from a tag dump has run no scan. `why()` then steps one on a copy that starts from the dump. Your PLC does not change.
-
-`why()` cannot repeat a scan of a PLC that you built from a list of rungs, or of a new PLC that starts from another PLC's state. The answer then says so, and shows the rungs with the present values.
+A PLC that starts from a tag dump has no earlier scans, so there is nothing to trace back until you run one.
 
 ### An earlier scan
 
-Name a scan to see the rungs as they ran then. This goes on with `C`, `Go` and `A` from the example above. `Go` was still on in scan 1:
-
-```python
-print(plc.why(C, scan=1))
-```
-
-```
-C = 6 at scan 1  [why]
-  on  r2: math((B(5) + 1), C) -- Go(True)
-  on  r1: copy(A(5), B) -- no condition
-  to trace back: C (since scan 1), Go (since scan 1), B (since scan 1), A (since scan 1)
-```
-
-The answer is the one that `why(C)` gave right after scan 1. The values, the forces and the clock are those of that scan.
-
-`why()` runs a scan again from the values before it, so it needs those in the history. A new PLC keeps them for every scan from scan 1 on. A PLC with a `history` limit drops its oldest scans. If you ask for a scan that `why()` cannot show, it raises a `ValueError` that names the scans you can ask for. After a restart from STOP, the history starts again at scan 1.
-
-### Loops
-
-`why()` shows a loop as CLICK draws it. The `forloop()` has a line of its own, and so does each instruction directly in its body:
-
-```python
-Sum  = Int()
-Last = Int()
-
-with Program() as logic:
-    with rung(), forloop(3):
-        math(Sum + 1, Sum)
-        copy(Sum, Last)
-
-plc = PLC(logic)
-plc.step()
-print(plc.why(Last))
-```
-
-```
-Last = 3  [why]
-  on  r1: forloop(3) -- no condition
-  on  r1: math((Sum(2) + 1), Sum) -- no condition
-  on  r1: copy(Sum(3), Last) -- no condition
-  to trace back: Last (since scan 1), Sum (since scan 1)
-```
-
-All lines of a loop have the number of the rung that holds it. Each line shows the last pass that reached it.
+`why(C, scan=2)` shows the rungs as they ran in scan 2. It works for the scans that the [history](runner.md#history) holds.
 
 ### Clocks and tag dumps
 
-A tag dump from pyrung does not hold the clocks, the scan counter or the date. `why()` marks what depends on them:
-
-```python
-Beacon = Bool()
-
-with Program() as logic:
-    with rung(Go, system.sys.clock_1s):
-        out(Beacon)
-
-plc = PLC(logic, initial_state=SystemState().with_tags({"Go": True}))
-print(plc.why(Beacon))
-```
+A `?` marks a rung that `why()` cannot judge, because it reads a clock or a date that the dump does not hold:
 
 ```
 Beacon = False, depends on a value not in the dump  [why]
@@ -282,31 +142,7 @@ Beacon = False, depends on a value not in the dump  [why]
   ?   r1: out(Beacon) -- Go(True), ?sys.clock_1s(not in the dump)
 ```
 
-To get a certain answer, put `sys.clock_1s` or `rtc.hour` in the dump, or call `set_rtc()` for the date and time. `load_snapshot()` leaves out a clock that is off, unless you pass `skip_default=False`.
-
-The PLC runs the clock bits and the scan counter itself from its first scan. If the dump holds a whole date and time, `rtc.*` starts at that time and runs on.
-
-An input can change just before the dump, so that the rungs have not used it yet. The answer then has a line such as `these values do not last: one scan from them stores Lamp = False`.
-
-### Multiple tags
-
-Pass several tags to get one answer. A rung that leads to more than one of them shows once:
-
-```python
-plc.why(FaultAlarm, MotorStall, CoolingPumpOff)
-```
-
-### Long answers
-
-The text shows at most 15 rungs, with those that write your tag first. The last line counts the others and names what they lead to. The text also shortens a long row of contacts, and puts the contacts that decide it first.
-
-The object that `why()` returns holds everything. `rungs` lists every rung with its source line, power, contacts and pins, and `to_dict()` returns the same as JSON data:
-
-```python
-answer = plc.why(ConveyorMotor)
-for rung in answer.rungs:
-    print(rung.label, rung.powered, [contact.text for contact in rung.contacts()])
-```
+To get an answer, add `sys.clock_1s` to the dump, or call `set_rtc()` for the date and time. Load a CLICK dump with `load_snapshot(..., skip_default=False)`, because it leaves out a clock that is off otherwise.
 
 ## Force and re-query
 
@@ -330,14 +166,6 @@ ConveyorMotor = False  [why]
 ```
 
 The E-stop no longer holds the conveyor, and `StartBtn` is what remains. Work in this loop: load the dump, call `why()`, force a tag, step, and call `why()` again.
-
-When you force a tag that a rung writes, the answer also says that the scan discards those writes:
-
-```
-Y001 = False  [why]
-  Y001 is forced False: the scan discards every rung write to it
-  on  r1: out(Y001) -- X001(True)
-```
 
 ## `how()` — how do I reach a target state?
 

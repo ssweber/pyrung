@@ -1172,8 +1172,9 @@ You can write and run these tests without the engineer. You need a debug
 session only to look at a running program together.
 
 When a test fails, `print(plc.why(ExampleOutput))` prints each rung that writes
-the tag, with the value of each contact. The `why` command in "Inspect a running
-program" prints the same text.
+the tag, with the value of each contact. Its last line names tags and the
+scans to look at next. Pass one of those pairs to `cause()`, as in
+`print(plc.cause(ExampleInput, scan=12))`, to see what changed in that scan.
 
 When pytest ends, it writes `pyrung_coverage.json`. That file lists the rungs
 that no test with the `plc` fixture fired.
@@ -1239,6 +1240,7 @@ name from `src/plc/tags.py` instead.
 | `patch ExampleInput true` | Sets a value once. The program runs normally after that. |
 | `force ExampleInput false` | Holds a value across scans, like a stuck sensor. |
 | `why ExampleFault` | Shows each rung that writes a tag, then the rungs that lead to those. Each contact shows its value, and `*` marks a contact that passes no power. Name several tags to see them together. |
+| `cause ExampleOutput` | Shows what differed in the scan that last changed a tag. |
 | `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
 | `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
@@ -1251,8 +1253,14 @@ Separate commands with `;` to run them in order in one call:
 
     uv run pyrung live "patch ExampleInput true; step 1; why ExampleOutput"
 
-`dataview`, `upstream`, `downstream`, `simplified`, `cause`, `effect` and
-`recovers` read the program without running scans.
+To find out why something happened, start with `why`. Its last line names what to
+ask next, such as `cause ExampleInput@12` for what changed in scan 12. That
+answer names earlier scans in the same way, so you can go back step by step.
+`why ExampleOutput@12` shows the rungs as they ran in scan 12. Neither command
+says which change was the cause. Read the rungs and decide.
+
+`why`, `cause`, `effect`, `recovers`, `dataview`, `upstream`, `downstream` and
+`simplified` run no scans in the session.
 
 `how` is experimental. It tries changes on a copy of the session and reports a
 path that you can replay. Treat the path as a lead. If `how` finds no path, the

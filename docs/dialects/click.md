@@ -96,9 +96,7 @@ Each call to `ClickBlocks()` returns fresh blocks with no shared state, so multi
 
 A CLICK loads the initial value of a non-retentive address at each STOP -> RUN. It never loads the initial value of a retentive address. So a default turns retentive off, zero included, and the export writes Retentive No for the row.
 
-With `retentive=True` beside a default, the slot starts at its type's zero. The export writes the default to the row, and validation reports it as `CLK_RETENTIVE_INITIAL_VALUE`.
-
-When you import a nickname CSV, a tag from a retentive row starts at its type's zero too, and generated code writes no `default=` for it. `TagMap.to_nickname_file()` writes the stored initial value back.
+With `retentive=True` beside a default, the slot starts at its type's zero, and validation reports `CLK_RETENTIVE_INITIAL_VALUE`.
 
 ```python
 sc.slot(7, comment="Heartbeat")
@@ -444,15 +442,15 @@ mapping.to_nickname_file(
 )
 ```
 
-The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code. In an Address Comment, the export compares the block markers, each flag and the text separately. If you change only the text, the markers and flags keep their spelling and place.
+The export compares your project with `base_export`. Each cell that your code did not change is written as `base` wrote it. A cell that you changed is written from your code.
 
-If you change a row's Retentive setting, the export also writes the initial value from your code. It prints one line for each row of the imported file whose Retentive setting it changes. If you delete a tag, the export drops its nickname and comment. On an address that is retentive by default, such as DS, the row keeps its stored initial value.
+The export prints one line for each row whose Retentive setting it changes. If you delete a tag, the export drops its nickname and comment.
 
 A block slot that no tag names gets no nickname. An export without `base` names it after the block, such as `Alarms3`. If you give an unnamed slot that same name, the export writes no nickname for it. Choose another name.
 
 Keep `nicknames.pyrung.csv`, and don't edit it. If `nicknames.csv` is in the project and `nicknames.pyrung.csv` is not, `project_to_csv.py` stops before it writes anything. To get the file back, import the CLICK project again. The import also writes `src/plc/` again, so save a copy of `src/plc/` first, and make your edits again after the import. To export from your code alone, rename or delete `nicknames.csv`.
 
-If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit. That includes an export of `TagMap.from_nickname_file(base)`, which writes the stored initial values of retentive rows where the generated project writes 0.
+If you write your own export, pass as `base_export` the `nicknames.pyrung.csv` that `ladder_to_pyrung_project()` generated from `base`. Any other file makes the export treat each difference as your edit.
 
 #### Export the tags of a generated project
 
@@ -682,7 +680,7 @@ runner = PLC(logic, initial_state=state)
 
 `load_snapshot()` reads the CSV and seeds each tag that the TagMap maps. It skips any address that isn't mapped.
 
-By default (`skip_default=True`) it also skips zero, false and empty values. A PLC dump lists every address, and most sit at their default. Skipping them keeps the state small. It still loads the hour, minute and second of the PLC's clock when they are 0.
+By default (`skip_default=True`) it also skips zero, false and empty values. A PLC dump lists every address, and most sit at their default. Skipping them keeps the state small.
 
 Some programs use CLICK bank slots directly, such as `x.slot(1, name="Button")` or a bare `ds[5]`. Generated projects do this for plain nicknames. These addresses have no TagMap entry. Pass the bank set as `blocks` to seed them too:
 

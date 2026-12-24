@@ -51,52 +51,7 @@ Running False->True at scan 2  [cause]
         same in scan 1: StopBtn (since the start)
 ```
 
-If a rung is off, the line below it also names each contact that keeps it off and did not change.
-
-Sometimes `cause()` cannot name a scan. The rungs may also have stored other values in the tag, or the history does not record that tag.
-
-Some changes reach a rung one scan late, because a rung further down made them. The answer then says `changed in scan 5, after this rung read it: Next`. Ask about `Next` at scan 5.
-
-A line such as `changed by a rung after this rung read it: Hmi` names no scan. In the scan before, `Hmi` got another value and a rung then put the old value back. `Hmi` ended that scan as it began, so `cause()` has no answer for it there.
-
-A value can also come from the [physical harness](physical-harness.md). The answer then says `the physical harness stored Opened, driven by Valve (since scan 2)`. Ask about `Valve` at scan 2. The line does not name a setpoint that the feedback approaches (`approach_to=`).
-
-`cause()` returns `None` if the tag did not change. It also returns `None` for a clock such as `sys.clock_1s`, because the PLC sets it and the history does not record it. Use [`why()`](analysis-diagnosis.md) to see why a rung is off now.
-
-### What it does not show
-
-- **What a change prevented.** `Go` and `Block` turn on in the same scan. `Block` keeps a second rung off, and that rung would have stored another value. The answer shows the rung that `Go` turned on, but not `Block`.
-- **An input that matters, if the same value came about another way.** A rung stores the same value as in the scan before. Without the change of an input, it would have stored another one. The answer can leave out that input.
-- **Which write of one rung changed.** `copy(1, M)` and a one-shot `copy(5, M)` are on the same rung. In the scan after the one-shot, `M` goes from 5 to 1. The answer shows the rung with no difference.
-- **Every pass of a loop.** A rung in a `forloop()` shows its last pass, and the answer says so.
-- **A scan with nothing before it.** For the first scan, `cause()` says that it cannot compare, and shows the rungs that had power.
-- **A `PLC` made from a list of rungs.** `cause()` can repeat a scan only for a `PLC` made from a `Program`, so it cannot compare here either.
-
-### Read the answer as data
-
-`cause()` returns a `StepCause`. Its `to_dict()` has the same keys as a `why()` answer, and `mode` is `"cause"`. The text above comes from `heading` and the `lines` of each rung.
-
-```python
-rung = plc.cause(Fan).to_dict()["rungs"][0]
-rung["crumbs"]
-# {'Running': {'scan': 2, 'kind': 'same'}, 'Ready': {'scan': 4, 'kind': 'changed'}}
-```
-
-`crumbs` names the scan to ask about next for each tag that the rung read:
-
-| `kind` | What happened |
-|---|---|
-| `changed` | The tag changed in this scan. |
-| `late` | The tag changed in the scan before, after the rung had read it there. |
-| `same` | The tag did not change for the rung. `scan` is the scan that set its value. |
-
-`scan` is `0` if the tag got its value before the oldest scan in the history. It is `None` if no scan can be named. A rung can store a value in a tag and then read it again. That second read has a crumb of its own, in the `crumbs` of the contact or the `crumb` of the entry in `reads`.
-
-[`why()`](analysis-diagnosis.md#how-the-value-came-about) has `crumbs` too. It shows one scan, so its kinds are only `changed` and `same`.
-
-`before` holds the same rung in the scan before. If that scan did not run the rung, `ran` is `False` there, and the values are those that the scan ended with. If this scan did not run the rung, the rung itself shows the values of the scan before. `before` is `None` and `crumbs` is empty when nothing can be compared, and `not_compared` then says why.
-
-`place` tells two calls of one subroutine apart, as in `called by r2`. `outside` lists each value that came from outside the program, with the value before it. `force_ended` lists the forces that ended between the two scans. `harness` lists each tag that the physical harness stored. For each tag that drives it, it has the scan to ask about. `0` and `None` mean the same there as in `crumbs`.
+`cause()` returns `None` if the tag did not change. The answer leaves out what a change prevented, such as a contact that kept another rung off. Use [`why()`](analysis-diagnosis.md#an-earlier-scan) to see every rung of a scan.
 
 ## Recorded effect — what did this cause?
 
@@ -106,10 +61,7 @@ chain = plc.effect(StartBtn, scan=2)
 
 `effect()` returns a `CausalChain`. Each of its `steps` names a rung, the change that it made, its `triggers` and its `enablers`. A **trigger** is a contact that changed and flipped the rung. An **enabler** is a contact that already had the right state.
 
-`effect()` walks forward from `StartBtn`'s transition at scan 2. Exact replay journals follow the reads and writes in literal execution order. When that journal is unavailable, the engine checks whether the transition mattered to each downstream rung. If the rung would have evaluated the same way without it, the transition is filtered out. Only load-bearing causes propagate forward.
-
-!!! note "Counterfactual evaluation"
-    The forward walk uses counterfactual SP evaluation. It flips the cause leaf in the rung's SP tree, re-evaluates, and compares to the original result. If the outcome doesn't change, the cause was incidental, not a trigger.
+`effect()` walks forward from the change of `StartBtn` at scan 2. It leaves out a rung that would have done the same without that change.
 
 ## Projected cause — what *would* cause this?
 

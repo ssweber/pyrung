@@ -52,13 +52,14 @@ These rules cover the docs, `CHANGELOG.md`, comments, docstrings and commit mess
 Each channel has its own shape:
 
 - **Changelog:** write for a user deciding whether to upgrade.
-  - Lead with what they can now do. Give each item one line, and group the items.
-  - Put breaking changes in one "Behaviour changes" block. Each gets one line for what changed and one for what to do ("Copy it into an `Int` first.").
+  - Use the headings "Breaking changes", "Added", "Changed" and "Fixed", in that order. The comment at the top of the file says what goes where.
+  - One entry covers one thing. When a later change touches the same thing, rewrite the entry. Merge or cut entries when a heading has more than about eight.
+  - A breaking change says what changed, then what to do ("Copy it into an `Int` first.").
   - Leave out fixes to anything added since the last tag.
   - Leave out internal names, history, rationale and evidence.
   - Say "now does what a CLICK does" when that is what the change amounts to.
   - Leave out edge-case semantics. The conformance suite records them, and the instruction docs carry the ones an author needs.
-- **Docs:** code first, then what it does, then the gotcha. If the code is clear, don't restate it in prose.
+- **Docs:** code first, then what it does, then the gotcha. If the code is clear, don't restate it in prose. Keep a sentence only if a user would do something differently after reading it. Exact behaviour belongs in docstrings, tests and `docs/internal/`. A review of a docs change also asks what can go.
 - **Comments and docstrings:** say why, in one or two sentences, with the purpose first and then the trap. Cut a comment that narrates what the code plainly does.
 
 To review prose, give a fresh reviewer these rules and the diff, not the writer's reasoning. A quick grep first finds most of the problems:

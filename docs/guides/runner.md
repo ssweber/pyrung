@@ -223,7 +223,7 @@ runner = PLC(logic, keep_forces_on_run=True)
 # or later: runner.keep_forces_on_run = True
 ```
 
-Off by default. When on, the STOP→RUN transition keeps active forces. Non-retentive tags still reset, and pending patches stay queued either way. `reboot()` clears forces either way. Forks inherit the setting.
+Off by default. When on, the STOP→RUN transition keeps active forces. `reboot()` clears them either way.
 
 ### `reboot()` — power-cycle
 
@@ -318,11 +318,7 @@ runner = PLC(logic, history_budget=20 * 1024 * 1024)  # 20 MB byte ceiling
 
 `history_budget` must be at least 1 MB (raises `ValueError` below that).
 
-`history` keeps whole checkpoint intervals (200 scans unless you set `checkpoint_interval`). A runner keeps between `history` minus one interval and `history` plus one interval, and at least two intervals.
-
 With `history`, the runner keeps every value its rungs wrote in the window. A value that changes on every scan takes about 250 bytes a scan, so `history="1h"` at 10 ms holds about 90 MB for each such tag. `history_budget` does not count that memory. Shorten `history` for a program with many such tags.
-
-When the checkpoints in the window pass `history_budget`, the runner keeps one interval less than `history` asks for. Each checkpoint counts as one state snapshot.
 
 ## Time-travel playhead
 
