@@ -612,8 +612,14 @@ class TestCausalVerbs:
     @pytest.mark.parametrize(
         "line, hint",
         [
-            ("cause Light to=false", "write it after a colon, as in cause Motor:false."),
-            ("effect Button from=false", "write it after a colon, as in effect Motor:false."),
+            (
+                "cause Light to=false",
+                "right after the tag, as in cause Motor@5 or cause Motor:false.",
+            ),
+            (
+                "effect Button from=false",
+                "right after the tag, as in effect Motor@5 or effect Motor:false.",
+            ),
             ("Recovers Light Button", "in quotes. Usage: recovers <tag>"),
             ("upstream Light Button", "in quotes. Usage: upstream <tag>"),
             ("downstream Light Button", "in quotes. Usage: downstream <tag>"),

@@ -349,7 +349,8 @@ def _one_word(adapter: Any, expression: str) -> str:
         raise adapter.DAPAdapterError(f"Usage: {usage}")
     hint = "Put a name that holds a space in quotes."
     if ":value" in usage:
-        hint = f"To ask about a value, write it after a colon, as in {verb} Motor:false. {hint}"
+        forms = f"{verb} Motor@5 or {verb} Motor:false"
+        hint = f"Write a scan or a value right after the tag, as in {forms}. {hint}"
     raise adapter.DAPAdapterError(f"{verb} takes one tag. {hint} Usage: {usage}")
 
 
