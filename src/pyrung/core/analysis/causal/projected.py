@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.reverse_semantics import normalize_reverse_result
-from pyrung.core.analysis.sp_tree import attribute, evaluate_sp
+from pyrung.core.analysis.sp_tree import SPNode, attribute, evaluate_sp
 from pyrung.core.analysis.sp_values import (
     _chase_inequality_source,
     _expr_tag_names,
@@ -16,9 +17,12 @@ from pyrung.core.analysis.sp_values import (
 )
 from pyrung.core.context import ScanContext
 from pyrung.core.crossing import CrossingContext, Eq, eq_target
+from pyrung.core.executor import ConditionViewCapture, execute_program
+from pyrung.core.instruction.control import iter_loop_body_rungs
 from pyrung.core.instruction.operands import TagArg
 from pyrung.core.site_memory import edge_memory_seeding
 from pyrung.core.state import nan_bits, value_changed
+from pyrung.core.system_points import system
 
 from .history import _find_last_transition_scan
 from .models import (
@@ -354,8 +358,6 @@ def _simulate_scan(
     ctx = ScanContext(state)
 
     if isinstance(logic, ProgramClass):
-        from pyrung.core.executor import execute_program
-
         execute_program(logic, ctx, capture_rungs=True)
     else:
         from pyrung.core.executor import evaluate_main_rung
@@ -376,18 +378,20 @@ def _rung_produces_value(
     tag_name: str,
     value: Any,
     state: SystemState,
+    *,
+    enabled: bool = True,
 ) -> bool:
-    """Check if *rung* would write *value* to *tag_name* when enabled.
+    """Check if *rung* would write *value* to *tag_name* with power, or without it.
 
-    Simulates execution with ``enabled=True`` against *state* and
-    inspects the captured writes.
+    Simulates execution with *enabled* against *state* and inspects the
+    captured writes.
     """
     from pyrung.core.instruction.base import SubroutineReturnSignal
 
     ctx = ScanContext(state)
     with ctx.capturing_rung(rung_idx):
         try:
-            rung.execute(ctx, enabled=True)
+            rung.execute(ctx, enabled=enabled)
         except SubroutineReturnSignal:
             # return_early() in the rung: writes captured before the signal
             # are exactly the real in-scan semantics (the signal aborts the
@@ -400,7 +404,7 @@ def _rung_produces_value(
     # write False (accumulator below preset) but the rung WILL produce True
     # after enough enabled scans.  Accept the rung as a candidate so
     # projected_cause classifies its enabling conditions correctly.
-    if value is True and tag_name in writes:
+    if enabled and value is True and tag_name in writes:
         if any(
             isinstance(done := getattr(i, "done_bit", None), TagArg) and done.tag.name == tag_name
             for i in rung._instructions
@@ -412,6 +416,79 @@ def _rung_produces_value(
 # ---------------------------------------------------------------------------
 # Projected backward walk
 # ---------------------------------------------------------------------------
+
+
+def _power_loss_steps(
+    history: History,
+    program: Program,
+    state: SystemState,
+    effect: Transition,
+    writers: Iterable[Rung | None],
+    fixed: Collection[str],
+) -> list[ChainStep]:
+    """Return the rungs that have to lose power for the tag to get its value.
+
+    A scan on a copy says which rungs write the tag, in the order in which they run.  Each step
+    names the contacts that give the rung power in that scan.  It does not say how those
+    contacts can change.  A further ``cause()`` on one of them does.
+
+    The list is empty if no rung that runs stores the value without power.  It is also empty if
+    a rung has power that cannot go away: from a tag in *fixed*, from the tag itself or from
+    always_on.
+    """
+    tag_name, value = effect.tag_name, effect.to_value
+    # An off-delay timer turns off only after its time has passed.
+    later = state.with_memory({"_dt": 1e6})
+
+    def stores_off(rung: Rung) -> bool:
+        return _rung_produces_value(rung, 0, tag_name, value, later, enabled=False)
+
+    rungs = [rung for rung in writers if rung is not None]
+    rungs += [body for rung in rungs for body in iter_loop_body_rungs(rung._instructions)]
+    if not any(map(stores_off, rungs)):
+        return []
+
+    held: dict[str, Any] = {k: v for k, v in history._plc.forces.items() if k != tag_name}
+    held.update((name, state.tags.get(name)) for name in fixed)
+    ctx = ScanContext(state.with_tags(held), resolver=history._plc._system_runtime.resolve)
+    ctx._pin_forces(held)
+    journal = ConditionViewCapture()
+    execute_program(program, ctx, observer=journal)
+
+    fixed = {*fixed, tag_name, system.sys.always_on.name}
+    steps: list[ChainStep] = []
+    for run in reversed(journal.runs):
+        written = dict(run.direct_writes)
+        if tag_name not in written:
+            continue
+        settles = stores_off(run.rung)
+        contacts: list[EnablingCondition] = []
+        if run.enabled:
+            if not settles and not value_changed(written[tag_name], value):
+                # A reset, for example.  It counts once the rungs below it lose power.
+                return steps[::-1]
+            tree, view_of = run.sp_tree(), run.condition_view
+            if tree is None or evaluate_sp(
+                tree,
+                lambda cond, view_of=view_of: (
+                    _condition_tag_name(cond) in fixed and cond.evaluate(view_of(cond))
+                ),
+            ):
+                return []
+            contacts = _enablers(tree, view_of, None, history, effect.scan_id)
+        steps.append(
+            ChainStep(
+                transition=effect,
+                rung_index=run.rung_id.rung_index,
+                triggers=(),
+                enablers=tuple(contacts),
+                kind="loses_power",
+                subroutine=run.rung_id.subroutine,
+            )
+        )
+        if settles:
+            return steps[::-1]  # This rung overwrites what the rungs above it store.
+    return []
 
 
 def _has_observed_transition(
@@ -699,9 +776,11 @@ def projected_cause(
     """Build a projected causal chain: what would need to happen for *tag*
     to reach *to_value*?
 
-    Walks the static PDG to find rungs that could write the desired value,
-    then evaluates their SP trees against the current state to identify
-    which conditions are already met (enabling) vs which need to transition
+    If a rung stores the value when it loses power, as an ``out()`` does, names
+    the rungs that have to lose power (:func:`_power_loss_steps`).  Otherwise
+    walks the static PDG to find rungs that could write the desired value, then
+    evaluates their SP trees against the current state to identify which
+    conditions are already met (enabling) vs which need to transition
     (projected proximate causes).
 
     Returns ``mode='projected'`` when a reachable path exists, or
@@ -749,7 +828,11 @@ def projected_cause(
 
     # Find rung indices that write to this tag (from PDG)
     writer_indices = pdg.writers_of.get(tag_name, frozenset())
+    known = pdg.tags.get(tag_name)
     if not writer_indices:
+        if known is not None and not known.readonly:
+            # The value comes from outside the program, so it can change at any time.
+            return CausalChain(effect=effect_transition, mode="projected")
         return CausalChain(
             effect=effect_transition,
             mode="unreachable",
@@ -762,6 +845,13 @@ def projected_cause(
                 )
             ],
         )
+
+    if program is not None:
+        fixed = {*(assume or ()), *pinned}
+        writers = (resolve_rung(program, pdg.rung_nodes[i]) for i in writer_indices)
+        steps = _power_loss_steps(history, program, state, effect_transition, writers, fixed)
+        if steps:
+            return CausalChain(effect=effect_transition, mode="projected", steps=steps)
 
     # Find candidate rungs: those whose instructions would produce to_value.
     # Writers may live in subroutines — resolve via resolve_rung (pdg.py).
@@ -1092,20 +1182,26 @@ def projected_effect(
         to_value=to_value,
     )
 
+    use_logic: list[Rung] | Program = program if program is not None else logic
+
     # Check trigger reachability
     current_value = base_state.tags.get(tag_name)
     if value_changed(current_value, from_value):
-        trigger_chain = projected_cause(logic, history, tag, from_value, pdg, assume=assume)
+        trigger_chain = projected_cause(
+            logic, history, tag, from_value, pdg, assume=assume, program=program
+        )
         if trigger_chain.mode == "unreachable":
             return CausalChain(
                 effect=cause_transition,
                 mode="unreachable",
                 blockers=trigger_chain.blockers,
             )
+        # Start from a scan in which the tag had *from_value*, so that its outputs follow it.
+        base_state = _simulate_scan(
+            use_logic, base_state.with_tags({tag_name: from_value})
+        ).state_after
 
     # --- Two-pass: simulation then attribution ---
-
-    use_logic: list[Rung] | Program = program if program is not None else logic
 
     # Counterfactual: one scan without the trigger (baseline)
     cf_sim = _simulate_scan(use_logic, base_state)
@@ -1175,14 +1271,17 @@ def projected_effect(
                 )
 
                 # SP-tree attribution for enablers
-                enabling = _extract_enablers(
-                    rung_idx,
-                    logic,
-                    hyp_state,
-                    matched_trigger.tag_name if matched_trigger else tag_name,
-                    history,
-                    latest_scan,
-                )
+                enabling: list[EnablingCondition] = []
+                if rung_idx < len(logic):
+                    trigger = matched_trigger.tag_name if matched_trigger else tag_name
+                    view = _HistoricalView(hyp_state)
+                    enabling = _enablers(
+                        logic[rung_idx].sp_tree(),
+                        lambda _, v=view: v,
+                        trigger,
+                        history,
+                        latest_scan,
+                    )
 
                 steps.append(
                     ChainStep(
@@ -1243,39 +1342,33 @@ def _match_frontier_trigger(
     return next(iter(frontier.values()), None)
 
 
-def _extract_enablers(
-    rung_idx: int,
-    logic: list[Rung],
-    hyp_state: SystemState,
-    cause_tag: str,
+def _enablers(
+    sp_tree: SPNode | None,
+    view_of: Callable[[Condition], Any],
+    cause_tag: str | None,
     history: History,
     latest_scan: int,
 ) -> list[EnablingCondition]:
-    """SP-tree attribution for enabling conditions on a rung."""
-    if rung_idx >= len(logic):
-        return []
+    """Return the contacts that decide the rung's power, except *cause_tag*.
 
-    rung = logic[rung_idx]
-    sp_tree = rung.sp_tree()
+    *view_of* returns the view that a contact reads.
+    """
     if sp_tree is None:
         return []
 
-    view = _HistoricalView(hyp_state)
-
-    def _eval(cond: Condition, _v: Any = view) -> bool:
-        return cond.evaluate(_v)  # type: ignore[arg-type]
-
-    attributions = attribute(sp_tree, _eval)
+    attributions = attribute(sp_tree, lambda cond: cond.evaluate(view_of(cond)))
     enablers: list[EnablingCondition] = []
+    seen = {None, cause_tag}
     for attr in attributions:
         attr_tag = _condition_tag_name(attr.condition)
-        if attr_tag is None or attr_tag == cause_tag:
+        if attr_tag is None or attr_tag in seen:
             continue
+        seen.add(attr_tag)
         held_since = _find_last_transition_scan(history, attr_tag, latest_scan + 1)
         enablers.append(
             EnablingCondition(
                 tag_name=attr_tag,
-                value=hyp_state.tags.get(attr_tag),
+                value=view_of(attr.condition).get_tag(attr_tag),
                 held_since_scan=held_since,
             )
         )

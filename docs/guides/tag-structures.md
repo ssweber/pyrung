@@ -303,7 +303,7 @@ FilteredVal   = Int(final=True)      # exactly one writer
 
 **`readonly`** — the tag is initialized from its declared default and never written again. The `TAG_READONLY_WRITE` validator flags any write site. The stuck-bits validator skips readonly tags.
 
-**`external`** — something outside the ladder (HMI, SCADA, comms) is the writer. The stuck-bits validator treats the external source as satisfying the missing latch or reset side. `plc.recovers()` returns `'external'` instead of `False`.
+**`external`** — something outside the ladder (HMI, SCADA, comms) is the writer. The stuck-bits validator treats the external source as satisfying the missing latch or reset side. `plc.recovers()` returns `True` for such a tag.
 
 **`final`** — exactly one instruction in the ladder may write this tag. The `TAG_FINAL_MULTIPLE_WRITERS` validator flags any tag with more than one write site, regardless of mutual exclusivity.
 

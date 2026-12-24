@@ -524,6 +524,22 @@ test("a blocker has the Console's rung number", async () => {
   });
 
   assert.match(html, />Rung 2<.*Ack<\/span> = true/);
+  assert.doesNotMatch(render({ rung_index: -1, blocked_tag: "Ack", needed_value: true }), /Rung/);
+});
+
+test("a step that needs its rung to lose power says where the power comes from", async () => {
+  const render = await webviewFunction("renderStep", "renderRootGroup", {
+    esc: escapeHtml,
+    forkButtons: () => "",
+    formatTransition: () => "",
+    renderEnabler: (enabler) => enabler.tag,
+    renderTrigger: () => "",
+    rungLabel: (index) => index + 1,
+  });
+  const step = { rung_index: 0, transition: {}, triggers: [], enablers: [{ tag: "Start" }] };
+
+  assert.match(render({ ...step, kind: "loses_power" }), /Power from \(1\).*Start/);
+  assert.match(render(step), /Enablers \(1\).*Start/);
 });
 
 test("the Chain tab asks why with the scan and without the value", async () => {
