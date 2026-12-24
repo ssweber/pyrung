@@ -178,7 +178,7 @@ def test_forces_held_at_the_oldest_scan_that_history_keeps():
     assert dict(plc._forces_held_at(oldest)) == {"X": True}
 
 
-def test_clear_forces_records_lifecycle_and_force_change():
+def test_clear_forces_records_the_empty_force_map():
     plc = _idle_plc()
     plc.force(Bool("X"), True)
     plc.step()  # scan_id 1, force_changes[1]={X:True}
@@ -187,17 +187,14 @@ def test_clear_forces_records_lifecycle_and_force_change():
 
     snap = plc._scan_log.snapshot()
     assert snap.force_changes_by_scan == {1: {"X": True}, 2: {}}
-    kinds = [e.kind for e in snap.lifecycle_events]
-    assert kinds == ["clear_forces"]
-    assert snap.lifecycle_events[0].at_scan_id == 2
+    assert snap.lifecycle_events == ()
 
 
 def test_clear_forces_with_empty_map_is_noop():
     plc = _idle_plc()
     plc.clear_forces()
     plc.step()
-    snap = plc._scan_log.snapshot()
-    assert snap.lifecycle_events == ()
+    assert plc._scan_log.snapshot().force_changes_by_scan == {}
 
 
 def test_rtc_set_records_at_next_scan_id():

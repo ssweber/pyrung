@@ -550,8 +550,6 @@ def _apply_lifecycle_to_replay(replay: Any, event: LifecycleEvent) -> None:
         replay.stop()
     elif event.kind == "battery_present":
         replay.battery_present = bool(event.value)
-    elif event.kind == "clear_forces":
-        replay.clear_forces()
     elif event.kind == "reboot":
         raise AssertionError(
             "unexpected reboot lifecycle event in replay log "
@@ -4841,10 +4839,7 @@ class PLC:
 
         Each tag keeps its forced value until a rung or a patch writes it.
         """
-        had_forces = bool(self._input_overrides.forces)
         self._input_overrides.clear_forces()
-        if had_forces:
-            self._record_lifecycle("clear_forces")
 
     @contextmanager
     def forced(

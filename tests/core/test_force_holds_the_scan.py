@@ -271,3 +271,49 @@ def test_a_force_made_inside_a_paused_scan_is_recorded_on_the_next_scan() -> Non
     plc._replay_slabs.clear()
     assert plc.replay_to(2).state.tags["C2"] is False
     assert plc.replay_to(3).state.tags["C2"] is True
+
+
+@pytest.mark.parametrize("again", [5, 6])
+@pytest.mark.parametrize("gone", ["clear_forces", "unforce"])
+def test_replay_holds_a_force_that_was_removed_and_set_again(again: int, gone: str) -> None:
+    speed, fast = Int("Speed"), Bool("Fast")
+    with Program(strict=False) as logic:
+        with rung():
+            copy(1, speed)
+        with rung(speed >= 5):
+            out(fast)
+    plc = PLC(logic, dt=0.01)
+    plc.force(speed, 5)
+    plc.step()
+    plc.clear_forces() if gone == "clear_forces" else plc.unforce(speed)
+    plc.force(speed, again)
+    plc.run(3)
+    plc.clear_forces()
+    plc.step()
+
+    assert "cannot repeat" not in str(plc.why(fast, scan=2))
+    plc._recent_state_cache.clear()
+    plc._replay_slabs.clear()
+    for scan, value in enumerate([5, again, again, again, 1], 1):
+        for state in (plc.replay_to(scan).state, plc.history.at(scan)):
+            assert (state.tags["Speed"], state.tags["Fast"]) == (value, value >= 5)
+
+
+def test_replay_holds_a_force_that_was_cleared_inside_its_scan() -> None:
+    """The clear takes effect from the next scan, so the paused scan keeps its forces."""
+    plc = PLC(_b45_program(), dt=0.01)
+    plc.force("C2", True)
+    plc.step()
+    steps = plc._scan_steps()
+    next(steps)
+    plc.clear_forces()
+    for _ in steps:
+        pass
+    plc.step()
+    held = [plc.history.at(scan).tags["C2"] for scan in (1, 2, 3)]
+    assert held == [True, True, False]
+
+    plc._recent_state_cache.clear()
+    plc._replay_slabs.clear()
+    for scan in (1, 2, 3):
+        assert plc.replay_to(scan).state.tags["C2"] is held[scan - 1]
