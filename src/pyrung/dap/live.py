@@ -325,11 +325,9 @@ def main() -> None:
                 f"multiple sessions active ({', '.join(sessions)}), use --session to pick one"
             )
 
-    from pyrung.dap.console import strip_comment
+    from pyrung.dap.console import split_commands
 
-    # The comment may hold a ``;`` of its own.
-    raw = strip_comment(" ".join(args.command))
-    commands = [c.strip() for c in raw.split(";") if c.strip()]
+    commands = split_commands(" ".join(args.command))
     if not commands:
         parser.error("No command given")
 

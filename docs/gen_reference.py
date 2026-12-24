@@ -262,6 +262,7 @@ PAGES: tuple[ReferencePage, ...] = (
             "pyrung.live.send_command",
             "pyrung.live.list_sessions",
             "pyrung.live.command_grammar",
+            "pyrung.live.split_commands",
         ),
     ),
     ReferencePage(
