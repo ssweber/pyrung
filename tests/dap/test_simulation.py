@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import math
+import os
 import socket
 import sys
 import threading
@@ -17,13 +18,15 @@ import pytest
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.execution_flow import (
     PACE_MAX_LAG_SECONDS,
+    WORKER_SOURCE,
     ScanPacer,
     SpeedMeter,
     request_pause,
 )
+from pyrung.dap.handlers.simulation import frame_body_locked
 from pyrung.dap.live import send_command
 from pyrung.dap.modbus import SessionDataProvider
-from pyrung.dap.protocol import read_message
+from pyrung.dap.protocol import read_message, write_message
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -472,9 +475,9 @@ def _launch_and_pause(tmp_path: Path) -> tuple[DAPAdapter, io.BytesIO]:
     adapter, out_stream = _launch(tmp_path)
     _request(adapter, out_stream, "continue")
     _wait_for(adapter, out_stream, "pyrungScanFrame", lambda b: b["running"] is True)
-    _request(adapter, out_stream, "pause")
-    thread = adapter._continue_thread
+    thread = adapter._continue_thread  # The worker clears it when it ends.
     assert thread is not None
+    _request(adapter, out_stream, "pause")
     thread.join(timeout=5.0)
     assert not thread.is_alive()
     return adapter, out_stream
@@ -790,6 +793,195 @@ def test_worker_frames_report_running_and_source(tmp_path: Path):
     )
     assert final["actualSpeed"] is None
     _shutdown(adapter, out_stream)
+
+
+def _queue_worker_frame(adapter: DAPAdapter, *, running: bool = True) -> None:
+    """Run a scan and queue its frame, as the continue worker does."""
+    with adapter._state_lock:
+        adapter._runner.step()
+        scan_id = adapter._runner.current_state.scan_id
+        change = {"tag": "Latched", "previous": "0", "current": str(scan_id)}
+        body = frame_body_locked(
+            adapter,
+            running=running,
+            changes=[change],
+            changes_scan_id=scan_id,
+            source=WORKER_SOURCE,
+        )
+        adapter._enqueue_internal_event("pyrungScanFrame", body, worker_stop=not running)
+
+
+def _scan_and_origin(messages: list[dict[str, Any]]) -> list[tuple[int, str]]:
+    return [(f["scanId"], f["source"]["origin"]) for f in _state_frames(messages)]
+
+
+def test_a_command_frame_follows_the_worker_frames_queued_before_it(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    _queue_worker_frame(adapter)
+    _queue_worker_frame(adapter)
+    adapter._runner.step()
+
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "patch Level 5"})
+    seen += _flush(adapter, out_stream)
+
+    assert _scan_and_origin(seen) == [(1, "worker"), (2, "worker"), (3, "dap")]
+    frames = _state_frames(seen)
+    assert [len(f["changes"]) for f in frames] == [1, 1, 0]
+    assert frames[-1]["pendingPatches"] == {"Level": 5}
+    _shutdown(adapter, out_stream)
+
+
+def test_a_queued_state_frame_follows_the_worker_frames_queued_after_it(tmp_path: Path):
+    # A Modbus write only asks for a frame. The main thread builds it later, so the frame
+    # can show a later scan than the worker frames behind it in the queue.
+    adapter, out_stream = _launch(tmp_path)
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    _queue_worker_frame(adapter)
+    adapter._runner.step()
+
+    assert _scan_and_origin(_flush(adapter, out_stream)) == [(1, "worker"), (2, "modbus")]
+    _shutdown(adapter, out_stream)
+
+
+def test_a_queued_state_frame_follows_the_last_worker_frame(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    _queue_worker_frame(adapter)
+    _queue_worker_frame(adapter, running=False)
+
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    seen += _flush(adapter, out_stream)
+
+    expected = [(1, "worker"), (2, "worker"), (2, "modbus"), (2, "dap")]
+    assert _scan_and_origin(seen) == expected
+    _shutdown(adapter, out_stream)
+
+
+def test_a_worker_stop_goes_out_before_the_answer_to_a_waiting_request(tmp_path: Path):
+    # A Modbus frame and a `next` wait in the queue while the worker stops. The Modbus frame
+    # takes the worker's last frame out of the queue, and the `stopped` event stays behind.
+    adapter, out_stream = _launch_and_pause(tmp_path)
+    worker_items = list(adapter._queue.queue)
+    adapter._queue.queue.clear()
+    assert [item["event"] for item in worker_items[-2:]] == ["stopped", "pyrungTrace"]
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    request = {"seq": 2, "type": "request", "command": "next", "arguments": {}}
+    for item in [{"kind": "request", "message": request}, *worker_items]:
+        adapter._queue.put(item)
+
+    adapter.run()  # Ends when the queue is empty, because the input stream is empty.
+
+    messages = _drain_messages(out_stream)
+    order = [
+        "answer" if m["type"] == "response" else m["body"].get("reason", "trace")
+        for m in messages
+        if m["type"] == "response" or m["event"] in ("stopped", "pyrungTrace")
+    ]
+    assert order == ["pause", "trace", "answer", "step", "trace"]
+    scans = [scan for scan, _origin in _scan_and_origin(messages)]
+    assert scans == sorted(scans)
+    _shutdown(adapter, out_stream)
+
+
+def _launch_with_breakpoint(tmp_path: Path, **launch_args: Any) -> tuple[DAPAdapter, io.BytesIO]:
+    """Launch with a breakpoint on the first rung, which every Continue meets at once."""
+    adapter, out_stream = _launch(tmp_path, **launch_args)
+    script = tmp_path / "logic.py"
+    line = script.read_text(encoding="utf-8").splitlines().index("        out(light)") + 1
+    breakpoints = {"source": {"path": str(script)}, "breakpoints": [{"line": line}]}
+    _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    _request(adapter, out_stream, "setBreakpoints", breakpoints)
+    _flush(adapter, out_stream)
+    return adapter, out_stream
+
+
+def _wait_for_worker_end(adapter: DAPAdapter) -> None:
+    deadline = time.monotonic() + 5.0
+    while adapter._continue_thread is not None:
+        assert time.monotonic() < deadline, "the worker did not stop"
+        time.sleep(0.001)
+
+
+def _answers_and_stops(messages: list[dict[str, Any]]) -> list[str]:
+    return [
+        "answer" if m["type"] == "response" else m["body"]["reason"]
+        for m in messages
+        if m["type"] == "response" or m["event"] == "stopped"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments"),
+    [("continue", {}), ("evaluate", {"expression": "continue"})],
+)
+def test_a_stop_goes_out_after_the_answer_to_the_request_that_started_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, arguments: dict[str, Any]
+):
+    # The worker stops before the request is answered.
+    adapter, out_stream = _launch_with_breakpoint(tmp_path)
+    handler = getattr(DAPAdapter, f"_on_{command}")
+
+    def wait_for_the_worker(self: DAPAdapter, args: dict[str, Any]) -> Any:
+        result = handler(self, args)
+        _wait_for_worker_end(self)
+        return result
+
+    monkeypatch.setattr(DAPAdapter, f"_on_{command}", wait_for_the_worker)
+    messages = _request(adapter, out_stream, command, arguments)
+    messages += _flush(adapter, out_stream)
+
+    assert _answers_and_stops(messages) == ["answer", "breakpoint"]
+    _shutdown(adapter, out_stream)
+
+
+def test_the_stop_of_a_live_run_goes_out_before_the_answer_to_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, session_dir: Path
+):
+    # A live command starts the run while a request waits, and the run stops before the answer.
+    adapter, out_stream = _launch_with_breakpoint(tmp_path, session="order")
+    handler = DAPAdapter._on_evaluate
+
+    def continue_first(self: DAPAdapter, args: dict[str, Any]) -> Any:
+        ok, text = send_command("order", "continue")
+        assert ok, text
+        _wait_for_worker_end(self)
+        return handler(self, args)
+
+    monkeypatch.setattr(DAPAdapter, "_on_evaluate", continue_first)
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force Level 5"})
+    messages += _flush(adapter, out_stream)
+
+    assert _answers_and_stops(messages) == ["breakpoint", "answer"]
+    last = [m["body"] for m in messages if m.get("event") in ("pyrungScanFrame", "pyrungTrace")][-1]
+    assert last["trace"]["forces"] == {"Button": True, "Level": 5}
+    _shutdown(adapter, out_stream)
+
+
+def test_frames_arrive_in_scan_order_while_a_client_patches(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    read_end, write_end = os.pipe()
+    with open(read_end, "rb") as requests, open(write_end, "wb") as client:
+        adapter._in_stream = requests
+        server = threading.Thread(target=adapter.run, daemon=True)
+        server.start()
+
+        def send(command: str, **arguments: Any) -> None:
+            message = {"seq": 1, "type": "request", "command": command, "arguments": arguments}
+            write_message(client, message)
+
+        send("continue")
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            send("evaluate", expression="patch Level 5")
+            time.sleep(0.002)
+        send("disconnect")
+        server.join(timeout=10.0)
+        assert not server.is_alive()
+
+    frames = _scan_and_origin(_drain_messages(out_stream))
+    assert {origin for _scan, origin in frames} == {"worker", "dap"}
+    scans = [scan for scan, _origin in frames]
+    assert scans == sorted(scans)
 
 
 def test_live_commands_emit_events_and_frames(tmp_path: Path, session_dir: Path):

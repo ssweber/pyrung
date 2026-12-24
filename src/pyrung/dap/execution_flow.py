@@ -120,6 +120,7 @@ def start_worker_locked(adapter: Any) -> bool:
         return False
     adapter._pause_request = None
     adapter._pause_event.clear()
+    adapter._worker_request = getattr(adapter._handling, "request", None)
     adapter._worker_phase = RUNNING
     thread = threading.Thread(
         target=adapter._continue_worker,
@@ -319,9 +320,9 @@ def continue_worker(adapter: Any) -> None:
                 outputs=buffer.outputs,
                 source=WORKER_SOURCE,
             )
-            # Queue the frame while the lock is held. A request that changes the state after
-            # this scan then finds a stopping worker's last frame in the queue and sends it first.
-            adapter._enqueue_internal_event("pyrungScanFrame", frame_body)
+            # Queue the frame while the lock is held. The main thread builds its own frames under
+            # the same lock, so it finds this older frame in the queue and sends it first.
+            adapter._enqueue_internal_event("pyrungScanFrame", frame_body, worker_stop=not running)
         last_emit_time = now
 
         buffer.monitors = []
@@ -443,11 +444,11 @@ def continue_worker(adapter: Any) -> None:
             # A client may answer "stopped" with "continue" at once.  This worker has cleared
             # its thread and its flags by then, so that request starts a new worker.
             if stop is not None:
-                adapter._enqueue_internal_event("stopped", stop)
+                adapter._enqueue_internal_event("stopped", stop, worker_stop=True)
                 # A stop that a request causes sends its trace after "stopped", and so does this.
                 trace_body = adapter._stop_trace_body_locked()
                 if trace_body is not None:
-                    adapter._enqueue_internal_event("pyrungTrace", trace_body)
+                    adapter._enqueue_internal_event("pyrungTrace", trace_body, worker_stop=True)
 
 
 def invalidate_mid_scan_if_forces_changed(adapter: Any, before: dict[str, Any]) -> None:

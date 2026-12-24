@@ -71,6 +71,7 @@
 - A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - The history now keeps a force that you clear and set again before the next scan. 0.27.1 could show that scan and the scans after it as if nothing was forced.
 - `step`, `get`, `why`, `unforce`, `simplified`, `record save` and the link commands now accept a comment at the end of the line, as the Console guide shows it (`step  # advance one scan`).
+- The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs. 0.27.1 could send the debugger's state frames (`pyrungScanFrame`) out of scan order.
 
 ## v0.27.1 (2026-12-18)
 
