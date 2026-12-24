@@ -166,11 +166,7 @@ rtc 2026-12-31             # set the date and keep the time
 rtc 2026-12-31 23:59:50    # set both
 ```
 
-Use `rtc` to test a shift change or midnight without waiting for it. Each form answers with the full date and time, such as `Clock: 2026-12-31 23:59:50`. It works in RUN, in STOP and while `continue` runs.
-
-The next scan reads the new time in the `rtc.*` tags. The clock moves only when scans run, so it stands still in STOP. It keeps its time when the PLC goes back to RUN.
-
-A date or time that doesn't exist, such as `2026-02-30`, is an error, and the clock stays as it was.
+Use `rtc` to test a shift change or midnight without waiting for it. The next scan reads the new time in the `rtc.*` tags. The clock moves only when scans run, so it stands still in STOP.
 
 ### A rung that stops the PLC
 
@@ -201,9 +197,9 @@ how State == HELD avoid State == FAULTED
 how Burner avoid ProdMode, MaintFault
 ```
 
-`cause` compares the scan that changed the tag with the scan before. Below a rung, it prints the line to type next for a value that did not change, as in `same in scan 4: Motor (cause Motor@2)`. If the tag did not change, the reply says so. See [What changed?](analysis-causal.md#recorded-cause-what-changed).
+`@scan` picks a scan and `:value` asks about a projected change instead of a past one. `cause` and `effect` read the scan history. `why` shows one scan, so it also works on a fresh session.
 
-`cause` and `effect` read the scan history. `@scan` picks a scan and `:value` asks about a projected change instead of a past one. `why` shows the values that the rungs read in one scan, so it also works on a fresh session. Without `@scan`, `why` shows the last scan. One `@scan` counts for all the tags of the question. If a tag of the answer changed, the last line of `why` names what to type next, such as `cause Motor@2`. The tags that you asked about come first.
+The answers of `why` and `cause` name what to type next, such as `cause Motor@2`. Follow those lines to go back step by step.
 
 `how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
 
@@ -297,17 +293,12 @@ scan_times 0.0102 0.0097   # how long the next scans take
 ```
 
 - Scans can run between two commands without a command of yours. You might press Continue or Step in VS Code, or the PLC might run in RUN mode. The recording writes those scans as a `run N` line.
-- A `run N` line ends at the scan in which a rung puts the PLC in STOP. The recording writes the scans after the restart as another `run N` line. It writes no `mode stop` line, because the same rung stops the PLC in the replay.
-- You can pause inside the first scan after such a restart and type a command there. The recording then writes `mode run` before your command, so that the replay restarts the PLC first. If you stop the recording there without typing a command, it ends in `mode run`.
 - A `step` or `run` that you type stays as you typed it, unless its replay could run a different number of scans. Then the recording writes a `run N` in its place. These cases do that:
     - A breakpoint or `stop` ended the command early.
     - The harness changed an input during the command.
     - A Modbus write waited for one of the command's scans.
     - The command was a `run` for a time, and the PLC takes its scan time from the clock.
-- A write from a Modbus client becomes a `modbus: patch` line at the scan that read it. While Continue runs, the scan in progress has already read its inputs. So the write waits for the next scan, and the line goes there.
-- A Modbus write to a forced tag changes nothing, and it changes nothing in the replay either.
-- VS Code and ClickNick make a Force, a write, a mode change or a speed change by sending a console command. The recording writes that command as they sent it.
-- A `mode stop` line, with or without JSON, goes where the PLC entered STOP. A STOP asked for while Continue runs waits until the scans pause. A Modbus write to SC50 asks for STOP too.
+- A write from a Modbus client becomes a `modbus: patch` line at the scan that read it.
 - A PLC with a realtime scan time takes each scan's time from the clock. The recording writes `scan_times` lines before the scans, with the seconds that each scan took. The replay gives each scan the same time, so timers and timestamps match scan for scan.
 - A scan at a fixed scan time can take another time too. Type `scan_times 0.5 0.25` and the next two scans take 0.5 s and 0.25 s. The recording writes `scan_times` lines for those scans as well.
 
@@ -332,9 +323,7 @@ A PLC that hasn't run a scan yet takes the recording's scan time. A PLC that has
 
 Some state can't be restored, such as edge detection and timer remainders. `record save` names it in the last line of its answer.
 
-A `replay` in the Console runs on the session you have. It first drops the patches that wait there, and its reply names their tags. A tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
-
-Some files have no `keep forces on run` line, such as a recording from 0.27.0 or earlier. For those, `replay` drops the waiting patches only if the PLC is in STOP. In RUN, the first scan of the replay applies them.
+A `replay` in the Console runs on the session you have, and first drops the patches that wait there. A tag that isn't in the `start: patch` line keeps its value. Replay right after a launch when you need the recording's exact start.
 
 ### Checks
 
@@ -489,12 +478,7 @@ The waiting bench change on C2 now runs on Spare.
 
 A waiting link applies to the tag at its address. If a reload gives that address a new name, the link runs on the new tag.
 
-A patch that waits for the next scan stays queued through a reload, in RUN and in STOP. The first scan after the reload applies it. If the tag has a new name at the same address, the patch goes to the new name. The reload drops a patch whose tag is gone or has another type, or that the new program refuses. It names each patch that it moved or dropped:
-
-```text
-Moved the patch on Recipe to Batch at DS1.
-Dropped the patch on Start because no rung of the new program uses Start.
-```
+A patch that waits for the next scan stays queued through a reload. The reload names each patch that it moved to a new tag name or dropped.
 
 A client that knows where each tag went, such as ClickNick, can send a plan as one JSON argument. The plan says where each force and bench link goes:
 

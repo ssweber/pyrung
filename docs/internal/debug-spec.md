@@ -339,7 +339,8 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `reload` | `{carried}` |
 | `speed` | `{speed}` |
 | `rtc` | `{rtc}`, the date and time after the line, as in a [state frame](#state-frames) |
-| `why` | `{why}`, the answer of [`plc.why()`](../guides/analysis-diagnosis.md) as data (`to_dict()`). An infinite or NaN value is the string `"inf"`, `"-inf"` or `"nan"`. |
+| `why` | `{why}`, the answer of [`plc.why()`](../guides/analysis-diagnosis.md) as [data](#why-and-cause-answers-as-data). An infinite or NaN value is the string `"inf"`, `"-inf"` or `"nan"`. |
+| `cause` | `{cause, reason?}`, the answer of [`plc.cause()`](../guides/analysis-causal.md) as [data](#why-and-cause-answers-as-data). `cause` is `null` when the tag did not change, and `reason` says why. `cause Tag:value` returns only text. |
 | `monitor` | `{id, tag, enabled}`. `pyrungAddMonitor` returns the same fields. |
 | `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. `pyrungRemoveMonitor` returns the same fields. |
 
@@ -354,6 +355,37 @@ A patch skips each target in `unreached` and applies the rest. It is refused, an
 - a value is one that its tag cannot hold, or a tag is read-only
 
 `unmonitor` takes a tag where `pyrungRemoveMonitor` takes an id.
+
+### Why and cause answers as data
+
+`why` and `cause` answers have the same keys, and `mode` tells them apart. Their text comes from `heading` and the `lines` of each entry in `rungs`.
+
+`crumbs` names the scan to ask `cause` about next, for each tag that the rung read. Each entry in `effects` has the `crumb` of a tag that the user asked about.
+
+| `kind` | What happened |
+|---|---|
+| `changed` | The tag changed in the scan that the answer shows. |
+| `late` | Only in a `cause` answer. The tag changed in the scan before, after the rung had read it there. |
+| `same` | The tag did not change for the rung. `scan` is the scan that set its value. |
+
+`scan` is a number, `0` or `null`:
+
+- `0` means that the tag got its value before the oldest scan in the history. That is so for every value of a tag dump.
+- `null` means that no scan can be named. The tag can be a clock, or the count of a timer or a counter that no rung names as an input. A rung can have replaced the value before the scan ended. After a long run, scans without a record can lie in between, and one `cause` without a scan records them.
+
+If a rung stores a value in a tag and then reads it again, that second read has a crumb of its own. It is in the `crumbs` of the contact or in the `crumb` of the entry in `reads`.
+
+Each entry in the `rungs` of a `cause` answer has these keys too:
+
+- `before` holds the same rung in the scan before. `ran` is `false` in the one that did not run it. If nothing can be compared, `before` is `null` and `crumbs` is empty.
+- `place` tells two calls of one subroutine apart, as in `called by r2`.
+
+The `cause` answer itself has these keys too:
+
+- `not_compared` says why nothing can be compared.
+- `outside` lists each value that came from outside the program, with the value before it.
+- `force_ended` lists the forces that ended between the two scans.
+- `harness` lists each tag that the physical harness stored, with the scan to ask about for each tag that drives it.
 
 ### Failed responses
 

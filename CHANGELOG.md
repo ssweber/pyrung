@@ -1,79 +1,70 @@
 # Changelog
 
 <!-- Style guide: follow the Writing section of the root AGENTS.md. Write for a user
-     deciding whether to upgrade. Each item is one line under a group heading.
-     The sections run in this order.
-     - "What's new" leads with what the user can now do.
-     - "Behaviour changes" holds anything that breaks code. Each item says what
-       changed on one line and what to do on the next.
-     - "Fixes" and "Performance" follow.
-     Say "as a CLICK does" where that is the change. Link the CLICK Conformance page
-     instead of listing edge cases. Leave out fixes to anything no release shipped.
-     Condense Unreleased into this shape before it gets a version heading. -->
+     deciding whether to upgrade.
+     A version has these headings, in this order. Leave out an empty one.
+     - "Breaking changes": the user may have to change code, tests or project files.
+       Say what changed, then what to do.
+     - "Added": something the user could not do before.
+     - "Changed": something the user will see that asks nothing of them.
+     - "Fixed": something that was wrong and is now right.
+     One entry covers one thing. When a later change touches the same thing, rewrite the
+     entry. If a heading has more than about eight entries, merge or cut some.
+     Say "as a CLICK does" where that is the change. Link the docs instead of listing edge
+     cases. Leave out fixes to anything no release shipped.
+     Write the summary under the version heading when you make the release. -->
 
 ## Unreleased
 
-### What's new
+### Breaking changes
 
-- An export that starts from the CLICK project you imported now prints one line for each row of the imported file whose Retentive setting it changes.
-- `why()` now shows each rung that writes the tag, whole, as you would see it on the CLICK screen. Every contact has its value and a `*` if it passes no power. Then come the rungs that lead to those, back to the inputs. The text shows at most 15 rungs and counts the others. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
-- `why()` now follows a copied or calculated value back to its source. After `copy(A, B)` and `math(B + 1, C)`, `why(C)` shows both rungs and ends at `A` (0.27.1 left out `B`, `A` and the first rung).
-- `why()` now shows the values that the rungs read in the last scan (0.27.1 used the values after it). A PLC that starts from a tag dump steps one scan on a copy first. The answer marks what depends on a clock that the dump does not hold.
-- `why(tag, scan=12)` shows the rungs as they ran in scan 12, for any scan that the history can still repeat. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
-- `why()` now names the scans to look at next. After `why(Motor)`, the last line can read `to trace back: Motor (since scan 2)`. `cause(Motor, scan=2)` then shows what turned the motor on. The line is missing if nothing changed in the scans that the history holds. In the data, the `crumbs` of each rung name the scan that set each value, and `effects` has the `crumb` of each tag that you asked about. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
-- `cause()` now shows what differed between the scan that changed the tag and the scan before it. It prints each rung that differs, with the old and the new values. For a value that did not change, it names the scan to ask about next, so you can go back step by step. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
-- The console commands `why` and `cause` now also send their answer as data, in the `why` or `cause` field of the `evaluate` response.
-- The Chain tab of the VS Code History panel can now run `why`, for the last scan or an earlier one.
-- The console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`, `rtc 2026-12-31` or both, in RUN or in STOP. Each state frame (`pyrungScanFrame`) of the debugger has the time in its `rtc` field. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
-
-### Behaviour changes
-
-- `run_function()` and `run_enabled_function()` are gone. A rung can no longer call a Python function, and the `code.py` for a P1AM-200 can no longer contain one.
-  Use `math()` for a calculation. In a test or a simulation, change tags between scans with `patch()`, or simulate the plant with the [physical harness](https://pyrung.com/pyrung/guides/physical-harness/).
-- `run()`, `run_for()` and `run_until()` now end at the scan in which the PLC enters STOP, such as when a rung turns on `system.sys.cmd_mode_stop` (SC50). 0.27.1 kept running the rungs in STOP until the call ended. A CLICK in STOP does not run its rungs.
-  If a call in one of your tests now ends early, check `plc.mode` after it. Make another call to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
-- The Console's `run` and `step`, the VS Code step buttons and Continue now also end at the scan in which a rung puts the PLC in STOP. The Console's reply ends in `(PLC in STOP)`, and VS Code shows `PLC in STOP` in the Call Stack view. `run until` fails if its condition is still false at that scan. 0.27.1 restarted the PLC and went on.
-  Run another command or press Continue to restart the PLC. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/console/#a-rung-that-stops-the-plc).
-- A replay of an older recording can now run fewer scans than the session did, if the PLC went through STOP. A `run N` line now ends when a rung stops the PLC. A `run` for a time, such as `run 2 s`, now counts from the restart when the PLC starts in STOP.
-  Record the session again if its replay now fails.
-- A patch that waits when the PLC leaves STOP now applies in the first scan in RUN, whether you made it in STOP or just before. That covers `patch()`, a write from the VS Code Data View and a Modbus write. 0.27.1 dropped the patch at the restart. See [Auto-restart from STOP](https://pyrung.com/pyrung/guides/runner/#auto-restart-from-stop).
-  If a test expects such a patch to be gone after the restart, remove the patch. Record a session again if a patch waited in STOP and its replay now fails.
-  `how()` no longer tries a restart while a patch waits. Run a scan first, so that the patch applies.
-- The Console's `replay` now first drops the patches that wait in your session, and its reply names their tags. In RUN, 0.27.1 applied them in the first scan of the replay. For a recording from 0.27.0 or earlier, a session in RUN still applies them.
-  If the replay needs such a patch, make it before you start the recording or while you record.
+- `run_function()` and `run_enabled_function()` are gone. A rung can no longer call a Python function. The finding codes `CPY_FUNCTION_CALL_VERIFY` and `CLK_FUNCTION_CALL_NOT_PORTABLE` are gone too.
+  Use `math()` for a calculation. In a test, change tags between scans with `patch()`, or simulate the plant with the [physical harness](https://pyrung.com/pyrung/guides/physical-harness/).
+- A run now ends at the scan in which a rung puts the PLC in STOP. That covers `run()`, `run_for()`, `run_until()`, the Console's `run` and `step`, and Continue in VS Code. 0.27.1 kept going. See [A rung that stops the PLC](https://pyrung.com/pyrung/guides/runner/#a-rung-that-stops-the-plc).
+  If a test now ends early, check `plc.mode`. Another call restarts the PLC. Record a session again if its replay now fails.
 - A tag, block slot or structure field with a default is no longer retentive, even with a default of 0. It goes back to its default at each STOP to RUN, and the CLICK export writes Retentive No. A CLICK never loads the initial value of a retentive address.
-  To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`. A P1AM tag that still held its old default starts at 0 once after this edit, so set it again before you run the machine.
-  Import the CLICK project again if pyrung generated your code. 0.25.0 and earlier wrote `X = 0` for a retentive field, and 0.26.0 to 0.27.1 could write `Field(default=auto(...))` for a field whose first row is retentive. Those rows are no longer retentive.
-- A tag with both a default and `retentive=True` now starts at its type's zero, as on a CLICK (0.27.1 started it at the default). The CLICK check warns about it with `CLK_RETENTIVE_INITIAL_VALUE`.
-  Remove `retentive=True` if the tag must start at its default.
-- `why()` now returns a `LiveRungs` (0.27.1 returned a `CausalChain`), and prints another text. It names no triggers, roots or confidence, because it does not say how a value came about.
-  Read `rungs` in place of `steps`. Call `cause()` to see what changed a tag.
-- `cause()` now returns a `StepCause` (0.27.1 returned a `CausalChain`), and prints another text. It names no triggers, roots or confidence, because it does not pick one cause. `cause(to=...)`, `effect()` and `recovers()` have not changed.
-  Read `rungs` in place of `steps`. Each rung's `crumbs` name the scan to ask about next, so call `cause(tag, scan)` again to go further back.
-- `cause()` no longer takes `deep=` and `since=`.
-  Remove them. The answer always covers one scan, and a further call covers an earlier one.
-- The JSON of a `why` or `cause` answer, from `to_dict()` or the debugger's `pyrungCausal` request, now has `rungs` in place of `steps`, `conjunctive_roots`, `ambiguous_roots` and `confidence`. A `cause` about a value, such as `cause:Lamp:true`, still has `steps`.
-  If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
-- The Console commands that take one tag, such as `cause`, `effect` and `monitor`, now refuse a second word. 0.27.1 ignored it, so `cause Motor to=false` answered another question. The `AGENTS.pyrung.md` file that 0.27.1 put in a generated project shows that form.
-  Type `cause Motor:false`. If a replay stops at such a line, correct the line in the recording.
-- `clear_forces`, `autoreload`, `step`, `run`, `record` and `bounds` in the Console now refuse a word that they do not use. 0.27.1 ignored it, so `clear_forces Start` cleared every force and `autoreload stop` turned auto-reload on.
-  Type `unforce Start` or `autoreload off`. If a replay stops at such a line, correct the line in the recording.
-- A `#` that stands alone in a Console line now starts a comment, so `patch Sep #` is refused. 0.27.1 stored the `#`.
-  Put quotes around the `#`, as in `patch Sep "#"`. Do the same for a file name with a `#` between spaces, and in your recordings.
+  - To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`.
+  - If pyrung generated your code from a CLICK project, import the project again.
+  - On a P1AM, such a tag starts at 0 once if it still had its old default. Check it before you run the machine.
+- A tag with both a default and `retentive=True` now starts at 0, as on a CLICK. 0.27.1 started it at the default. The CLICK check reports it as `CLK_RETENTIVE_INITIAL_VALUE`, which is an error in strict mode.
+  Remove `retentive=True` if the tag must start at its default. For such a tag, `tag.default` is now 0 too, and `tag.initial_value` holds the default that you wrote.
+- `why()` now returns a `LiveRungs`, and `cause()` returns a `StepCause`. 0.27.1 returned a `CausalChain` for both. `cause(to=...)`, `effect()` and `recovers()` still do what they did.
+  - Read `rungs` in place of `steps`. The answers no longer have triggers, roots or a confidence.
+  - Remove `deep=` and `since=` from calls to `cause()`. Each answer covers one scan.
+  - The JSON of both answers changed in the same way. A DAP client can draw `heading` and the `lines` of each rung.
+- A patch that you make in STOP now applies in the first scan in RUN. 0.27.1 dropped it at the restart. The Console's `replay` drops a patch that still waits, and its reply names the tag.
+  If a test expects the patch to be gone, remove the patch. If a replay needs the patch, make it while you record.
+- Most Console commands now refuse a word that they do not use. In 0.27.1, `clear_forces Start` cleared every force, and `cause Motor to=false` answered another question.
+  Type `unforce Start` and `cause Motor:false`. If a replay stops at such a line, correct the recording.
+- Every Console command now accepts a comment after a `#` that stands alone, as in `force Button true  # hold it on`.
+  To write a `#` as a value, put it in quotes, as in `patch Sep "#"`. Do the same in your recordings.
+- The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value, so it can report more.
+  Give such a pointer a default inside the bank.
 
-### Fixes
+### Added
 
-- The Console's `run 2 s` and `run until ... within 2 s` now count their time from the restart when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so `run 2 s` on a PLC that stopped at 0.5 s ran for 2.5 s.
-- The Chain tab of the VS Code History panel now lists the triggers and enablers of each step of an `effect` answer (it showed only the steps). It numbers the rungs as the Console does.
-- The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
-- P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
-- `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.
-- The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write (0.27.1 missed that value).
-- A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
-- A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
-- The history now keeps a force that you clear and set again before the next scan. 0.27.1 could show that scan and the scans after it as if nothing was forced.
-- Every Console command now accepts a comment at the end of the line, as the Console guide shows it (`force Button true  # hold it on`). 0.27.1 read the comment as part of the command in many of them.
-- The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs. 0.27.1 could send the debugger's state frames (`pyrungScanFrame`) out of scan order.
+- `why()` now shows the whole rungs that write a tag, as you would see them on the CLICK screen, and the rungs that lead to them. Each contact has its value, and a `*` marks one that passes no power. It also follows a copied or calculated value back to its source. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
+- `why(tag, scan=12)` shows the rungs as they ran in an earlier scan. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
+- `cause()` now shows what differed between the scan that changed a tag and the scan before it, with the old and the new values. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
+- `why()` and `cause()` now name the scans to look at next, so you can go back step by step to where a value came from. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
+- The Chain tab in VS Code can now run `why`, for the last scan or an earlier one.
+- The Console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
+- For DAP client authors, `why` and `cause` now also return their answer as data in the `evaluate` response, and each `pyrungScanFrame` has the PLC's time in `rtc`.
+
+### Changed
+
+- An export that starts from the CLICK project you imported now lists each row whose Retentive setting it changes.
+
+### Fixed
+
+- A `reload` in the debugger now keeps the patches that wait for the next scan. 0.27.1 dropped them and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
+- A PLC that starts from a CLICK data dump now runs its clocks and date from its first scan. In 0.27.1, a light that blinks on `sys.clock_1s` stopped.
+- P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.
+- The Console's `run 2 s` and `run until ... within 2 s` now count from the restart when the PLC starts in STOP. 0.27.1 could run longer.
+- The history now keeps a force that you clear and set again before the next scan.
+- The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs.
+- The Chain tab now lists the triggers and enablers of each step of an `effect` answer.
+- `how()` no longer answers `Reached` for a goal that the program reaches only after it stops itself.
 
 ## v0.27.1 (2026-12-18)
 
