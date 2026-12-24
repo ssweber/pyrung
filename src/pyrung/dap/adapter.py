@@ -151,8 +151,10 @@ class DAPAdapter:
         self._pending_stop: str | None = None
         # What the continue worker is doing, one of the phases in execution_flow.
         self._worker_phase = execution_flow.IDLE
-        # How many continue workers have started, which is also the number of the latest one.
-        self._worker_number = 0
+        # The request that each thread is handling.  A thread of ``pyrung live`` handles none.
+        self._handling = threading.local()
+        # The request that started the latest continue worker, or None for a live command.
+        self._worker_request: dict[str, Any] | None = None
         # A pause that the worker has not taken yet.  A pause does not wait for the state lock.
         self._pause_request: str | None = None
         # launch.keepForcesOnRun; None leaves the program's own setting.
@@ -328,10 +330,9 @@ class DAPAdapter:
     def handle_request(self, request: dict[str, Any]) -> None:
         """Handle one already-parsed DAP request object."""
         # The worker may have stopped while this request waited in the queue. The client must
-        # learn of that stop before it gets the answer or an event of this request.  A worker
-        # that this request starts is a later one, and its stop goes out after the answer.
-        worker_number = self._worker_number
-        stop_sent = self._send_worker_stop(worker_number)
+        # learn of that stop before it gets the answer or an event of this request.
+        self._handling.request = request
+        stop_sent = self._send_worker_stop(request)
         command = request.get("command")
         if not isinstance(command, str):
             self._send_response(request, success=False, message="Invalid request command")
@@ -356,9 +357,10 @@ class DAPAdapter:
                 body, events = handler(request.get("arguments") or {})
             finally:
                 # The handler may have paused the continue worker. A later ``stopped`` event of
-                # that worker would hide the ``stopped`` event of this request.
+                # that worker would hide the ``stopped`` event of this request.  If the handler
+                # started a worker that has stopped already, that stop goes out after the answer.
                 if check_state:
-                    stop_sent = self._send_worker_stop(worker_number) or stop_sent
+                    stop_sent = self._send_worker_stop(request) or stop_sent
             self._send_response(request, success=True, body=body)
             for event_name, event_body in events:
                 self._send_event(event_name, event_body)
@@ -443,28 +445,21 @@ class DAPAdapter:
             # The queued stop goes out after this request's answer.  An "invalidated" event
             # sent now would make the client fetch the call stack twice.
             self._stack_stale_threads.clear()
-        stopped_worker = self._worker_number if worker_stop else None
-        self._queue.put(
-            {
-                "kind": "internal_event",
-                "event": event,
-                "body": body,
-                "stopped_worker": stopped_worker,
-            }
-        )
+        item = {"kind": "internal_event", "event": event, "body": body, "worker_stop": worker_stop}
+        if worker_stop:
+            item["started_by"] = self._worker_request
+        self._queue.put(item)
 
-    def _send_worker_stop(self, up_to: int) -> bool:
+    def _send_worker_stop(self, request: dict[str, Any]) -> bool:
         """Send the queued events of a continue worker's stop now, and the events before them.
 
-        Leave the stop of a worker whose number is higher than *up_to* in the queue.  Return
-        False if there is no event to send.
+        Leave the stop of a worker that *request* started in the queue.  Return False if there
+        is no event to send.
         """
-
-        def due(item: dict[str, Any]) -> bool:
-            number = item.get("stopped_worker")
-            return number is not None and number <= up_to
-
-        events = self._take_queued("internal_event", due)
+        events = self._take_queued(
+            "internal_event",
+            lambda item: item.get("worker_stop") and item["started_by"] is not request,
+        )
         for item in events:
             self._send_event(item["event"], item.get("body"))
         return bool(events)

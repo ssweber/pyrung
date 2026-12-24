@@ -36,9 +36,12 @@ def stop_continue_workers(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     monkeypatch.setattr(DAPAdapter, "__init__", recorded)
     yield
+    threads = []
     for adapter in adapters:
         thread = adapter._continue_thread
         if thread is not None and thread.is_alive():
             request_pause(adapter, finish_scan=False)
-            thread.join(timeout=5.0)
-            assert not thread.is_alive(), "a Continue did not stop after a pause"
+            threads.append(thread)
+    for thread in threads:
+        thread.join(timeout=5.0)
+    assert not any(t.is_alive() for t in threads), "a Continue did not stop after a pause"

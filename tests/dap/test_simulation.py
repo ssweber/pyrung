@@ -883,6 +883,33 @@ def test_a_worker_stop_goes_out_before_the_answer_to_a_waiting_request(tmp_path:
     _shutdown(adapter, out_stream)
 
 
+def _launch_with_breakpoint(tmp_path: Path, **launch_args: Any) -> tuple[DAPAdapter, io.BytesIO]:
+    """Launch with a breakpoint on the first rung, which every Continue meets at once."""
+    adapter, out_stream = _launch(tmp_path, **launch_args)
+    script = tmp_path / "logic.py"
+    line = script.read_text(encoding="utf-8").splitlines().index("        out(light)") + 1
+    breakpoints = {"source": {"path": str(script)}, "breakpoints": [{"line": line}]}
+    _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    _request(adapter, out_stream, "setBreakpoints", breakpoints)
+    _flush(adapter, out_stream)
+    return adapter, out_stream
+
+
+def _wait_for_worker_end(adapter: DAPAdapter) -> None:
+    deadline = time.monotonic() + 5.0
+    while adapter._continue_thread is not None:
+        assert time.monotonic() < deadline, "the worker did not stop"
+        time.sleep(0.001)
+
+
+def _answers_and_stops(messages: list[dict[str, Any]]) -> list[str]:
+    return [
+        "answer" if m["type"] == "response" else m["body"]["reason"]
+        for m in messages
+        if m["type"] == "response" or m["event"] == "stopped"
+    ]
+
+
 @pytest.mark.parametrize(
     ("command", "arguments"),
     [("continue", {}), ("evaluate", {"expression": "continue"})],
@@ -890,34 +917,43 @@ def test_a_worker_stop_goes_out_before_the_answer_to_a_waiting_request(tmp_path:
 def test_a_stop_goes_out_after_the_answer_to_the_request_that_started_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, arguments: dict[str, Any]
 ):
-    # The worker meets the breakpoint on the first rung and ends before the request is answered.
-    adapter, out_stream = _launch(tmp_path)
-    script = tmp_path / "logic.py"
-    line = script.read_text(encoding="utf-8").splitlines().index("        out(light)") + 1
-    breakpoints = {"source": {"path": str(script)}, "breakpoints": [{"line": line}]}
-    _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
-    _request(adapter, out_stream, "setBreakpoints", breakpoints)
-    _flush(adapter, out_stream)
+    # The worker stops before the request is answered.
+    adapter, out_stream = _launch_with_breakpoint(tmp_path)
     handler = getattr(DAPAdapter, f"_on_{command}")
 
     def wait_for_the_worker(self: DAPAdapter, args: dict[str, Any]) -> Any:
         result = handler(self, args)
-        deadline = time.monotonic() + 5.0
-        while self._continue_thread is not None:
-            assert time.monotonic() < deadline, "the worker did not stop"
-            time.sleep(0.001)
+        _wait_for_worker_end(self)
         return result
 
     monkeypatch.setattr(DAPAdapter, f"_on_{command}", wait_for_the_worker)
     messages = _request(adapter, out_stream, command, arguments)
     messages += _flush(adapter, out_stream)
 
-    order = [
-        "answer" if m["type"] == "response" else m["body"]["reason"]
-        for m in messages
-        if m["type"] == "response" or m["event"] == "stopped"
-    ]
-    assert order == ["answer", "breakpoint"]
+    assert _answers_and_stops(messages) == ["answer", "breakpoint"]
+    _shutdown(adapter, out_stream)
+
+
+def test_the_stop_of_a_live_run_goes_out_before_the_answer_to_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, session_dir: Path
+):
+    # A live command starts the run while a request waits, and the run stops before the answer.
+    adapter, out_stream = _launch_with_breakpoint(tmp_path, session="order")
+    handler = DAPAdapter._on_evaluate
+
+    def continue_first(self: DAPAdapter, args: dict[str, Any]) -> Any:
+        ok, text = send_command("order", "continue")
+        assert ok, text
+        _wait_for_worker_end(self)
+        return handler(self, args)
+
+    monkeypatch.setattr(DAPAdapter, "_on_evaluate", continue_first)
+    messages = _request(adapter, out_stream, "evaluate", {"expression": "force Level 5"})
+    messages += _flush(adapter, out_stream)
+
+    assert _answers_and_stops(messages) == ["breakpoint", "answer"]
+    last = [m["body"] for m in messages if m.get("event") in ("pyrungScanFrame", "pyrungTrace")][-1]
+    assert last["trace"]["forces"] == {"Button": True, "Level": 5}
     _shutdown(adapter, out_stream)
 
 

@@ -120,7 +120,7 @@ def start_worker_locked(adapter: Any) -> bool:
         return False
     adapter._pause_request = None
     adapter._pause_event.clear()
-    adapter._worker_number += 1
+    adapter._worker_request = getattr(adapter._handling, "request", None)
     adapter._worker_phase = RUNNING
     thread = threading.Thread(
         target=adapter._continue_worker,
