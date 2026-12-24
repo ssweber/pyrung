@@ -287,12 +287,18 @@ def quoted_name(word: str) -> tuple[str, str, str] | None:
     return prefix, body[1:close], body[close + 1 :]
 
 
+def without_comment(words: list[str]) -> list[str]:
+    """Return *words* up to a lone ``#``, which starts a comment, as in ``step 5  # start it``."""
+    return words[: words.index("#")] if "#" in words else words
+
+
 def name_words(text: str) -> list[str]:
     """Split *text* at spaces, keeping a tag name in quotes as part of one word.
 
     A quote at the start of a word, or after a ``~``, runs to the matching quote, and the
     word goes on to the next space.  So ``cause "Start PB"@5`` holds two words.  A quote
-    with no matching quote is an ordinary character, as it is in ``patch``.
+    with no matching quote is an ordinary character, as it is in ``patch``.  A comment at
+    the end of the line is left out.
     """
     words: list[str] = []
     i, n = 0, len(text)
@@ -309,7 +315,7 @@ def name_words(text: str) -> list[str]:
             end += 1
         words.append(text[i:end])
         i = end
-    return words
+    return without_comment(words)
 
 
 def unquote_name(word: str) -> str:
@@ -573,7 +579,7 @@ def _cmd_stop(adapter: Any, _expression: str) -> ConsoleResult:
 
 @register("step", usage="step [N]", group="execution")
 def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = without_comment(expression.split())
     n = 1
     if len(parts) > 1:
         try:
@@ -625,14 +631,16 @@ def _cmd_run(adapter: Any, expression: str) -> ConsoleResult:
 
 def _run_limit(adapter: Any, tokens: list[str]) -> tuple[int | None, float]:
     """Parse ``10``, ``10 scans``, ``500ms`` or ``2 s`` as a scan count or a number of seconds."""
+    tokens = without_comment(tokens)
     spec = _run_spec(tokens)
     rest = tokens[1 if tokens[:1] == [spec] else 2 :]
+    hint = "Write a time as one word, such as 10s or 1min30s."
     try:
         cycles = int(spec)
     except ValueError:
         pass
     else:
-        refuse_words(adapter, "run", _after_count(rest))
+        refuse_words(adapter, "run", _after_count(rest), hint)
         return cycles, 0.0
 
     from pyrung.core.physical import parse_duration
@@ -643,7 +651,7 @@ def _run_limit(adapter: Any, tokens: list[str]) -> tuple[int | None, float]:
         raise adapter.DAPAdapterError(
             f"Cannot read '{spec}' as a scan count or a duration. Write a number such as 10, or a time such as 500ms."
         ) from exc
-    refuse_words(adapter, "run", rest)
+    refuse_words(adapter, "run", rest, hint)
     return None, ms / 1000.0
 
 

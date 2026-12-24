@@ -667,6 +667,46 @@ class TestCausalVerbs:
         assert dict(adapter._runner.forces) == {"Button": True}
         assert adapter._runner.current_state.scan_id == scan
         assert not adapter._capture.recording
+        assert getattr(adapter, "_autoreload_thread", None) is None
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "cause Light",
+            "effect Button",
+            "recovers Light",
+            "why Light Button",
+            "get Button Light",
+            "upstream Light",
+            "simplified",
+            "simplified Light",
+            "monitor Button",
+            "unmonitor Button",
+            "unforce Button",
+            "clear_forces",
+            "bounds",
+            "bounds clear",
+            "step",
+            "step 5",
+            "run 100",
+            "run 500ms",
+            "run 2 s",
+            "run until Button within 500",
+            "record start_machine",
+            "autoreload off",
+        ],
+    )
+    def test_a_line_of_the_guide_works_with_its_comment(self, tmp_path: Path, line: str):
+        replies = []
+        for number, text in enumerate((line, f"{line}   # what the guide says, in 5 words")):
+            (tmp_path / str(number)).mkdir()
+            adapter, out = _setup(tmp_path / str(number))
+            _repl(adapter, out, "force Button true")
+            _repl(adapter, out, "step")
+            resp, _ = _repl(adapter, out, text)
+            assert resp["success"] is True, resp
+            replies.append((resp["body"]["result"], adapter._runner.current_state.scan_id))
+        assert replies[0] == replies[1]
 
     def test_a_scan_count_can_end_with_the_word_scans(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

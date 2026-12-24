@@ -25,7 +25,7 @@ from typing import Any
 
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.time_mode import TimeMode
-from pyrung.dap.console import ConsoleResult, refuse_words, register
+from pyrung.dap.console import ConsoleResult, refuse_words, register, without_comment
 from pyrung.dap.execution_flow import in_stop, scans_ended_body
 from pyrung.dap.expressions import Compare, ExpressionParseError
 from pyrung.dap.expressions import parse as parse_condition
@@ -523,7 +523,7 @@ _RECORD_USAGE = "record <action> | record stop | record save [file]"
 
 @register("record", usage=_RECORD_USAGE, group="capture")
 def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
-    parts = expression.strip().split()
+    parts = without_comment(expression.split())
     if len(parts) < 2:
         raise adapter.DAPAdapterError(f"Usage: {_RECORD_USAGE}")
 
@@ -531,7 +531,8 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
     capture: CaptureBuffer = adapter._capture
 
     if sub.lower() != "save":
-        refuse_words(adapter, "record", parts[2:], "The name of an action is one word.")
+        hint = "" if sub.lower() == "stop" else "The name of an action is one word."
+        refuse_words(adapter, "record", parts[2:], hint)
 
     if sub.lower() == "stop":
         if not capture.recording:
@@ -546,7 +547,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
 
     if sub.lower() == "save":
         rest = expression.strip().split(None, 2)
-        return _save_recording(adapter, capture, rest[2] if len(rest) > 2 else None)
+        return _save_recording(adapter, capture, rest[2] if len(parts) > 2 else None)
 
     if capture.recording:
         raise adapter.DAPAdapterError(
