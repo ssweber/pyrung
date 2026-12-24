@@ -467,6 +467,8 @@ class TestCapture:
         assert [cmd for _n, cmd in _replay_commands(lines, harness_mode="current")] == lines
         for mode in ("recorded", "off"):
             assert [cmd for _n, cmd in _replay_commands(lines, harness_mode=mode)] == ["step 2"]
+            # A wrong start line stays, so that the replay stops there with an error.
+            assert _replay_commands(["start: unlink A"], harness_mode=mode) == [(1, "unlink A")]
 
 
 _NO_RUNGS = """\

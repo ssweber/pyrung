@@ -979,7 +979,7 @@ def _replay_commands(lines: list[str], *, harness_mode: str) -> list[tuple[int, 
             commands.append((i + 1, parsed.command))
             continue
         verb = parsed.command.split(maxsplit=1)[0].lower()
-        if verb in _LINK_VERBS and harness_mode != "current":
+        if parsed.source != "start" and verb in _LINK_VERBS and harness_mode != "current":
             # Recorded feedback already reflects the wiring.  "off" means no harness.
             continue
         commands.append((i + 1, parsed.command))
