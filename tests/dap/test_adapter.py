@@ -2838,13 +2838,11 @@ def test_snapshot_logpoint_labels_active_scan(tmp_path: Path):
     )
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=4, command="continue")
-    _drain_messages(out_stream)
+    # Tick changes in the first scan only, and its frame can already follow this answer.
+    flushed = _send_request(adapter, out_stream, seq=4, command="continue")
 
     snapshot_scan_id = None
     for _ in range(100):
-        _drain_internal_events_with_wait(adapter)
-        flushed = _drain_messages(out_stream)
         for frame in _scan_frame_events(flushed):
             for s in frame.get("body", {}).get("snapshots", []):
                 if s.get("label") == "tick_once":
@@ -2854,6 +2852,8 @@ def test_snapshot_logpoint_labels_active_scan(tmp_path: Path):
                 break
         if snapshot_scan_id is not None:
             break
+        _drain_internal_events_with_wait(adapter)
+        flushed = _drain_messages(out_stream)
     assert snapshot_scan_id is not None
 
     _send_request(adapter, out_stream, seq=5, command="pause")
@@ -3257,13 +3257,11 @@ def test_monitor_callback_emits_custom_event(tmp_path: Path):
     )
     _drain_messages(out_stream)
 
-    _send_request(adapter, out_stream, seq=4, command="continue")
-    _drain_messages(out_stream)
+    # Tick changes in the first scan only, and its frame can already follow this answer.
+    flushed = _send_request(adapter, out_stream, seq=4, command="continue")
 
     found_monitor = None
     for _ in range(100):
-        _drain_internal_events_with_wait(adapter)
-        flushed = _drain_messages(out_stream)
         for frame in _scan_frame_events(flushed):
             for m in frame.get("body", {}).get("monitors", []):
                 if m.get("tag") == "Tick":
@@ -3273,6 +3271,8 @@ def test_monitor_callback_emits_custom_event(tmp_path: Path):
                 break
         if found_monitor:
             break
+        _drain_internal_events_with_wait(adapter)
+        flushed = _drain_messages(out_stream)
     assert found_monitor is not None
     assert found_monitor["tag"] == "Tick"
 
