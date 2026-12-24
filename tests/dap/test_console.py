@@ -636,6 +636,48 @@ class TestCausalVerbs:
         assert message.startswith(f"{line.split()[0].lower()} takes one tag.")
         assert hint in message
 
+    @pytest.mark.parametrize(
+        "line, unused",
+        [
+            ("clear_forces Button", "Button"),
+            ("autoreload stop", "stop"),
+            ("autoreload off now", "now"),
+            ("step 1 2", "2"),
+            ("step 1 scan 2", "2"),
+            ("run 1 2", "2"),
+            ("run 10 ms extra", "extra"),
+            ("run 10ms scans", "scans"),
+            ("run until Light within 5 scans 2", "2"),
+            ("record my test", "test"),
+            ("bounds Light", "Light"),
+            ("bounds clear Light", "Light"),
+        ],
+    )
+    def test_a_command_refuses_a_word_it_does_not_use(self, tmp_path: Path, line: str, unused: str):
+        adapter, out = _setup(tmp_path)
+        _repl(adapter, out, "force Button true")
+        scan = adapter._runner.current_state.scan_id
+        resp, _ = _repl(adapter, out, line)
+        assert resp["success"] is False
+        verb = line.split()[0]
+        assert resp["message"].startswith(f"{verb} does not use '{unused}'.")
+        assert f"Usage: {verb}" in resp["message"]
+        if verb == "clear_forces":
+            assert "type unforce Button." in resp["message"]
+        assert dict(adapter._runner.forces) == {"Button": True}
+        assert adapter._runner.current_state.scan_id == scan
+        assert not adapter._capture.recording
+
+    def test_a_scan_count_can_end_with_the_word_scans(self, tmp_path: Path):
+        adapter, out = _setup(tmp_path)
+        start = adapter._runner.current_state.scan_id
+        lines = ("step 1 scan", "run 2 scans", "run until Light within 3 scans", "run 10 ms")
+        for line, ran in zip(lines, (1, 3, 6, 7), strict=True):
+            resp, _ = _repl(adapter, out, line)
+            # The light never comes on, so "run until" ends with an error of its own.
+            assert "does not use" not in resp.get("message", "")
+            assert adapter._runner.current_state.scan_id == start + ran
+
     def test_why_single_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         _repl(adapter, out, "patch Button true", seq=10)

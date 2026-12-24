@@ -56,6 +56,8 @@
   If you wrote a DAP client, draw `heading` and the `lines` of each rung, or read the rung's `powered`, `contacts` and `pins`.
 - The Console commands that take one tag, such as `cause`, `effect` and `monitor`, now refuse a second word. 0.27.1 ignored it, so `cause Motor to=false` answered another question. The `AGENTS.pyrung.md` file that 0.27.1 put in a generated project shows that form.
   Type `cause Motor:false`. If a replay stops at such a line, correct the line in the recording.
+- `clear_forces`, `autoreload`, `step`, `run`, `record` and `bounds` in the Console now refuse a word that they do not use. 0.27.1 ignored it, so `clear_forces Start` cleared every force and `autoreload stop` turned auto-reload on.
+  Type `unforce Start` or `autoreload off`. If a replay stops at such a line, correct the line in the recording.
 
 ### Fixes
 

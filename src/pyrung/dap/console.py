@@ -221,9 +221,12 @@ def _cmd_unforce(adapter: Any, expression: str) -> ConsoleResult:
 
 
 @register("clear_forces", usage="clear_forces", group="data")
-def _cmd_clear_forces(adapter: Any, _expression: str) -> ConsoleResult:
+def _cmd_clear_forces(adapter: Any, expression: str) -> ConsoleResult:
     from pyrung.dap.handlers.force_patch import clear_forces_body_locked, clear_forces_locked
 
+    words = name_words(expression)[1:]
+    hint = f"It clears every force. To clear one, type unforce {words[0]}." if words else ""
+    refuse_words(adapter, "clear_forces", words, hint)
     clear_forces_locked(adapter)
     return ConsoleResult("Cleared all forces", body=clear_forces_body_locked(adapter))
 
@@ -352,6 +355,17 @@ def _one_word(adapter: Any, expression: str) -> str:
         forms = f"{verb} Motor@5 or {verb} Motor:false"
         hint = f"Write a scan or a value right after the tag, as in {forms}. {hint}"
     raise adapter.DAPAdapterError(f"{verb} takes one tag. {hint} Usage: {usage}")
+
+
+def refuse_words(adapter: Any, verb: str, words: list[str], hint: str = "") -> None:
+    """Refuse a line of *verb* that holds *words*, which the command does not use."""
+    if words:
+        parts = (
+            f"{verb} does not use '{' '.join(words)}'.",
+            hint,
+            f"Usage: {_REGISTRY[verb].usage}",
+        )
+        raise adapter.DAPAdapterError(" ".join(part for part in parts if part))
 
 
 @register(
@@ -570,6 +584,7 @@ def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
             ) from exc
     if n < 1:
         raise adapter.DAPAdapterError("step count must be >= 1")
+    refuse_words(adapter, "step", _after_count(parts[2:]))
 
     adapter._assert_can_step_locked()
     with stop_if_scans_ran(adapter):
@@ -609,12 +624,16 @@ def _cmd_run(adapter: Any, expression: str) -> ConsoleResult:
 
 
 def _run_limit(adapter: Any, tokens: list[str]) -> tuple[int | None, float]:
-    """Parse ``10``, ``500ms`` or ``2 s`` as a scan count or a number of seconds."""
+    """Parse ``10``, ``10 scans``, ``500ms`` or ``2 s`` as a scan count or a number of seconds."""
     spec = _run_spec(tokens)
+    rest = tokens[1 if tokens[:1] == [spec] else 2 :]
     try:
-        return int(spec), 0.0
+        cycles = int(spec)
     except ValueError:
         pass
+    else:
+        refuse_words(adapter, "run", _after_count(rest))
+        return cycles, 0.0
 
     from pyrung.core.physical import parse_duration
 
@@ -624,7 +643,13 @@ def _run_limit(adapter: Any, tokens: list[str]) -> tuple[int | None, float]:
         raise adapter.DAPAdapterError(
             f"Cannot read '{spec}' as a scan count or a duration. Write a number such as 10, or a time such as 500ms."
         ) from exc
+    refuse_words(adapter, "run", rest)
     return None, ms / 1000.0
+
+
+def _after_count(words: list[str]) -> list[str]:
+    """Return the words after a scan count, without the word ``scans`` that may follow it."""
+    return words[1:] if words and words[0].lower() in ("scan", "scans") else words
 
 
 _WITHIN_RE = re.compile(r"\s+within\s+", re.IGNORECASE)

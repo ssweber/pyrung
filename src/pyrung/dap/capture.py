@@ -25,7 +25,7 @@ from typing import Any
 
 from pyrung.core.state import SystemState, value_changed
 from pyrung.core.time_mode import TimeMode
-from pyrung.dap.console import ConsoleResult, register
+from pyrung.dap.console import ConsoleResult, refuse_words, register
 from pyrung.dap.execution_flow import in_stop, scans_ended_body
 from pyrung.dap.expressions import Compare, ExpressionParseError
 from pyrung.dap.expressions import parse as parse_condition
@@ -529,6 +529,9 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
 
     sub = parts[1]
     capture: CaptureBuffer = adapter._capture
+
+    if sub.lower() != "save":
+        refuse_words(adapter, "record", parts[2:], "The name of an action is one word.")
 
     if sub.lower() == "stop":
         if not capture.recording:
