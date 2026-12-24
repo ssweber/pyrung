@@ -60,6 +60,7 @@
 - The Console's `run 2 s` and `run until ... within 2 s` now count their time from the restart when the PLC starts in STOP. 0.27.1 counted from the clock before the restart, so `run 2 s` on a PLC that stopped at 0.5 s ran for 2.5 s.
 - The Chain tab of the VS Code History panel now lists the triggers and enablers of each step of an `effect` answer (it showed only the steps). It numbers the rungs as the Console does.
 - The `AGENTS.pyrung.md` file of a generated project now shows `cause Tag:false` and `effect Tag:false` for the Console. 0.27.1 showed `to=false` and `from=false`, and the Console ignores both.
+- The Console commands that take one tag, such as `cause`, `effect` and `monitor`, now refuse a second word. 0.27.1 ignored it, so `cause Motor to=false` answered another question. Type `cause Motor:false`.
 - The Console's `replay` now names the scan it ended at (0.27.1 could answer `now at scan None`).
 - P1AM code that you generate again now loads each saved value whose tag is still retentive and has the same type (0.27.1 loaded none of them when the set of retentive tags had changed). The file that 0.27.1 saved holds no value for a tag that was at its default.
 - `how()` no longer plans a wait past a scan in which the program stops itself. 0.27.1 could answer `Reached` for a goal that the program reaches only after a restart.

@@ -609,6 +609,27 @@ class TestCausalVerbs:
         assert resp["success"] is True
         assert "recovers:" in resp["body"]["result"]
 
+    @pytest.mark.parametrize(
+        "line, hint",
+        [
+            ("cause Light to=false", "write it after a colon, as in cause Motor:false."),
+            ("effect Button from=false", "write it after a colon, as in effect Motor:false."),
+            ("Recovers Light Button", "in quotes. Usage: recovers <tag>"),
+            ("upstream Light Button", "in quotes. Usage: upstream <tag>"),
+            ("downstream Light Button", "in quotes. Usage: downstream <tag>"),
+            ("simplified Light Button", "in quotes. Usage: simplified [tag]"),
+            ("monitor Light Button", "in quotes. Usage: monitor <tag>"),
+            ("unmonitor Light Button", "in quotes. Usage: unmonitor <tag>"),
+        ],
+    )
+    def test_a_command_for_one_tag_refuses_more_words(self, tmp_path: Path, line: str, hint: str):
+        adapter, out = _setup(tmp_path)
+        resp, _ = _repl(adapter, out, line)
+        assert resp["success"] is False
+        message = resp["message"]
+        assert message.startswith(f"{line.split()[0].lower()} takes one tag.")
+        assert hint in message
+
     def test_why_single_tag(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         _repl(adapter, out, "patch Button true", seq=10)

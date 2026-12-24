@@ -335,6 +335,24 @@ def tag_arguments(expression: str) -> list[str]:
     return [unquote_name(word) for word in name_words(expression)[1:]]
 
 
+def _one_word(adapter: Any, expression: str) -> str:
+    """Return the only word after the verb of *expression*, or refuse the line.
+
+    An ignored word can ask for something else, as in ``cause Motor to=false``.
+    """
+    verb, *words = name_words(expression)
+    if len(words) == 1:
+        return words[0]
+    verb = verb.lower()
+    usage = _REGISTRY[verb].usage
+    if not words:
+        raise adapter.DAPAdapterError(f"Usage: {usage}")
+    hint = "Put a name that holds a space in quotes."
+    if ":value" in usage:
+        hint = f"To ask about a value, write it after a colon, as in {verb} Motor:false. {hint}"
+    raise adapter.DAPAdapterError(f"{verb} takes one tag. {hint} Usage: {usage}")
+
+
 @register(
     "patch",
     usage="patch <tag> <value> [<tag> <value> ...]",
@@ -827,10 +845,7 @@ def _now_at_scan(adapter: Any) -> int:
 
 @register("cause", usage="cause <tag>[@scan|:value]", group="analysis")
 def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
-    words = name_words(expression)
-    if len(words) < 2:
-        raise adapter.DAPAdapterError("Usage: cause <tag>[@scan|:value]")
-    tag, scan, has_value, value = _parse_tag_spec(words[1])
+    tag, scan, has_value, value = _parse_tag_spec(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
     try:
         if has_value:
@@ -878,10 +893,7 @@ def _cause_question(name: str, scan: int | None) -> str:
 
 @register("effect", usage="effect <tag>[@scan|:value]", group="analysis")
 def _cmd_effect(adapter: Any, expression: str) -> ConsoleResult:
-    words = name_words(expression)
-    if len(words) < 2:
-        raise adapter.DAPAdapterError("Usage: effect <tag>[@scan|:value]")
-    tag, scan, has_value, value = _parse_tag_spec(words[1])
+    tag, scan, has_value, value = _parse_tag_spec(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
     try:
         if has_value:
@@ -897,10 +909,7 @@ def _cmd_effect(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("recovers", usage="recovers <tag>", group="analysis")
 def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
-    names = tag_arguments(expression)
-    if not names:
-        raise adapter.DAPAdapterError("Usage: recovers <tag>")
-    name = names[0]
+    name = unquote_name(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
     ok = runner.recovers(name)
     resting = runner._resolve_resting_value(name)
@@ -1557,21 +1566,17 @@ def _cmd_dataview(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("upstream", usage="upstream <tag>", group="analysis")
 def _cmd_upstream(adapter: Any, expression: str) -> ConsoleResult:
-    names = tag_arguments(expression)
-    if not names:
-        raise adapter.DAPAdapterError("Usage: upstream <tag>")
+    tag_name = unquote_name(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
-    view = runner.program.dataview().upstream(names[0])
+    view = runner.program.dataview().upstream(tag_name)
     return _format_dataview(view)
 
 
 @register("downstream", usage="downstream <tag>", group="analysis")
 def _cmd_downstream(adapter: Any, expression: str) -> ConsoleResult:
-    names = tag_arguments(expression)
-    if not names:
-        raise adapter.DAPAdapterError("Usage: downstream <tag>")
+    tag_name = unquote_name(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
-    view = runner.program.dataview().downstream(names[0])
+    view = runner.program.dataview().downstream(tag_name)
     return _format_dataview(view)
 
 
@@ -1726,7 +1731,7 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
     forms = runner.program.simplified()
 
     if names:
-        tag_name = names[0]
+        tag_name = unquote_name(_one_word(adapter, expression))
         form = forms.get(tag_name)
         if form is None:
             if tag_name not in {n for n in runner.program.dataview().tags}:
@@ -1750,10 +1755,7 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("monitor", usage="monitor <tag>", group="data")
 def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
-    names = tag_arguments(expression)
-    if not names:
-        raise adapter.DAPAdapterError("Usage: monitor <tag>")
-    tag_name = names[0]
+    tag_name = unquote_name(_one_word(adapter, expression))
     runner = adapter._require_runner_locked()
     monitor_id_ref: dict[str, int] = {"id": 0}
     handle = runner.monitor(
@@ -1776,10 +1778,7 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
 def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
-    names = tag_arguments(expression)
-    if not names:
-        raise adapter.DAPAdapterError("Usage: unmonitor <tag>")
-    tag_name = names[0]
+    tag_name = unquote_name(_one_word(adapter, expression))
     target_id = None
     for mid, meta in adapter._monitor_meta.items():
         if meta.tag == tag_name:
