@@ -162,7 +162,7 @@ C = 6  [why]
 - every contact of a pin, such as a reset
 - each value that an instruction with power read, such as `A` in `copy(A, B)`
 
-After eight tags, the line counts the rest. It leaves out a tag that has not changed since the oldest scan in the history. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
+After eight tags, the line counts the rest. It leaves out a tag that has not changed since the oldest scan in the history. After a long run, it also leaves out the other tags whose scan is unknown. A PLC that starts from a tag dump has no earlier scans, so the line is missing until you run a scan.
 
 After a long run the line can read `C (cause(C))`. pyrung [did not record](runner.md#history) every scan of that run, so `why()` cannot name the scan. `plc.cause(C)` steps those scans again and shows the last change. It returns `None` if `C` never changed, and raises `UnrecordedScansError` if it would have to step more than 250,000 scans.
 
