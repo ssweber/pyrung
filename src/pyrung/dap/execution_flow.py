@@ -319,8 +319,8 @@ def continue_worker(adapter: Any) -> None:
                 outputs=buffer.outputs,
                 source=WORKER_SOURCE,
             )
-            # Queue the frame while the lock is held. A request that changes the state after
-            # this scan then finds a stopping worker's last frame in the queue and sends it first.
+            # Queue the frame while the lock is held. The main thread builds its own frames under
+            # the same lock, so it finds this older frame in the queue and sends it first.
             adapter._enqueue_internal_event("pyrungScanFrame", frame_body)
         last_emit_time = now
 

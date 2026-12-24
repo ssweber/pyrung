@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import math
+import os
 import socket
 import sys
 import threading
@@ -17,13 +18,15 @@ import pytest
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.execution_flow import (
     PACE_MAX_LAG_SECONDS,
+    WORKER_SOURCE,
     ScanPacer,
     SpeedMeter,
     request_pause,
 )
+from pyrung.dap.handlers.simulation import frame_body_locked
 from pyrung.dap.live import send_command
 from pyrung.dap.modbus import SessionDataProvider
-from pyrung.dap.protocol import read_message
+from pyrung.dap.protocol import read_message, write_message
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -790,6 +793,95 @@ def test_worker_frames_report_running_and_source(tmp_path: Path):
     )
     assert final["actualSpeed"] is None
     _shutdown(adapter, out_stream)
+
+
+def _queue_worker_frame(adapter: DAPAdapter, *, running: bool = True) -> None:
+    """Run a scan and queue its frame, as the continue worker does."""
+    with adapter._state_lock:
+        adapter._runner.step()
+        scan_id = adapter._runner.current_state.scan_id
+        change = {"tag": "Latched", "previous": "0", "current": str(scan_id)}
+        body = frame_body_locked(
+            adapter,
+            running=running,
+            changes=[change],
+            changes_scan_id=scan_id,
+            source=WORKER_SOURCE,
+        )
+        adapter._enqueue_internal_event("pyrungScanFrame", body)
+
+
+def _scan_and_origin(messages: list[dict[str, Any]]) -> list[tuple[int, str]]:
+    return [(f["scanId"], f["source"]["origin"]) for f in _state_frames(messages)]
+
+
+def test_a_command_frame_follows_the_worker_frames_queued_before_it(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    _queue_worker_frame(adapter)
+    _queue_worker_frame(adapter)
+    adapter._runner.step()
+
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "patch Level 5"})
+    seen += _flush(adapter, out_stream)
+
+    assert _scan_and_origin(seen) == [(1, "worker"), (2, "worker"), (3, "dap")]
+    frames = _state_frames(seen)
+    assert [len(f["changes"]) for f in frames] == [1, 1, 0]
+    assert frames[-1]["pendingPatches"] == {"Level": 5}
+    _shutdown(adapter, out_stream)
+
+
+def test_a_queued_state_frame_follows_the_worker_frames_queued_after_it(tmp_path: Path):
+    # A Modbus write only asks for a frame. The main thread builds it later, so the frame
+    # can show a later scan than the worker frames behind it in the queue.
+    adapter, out_stream = _launch(tmp_path)
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    _queue_worker_frame(adapter)
+    adapter._runner.step()
+
+    assert _scan_and_origin(_flush(adapter, out_stream)) == [(1, "worker"), (2, "modbus")]
+    _shutdown(adapter, out_stream)
+
+
+def test_a_queued_state_frame_follows_the_last_worker_frame(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    adapter._request_state_frame({"origin": "modbus", "command": "write DS1"})
+    _queue_worker_frame(adapter)
+    _queue_worker_frame(adapter, running=False)
+
+    seen = _request(adapter, out_stream, "evaluate", {"expression": "force Button true"})
+    seen += _flush(adapter, out_stream)
+
+    expected = [(1, "worker"), (2, "worker"), (2, "modbus"), (2, "dap")]
+    assert _scan_and_origin(seen) == expected
+    _shutdown(adapter, out_stream)
+
+
+def test_frames_arrive_in_scan_order_while_a_client_patches(tmp_path: Path):
+    adapter, out_stream = _launch(tmp_path)
+    read_end, write_end = os.pipe()
+    with open(read_end, "rb") as requests, open(write_end, "wb") as client:
+        adapter._in_stream = requests
+        server = threading.Thread(target=adapter.run, daemon=True)
+        server.start()
+
+        def send(command: str, **arguments: Any) -> None:
+            message = {"seq": 1, "type": "request", "command": command, "arguments": arguments}
+            write_message(client, message)
+
+        send("continue")
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            send("evaluate", expression="patch Level 5")
+            time.sleep(0.002)
+        send("disconnect")
+        server.join(timeout=10.0)
+        assert not server.is_alive()
+
+    frames = _scan_and_origin(_drain_messages(out_stream))
+    assert {origin for _scan, origin in frames} == {"worker", "dap"}
+    scans = [scan for scan, _origin in frames]
+    assert scans == sorted(scans)
 
 
 def test_live_commands_emit_events_and_frames(tmp_path: Path, session_dir: Path):

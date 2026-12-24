@@ -348,9 +348,9 @@ class DAPAdapter:
             try:
                 body, events = handler(request.get("arguments") or {})
             finally:
-                # If the continue worker stopped before or during this request, its last frame
-                # may still be queued. Sent later, that frame would follow this request's frame
-                # and show the state from before the request.
+                # If the continue worker stopped before or during this request, its ``stopped``
+                # event may still be queued. Sent later, that event would follow a ``stopped``
+                # event of this request, and the client would show the older stop.
                 if check_state:
                     self._send_queued_events()
             self._send_response(request, success=True, body=body)
@@ -430,12 +430,11 @@ class DAPAdapter:
         self._queue.put({"kind": "internal_event", "event": event, "body": body})
 
     def _send_queued_events(self) -> None:
-        """Send the queued internal events and state frames now, in the order they were queued.
+        """Send the queued internal events now, then the state frame if one is queued.
 
         Does nothing unless the continue worker has queued a frame with ``running`` False.  Only
         a worker that is stopping queues such a frame.  Requests stay queued in their own order.
         """
-        due = ("internal_event", "state_frame")
         with self._queue.mutex:
             if not any(
                 item.get("kind") == "internal_event"
@@ -444,15 +443,19 @@ class DAPAdapter:
                 for item in self._queue.queue
             ):
                 return
-            pending = [item for item in self._queue.queue if item.get("kind") in due]
-            rest = [item for item in self._queue.queue if item.get("kind") not in due]
+        for item in self._take_queued("internal_event"):
+            self._send_event(item["event"], item.get("body"))
+        if self._take_queued("state_frame"):
+            self._send_state_frame()
+
+    def _take_queued(self, kind: str) -> list[dict[str, Any]]:
+        """Remove the items of *kind* from the queue and return them in their order."""
+        with self._queue.mutex:
+            taken = [item for item in self._queue.queue if item.get("kind") == kind]
+            rest = [item for item in self._queue.queue if item.get("kind") != kind]
             self._queue.queue.clear()
             self._queue.queue.extend(rest)
-        for item in pending:
-            if item["kind"] == "internal_event":
-                self._send_event(item["event"], item.get("body"))
-            else:
-                self._send_state_frame()
+        return taken
 
     def _state_fingerprint_locked(self) -> tuple[Any, ...] | None:
         return simulation.state_fingerprint_locked(self)
@@ -461,6 +464,10 @@ class DAPAdapter:
         """Send a ``pyrungScanFrame`` describing the current state now.
 
         Without *source*, sends the queued frame with its latest source.
+
+        The continue worker builds and queues each of its frames under the state lock.  So a
+        worker frame that is in the queue when this frame is built shows no later state, and
+        it goes out first.  The other queued events go out with it, in the order of the queue.
         """
         if source is None:
             with self._state_frame_lock:
@@ -469,6 +476,9 @@ class DAPAdapter:
                 self._state_frame_source = None
         with self._state_lock:
             body = simulation.state_frame_body_locked(self, source)
+            earlier = self._take_queued("internal_event")
+        for item in earlier:
+            self._send_event(item["event"], item.get("body"))
         if body is not None:
             self._send_event("pyrungScanFrame", body)
 
