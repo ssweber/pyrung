@@ -16,8 +16,8 @@ those channels need to be recorded.
 - ``dts`` — dense per-scan ``dt`` values, populated only in REALTIME
   mode (in FIXED_STEP mode the PLC's constant ``_dt`` is authoritative
   and replay reads it from config).
-- ``lifecycle_events`` — ``stop``/``reboot``/``battery_present``/
-  ``clear_forces`` operations that happen between scans.
+- ``lifecycle_events`` — ``stop``/``reboot``/``battery_present``
+  operations that happen between scans.
 
 Idle scans contribute **zero bytes**: if nothing happened on scan N,
 no key lands in any sparse dict and (in FIXED_STEP) no array slot is
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from pyrung.core.time_mode import TimeMode
 
 
-LifecycleKind = Literal["stop", "reboot", "battery_present", "clear_forces"]
+LifecycleKind = Literal["stop", "reboot", "battery_present"]
 
 
 @dataclass(frozen=True)
