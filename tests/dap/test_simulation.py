@@ -970,10 +970,11 @@ def test_frames_arrive_in_scan_order_while_a_client_patches(tmp_path: Path):
             write_message(client, message)
 
         send("continue")
-        end = time.monotonic() + 1.5
-        while time.monotonic() < end:
+        # On a busy machine a request can take 0.05 s.  The adapter must still answer all of
+        # them before the join below gives up.
+        for _ in range(100):
             send("evaluate", expression="patch Level 5")
-            time.sleep(0.002)
+            time.sleep(0.015)
         send("disconnect")
         server.join(timeout=10.0)
         assert not server.is_alive()

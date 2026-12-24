@@ -64,6 +64,7 @@
 - `cause(tag, to=False)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable. The answer also names the reset pin of a counter or a retentive timer. If a later rung would turn the tag on again, the answer names that rung too. For a `rise()` contact that is already on, it now says that the contact has to turn on again. An input now counts as reachable too. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
 - P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.
 - The Console's `run 2 s` and `run until ... within 2 s` now count from the restart when the PLC starts in STOP. 0.27.1 could run longer.
+- `replay` now accepts a file name with two spaces in a row before `--harness`, and a recorded Modbus write to a tag whose name holds `: `.
 - The history now keeps a force that you clear and set again before the next scan.
 - The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs.
 - The Chain tab now lists the triggers and enablers of each step of an `effect` answer.

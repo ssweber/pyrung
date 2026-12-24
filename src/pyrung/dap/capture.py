@@ -18,6 +18,7 @@ links as they were at ``record`` (``pyrung.dap.start_state``).
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -78,13 +79,13 @@ class ProvenanceLine:
 def parse_provenance_line(line: str) -> ProvenanceLine:
     """Parse a ``source: command`` transcript line.
 
-    A source can contain colons, as in
-    ``harness:analog:thermal: patch TankTemp 2.0``.  Splitting on the
-    final ``": "`` keeps the full provenance source.
+    A source can contain colons but no space, as in
+    ``harness:analog:thermal: patch TankTemp 2.0``.  So it ends at the first ``": "``.
+    A later one belongs to the command, as in ``modbus: patch "A: B" true``.
     """
 
     stripped = line.strip()
-    source, sep, command = stripped.rpartition(": ")
+    source, sep, command = stripped.partition(": ")
     if sep and source and not any(ch.isspace() for ch in source):
         return ProvenanceLine(source=source, command=command.strip())
     return ProvenanceLine(source=None, command=stripped)
@@ -955,16 +956,9 @@ def _scan_time_text(mode: TimeMode, dt: float) -> str:
 
 
 def _parse_replay_args(rest: str) -> tuple[str, str | None]:
-    modes = {"current", "recorded", "off"}
-    tokens = rest.split()
-    mode: str | None = None
-    if len(tokens) >= 2 and tokens[-2] == "--harness" and tokens[-1] in modes:
-        mode = tokens[-1]
-        return " ".join(tokens[:-2]), mode
-    if len(tokens) >= 2 and tokens[-1] in modes:
-        mode = tokens[-1]
-        return " ".join(tokens[:-1]), mode
-    return rest, mode
+    """Split the text after ``replay`` into the file name as typed and the harness mode."""
+    match = re.fullmatch(r"(.+?)(?:\s+--harness)?\s+(current|recorded|off)", rest)
+    return (match[1], match[2]) if match else (rest, None)
 
 
 #: Bench-link verbs change the harness wiring.  A replay runs them only with the current
@@ -977,10 +971,6 @@ def _replay_commands(lines: list[str], *, harness_mode: str) -> list[tuple[int, 
     for i, line in enumerate(lines):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
-            continue
-        if stripped.startswith(START_PREFIX):
-            # Splitting on ": " would break a quoted tag name that holds it.
-            commands.append((i + 1, stripped.removeprefix(START_PREFIX).strip()))
             continue
         parsed = parse_provenance_line(stripped)
         if parsed.source is not None and parsed.source.startswith("harness:"):

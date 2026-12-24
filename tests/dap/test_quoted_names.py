@@ -247,6 +247,30 @@ def test_a_modbus_write_records_a_name_with_a_space_in_quotes(tmp_path: Path):
     replayed.close()
 
 
+def test_a_recording_replays_a_name_that_holds_a_colon_and_a_space(tmp_path: Path):
+    program = _PROGRAM.replace("Line Speed", "Line: Speed")
+
+    def drive(session: _Session) -> None:
+        session.say("step 2")
+        SessionDataProvider(session.adapter).write("DS1", 9)
+        session.say("step 2")
+
+    text, recorded, replayed = _record_and_replay(tmp_path, drive, program)
+    assert 'modbus: patch "Line: Speed" 9' in _commands(text)
+    _assert_same_scans(recorded, replayed)
+    assert replayed.runner.current_state.tags["Seen"] == 9
+    recorded.close()
+    replayed.close()
+
+
+@pytest.mark.parametrize("harness", ["", "  --harness  off", " off"])
+def test_replay_keeps_the_spaces_of_a_file_name(session: _Session, harness: str):
+    session.say("record session")
+    session.say("step")
+    session.say('record save "a  b.rec"')
+    assert session.say(f'replay "a  b.rec"{harness}').startswith("Replayed 3/3")
+
+
 def test_a_typed_quoted_name_records_as_typed(tmp_path: Path):
     def drive(session: _Session) -> None:
         session.say('force "Start PB" true')
