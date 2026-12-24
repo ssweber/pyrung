@@ -862,7 +862,7 @@ def _ways(node: SPNode) -> Iterator[SPNode]:
         for child in node.children:
             yield from _ways(child)
     elif isinstance(node, SPSeries):
-        for children in product(*map(_ways, node.children)):
+        for children in product(*(islice(_ways(each), _MOST_WAYS) for each in node.children)):
             yield SPSeries(children)
     else:
         yield node
