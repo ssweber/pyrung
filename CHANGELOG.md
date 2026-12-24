@@ -28,7 +28,7 @@
   - On a P1AM, such a tag starts at 0 once if it still had its old default. Check it before you run the machine.
 - A tag with both a default and `retentive=True` now starts at 0, as on a CLICK. 0.27.1 started it at the default. The CLICK check reports it as `CLK_RETENTIVE_INITIAL_VALUE`, which is an error in strict mode.
   Remove `retentive=True` if the tag must start at its default. For such a tag, `tag.default` is now 0 too, and `tag.initial_value` holds the default that you wrote.
-- `why()` now returns a `LiveRungs`, and `cause()` returns a `StepCause`. 0.27.1 returned a `CausalChain` for both. `cause(to=...)`, `effect()` and `recovers()` still do what they did.
+- `why()` now returns a `LiveRungs`, and `cause()` returns a `StepCause`. 0.27.1 returned a `CausalChain` for both. `cause(to=...)` and `effect()` still return a `CausalChain`.
   - Read `rungs` in place of `steps`. The answers no longer have triggers, roots or a confidence.
   - Remove `deep=` and `since=` from calls to `cause()`. Each answer covers one scan.
   - The JSON of both answers changed in the same way. A DAP client can draw `heading` and the `lines` of each rung.
@@ -59,6 +59,7 @@
 
 - A `reload` in the debugger now keeps the patches that wait for the next scan. 0.27.1 dropped them and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - A PLC that starts from a CLICK data dump now runs its clocks and date from its first scan. In 0.27.1, a light that blinks on `sys.clock_1s` stopped.
+- `cause(tag, to=False)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable. An input now counts as reachable too. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
 - P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.
 - The Console's `run 2 s` and `run until ... within 2 s` now count from the restart when the PLC starts in STOP. 0.27.1 could run longer.
 - The history now keeps a force that you clear and set again before the next scan.

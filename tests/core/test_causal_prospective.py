@@ -10,26 +10,38 @@ Covers:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
 from pyrung.core import (
     PLC,
     And,
+    Block,
     Bool,
+    Counter,
     Int,
     Or,
     Program,
+    TagType,
     Timer,
+    branch,
+    call,
     copy,
+    count_up,
+    forloop,
     latch,
     math,
+    off_delay,
     on_delay,
     out,
     reset,
     rise,
     rung,
+    subroutine,
+    system,
 )
 from pyrung.core import runner as runner_module
 from pyrung.core.analysis.causal.projected import projected_cause
@@ -1094,23 +1106,22 @@ class TestProjectedEffectUnreachable:
         differs from from_value. If the tag can't reach from_value,
         the trigger is unreachable.
 
-        Here Orphan has no writers in the PDG, is currently False, and we
-        ask what-if from True — projected_cause("Orphan", to=True) fails
-        because no rung writes Orphan.
+        Here Stuck is on, a rung latches it and no rung resets it.  So it can
+        not be off, and a what-if from off has no trigger.
         """
-        Orphan = Bool("Orphan")
+        Stuck = Bool("Stuck")
         A = Bool("A")
 
         with Program() as logic:
-            with rung(Orphan):
+            with rung():
+                latch(Stuck)
+            with rung(Stuck):
                 out(A)
 
         runner = PLC(logic)
         runner.step()
 
-        # Orphan is False, from_=True → current != from_
-        # projected_cause("Orphan", to=True) → no writers → unreachable
-        chain = runner.effect("Orphan", from_=True)
+        chain = runner.effect("Stuck", from_=False)
         assert chain.mode == "unreachable"
 
 
@@ -2055,3 +2066,311 @@ class TestProjectedAfterACompiledRun:
             compiled.cause("PcLamp", to=True)
         with pytest.raises(UnrecordedScansError):
             compiled.effect("PcGate", from_=False)
+
+
+# ---------------------------------------------------------------------------
+# A rung that stores the value because it loses power
+# ---------------------------------------------------------------------------
+
+A = Bool("A", external=True)
+B = Bool("B", external=True)
+C = Bool("C", external=True)
+Level = Int("Level", external=True)
+Limit = Int("Limit", external=True)
+Step = Int("Step")
+Inner = Bool("Inner")
+Motor = Bool("Motor")
+Clock = Timer("Clock")
+Late = Timer("Late")
+Parts = Counter("Parts")
+
+
+def _run(build: Callable[[], Any], *scans: dict[Any, Any]) -> PLC:
+    with Program(strict=False) as logic:
+        build()
+    plc = PLC(logic)
+    for patch in scans:
+        plc.patch(patch)
+        plc.step()
+    return plc
+
+
+def _power_from(plc: PLC, tag: Any, to: Any = False, **options: Any) -> list[tuple[int, set[str]]]:
+    """Return each rung that has to lose power, and the contacts that give it power now."""
+    chain = plc.cause(tag, to=to, **options)
+    assert chain.mode == "projected", str(chain)
+    assert {step.kind for step in chain.steps} == {"loses_power"}
+    return [(s.rung_index, {each.tag_name for each in s.enablers}) for s in chain.steps]
+
+
+def _motor_on_a() -> None:
+    with rung(A):
+        out(Motor)
+
+
+def _reset_above_out() -> None:
+    with rung(C):
+        reset(Motor)
+    with rung(A):
+        out(Motor)
+
+
+def _out_above_latch() -> None:
+    with rung(A):
+        out(Motor)
+    with rung(B):
+        latch(Motor)
+
+
+def _latch_above_out() -> None:
+    with rung(B):
+        latch(Motor)
+    with rung(A):
+        out(Motor)
+
+
+def _branch() -> None:
+    with rung(A):
+        out(Inner)
+        with branch(B):
+            out(Motor)
+
+
+def _seal() -> None:
+    with rung(Or(A, Motor), ~C):
+        out(Motor)
+
+
+def test_an_out_turns_off_when_its_rung_loses_power() -> None:
+    plc = _run(_motor_on_a, {A: True})
+    assert plc.recovers(Motor)
+    chain = plc.cause(Motor, to=False)
+    assert str(chain) == (
+        "Motor -> False  [projected]\n"
+        "  Rung 1 loses power: Motor -> False\n"
+        "    power from:  A = True"
+    )
+    (step,) = chain.to_dict()["steps"]
+    assert (step["kind"], step["rung_index"], step["triggers"]) == ("loses_power", 0, [])
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [
+        (_reset_above_out, [(1, {"A"})]),
+        (_out_above_latch, [(0, {"A"}), (1, {"B"})]),
+        (_latch_above_out, [(1, {"A"})]),
+        (_branch, [(0, {"A", "B"})]),
+        (_seal, [(0, {"A", "Motor", "C"})]),
+    ],
+)
+def test_the_answer_names_each_rung_that_holds_the_tag_on(build: Any, expected: Any) -> None:
+    plc = _run(build, {A: True, B: True})
+    assert _power_from(plc, Motor) == expected
+
+
+def test_a_latch_with_no_power_does_not_count() -> None:
+    plc = _run(_out_above_latch, {A: True})
+    assert _power_from(plc, Motor) == [(0, {"A"})]
+
+
+def test_an_output_that_another_output_drives_names_that_output() -> None:
+    def build() -> None:
+        with rung(A):
+            out(Inner)
+        with rung(Inner):
+            out(Motor)
+
+    plc = _run(build, {A: True})
+    assert _power_from(plc, Motor) == [(1, {"Inner"})]
+    assert _power_from(plc, Inner) == [(0, {"A"})]
+
+
+def test_an_output_in_a_subroutine_names_the_subroutine() -> None:
+    @subroutine("inside")
+    def inside() -> None:
+        with rung(A):
+            out(Motor)
+
+    def build() -> None:
+        with rung(B):
+            call(inside)
+
+    plc = _run(build, {A: True, B: True})
+    (step,) = plc.cause(Motor, to=False).steps
+    assert (step.subroutine, step.rung_index) == ("inside", 0)
+    assert plc.effect(Motor, from_=False).mode == "projected"
+
+
+def _held_by_a_subroutine_that_is_not_called() -> None:
+    @subroutine("sometimes")
+    def sometimes() -> None:
+        with rung(A):
+            out(Motor)
+
+    with rung(B):
+        call(sometimes)
+
+
+def test_a_subroutine_counts_only_while_the_program_calls_it() -> None:
+    plc = _run(_held_by_a_subroutine_that_is_not_called, {A: True, B: True})
+    assert _power_from(plc, Motor) == [(0, {"A"})]
+    plc.patch({B: False})
+    plc.step()
+    assert not plc.recovers(Motor)
+
+    @subroutine("holds")
+    def holds() -> None:
+        with rung():
+            latch(Motor)
+
+    def build() -> None:
+        with rung(A):
+            out(Motor)
+        with rung(B):
+            call(holds)
+
+    assert _power_from(_run(build, {A: True}), Motor) == [(0, {"A"})]
+    assert not _run(build, {A: True, B: True}).recovers(Motor)
+
+
+def test_an_output_in_a_loop() -> None:
+    def build() -> None:
+        with rung(B), forloop(2):
+            with rung(A):
+                out(Motor)
+
+    assert _run(build, {A: True, B: True}).recovers(Motor)
+
+
+def test_a_clock_contact_is_named() -> None:
+    def build() -> None:
+        with rung(A, system.sys.clock_1s):
+            out(Motor)
+
+    plc = _run(build, {A: True})
+    plc.run_for(0.7)
+    assert plc.current_state.tags["Motor"] is True
+    assert _power_from(plc, Motor) == [(0, {"A", "sys.clock_1s"})]
+
+
+def test_a_plc_made_from_a_list_of_rungs() -> None:
+    with Program(strict=False) as logic:
+        _motor_on_a()
+    plc = PLC(logic.rungs)
+    plc.patch({A: True})
+    plc.step()
+    assert _power_from(plc, Motor) == [(0, {"A"})]
+
+
+def test_a_compare_shows_the_value_that_gives_power() -> None:
+    def build() -> None:
+        with rung(Level > 50):
+            out(Motor)
+
+    plc = _run(build, {Level: 80})
+    assert "power from:  Level = 80" in str(plc.cause(Motor, to=False))
+
+
+def test_timers_go_back_without_power_and_a_counter_does_not() -> None:
+    def build() -> None:
+        with rung(A):
+            on_delay(Clock, preset=20)
+        with rung(A):
+            off_delay(Late, preset=20)
+        with rung(A):
+            count_up(Parts, preset=1).reset(B)
+
+    plc = _run(build, {A: True}, {}, {}, {})
+    assert _power_from(plc, Clock.Done) == [(0, {"A"})]
+    assert _power_from(plc, Clock.Acc, 0) == [(0, {"A"})]
+    assert _power_from(plc, Late.Done) == [(1, {"A"})]
+    assert plc.cause(Parts.Acc, to=0).mode == "unreachable"
+
+
+def _always() -> None:
+    with rung(Or(system.sys.always_on, A)):
+        out(Motor)
+
+
+def _no_contact() -> None:
+    with rung():
+        out(Motor)
+
+
+def _always_latched_below() -> None:
+    with rung(A):
+        out(Motor)
+    with rung():
+        latch(Motor)
+
+
+def _seal_with_no_stop() -> None:
+    with rung(Or(A, Motor)):
+        out(Motor)
+
+
+def _latch_only() -> None:
+    with rung(A):
+        latch(Motor)
+
+
+@pytest.mark.parametrize(
+    "build", [_always, _no_contact, _always_latched_below, _seal_with_no_stop, _latch_only]
+)
+def test_a_tag_that_nothing_can_turn_off_is_unreachable(build: Any) -> None:
+    plc = _run(build, {A: True})
+    assert not plc.recovers(Motor)
+    assert str(plc.cause(Motor, to=False)) == (
+        "Motor -> False  [unreachable]\n  Found no path to this value from the current state"
+    )
+
+
+def test_a_tag_that_no_rung_writes_is_reachable() -> None:
+    fixed = Bool("Fixed", readonly=True, default=True)
+
+    def build() -> None:
+        with rung(A, fixed):
+            out(Motor)
+
+    plc = _run(build, {A: True})
+    assert plc.cause(A, to=False).mode == "projected"
+    assert plc.cause(fixed, to=False).mode == "unreachable"
+    assert not plc.recovers("Mtoor")
+
+
+def test_the_text_names_no_rung_when_pyrung_finds_none() -> None:
+    table = Block("Table", TagType.INT, 1, 5)
+    pointer = Int("Ptr", external=True, min=1, max=5, default=1)
+
+    def build() -> None:
+        with rung(A):
+            copy(9, table[pointer])
+
+    plc = _run(build, {})
+    assert str(plc.cause(table[3], to=9)) == (
+        "Table3 -> 9  [unreachable]\n  Found no path to this value from the current state"
+    )
+
+
+def test_an_assumed_tag_stays_as_assumed() -> None:
+    def build() -> None:
+        with rung(A, B):
+            out(Motor)
+
+    plc = _run(build, {A: True, B: True})
+    assert plc.recovers(Motor, assume={"A": True})
+    assert not plc.recovers(Motor, assume={"A": True, "B": True})
+
+
+def test_effect_starts_from_the_value_it_was_given() -> None:
+    plc = _run(_motor_on_a, {})
+    chain = plc.effect(A, from_=True)
+    (step,) = chain.steps
+    assert (step.rung_index, step.transition.tag_name) == (0, "Motor")
+    assert (step.transition.from_value, step.transition.to_value) == (True, False)
+
+
+def test_stranded_bits_leaves_out_a_latch_that_an_out_turns_off() -> None:
+    assert _run(_out_above_latch, {B: True}).query.stranded_bits() == []
+    assert len(_run(_latch_only, {A: True}).query.stranded_bits()) == 1

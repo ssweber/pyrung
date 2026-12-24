@@ -1481,7 +1481,9 @@ class PyrungHistoryPanelProvider {
       : "";
     const enablers = step.enablers.map(renderEnabler).join("");
     const enablersHtml = enablers
-      ? '<details class="enabling-details" open><summary>Enablers (' +
+      ? '<details class="enabling-details" open><summary>' +
+        (step.kind === "loses_power" ? "Power from" : "Enablers") +
+        " (" +
         step.enablers.length +
         ')</summary><ul class="enabling-list">' +
         enablers +
@@ -1535,6 +1537,10 @@ class PyrungHistoryPanelProvider {
   function renderBlocker(blocker) {
     const subs = (blocker.sub_blockers || []).map(renderBlocker).join("");
     const subsHtml = subs ? '<div class="sub-blockers">' + subs + "</div>" : "";
+    // An index of -1 means that pyrung found no rung for the value.
+    if (blocker.rung_index < 0) {
+      return '<div class="blocker">Found no path to this value from the current state</div>';
+    }
     return (
       '<div class="blocker">' +
       '<div><span class="rung-tag">Rung ' +

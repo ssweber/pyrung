@@ -65,32 +65,31 @@ chain = plc.effect(StartBtn, scan=2)
 
 ## Projected cause — what *would* cause this?
 
-Add `to=` to switch from "what happened" to "what would need to happen":
+Add `to=` to ask how a tag can get a value. For an `out()` that is on, the answer names the rung that has to lose power and the contacts that give it power now:
 
 ```python
-with PLC(logic) as plc:
-    StartBtn.value = True
-    plc.step()
-
-    # Running is now latched TRUE. How could it clear?
-    chain = plc.cause(Running, to=False)
-
-    chain.mode   # 'projected' — a reachable path exists
-    # StopBtn would need to transition 0→1
+print(plc.cause(Motor, to=False))
+# Motor -> False  [projected]
+#   Rung 1 loses power: Motor -> False
+#     power from:  StartBtn = True
+#     power from:  Fault = False
 ```
 
-Projected cause finds rungs that could produce the requested value, checks what conditions would need to hold, and verifies whether the required input transitions have actually been observed in recorded history. When no reachable path exists:
+The answer covers one step. To go further back, ask about one of those contacts, as in `plc.cause(Fault, to=True)`.
+
+For a latched tag, the answer names what has to change so that a reset runs:
+
+```python
+print(plc.cause(Fault, to=False))
+# Fault -> False  [projected]
+#   Rung 3: Fault -> False
+#     trigger:  ResetBtn False->True
+```
+
+`chain.mode` is `'unreachable'` if pyrung finds no way, such as for a latch that no rung resets. `chain.blockers` then names the contacts that are in the way.
 
 !!! note "Reachability rules"
-    Tags that no rung writes to (inputs in the dependency graph sense — buttons, sensors, HMI commands) are always considered reachable, since their value comes from outside the ladder. Tags that the ladder *does* write to are reachable only if they've taken the needed value in recorded history. This catches the common bug ("we wrote a clear rung but never fed it the conditions to fire") without false alarms about hypothetical input sequences.
-
-```python
-chain.mode     # 'unreachable'
-chain.blockers # [BlockingCondition(rung=1, blocked_contact=StopBtn,
-               #   reason=BlockerReason.NO_OBSERVED_TRANSITION)]
-```
-
-The blockers explain exactly which inputs the test suite has never demonstrated. Each is either a coverage gap (write the test) or a deliberate omission (operator-only input, not testable from software).
+    An input can always change, because its value comes from outside the ladder. A contact that a rung writes counts for a reset or a latch only if it had the needed value in the recorded history. So "unreachable" can also mean that no test has shown that contact change yet.
 
 ## Projected effect — what *would* happen if...?
 
@@ -111,7 +110,7 @@ plc.effect(StartBtn, from_=False, assume={"Guard": True})
 plc.recovers(Fault, assume={"ResetBtn": True})
 ```
 
-The assumed values override the state snapshot before the walker runs, and assumed tags are treated as reachable regardless of history. Three uses:
+The answer takes the assumed values as given, and an assumed tag keeps its value. Three uses:
 
 **Exploration.** REPL sweeps to discover which tests are worth writing:
 

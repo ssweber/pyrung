@@ -2318,7 +2318,7 @@ class PLC:
                 pdg=self._ensure_pdg(),
                 assume=assume,
                 timelines=self._rung_firing_timelines,
-                program=self._program,
+                program=self._shown_program(),
             )
 
         from pyrung.core.analysis.causal import step_cause
@@ -2482,7 +2482,7 @@ class PLC:
                 from_value=from_,
                 pdg=self._ensure_pdg(),
                 assume=assume,
-                program=self._program,
+                program=self._shown_program(),
                 **kwargs,
             )
 

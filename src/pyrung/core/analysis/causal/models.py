@@ -187,6 +187,8 @@ class ChainStep:
     ``kind`` is ``"held"`` for a tag that never transitioned: the rung shown is why
     the tag *holds* its value, and ``enablers`` are its stable supports (the absence
     hop).  ``"reset_blocked"`` marks a reset that did not fire while the tag held.
+    ``"loses_power"`` marks a projected step in which the rung has to lose power, and
+    ``enablers`` are the contacts that give it power now.
     """
 
     transition: Transition
@@ -194,7 +196,7 @@ class ChainStep:
     triggers: tuple[Transition, ...]
     enablers: tuple[EnablingCondition, ...]
     fidelity: Literal["full", "timeline", "structural"] = "full"
-    kind: Literal["held", "reset_blocked"] | None = None
+    kind: Literal["held", "reset_blocked", "loses_power"] | None = None
     subroutine: str | None = None
     caller_rung_index: int | None = None
     # Fidelity of the crossing-derived predecessor conclusion attached to this
@@ -371,6 +373,9 @@ class CausalChain:
         if self.mode == "unreachable":
             lines.append(f"{e.tag_name} -> {e.to_value!r}  [unreachable]")
             for b in self.blockers:
+                if b.rung_index < 0:
+                    lines.append("  Found no path to this value from the current state")
+                    continue
                 lines.append(
                     f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"
                 )
@@ -402,6 +407,12 @@ class CausalChain:
                 )
                 for ec in step.enablers:
                     lines.append(f"    support:  {ec.tag_name} = {ec.value!r}")
+                continue
+            if step.kind == "loses_power":
+                label = _recorded_rung_label(step)
+                lines.append(f"  Rung {label} loses power: {t.tag_name} -> {t.to_value!r}")
+                for ec in step.enablers:
+                    lines.append(f"    power from:  {ec.tag_name} = {ec.value!r}")
                 continue
             fidelity_note = ""
             if step.fidelity == "timeline":
