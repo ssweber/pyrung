@@ -1,12 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import islice, product
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.reverse_semantics import normalize_reverse_result
-from pyrung.core.analysis.sp_tree import SPNode, attribute, conditions_to_sp, evaluate_sp
+from pyrung.core.analysis.sp_tree import (
+    SPNode,
+    SPParallel,
+    SPSeries,
+    attribute,
+    conditions_to_sp,
+    evaluate_sp,
+)
 from pyrung.core.analysis.sp_values import (
     _chase_inequality_source,
     _expr_tag_names,
@@ -45,7 +53,7 @@ from .support import (
 from .why import _pins
 
 if TYPE_CHECKING:
-    from pyrung.core.analysis.pdg import ProgramGraph
+    from pyrung.core.analysis.pdg import ProgramGraph, RungNode
     from pyrung.core.condition import Condition
     from pyrung.core.executor import RungRun
     from pyrung.core.history import History
@@ -458,22 +466,28 @@ def _power_loss_steps(
         any(iter_loop_body_rungs(writer._instructions))
         or not any(run.rung is writer for run in journal.runs)
     ):
-        return []  # The scan does not say what the rung would store.
+        # The scan does not say what the rung would store.  Only a pin needs to be sure.
+        return None if pin else []
 
     in_the_way: list[RungRun] = []
 
     def lose_power(run: RungRun | None = None) -> list[ChainStep] | BlockingCondition:
         """Return a step for each rung in the way.  *run* stores the value and keeps its power."""
         stays = {*held, tag_name, system.sys.always_on.name}
+        own: set[str | None] = set()
         if run is not None and (tree := pin or run.sp_tree()) is not None:
             stays |= _needed_contacts(tree, run.condition_view)
+            own = {_condition_tag_name(leaf.condition) for leaf in _collect_sp_leaves(tree)}
+        inside = {id(each) for each in run.rung_occurrences} if run is not None else set()
         steps: list[ChainStep] = []
         for each in reversed(in_the_way):
             power, view_of = each.sp_tree(), each.condition_view
+            # A branch of *run* has the contacts of *run* too, and those cannot help.
+            keeps = stays | own if id(each) in inside else stays
             if power is None or evaluate_sp(
                 power,
-                lambda cond, view_of=view_of: (
-                    _condition_tag_name(cond) in stays and cond.evaluate(view_of(cond))
+                lambda cond, view_of=view_of, keeps=keeps: (
+                    _condition_tag_name(cond) in keeps and cond.evaluate(view_of(cond))
                 ),
             ):
                 return BlockingCondition(
@@ -818,6 +832,42 @@ def _classify_leaf(
     )
 
 
+#: How many ways through the ``Or`` contacts of a rung to try one at a time.
+_MOST_WAYS = 16
+
+#: What has to change, the tags after that change, the tags that keep their values in the scan,
+#: the rung, and the contacts of its pin.
+_Path = tuple[ChainStep, "SystemState", set[str], "Rung", "SPNode | None"]
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """A rung, or a pin of a box in it, that could store the value."""
+
+    node: RungNode
+    rung: Rung
+    #: The contacts that have to give power.
+    tree: SPNode | None
+    state: SystemState
+    pinned: frozenset[str]
+    is_pin: bool = False
+    #: The tag that the rung copies, with the value that it needs.
+    source: tuple[str, Any] | None = None
+    exact: bool | None = None
+
+
+def _ways(node: SPNode) -> Iterator[SPNode]:
+    """Yield the tree once for each way through its ``Or`` contacts."""
+    if isinstance(node, SPParallel):
+        for child in node.children:
+            yield from _ways(child)
+    elif isinstance(node, SPSeries):
+        for children in product(*map(_ways, node.children)):
+            yield SPSeries(children)
+    else:
+        yield node
+
+
 def projected_cause(
     logic: list[Rung],
     history: History,
@@ -922,18 +972,7 @@ def projected_cause(
     # Each candidate carries its projected state (the held/prerequisite overlay
     # the writer must fire in) and the pinned set used to reject counterfactual
     # guard leaves during classification.
-    candidate_rungs: list[
-        tuple[
-            int,
-            Rung,
-            SPNode | None,
-            str | None,
-            tuple[str, Any] | None,
-            bool | None,
-            SystemState,
-            frozenset[str],
-        ]
-    ] = []
+    candidates: list[_Candidate] = []
     snapshot = dict(state.tags)
     for node_idx in writer_indices:
         node = pdg.rung_nodes[node_idx]
@@ -955,8 +994,8 @@ def projected_cause(
         instruction = _writer_for_tag(rung, tag_name)
         if instruction is not None:
             for _name, pin in _pins(instruction):
-                place = node.rung_index, rung, conditions_to_sp([pin]), node.subroutine
-                candidate_rungs.append((*place, None, None, state, pinned))
+                tree = conditions_to_sp([pin])
+                candidates.append(_Candidate(node, rung, tree, state, pinned, is_pin=True))
         reverse_result = None
         source_req: tuple[str, Any] | None = None
         crossing_exact: bool | None = None
@@ -993,43 +1032,33 @@ def projected_cause(
         if source_req is not None or _rung_produces_value(
             rung, node.rung_index, tag_name, to_value, cand_state
         ):
-            candidate_rungs.append(
-                (
-                    node.rung_index,
+            candidates.append(
+                _Candidate(
+                    node,
                     rung,
-                    None,
-                    node.subroutine,
-                    source_req,
-                    crossing_exact,
+                    rung.sp_tree(),
                     cand_state,
                     cand_pinned,
+                    source=source_req,
+                    exact=crossing_exact,
                 )
             )
 
-    # Classify the contacts of each candidate, and collect the viable paths and the blockers
-    paths: list[tuple[ChainStep, SystemState, set[str], Rung, SPNode | None]] = []
     all_blockers: list[BlockingCondition] = []
 
-    for (
-        rung_idx,
-        rung,
-        pin,
-        sub_name,
-        source_req,
-        crossing_exact,
-        cand_state,
-        cand_pinned,
-    ) in candidate_rungs:
+    def path(each: _Candidate, tree: SPNode | None) -> _Path | None:
+        """Return what has to change so that the contacts of *tree* give power, if it can."""
+        rung_idx, cand_state = each.node.rung_index, each.state
         proximate: list[Transition] = []
         enabling: list[EnablingCondition] = []
         rung_blockers: list[BlockingCondition] = []
         seen_tags: set[str] = set()
 
-        if source_req is not None:
+        if each.source is not None:
             # Copy-from-tag writer: the source reaching to_value is a
             # precondition exactly like a contact — classify it the same
             # way (data-flow half of the regression).
-            src_tag, src_needed = source_req
+            src_tag, src_needed = each.source
             seen_tags.add(src_tag)
             src_value = cand_state.tags.get(src_tag)
             if not value_changed(src_value, src_needed):
@@ -1087,7 +1116,7 @@ def projected_cause(
             return cond.evaluate(_v)  # type: ignore[arg-type]
 
         sp_prox, sp_enab, sp_block = _classify_sp_needs(
-            pin or rung.sp_tree(),
+            tree,
             _eval,
             cand_state,
             history,
@@ -1101,7 +1130,7 @@ def projected_cause(
             program=program,
             func_deps=func_deps,
             structural=structural,
-            pinned=cand_pinned,
+            pinned=each.pinned,
         )
         proximate.extend(sp_prox)
         enabling.extend(sp_enab)
@@ -1109,7 +1138,7 @@ def projected_cause(
 
         if rung_blockers:
             all_blockers.extend(rung_blockers)
-            continue
+            return None
 
         before = {t.tag_name: t.from_value for t in proximate}
         after = cand_state.with_tags({t.tag_name: t.to_value for t in proximate}).with_memory(
@@ -1121,28 +1150,46 @@ def projected_cause(
             triggers=tuple(proximate),
             enablers=tuple(enabling),
             fidelity=step_fidelity,
-            subroutine=sub_name,
-            crossing_exact=crossing_exact,
+            subroutine=each.node.subroutine,
+            crossing_exact=each.exact,
         )
-        held = {*fixed, *before, *cand_pinned} - {tag_name}
-        paths.append((step, after, held, rung, pin))
+        held = {*fixed, *before, *each.pinned} - {tag_name}
+        return step, after, held, each.rung, tree if each.is_pin else None
 
-    # Run a scan with the new values for each path, and take the one that needs the fewest changes.
-    best: list[ChainStep] = []
-    fewest = 0
-    for step, after, held, rung, pin in sorted(paths, key=lambda path: len(path[0].triggers)):
-        if best and len(step.triggers) >= fewest:
-            break
-        below = (
-            _power_loss_steps(history, program, after, effect_transition, held, rung, pin)
-            if program is not None
-            else []
+    def fewest_changes(paths: Iterable[_Path | None]) -> list[ChainStep]:
+        """Run a scan with the new values of each path, and return the steps of the best one."""
+        best: list[ChainStep] = []
+        fewest = 0
+        for step, after, held, rung, pin in sorted(
+            filter(None, paths), key=lambda each: len(each[0].triggers)
+        ):
+            changes = len(step.triggers)
+            if best and changes >= fewest:
+                break
+            below: list[ChainStep] | BlockingCondition | None = []
+            if program is not None:
+                below = _power_loss_steps(
+                    history, program, after, effect_transition, held, rung, pin
+                )
+            if isinstance(below, BlockingCondition):
+                if below not in all_blockers:
+                    all_blockers.append(below)
+            elif below is not None and (not best or changes + len(below) < fewest):
+                best, fewest = [step, *below], changes + len(below)
+        return best
+
+    best = fewest_changes([path(each, each.tree) for each in candidates])
+    if not best:
+        # A path changes the contacts of every part of an Or.  One part alone may do.
+        blockers = list(all_blockers)
+        best = fewest_changes(
+            path(each, tree)
+            for each in candidates
+            if each.tree is not None
+            for tree in islice(_ways(each.tree), _MOST_WAYS)
+            if tree != each.tree
         )
-        if isinstance(below, BlockingCondition):
-            if below not in all_blockers:
-                all_blockers.append(below)
-        elif below is not None and (not best or len(step.triggers) + len(below) < fewest):
-            best, fewest = [step, *below], len(step.triggers) + len(below)
+        all_blockers = blockers
 
     if best:
         return CausalChain(

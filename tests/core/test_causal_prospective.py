@@ -2397,7 +2397,7 @@ def test_a_later_latch_that_always_has_power_is_no_path() -> None:
 
     for build, by in (always, 2), (same_contact, 2), (shared_contact, 2):
         assert str(_run(build, {A: True}).cause(Motor, to=False)) == (
-            f"Motor -> False  [unreachable]\n  Rung {by} stores another value and cannot lose power"
+            f"Motor -> False  [unreachable]\n  Rung {by} would then store another value"
         )
 
 
@@ -2510,6 +2510,52 @@ def test_an_out_that_an_edge_turned_on_goes_off_by_itself() -> None:
     plc = _run(build, {A: False}, {A: True})
     assert plc.current_state.tags["Motor"] is True
     assert _power_from(plc, Motor) == [(0, set())]
+
+
+def test_a_pin_of_a_rung_that_does_not_run_is_no_path() -> None:
+    @subroutine("fill")
+    def fill() -> None:
+        with rung(A):
+            count_up(Parts, preset=3).reset(C)
+
+    def build() -> None:
+        with rung(B):
+            call(fill)
+
+    plc = _run(build, {})
+    assert plc.cause(Parts.Acc, to=5).mode == "unreachable"
+    assert plc.cause(Parts.Done, to=True).steps[0].triggers[0].tag_name == "A"
+
+
+def test_a_rung_cannot_lose_the_power_that_its_own_reset_needs() -> None:
+    def one_rung() -> None:
+        with rung(Or(A, B)):
+            reset(Motor)
+            latch(Motor)
+
+    def with_branch() -> None:
+        with rung(Or(A, B)):
+            reset(Motor)
+            with branch():
+                latch(Motor)
+
+    for build in one_rung, with_branch:
+        assert not _run(build, {A: True, B: True}).recovers(Motor)
+
+
+def test_one_part_of_an_or_is_enough() -> None:
+    def build() -> None:
+        with rung(C):
+            latch(Motor)
+        with rung(Or(A, B)):
+            reset(Motor)
+        with rung(B):
+            latch(Motor)
+
+    plc = _run(build, {C: True}, {C: False})
+    assert plc.recovers(Motor)
+    (step,) = plc.cause(Motor, to=False).steps
+    assert [each.tag_name for each in step.triggers] == ["A"]
 
 
 def test_a_pin_counts_only_if_it_gives_the_value() -> None:

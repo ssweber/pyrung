@@ -378,9 +378,7 @@ class CausalChain:
                     lines.append("  Found no path to this value from the current state")
                     continue
                 if b.reason is BlockerReason.OVERWRITTEN:
-                    lines.append(
-                        f"  Rung {b.rung_index + 1} stores another value and cannot lose power"
-                    )
+                    lines.append(f"  Rung {b.rung_index + 1} would then store another value")
                     continue
                 lines.append(
                     f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"
