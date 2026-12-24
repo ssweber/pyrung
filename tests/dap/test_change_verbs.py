@@ -308,7 +308,7 @@ def test_a_patch_without_a_value_for_each_tag_shows_the_usage(console: _Session,
     assert said["success"] is False
     assert said["message"] == (
         "Usage: patch <tag> <value> [<tag> <value> ...]. "
-        "Put quotes around a tag name or a value that holds a space."
+        "Put quotes around a tag name or a value that holds a space, and around a #."
     )
     assert console.runner.pending_patches == {}
 

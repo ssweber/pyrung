@@ -132,7 +132,32 @@ def _format_verb_line(usage: str, hint: str | None) -> str:
     return f"{base}{' ' * pad}{hint}"
 
 
+# A quote opens after a space or a punctuation mark, so the one in "don't" is an ordinary
+# character.  So is a quote with no partner, and one whose partner touches a letter, a digit
+# or another quote.
+_QUOTED_OR_COMMENT = re.compile(
+    r"""
+      (?P<comment> (?<!\S) \# (?!\S) .* )
+    | (?<![\w"']) (["']) (?: (?!\2). )* \2 (?![\w"'])
+    """,
+    re.VERBOSE,
+)
+
+
+def strip_comment(line: str) -> str:
+    """Return the console *line* without the comment at its end.
+
+    A ``#`` starts a comment when it has a space or an end of the line on both sides and is
+    not inside quotes.  Call this where a line comes in, before anything reads the line.  The
+    commands and the recording then never see a comment.
+    """
+    return _QUOTED_OR_COMMENT.sub(
+        lambda match: match[0] if match["comment"] is None else "", line
+    ).strip()
+
+
 def dispatch(adapter: Any, expression: str, *, provenance: str = "console") -> ConsoleResult:
+    """Run the console line *expression*.  The caller calls :func:`strip_comment` first."""
     from pyrung.dap.capture import capture_hook, capture_mark  # capture imports this module
 
     parts = expression.strip().split()
@@ -195,7 +220,7 @@ def _cmd_force(adapter: Any, expression: str) -> ConsoleResult:
     # The value is the rest of the line, so it may hold spaces without quotes.
     rest = parts[1][len(words[0]) :].strip() if words else ""
     if not rest:
-        raise adapter.DAPAdapterError("Usage: force <tag> <value>")
+        raise adapter.DAPAdapterError("Usage: force <tag> <value>. Put quotes around a #.")
     tag = unquote_name(words[0])
     value = adapter._parse_literal(rest)
     outcome = force_locked(adapter, tag, value)
@@ -237,7 +262,7 @@ def _cmd_clear_forces(adapter: Any, expression: str) -> ConsoleResult:
 
 _PATCH_USAGE = (
     "Usage: patch <tag> <value> [<tag> <value> ...]. "
-    "Put quotes around a tag name or a value that holds a space."
+    "Put quotes around a tag name or a value that holds a space, and around a #."
 )
 
 
@@ -287,18 +312,12 @@ def quoted_name(word: str) -> tuple[str, str, str] | None:
     return prefix, body[1:close], body[close + 1 :]
 
 
-def without_comment(words: list[str]) -> list[str]:
-    """Return *words* up to a lone ``#``, which starts a comment, as in ``step 5  # start it``."""
-    return words[: words.index("#")] if "#" in words else words
-
-
 def name_words(text: str) -> list[str]:
     """Split *text* at spaces, keeping a tag name in quotes as part of one word.
 
     A quote at the start of a word, or after a ``~``, runs to the matching quote, and the
     word goes on to the next space.  So ``cause "Start PB"@5`` holds two words.  A quote
-    with no matching quote is an ordinary character, as it is in ``patch``.  A comment at
-    the end of the line is left out.
+    with no matching quote is an ordinary character, as it is in ``patch``.
     """
     words: list[str] = []
     i, n = 0, len(text)
@@ -315,7 +334,7 @@ def name_words(text: str) -> list[str]:
             end += 1
         words.append(text[i:end])
         i = end
-    return without_comment(words)
+    return words
 
 
 def unquote_name(word: str) -> str:
@@ -579,7 +598,7 @@ def _cmd_stop(adapter: Any, _expression: str) -> ConsoleResult:
 
 @register("step", usage="step [N]", group="execution")
 def _cmd_step(adapter: Any, expression: str) -> ConsoleResult:
-    parts = without_comment(expression.split())
+    parts = expression.split()
     n = 1
     if len(parts) > 1:
         try:
@@ -631,7 +650,6 @@ def _cmd_run(adapter: Any, expression: str) -> ConsoleResult:
 
 def _run_limit(adapter: Any, tokens: list[str]) -> tuple[int | None, float]:
     """Parse ``10``, ``10 scans``, ``500ms`` or ``2 s`` as a scan count or a number of seconds."""
-    tokens = without_comment(tokens)
     spec = _run_spec(tokens)
     rest = tokens[1 if tokens[:1] == [spec] else 2 :]
     hint = "Write a time as one word, such as 10s or 1min30s."

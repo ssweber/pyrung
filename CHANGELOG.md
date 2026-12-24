@@ -58,6 +58,8 @@
   Type `cause Motor:false`. If a replay stops at such a line, correct the line in the recording.
 - `clear_forces`, `autoreload`, `step`, `run`, `record` and `bounds` in the Console now refuse a word that they do not use. 0.27.1 ignored it, so `clear_forces Start` cleared every force and `autoreload stop` turned auto-reload on.
   Type `unforce Start` or `autoreload off`. If a replay stops at such a line, correct the line in the recording.
+- A `#` that stands alone in a Console line now starts a comment, so `patch Sep #` is refused. 0.27.1 stored the `#`.
+  Put quotes around the `#`, as in `patch Sep "#"`. Do the same for a file name with a `#` between spaces, and in your recordings.
 
 ### Fixes
 
@@ -70,7 +72,7 @@
 - A PLC that starts from a CLICK data dump now runs its clocks, scan counter and date from its first scan. 0.27.1 kept the dump's values, so a light that blinks on `sys.clock_1s` stopped. If the dump holds a whole date and time, `rtc.*` starts at that time. To start it at another time, call `set_rtc()`.
 - A `reload` in the debugger now keeps the patches that wait for the next scan. The first scan after the reload applies them. `autoreload` does the same. The reply names each patch that the reload has to drop, such as one whose tag is gone. 0.27.1 dropped every waiting patch and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - The history now keeps a force that you clear and set again before the next scan. 0.27.1 could show that scan and the scans after it as if nothing was forced.
-- `step`, `get`, `why`, `unforce`, `simplified`, `record save` and the link commands now accept a comment at the end of the line, as the Console guide shows it (`step  # advance one scan`).
+- Every Console command now accepts a comment at the end of the line, as the Console guide shows it (`force Button true  # hold it on`). 0.27.1 read the comment as part of the command in many of them.
 - The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs. 0.27.1 could send the debugger's state frames (`pyrungScanFrame`) out of scan order.
 
 ## v0.27.1 (2026-12-18)

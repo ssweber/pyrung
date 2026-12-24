@@ -71,6 +71,8 @@ other:
 ```
 <!-- dap-console-help:end -->
 
+You can end any line with a comment, as in `step 5  # warm up`. Put quotes around a `#` that is a value, as in `patch Sep "#"`.
+
 ## Values, forces, patches, and bounds
 
 ```text
@@ -420,7 +422,7 @@ pyrung live -h                             # show all available commands
 
 Commands chained with `;` run in order over one connection and halt on the first error. The exit code is 0 on success and 1 on error.
 
-Your shell removes the quotes around each argument. To name a tag that holds a space, pass the whole line as one argument, with single quotes around the name:
+Your shell removes the quotes around each argument. For a tag name that holds a space, or a value that is a `#`, pass the whole line as one argument, with single quotes inside it:
 
 ```text
 pyrung live "force 'Start PB' true"

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pyrung.core.bounds import BoundsViolation
-from pyrung.dap.console import ConsoleResult, refuse_words, register, without_comment
+from pyrung.dap.console import ConsoleResult, refuse_words, register
 
 
 @dataclass
@@ -77,7 +77,7 @@ def emit_bounds_violations(adapter: Any) -> None:
 
 @register("bounds", usage="bounds [clear]", group="data", hint="(runtime constraint log)")
 def _cmd_bounds(adapter: Any, expression: str) -> ConsoleResult:
-    parts = without_comment(expression.split())
+    parts = expression.split()
 
     clear = len(parts) >= 2 and parts[1].lower() == "clear"
     refuse_words(adapter, "bounds", parts[2 if clear else 1 :])
