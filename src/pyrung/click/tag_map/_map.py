@@ -476,7 +476,8 @@ class TagMap:
 
         Returns:
             ``{logical_name: value}`` dict containing only the addresses
-            that appear in both *data* and this TagMap (or *blocks*).
+            that appear in both *data* and this TagMap (or *blocks*).  An empty
+            TXT is returned as NUL, the value that a blank Char holds.
         """
         return {name: value for _, name, _, value in self._values_in(data, blocks)}
 
