@@ -310,6 +310,9 @@ class ContinuationRead:
     kind: ContinuationKind
     reason: str
     provenance: tuple[str, ...] = ()
+    # The timer or counter value that the prerequisites lead to. Orientation offers this wait
+    # first, because a wait for the whole goal can use all of max_scans.
+    wait: WaitRead | None = None
 
 
 @dataclass(frozen=True)

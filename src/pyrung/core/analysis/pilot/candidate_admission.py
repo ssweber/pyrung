@@ -427,6 +427,8 @@ def _separate_prerequisites(
             if node is not instruction_node
             and not node.satisfied
             and not node.is_steerable
+            # The trace marks an input as steerable only the first time that it meets the input.
+            and node.tag not in ctx.steerable
             and getattr(node, "advance", None) is None
             and not getattr(node, "pipeline_internal", False)
         )

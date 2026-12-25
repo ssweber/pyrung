@@ -17,6 +17,7 @@ from typing import Any
 
 import pyrung.core.analysis.pilot.orientation_reading as _orientation_reading
 import pyrung.core.analysis.pilot.theory_orientation as _theory_orientation
+from pyrung.core.analysis.pilot.candidate_read import WaitRead
 from pyrung.core.analysis.pilot.execution import (
     MotionKind,
 )
@@ -88,9 +89,13 @@ def _awaited_action_proposals(_compass: Any, read: OrientationRead) -> Iterator[
 def _wait_proposals(compass: Any, read: OrientationRead) -> Iterator[_ActProposal]:
     """Yield the one selected chart/program wait when its edge remains open."""
 
-    world = read.world
-    candidates = read.candidates
-    prescription = candidates.wait.prescription if candidates.wait is not None else None
+    yield from _wait_proposal(compass, read.world, read.candidates.wait)
+
+
+def _wait_proposal(
+    compass: Any, world: OrientationWorld, wait: WaitRead | None
+) -> Iterator[_ActProposal]:
+    prescription = wait.prescription if wait is not None else None
     if prescription is None:
         return
     heading = prescription.heading
@@ -240,6 +245,7 @@ def _continuation_proposals(compass: Any, read: OrientationRead) -> Iterator[_Ac
     if continuation is None:
         return
     world = read.world
+    yield from _wait_proposal(compass, world, continuation.wait)
     if compass.knowledge.continuation_receipt(world.world_key) is None:
         mode = "seek"
         rationale = continuation.reason

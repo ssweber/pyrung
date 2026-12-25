@@ -1048,6 +1048,14 @@ def _assemble_candidate_read(
             _candidate_read.ContinuationKind.PREREQUISITE,
             "establish exact trace prerequisites before rereading the program",
             ("trace", "prerequisite"),
+            wait=_select_wait(
+                charted_completion=None,
+                instruction_boundary=separated.instruction_boundary,
+                learned=None,
+                has_candidates=False,
+            )
+            if wait is None
+            else None,
         )
     elif (
         not candidates
