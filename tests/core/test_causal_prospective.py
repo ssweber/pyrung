@@ -51,6 +51,7 @@ from pyrung.core import (
     system,
 )
 from pyrung.core import runner as runner_module
+from pyrung.core.analysis.causal import projected
 from pyrung.core.analysis.causal.projected import projected_cause
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.instruction.control import ForLoopInstruction
@@ -2986,6 +2987,55 @@ def test_a_number_on_a_pin_gets_the_call_another_value() -> None:
 
     plc = _run(build, {})
     assert "trigger:  Step 0->5" in _do_what_it_says(plc, Parts.Done, True)
+
+
+def test_a_number_that_was_in_the_band_can_get_there() -> None:
+    raw = Int("Raw", external=True)
+
+    def build() -> None:
+        with rung():
+            math(raw * 1, Step)
+
+        def body() -> None:
+            with rung(Step >= 20, Step <= 80, C):
+                reset(Motor)
+
+        clear = _sub("clear", body)
+        with rung(B):
+            call(clear)
+
+    def whole() -> None:
+        with rung(A):
+            latch(Motor)
+        build()
+
+    # 56 is in the band, and no contact names it.
+    values = ({raw: each} for each in (10, 35, 56, 90))
+    assert _run(whole, {A: True}, {A: False}, *values).recovers(Motor)
+
+
+def test_a_rung_that_does_not_read_the_number_starts_no_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(D):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 10, Step <= 19):
+            call(clear)
+
+    plc = _latched(build, D=True)
+    scans: list[int] = []
+    real = projected._power_loss_steps
+    monkeypatch.setattr(
+        projected, "_power_loss_steps", lambda *args: scans.append(1) or real(*args)
+    )
+    assert "Rung clear:2 loses power" in str(plc.cause(Motor, to=False))
+    assert len(scans) <= 2
 
 
 def test_a_loop_count_gets_no_other_value() -> None:

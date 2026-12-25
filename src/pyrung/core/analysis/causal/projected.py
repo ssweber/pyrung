@@ -930,6 +930,9 @@ def _classify_leaf(
 #: How many ways through the ``Or`` contacts of a rung to try one at a time.
 _MOST_WAYS = 16
 
+#: How many of the latest values of a tag to look at in the history.
+_RECORDED_VALUES = 100
+
 _EDGES = (RisingEdgeCondition, FallingEdgeCondition)
 
 
@@ -1325,7 +1328,7 @@ def projected_cause(
             if program is None:
                 return
             holders = filter(None, (resolve_rung(program, row.node) for row in each.rows))
-            # The count of a loop only has to run it.  A count of -1 runs it 65535 times.
+            # Any count above 0 runs a loop, so no other count is tried.  -1 runs it 65535 times.
             loops = [_all_of(*counts or ()) for rung in holders for _r, counts, _i in _solves(rung)]
             skip = kept(each).union(*map(_contact_names, loops))
             for name, change in list(changes.items()):
@@ -1347,7 +1350,7 @@ def projected_cause(
 
     @cache
     def in_the_way() -> list[SPNode | None]:
-        """Return the contacts and pins of each rung that stores the tag, ends early or calls."""
+        """Return the contacts and pins of each rung that stores the tag, ends early or has a call()."""
         places, trees = set(), []
         for again in False, True:
             for node in pdg.rung_nodes if program else ():
@@ -1374,17 +1377,28 @@ def projected_cause(
     def had(name: str, value: Any) -> bool:
         return _has_observed_transition(history, name, value)
 
+    @cache
     def had_power(name: str, tree: SPNode) -> bool:
-        """Return whether the contacts of a tag in the storing rung had power in the history.
+        """Return whether the answer may change a tag.
 
-        Without that, a tag that a rung writes cannot change.
+        An input can always change.  A tag that a rung writes needs a recorded value that gave its
+        contacts in the storing rung power, unless they have power now.
         """
         if structural or not pdg.writers_of.get(name) or _suits(name, [tree], state):
             return True
-        return any(
-            _suits(name, [tree], state.with_tags({name: value})) and had(name, value)
-            for value in values_for(name, [tree])
-        )
+
+        def recorded() -> Iterator[Any]:
+            scan: int | None = None
+            for _ in range(_RECORDED_VALUES):
+                change = history.previous_transition(name, at_or_before=scan)
+                if change is None:
+                    return
+                yield change.to_value
+                scan = change.scan_id - 1
+            # Any older value counts only if a contact names it.
+            yield from (value for value in values_for(name, [tree]) if had(name, value))
+
+        return any(_suits(name, [tree], state.with_tags({name: v})) for v in recorded())
 
     def values_for(name: str, trees: Iterable[SPNode]) -> list[Any]:
         """Return the values to try for a tag, first those that its contacts name."""
@@ -1430,7 +1444,7 @@ def projected_cause(
                 new = structural or not pdg.writers_of.get(name)
                 value = next((v for v in values if new or had(name, v)), None)
                 if value is None and had_power(name, trees[0]):
-                    value = values[0]  # Only the call needs a value that the tag never had.
+                    value = values[0]  # The storing rung had power at another value.
                 if value is None:
                     all_blockers.append(
                         BlockingCondition(
@@ -1561,8 +1575,12 @@ def projected_cause(
                         all_blockers.append(below)
                 elif below is not None and (not best or changes + len(below) < fewest):
                     best, fewest = [*steps, *below], changes + len(below)
-                if below == []:
-                    break  # Another value cannot do better.
+                # Another value helps only if a rung in the way has a contact on that number.
+                if below is None or isinstance(below, BlockingCondition):
+                    continue
+                contacts = [{e.tag_name for e in step.enablers} for step in below]
+                if all(names and held.isdisjoint(names) for names in contacts):
+                    break
         return best
 
     tries: dict[int, int] = {}
