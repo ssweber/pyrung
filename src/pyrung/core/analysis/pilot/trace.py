@@ -1253,21 +1253,12 @@ def _advance_frontier(
     if step is None:
         return None
     accumulator = owner.profile.accumulator
-    done = owner.profile.done
     linear = owner.profile.linear is not None
-    # An Acc goal whose step ends anywhere else has something to do first. An off delay that
-    # was never enabled must be enabled once. A timer that is past the value must restart.
-    first_stage = (
-        linear
-        and accumulator is not None
-        and constraint.tag == accumulator.name
-        and step.until is not constraint
-    )
     stage_boundary = not linear
     relations = relations_for(owner.instruction)
     counts_edges = relations is not None and relations.counts_on_rise
     holds = (*step.holds, *_counter_reset_off(owner, step, counts_edges))
-    if counts_edges and done is not None and step.until == Eq(done.name, frozenset((True,))):
+    if counts_edges and step.at_once and step.pulse is not None and holds:
         # Acc is already at the preset. The counter sets Done on the next scan that its reset
         # is off, so no count is missing.
         step = replace(step, pulse=None)
@@ -1348,7 +1339,7 @@ def _advance_frontier(
         for node in (*gate_nodes, *demand_nodes)
         if node.data_flow == "enable" and not node.satisfied
     ]
-    if establish_nodes and not first_stage:
+    if establish_nodes and not step.at_once:
         scalar_coast = (
             linear
             and accumulator is not None
@@ -1387,7 +1378,7 @@ def _advance_frontier(
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
     writers = env.pdg.writers_of.get(constraint.tag)
-    if not writers or not (establish_nodes or first_stage):
+    if not writers or not (establish_nodes or step.at_once):
         return result
     # The wait itself starts on a later read. Show only the nearer transition, as the trace of
     # any other rung does.
@@ -1401,7 +1392,7 @@ def _advance_frontier(
             if node.data_flow == "enable":
                 node.data_flow = None
     nearer = result
-    if first_stage:
+    if step.at_once and step.until is not constraint:
         nearer = TraceNode(tag=boundary.tag, value=boundary.value, provenance=provenance)
         result.children = [nearer]
     nearer.children = needs

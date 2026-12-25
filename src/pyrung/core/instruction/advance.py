@@ -42,6 +42,9 @@ class AdvanceStep:
     # Observable evidence that this exact operation owns continuing motion
     # even when its scalar channel is quantized and does not change this scan.
     progress: ConditionDemand | None = None
+    # True when the owner gets to ``until`` on the scan that meets the demands. A reset is an
+    # example. False when it moves there over a run of scans.
+    at_once: bool = False
 
 
 @dataclass(frozen=True)
@@ -278,6 +281,9 @@ def monotone_profile(
             progress=progress_receipt,
         )
 
+    def _restore(until: Eq | Cmp | AffineCmp, demand: ConditionDemand) -> AdvanceStep:
+        return replace(_operation(until, demand, restore_is_pulse), at_once=True)
+
     def _advance(until: Eq | Cmp | AffineCmp, snapshot: Snapshot, prepared: bool) -> AdvanceStep:
         if prepared and prepare is not None and (first := prepare(snapshot)) is not None:
             return first
@@ -308,10 +314,10 @@ def monotone_profile(
             if restore is None:
                 return None
             if constraint_holds(constraint, {**snapshot, accumulator.name: 0}) is True:
-                return _operation(constraint, restore, restore_is_pulse)
+                return _restore(constraint, restore)
             if sign * boundary > 0:
                 # Acc is past the value, so it has to start again from 0.
-                return _operation(eq(accumulator, 0), restore, restore_is_pulse)
+                return _restore(eq(accumulator, 0), restore)
             return None
 
         if done is None or constraint.tag != done.name or not isinstance(constraint, Eq):
@@ -329,10 +335,11 @@ def monotone_profile(
             # different scans.  Once Acc is already at the boundary, keep the
             # same operation in place until the requested Done value itself is
             # observable.
-            until = constraint if constraint_holds(boundary, snapshot) is True else boundary
-            return _advance(until, snapshot, prepared)
+            crossed = constraint_holds(boundary, snapshot) is True
+            step = _advance(constraint if crossed else boundary, snapshot, prepared)
+            return replace(step, at_once=True) if crossed else step
         if restore is not None:
-            return _operation(eq(done, desired), restore, restore_is_pulse)
+            return _restore(constraint, restore)
         return None
 
     base_linear = linear_progress(
@@ -431,6 +438,7 @@ def recorded_prepare(instr: Any) -> Callable[[Snapshot], AdvanceStep | None] | N
             return AdvanceStep(
                 until=eq(tags[gate.setter], gate.setter_value),
                 holds=tuple(ConditionDemand(getattr(instr, f), v) for f, v in gate.holds),
+                at_once=True,
             )
         return None
 
