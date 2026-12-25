@@ -476,7 +476,8 @@ def _power_loss_steps(
     keep the values of *state*, and *now* is the state without any change.
 
     Return the first rung in the way that cannot lose power, or None if no rung stores the value.
-    With *sure*, a scan that does not get to the first of *rows* also returns None.
+    With *sure*, it also returns None if the scan does not get to the first of *rows*, or if a rung
+    in the way has power only in this scan.
     """
     tag_name, value = effect.tag_name, effect.to_value
     # An off-delay timer turns off only after its time has passed.
@@ -498,7 +499,7 @@ def _power_loss_steps(
 
     in_the_way: list[RungRun] = []
 
-    def lose_power(run: RungRun | None = None) -> list[ChainStep] | BlockingCondition:
+    def lose_power(run: RungRun | None = None) -> list[ChainStep] | BlockingCondition | None:
         """Return a step for each rung in the way.  *run* stores the value and keeps its power."""
         stays = {*held, tag_name, system.sys.always_on.name}
         # The rungs that lead to *run*, and *run* itself.
@@ -528,12 +529,13 @@ def _power_loss_steps(
                 ),
             )
             if power and each.enabled and not contacts:
-                # Each contact has another value in this scan.  Show the value now if it does too.
+                # Each contact that gives power has another value now.  If the present values give
+                # the rung power too, show those.
                 contacts = tuple(raw)
                 if _has_power(power, now):
                     contacts = tuple(replace(e, value=now.tags.get(e.tag_name)) for e in raw)
-                else:
-                    stuck = stuck or sure
+                elif sure and not stuck:
+                    return None
             if stuck:
                 return BlockingCondition(
                     rung_index=each.rung_id.rung_index,
@@ -1020,10 +1022,13 @@ def _suits(name: str, trees: Iterable[SPNode], on: SystemState) -> bool:
 
 
 def _separate(steps: list[ChainStep]) -> int:
-    """Return how many contacts have to change so that each of the rungs loses power."""
+    """Return about how many contacts have to change so that all these rungs lose power.
+
+    An on/off contact that several rungs share counts once.
+    """
     shared: list[set[str]] = []
     for step in steps:
-        names = {e.tag_name for e in step.enablers}
+        names = {e.tag_name for e in step.enablers if isinstance(e.value, bool)}
         same = next((each for each in shared if each & names), None)
         if same is None:
             shared.append(names)
@@ -1616,10 +1621,10 @@ def projected_cause(
     def fewest_changes(
         paths: Iterable[tuple[_Path, _Others] | None],
     ) -> tuple[list[ChainStep], float, bool]:
-        """Run a scan with the new values of each path, and return the steps of the best one.
+        """Run a scan with the new values of each path.
 
-        The number is what the steps cost.  It is infinite if the scan did not get to the storing
-        rung, so that any other path is better.  The bool says that a number got another value.
+        Return the steps of the best path, its cost, and whether it gave a number another value.
+        The cost is infinite for a path that may not work, so that any other path is better.
         """
         best: list[ChainStep] = []
         fewest, other = inf, False
@@ -1639,8 +1644,6 @@ def projected_cause(
                         all_blockers.append(below)
                 elif below is None:
                     in_the_way = {(row.node.subroutine, row.node.rung_index) for row in rows}
-                    if program and not best and path_ is first:
-                        best = steps if _power_loss_steps(history, program, *scan) == [] else []
                 else:
                     in_the_way = {(step.subroutine, step.rung_index) for step in below}
                     cost = changes + _separate(below)
@@ -1648,6 +1651,10 @@ def projected_cause(
                         best, fewest, other = [*steps, *below], cost, path_ is not first
                     if not below:
                         break
+                if program and not best and path_ is first and below is None:
+                    below = _power_loss_steps(history, program, *scan)
+                    if below is not None and not isinstance(below, BlockingCondition):
+                        best = [*steps, *below]
                 # Each new rung in the way can need another value of a number.
                 if in_the_way - known:
                     known |= in_the_way

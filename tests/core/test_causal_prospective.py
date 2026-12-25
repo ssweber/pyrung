@@ -3174,6 +3174,21 @@ def test_a_rung_that_loses_power_names_a_contact_that_the_reset_changes() -> Non
     assert "Rung 4 loses power: Motor -> False\n    power from:  Step = 10" in str(chain)
 
 
+def test_the_reset_moves_the_step_to_the_one_that_latches() -> None:
+    def build() -> None:
+        with rung(Step == 10, C):
+            copy(20, Step)
+        with rung(C):
+            reset(Motor)
+        with rung(Step == 20):
+            latch(Motor)
+
+    plc = _latched(build, Step=10)
+    assert plc.recovers(Motor)
+    says = str(plc.cause(Motor, to=False))
+    assert "Rung 4 loses power: Motor -> False\n    power from:  Step = 20" in says
+
+
 def test_a_number_that_turns_another_latch_on_is_no_answer() -> None:
     high = Bool("High")
 
