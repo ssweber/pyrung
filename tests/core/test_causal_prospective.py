@@ -2899,6 +2899,77 @@ def test_a_real_between_two_limits_gets_a_value_between_them() -> None:
     assert "trigger:  Heat 3.0->1.25" in _do_what_it_says(_latched(build, Heat=3.0), Motor)
 
 
+@pytest.mark.parametrize(
+    ("contact", "later", "level", "value"),
+    [
+        (lambda: Step >= 10, lambda: Step == 10, 0, 11),
+        (lambda: Step >= 10, lambda: Step <= 12, 0, 13),
+        (lambda: Step > 5, lambda: Step < 80, 0, 80),
+        (lambda: Step, lambda: Step == 1, 0, -1),
+    ],
+)
+def test_a_later_rung_gets_the_call_another_value(
+    contact: Any, later: Any, level: int, value: int
+) -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(later()):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(contact()):
+            call(clear)
+
+    plc = _latched(build, Step=level)
+    assert f"trigger:  Step {level}->{value}" in _do_what_it_says(plc, Motor)
+    assert plc.recovers(Motor)
+
+
+def test_a_number_contact_of_a_call_can_keep_its_power() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(Step > 80):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step):
+            call(clear)
+
+    assert "Rung clear:2 loses power" in str(_latched(build, Step=90).cause(Motor, to=False))
+
+
+def test_three_limits_on_a_real() -> None:
+    ph = Real("pH", external=True)
+
+    def build() -> None:
+        def body() -> None:
+            with rung(ph < 6.8, C):
+                reset(Motor)
+
+        clear = _sub("clear", body)
+        with rung(ph > 6.5, ph < 7.5):
+            call(clear)
+
+    _do_what_it_says(_latched(build, pH=7.0), Motor)
+
+
+def test_a_limit_that_is_not_a_number_is_no_path() -> None:
+    heat = Real("Heat", external=True)
+    low, high = Real("Low", external=True), Real("High", external=True)
+
+    def build() -> None:
+        with rung(heat < high, heat > low, C):
+            reset(Motor)
+
+    # Heat is never above a Low that is NaN.
+    plc = _latched(build, Heat=20.0, High=9.0, Low=float("nan"))
+    assert not plc.recovers(Motor)
+
+
 def test_a_call_is_no_path_only_if_no_value_suits_its_contacts() -> None:
     limit = Int("Limit", external=True)
 
