@@ -559,12 +559,10 @@ def _power_loss_steps(
         right = not value_changed(stored, value)
         settles = _rung_produces_value(run.rung, 0, tag_name, value, later, enabled=False)
         if run.rung is writer:
-            counts = (
-                pin is None and value is True and run.enabled and _owns_done_bit(run.rung, tag_name)
-            )
+            counts = pin is None and value is True and _owns_done_bit(run.rung, tag_name)
             if pin is not None and settles and not right:
                 in_the_way.append(run)
-            elif not (right or counts):
+            elif not (right or (counts and run.kind != "loop_body")):
                 return None
         if run.rung is writer or (right and not settles):
             # A reset, for example.  It helps if it can keep its power while the others lose it.
@@ -1184,6 +1182,7 @@ def projected_cause(
                     source=source_req,
                     exact=crossing_exact,
                 )
+
     all_blockers: list[BlockingCondition] = []
 
     def path(each: _Candidate, trees: tuple[SPNode, ...]) -> _Path | None:
@@ -1204,21 +1203,18 @@ def projected_cause(
             for t in needed:
                 before = changes.get(t.tag_name, t).from_value
                 changes[t.tag_name] = replace(t, from_value=before)
-            after = each.state.with_tags({name: t.to_value for name, t in changes.items()})
             # A rise() contact that is on has to see its tag go off first.
             again = {
                 name: t.from_value
                 for name, t in changes.items()
                 if value_changed(state.tags.get(name), t.from_value)
             }
-            if again:
-                first = _simulate_scan(program or logic, after.with_tags(again)).state_after
-                after = after.with_memory(dict(first.memory))
+            after = each.state.with_tags(
+                {name: t.to_value for name, t in changes.items()}
+            ).with_memory(edge_memory_seeding(program or logic, again))
             found.append((row, tree, needed, enabling))
-        if each.rows[1:] and any(
-            not has_power(t, after) and None not in _contact_names(t) for t in trees
-        ):
-            return None  # Two of the rungs need opposite values of a tag.
+        if any(not has_power(t, after) and None not in _contact_names(t) for t in trees):
+            return None  # Two of the contacts need opposite values of a tag.
 
         steps: list[ChainStep] = []
         for row, tree, needed, enabling in found:
@@ -1366,6 +1362,7 @@ def projected_cause(
             for way in islice(
                 product(*(islice(_ways(row.tree), _MOST_WAYS) for row in each.rows)), _MOST_WAYS
             )
+            if way != tuple(row.tree for row in each.rows)
         )
         all_blockers = blockers
 
