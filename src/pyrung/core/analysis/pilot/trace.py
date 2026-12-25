@@ -1305,7 +1305,7 @@ def _advance_frontier(
             tag=constraint.tag,
             value=getattr(constraint, "bound", True),
             provenance=provenance,
-            cannot_start=True,
+            unmeetable=True,
             note=f"{constraint.tag} needs itself",
         )
     env = replace(env, open_steps=env.open_steps | {step_key})
@@ -1417,7 +1417,7 @@ def _advance_frontier(
             return boundary
         if acc_goal and not no_dead_end:
             # The trace finds nothing that gives one of the needs, but the program may.
-            boundary.cannot_start = True
+            boundary.unmeetable = True
             boundary.note = f"no input that the trace found starts {constraint.tag}"
             return boundary
     if (
@@ -1827,6 +1827,7 @@ def _trace_expression(
     _visited: set[tuple[str, Any]],
     _ancestry: tuple[tuple[str, Any], ...] = (),
     _codemands: tuple[tuple[str, Any], ...] = (),
+    _siblings: tuple[Any, ...] = (),
     _relational_goal: Any = None,
     _depth: int,
 ) -> list[TraceNode]:
@@ -1851,6 +1852,19 @@ def _trace_expression(
                 if pairs:
                     and_demands.extend(pairs)
         codemands = (*_codemands, *and_demands)
+        for tag, value in and_demands:
+            if tag in env.steerable and any(
+                other == tag and not _values_match(wanted, value) for other, wanted in codemands
+            ):
+                return [
+                    TraceNode(
+                        tag=tag,
+                        value=value,
+                        provenance=provenance,
+                        unmeetable=True,
+                        note=f"{tag} would need two values at once",
+                    )
+                ]
         relational_goal = expr
         children: list[TraceNode] = []
         for term in expr.terms:
@@ -1863,6 +1877,7 @@ def _trace_expression(
                     _visited=_visited,
                     _ancestry=_ancestry,
                     _codemands=codemands,
+                    _siblings=(*_siblings, *expr.terms),
                     _relational_goal=relational_goal,
                     _depth=_depth,
                 )
@@ -1907,6 +1922,7 @@ def _trace_expression(
                 _visited=set(_visited),
                 _ancestry=_ancestry,
                 _codemands=_codemands,
+                _siblings=_siblings,
                 _relational_goal=term,
                 _depth=_depth,
             )
@@ -1917,12 +1933,18 @@ def _trace_expression(
                 for c in candidate
                 if (not c.satisfied and not c.is_steerable and not c.pipeline_internal)
             )
-            cannot_start = any(node.cannot_start for c in candidate for node in c.iter_nodes())
+            unmeetable = any(node.unmeetable for c in candidate for node in c.iter_nodes())
+            # An input that breaks another term of the same And leads back to this Or.
+            landed = {**env.snapshot, **{c.tag: c.value for c in candidate if c.is_steerable}}
+            breaks_sibling = any(
+                _expr_satisfied(sibling, env.snapshot) and not _expr_satisfied(sibling, landed)
+                for sibling in _siblings
+            )
             alternatives.append(
                 _trace_alternative(
                     choice=tuple(candidate),
                     nodes=candidate,
-                    rank=(cannot_start, structural_score),
+                    rank=(unmeetable, breaks_sibling, structural_score),
                     env=env,
                 )
             )
