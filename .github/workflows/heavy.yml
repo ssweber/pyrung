@@ -1,0 +1,84 @@
+# This workflow runs the checks that are too heavy for a pull request or a desktop computer.
+# Start it by hand:
+#
+#   gh workflow run heavy.yml --ref <branch> -f check=how-compare
+
+name: Heavy checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "Check to run"
+        type: choice
+        options: [all, tumbler, how-compare, conformance, conformance-p1am]
+        default: all
+      base:
+        description: "how-compare: the branch, tag or commit to compare with"
+        default: "main"
+      full:
+        description: "how-compare: run the full set of programs"
+        type: boolean
+        default: false
+
+# Use one runner at a time, because other projects share them. A second run waits for the first.
+concurrency:
+  group: heavy
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        check: ${{ fromJSON(inputs.check == 'all' && '["tumbler", "how-compare", "conformance", "conformance-p1am"]' || format('["{0}"]', inputs.check)) }}
+    runs-on: ubuntu-latest
+    # The full how-compare can take 150 minutes for each of its two sides.
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # how-compare reads the base from the history.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+          python-version: "3.14"
+
+      - name: Install all dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Tumbler
+        if: matrix.check == 'tumbler'
+        run: make test-tumbler
+
+      - name: Compare the answers of how() with the base
+        if: matrix.check == 'how-compare'
+        env:
+          BASE: ${{ inputs.base }}
+          # The runner is slower than a desktop computer, so each side gets more than the default time.
+          LIMITS: ${{ inputs.full && '--full --timeout 9000' || '--timeout 2400' }}
+        # A checkout has the other branches only as origin/<branch>. LIMITS has no quotes, because
+        # it holds more than one argument.
+        run: |
+          if git rev-parse --quiet --verify "origin/$BASE^{commit}" > /dev/null; then
+            BASE="origin/$BASE"
+          fi
+          uv run python devtools/how_compare.py --no-runner --base "$BASE" --tree . $LIMITS
+
+      - name: Conformance on the soft PLC
+        if: matrix.check == 'conformance'
+        run: make test-conformance
+
+      - name: Conformance on the generated P1AM code
+        if: matrix.check == 'conformance-p1am'
+        run: make test-conformance TARGET=circuitpy
