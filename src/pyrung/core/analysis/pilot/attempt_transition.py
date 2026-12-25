@@ -352,7 +352,7 @@ def transition_once(
                     frame.key,
                     frame.snap,
                     state.key_config,
-                    state.pilot_rungs,
+                    attempt_source_checkpoint.world.pilot_rungs,
                     act,
                 )
             )
