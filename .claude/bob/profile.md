@@ -107,7 +107,7 @@ hook runs a script only from a write root, so a reviewer cannot run this tool fr
 the orchestrator or builder runs it and the reviewer reads the output.)
 
 The user's computer is often not free for it. Then push the branch and run the compare on GitHub.
-The branch must hold `heavy.yml`, so merge `main` into an older branch first.
+The branch must contain `heavy.yml`, so merge `main` into an older branch first.
 
 ```
 gh workflow run heavy.yml --ref <branch> -f check=how-compare [-f base=<ref>] [-f full=true]
