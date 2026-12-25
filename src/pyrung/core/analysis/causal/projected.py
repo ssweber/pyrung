@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
 from itertools import islice, pairwise, product
-from math import isfinite
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import resolve_rung
@@ -25,12 +24,7 @@ from pyrung.core.analysis.sp_values import (
     projected_writer_overlay,
 )
 from pyrung.core.analysis.write_sites import instruction_writes_tag
-from pyrung.core.condition import (
-    _VALUE_LITERAL,
-    FallingEdgeCondition,
-    RisingEdgeCondition,
-    _resolve_value,
-)
+from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.context import ScanContext
 from pyrung.core.crossing import CrossingContext, Eq, eq_target
 from pyrung.core.executor import (
@@ -979,51 +973,6 @@ def _has_power(tree: SPNode, on: SystemState) -> bool:
     return evaluate_sp(tree, lambda cond: bool(cond.evaluate(view)))
 
 
-def _value_for_all(
-    name: str, trees: tuple[SPNode, ...], state: SystemState, had: Callable[[Any], bool]
-) -> Any:
-    """Return a value of a tag that suits its contacts in all the trees, or None.
-
-    The contacts of the other tags count as on.  A value that the tag *had* before comes first,
-    then one that a contact names, and then the one nearest to the value in *state*.
-    """
-    now = state.tags.get(name)
-    conds = [leaf.condition for tree in trees for leaf in _collect_sp_leaves(tree)]
-    conds = [cond for cond in conds if _condition_tag_name(cond) == name]
-    if isinstance(now, bool):
-        named, values = [], [True, False]
-    elif isinstance(now, (int, float)):
-        view = cast(Any, _HistoricalView(state))
-        named = [_condition_needed_value(cond, state, now) for cond in conds]
-        limits = [_resolve_value(getattr(cond, "value", 0), view) for cond in conds]
-        limits = sorted(v for v in limits if isinstance(v, (int, float)) and isfinite(v))
-        # If any value suits, then one of these does: a limit, the values beside it, or the
-        # middle between two limits.
-        values = [v + by for v in limits for by in (0, -1, 1)]
-        values += [(low + high) / 2 for low, high in pairwise(limits)]
-        values = [type(now)(v) for v in values]
-    else:
-        return None
-
-    def suits(value: Any) -> bool:
-        view = cast(Any, _HistoricalView(state.with_tags({name: value})))
-
-        def on(cond: Condition) -> bool:
-            if _condition_tag_name(cond) != name:
-                return True
-            if isinstance(cond, _EDGES):
-                return value is isinstance(cond, RisingEdgeCondition)
-            return bool(cond.evaluate(view))
-
-        return all(evaluate_sp(tree, on) for tree in trees)
-
-    return min(
-        filter(suits, values),
-        key=lambda value: (not had(value), value not in named, abs(value - now)),
-        default=None,
-    )
-
-
 def _calls_to(
     name: str | None,
     program: Program | None,
@@ -1316,7 +1265,7 @@ def projected_cause(
         if not all(_has_power(tree, after) for tree in trees):
             # Two contacts need different values of a tag.
             has_or = any(len([*islice(_ways(tree), 2)]) > 1 for tree in trees)
-            fits = not has_or and one_value_each(each, trees, changes, after)
+            fits = not has_or and one_value_each(each, trees, changes, changed)
             # The trial scan gets to a rung that is not in a subroutine or a loop, and judges it.
             if fits is False and (in_loop or each.rows[1:]):
                 return None
@@ -1351,39 +1300,53 @@ def projected_cause(
         each: _Candidate,
         trees: tuple[SPNode, ...],
         changes: dict[str, Transition],
-        after: SystemState,
+        changed: Callable[[], SystemState],
     ) -> bool:
         """Change *changes* so that each tag gets one value that suits all its contacts.
 
-        Return False if a tag certainly has no such value.
+        The values to try are those that the contacts name, and the ones beside and between them.
+        Return False if a tag has no such value.
         """
-        locked = {*fixed, *each.pinned, *(each.source or ())[:1]}
-        view = cast(Any, _HistoricalView(after))
-        conds = [leaf.condition for tree in trees for leaf in _collect_sp_leaves(tree)]
-        for name in dict.fromkeys(_condition_tag_name(cond) for cond in conds):
-            if name is None or all(
-                evaluate_sp(
-                    tree, lambda c, name=name: _condition_tag_name(c) != name or c.evaluate(view)
-                )
+
+        def had(value: Any) -> bool:
+            return not pdg.writers_of.get(name) or _has_observed_transition(history, name, value)
+
+        def suits() -> bool:
+            view = cast(Any, _HistoricalView(changed()))
+            return all(
+                evaluate_sp(tree, lambda c: _condition_tag_name(c) != name or c.evaluate(view))
                 for tree in trees
-            ):
+            )
+
+        conds = [leaf.condition for tree in trees for leaf in _collect_sp_leaves(tree)]
+        for name in dict.fromkeys(filter(None, map(_condition_tag_name, conds))):
+            if suits():
                 continue
-
-            def had(value: Any, name: str = name) -> bool:
-                return not pdg.writers_of.get(name) or _has_observed_transition(
-                    history, name, value
-                )
-
+            if name in {*fixed, *each.pinned, *(each.source or ())[:1]}:
+                return False
             mine = [cond for cond in conds if _condition_tag_name(cond) == name]
-            value = None if name in locked else _value_for_all(name, trees, after, had)
-            if value is None:
-                # A contact that compares with another tag can get power through that tag.
-                if all(
-                    getattr(cond, "_value_kind", _VALUE_LITERAL) == _VALUE_LITERAL
-                    and not isinstance(getattr(cond, "value", None), str)
-                    for cond in mine
-                ):
+            edge = any(isinstance(cond, _EDGES) for cond in mine)
+            named = changes.pop(name, None)
+            now = state.tags.get(name)
+            values: list[Any] = [True, False] if isinstance(now, bool) else []
+            if not values and isinstance(now, (int, float)):
+                needed = sorted(_condition_needed_value(cond, state, now) for cond in mine)
+                # Each contact can rule out one more value beside a limit, as Step != 5 does.
+                beside = range(-len(mine), len(mine) + 1)
+                values = [value + by for value in needed for by in beside]
+                values += [type(now)((low + high) / 2) for low, high in pairwise(needed)]
+                values.sort(key=lambda v: (not had(v), v not in needed, abs(v - now)))
+            for value in values:
+                changes[name] = Transition(name, latest_scan, not value if edge else now, value)
+                if suits():
+                    break
+            else:
+                if all(isinstance(getattr(cond, "value", 0), (int, float)) for cond in mine):
                     return False
+                # A contact that compares with another tag can get power through that tag.
+                changes.pop(name, None)
+                if named is not None:
+                    changes[name] = named
                 continue
             if not (structural or each.rows[1:] or had(value)):
                 all_blockers.append(
@@ -1395,11 +1358,6 @@ def projected_cause(
                     )
                 )
                 return False
-            edge = any(isinstance(cond, _EDGES) for cond in mine)
-            before = not value if edge else state.tags.get(name)
-            changes.pop(name, None)
-            if value_changed(before, value):
-                changes[name] = Transition(name, latest_scan, before, value)
         return True
 
     def needs_of(
