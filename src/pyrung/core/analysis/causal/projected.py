@@ -435,10 +435,15 @@ def _rung_produces_value(
     return enabled and value is True and tag_name in writes and _owns_done_bit(rung, tag_name)
 
 
-def _owns_done_bit(rung: Rung, tag_name: str) -> bool:
-    """Return whether the tag is the Done bit of a box in the rung."""
+def _owns_done_bit(rung: Rung, tag_name: str, view: Any = None) -> bool:
+    """Return whether the tag is the Done bit of a box in the rung.
+
+    With *view*, a box does not count while its reset pin is on.
+    """
     return any(
-        isinstance(done := getattr(i, "done_bit", None), TagArg) and done.tag.name == tag_name
+        isinstance(done := getattr(i, "done_bit", None), TagArg)
+        and done.tag.name == tag_name
+        and not (view and any(p == "reset" and pin.evaluate(view) for p, pin in _pins(i)))
         for i in rung._instructions
     )
 
@@ -563,12 +568,12 @@ def _power_loss_steps(
         right = not value_changed(stored, value)
         settles = _rung_produces_value(run.rung, 0, tag_name, value, later, enabled=False)
         if run.rung is writer:
-            counts = pin is None and value is True and _owns_done_bit(run.rung, tag_name)
+            counts = pin is None and value is True and run.enabled and _owns_done_bit(run.rung, tag_name, run.view)
             if pin is not None and settles and not right:
                 in_the_way.append(run)
-                right = True
-            return lose_power(run) if right or counts else None
-        if right and not settles:
+            elif not (right or counts):
+                return None
+        if run.rung is writer or (right and not settles):
             # A reset, for example.  It helps if it can keep its power while the others lose it.
             answer = lose_power(run)
             if isinstance(answer, list):
@@ -947,8 +952,6 @@ class _Path:
     held: set[str]
     candidate: _Candidate
     pin: SPNode | None
-    #: True if two of the rungs need opposite values of a tag.
-    opposite: bool
 
 
 def _solves(
@@ -1103,11 +1106,32 @@ def projected_cause(
             ],
         )
 
+    def answer(steps: list[ChainStep]) -> CausalChain:
+        """Return a chain with these steps, without the enablers that hold only in the trial scan."""
+        now = state.tags
+        steps = [
+            replace(
+                step,
+                enablers=tuple(
+                    e
+                    for e in step.enablers
+                    if e.tag_name not in now or not value_changed(now[e.tag_name], e.value)
+                ),
+            )
+            for step in steps
+        ]
+        return CausalChain(
+            effect=effect_transition,
+            mode="projected",
+            steps=steps,
+            conjunctive_roots=list(dict.fromkeys(t for step in steps for t in step.triggers)),
+        )
+
     fixed = {*(assume or ()), *pinned}
     if program is not None:
         steps = _power_loss_steps(history, program, state, effect_transition, fixed)
         if steps and not isinstance(steps, BlockingCondition):
-            return CausalChain(effect=effect_transition, mode="projected", steps=steps)
+            return answer(steps)
 
     # Find candidate rungs: those whose instructions would produce to_value.
     # Writers may live in subroutines — resolve via resolve_rung (pdg.py).
@@ -1229,13 +1253,16 @@ def projected_cause(
             for t in needed:
                 before = changes[t.tag_name].from_value if t.tag_name in changes else t.from_value
                 changes[t.tag_name] = replace(t, from_value=before)
-            after = each.state.with_tags(
-                {name: t.to_value for name, t in changes.items()}
-            ).with_memory(
-                edge_memory_seeding(
-                    program or logic, {name: t.from_value for name, t in changes.items()}
-                )
-            )
+            after = each.state.with_tags({name: t.to_value for name, t in changes.items()})
+            # An edge contact that is on has to see its tag go back first.
+            again = {
+                name: t.from_value
+                for name, t in changes.items()
+                if value_changed(state.tags.get(name), t.from_value)
+            }
+            if again:
+                first = _simulate_scan(program or logic, after.with_tags(again)).state_after
+                after = after.with_memory(dict(first.memory))
 
         def has_power(tree: SPNode, on: SystemState) -> bool:
             view = cast(Any, _HistoricalView(on))
@@ -1257,6 +1284,9 @@ def projected_cause(
             waits = bool(own) or not has_power(tree, state)
             found.append((row, waits, own + needed, enabling))
 
+        if not all(has_power(tree, after) for tree in powered):
+            return None  # Two of the rungs need opposite values of a tag.
+
         steps: list[ChainStep] = []
         for row, waits, needed, enabling in found:
             if row.calls and not waits:
@@ -1269,12 +1299,7 @@ def projected_cause(
                     transition=effect_transition,
                     rung_index=row.node.rung_index,
                     triggers=tuple(changes[name] for name in names if name in changes),
-                    enablers=tuple(
-                        e
-                        for e in enabling
-                        if e.tag_name not in changes
-                        and not value_changed(state.tags.get(e.tag_name), e.value)
-                    ),
+                    enablers=tuple(e for e in enabling if e.tag_name not in changes),
                     fidelity=step_fidelity,
                     kind="calls" if row.calls else None,
                     subroutine=row.node.subroutine,
@@ -1289,7 +1314,6 @@ def projected_cause(
             {*fixed, *changes, *each.pinned} - {tag_name},
             each,
             trees.children[0] if each.is_pin else None,
-            any(not has_power(tree, after) for tree in powered),
         )
 
     def needs_of(
@@ -1411,7 +1435,7 @@ def projected_cause(
                 if below not in all_blockers:
                     all_blockers.append(below)
             elif below is _UNSURE:
-                if not (each.pin or each.candidate.in_loop or each.opposite):
+                if not (each.pin or each.candidate.in_loop):
                     unsure.append(each)
             elif below is not None and (not best or each.changes + len(below) < fewest):
                 first, *calls = each.steps
@@ -1441,12 +1465,7 @@ def projected_cause(
         best = min(unsure, key=lambda each: each.changes).steps
 
     if best:
-        return CausalChain(
-            effect=effect_transition,
-            mode="projected",
-            steps=best,
-            conjunctive_roots=list(dict.fromkeys(t for step in best for t in step.triggers)),
-        )
+        return answer(best)
 
     # No viable path — unreachable
     no_path = BlockingCondition(
