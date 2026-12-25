@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import cache
-from itertools import chain, islice, pairwise, product
-from math import isfinite
+from itertools import islice, pairwise, product
+from math import ceil, floor, isfinite
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import resolve_rung
@@ -961,9 +961,13 @@ class _Candidate:
     exact: bool | None = None
 
 
+#: The subroutine of a rung, and its number there.
+_Place = tuple[str | None, int]
+
 #: The steps, the number of changes, the tags after them, the tags that keep their values in the
 #: scan, the rungs that need power, and the contacts of the pin.
 _Path = tuple[list[ChainStep], int, "SystemState", set[str], tuple[_Row, ...], "SPNode | None"]
+_Others = Callable[[Iterable[_Place]], Iterator[_Path]]
 
 
 def _solves(
@@ -1003,17 +1007,23 @@ def _suits(name: str, trees: Iterable[SPNode], on: SystemState) -> bool:
     )
 
 
-def _numbers(conds: list[Condition], beside: int, state: SystemState, now: Any) -> list[Any]:
-    """Return numbers from each range that the limits of the contacts make, the nearest first.
+def _numbers(conds: list[Condition], state: SystemState, now: Any) -> list[Any]:
+    """Return one number for each range between the limits of the contacts, and the limits.
 
-    Each contact can rule out one more number beside a limit, as ``Step != 5`` does.  Numbers
-    below 0 come last if the tag and the limits are not below 0.
+    A contact is on or off in a whole range, so no other number has to be tried.  The nearest
+    comes first.  Numbers below 0 come last if the tag and the limits are not below 0.
     """
     limits = {_operand_value(cond, state) if hasattr(cond, "value") else 0 for cond in conds}
     ends = sorted(v for v in limits if isinstance(v, (int, float)) and isfinite(v))
-    values = [end + by for end in ends for by in range(-beside, beside + 1)]
-    values += [(low + high) / 2 for low, high in pairwise(ends)]
-    positive = min([now, *ends]) >= 0
+    if not ends:
+        return []
+    values = [*ends, ends[0] - 1, ends[-1] + 1]
+    for low, high in pairwise(ends):
+        if isinstance(now, float):
+            values.append(now if low < now < high else (low + high) / 2)
+        elif floor(low) + 1 < high:
+            values.append(min(max(now, floor(low) + 1), ceil(high) - 1))
+    positive = min(now, ends[0]) >= 0
     return sorted(
         {type(now)(value) for value in values}, key=lambda v: (positive and v < 0, abs(v - now))
     )
@@ -1256,11 +1266,11 @@ def projected_cause(
 
     all_blockers: list[BlockingCondition] = []
 
-    def path(each: _Candidate, trees: tuple[SPNode, ...]) -> Iterator[_Path] | None:
+    def path(each: _Candidate, trees: tuple[SPNode, ...]) -> tuple[_Path, _Others] | None:
         """Return what has to change so that the contacts of *trees* give power, if it can.
 
-        The paths after the first one have another value for a number, because a later rung can be
-        in the way of the first value.
+        The function that comes with the path takes the rungs that were in its way, and yields paths
+        with other values for the numbers that those rungs read.
         """
         changes: dict[str, Transition] = {}
         after = each.state
@@ -1323,60 +1333,56 @@ def projected_cause(
             pin = trees[0] if each.is_pin else None
             return steps, len(changes), changed(), held, each.rows, pin
 
-        def with_other_values() -> Iterator[_Path]:
-            yield result()
-            if program is None:
-                return
-            holders = filter(None, (resolve_rung(program, row.node) for row in each.rows))
-            # Any count above 0 runs a loop, so no other count is tried.  -1 runs it 65535 times.
-            loops = [_all_of(*counts or ()) for rung in holders for _r, counts, _i in _solves(rung)]
-            skip = kept(each).union(*map(_contact_names, loops))
-            for name, change in list(changes.items()):
-                now = state.tags.get(name)
-                if isinstance(now, bool) or not isinstance(now, (int, float)) or name in skip:
-                    continue
-                conds = contacts_of(name, [*trees, *in_the_way()])
-                for value in _numbers(conds, 1, state, now):
-                    changes[name] = replace(change, to_value=value)
-                    if value != change.to_value and _suits(name, trees, changed()):
-                        if had_power(name, trees[0]) and next(spare, 0):
-                            yield result()
-                changes[name] = change
+        tried = {(name, change.to_value) for name, change in changes.items()}
 
-        return with_other_values()
+        def others(rungs: Iterable[_Place]) -> Iterator[_Path]:
+            holders = [resolve_rung(program, row.node) for row in each.rows] if program else []
+            # Any count above 0 runs a loop, so no other count is tried.  -1 runs it 65535 times.
+            loops = [_all_of(*c or ()) for rung in holders if rung for _r, c, _i in _solves(rung)]
+            skip = kept(each).union(*map(_contact_names, loops))
+            later = [t for place in rungs for t in decides(*place, each.rows[0].node.subroutine)]
+            for name in sorted({*changes, *filter(None, _contact_names(trees[0]))} - skip):
+                now, change = state.tags.get(name), changes.get(name)
+                if isinstance(now, bool) or not isinstance(now, (int, float)):
+                    continue
+                if not contacts_of(name, later) or not had_power(name, trees[0]):
+                    continue
+                for value in _numbers(contacts_of(name, [*trees, *later]), state, now):
+                    if (name, value) in tried:
+                        continue
+                    tried.add((name, value))
+                    changes[name] = Transition(name, latest_scan, now, value)
+                    if value != now and _suits(name, trees, changed()) and next(spare, 0):
+                        yield result()
+                changes.pop(name, None)
+                if change is not None:
+                    changes[name] = change
+
+        return result(), others
 
     #: How many other values to try for all numbers together.
     spare = iter(range(8 * _MOST_WAYS, 0, -1))
 
     @cache
-    def in_the_way() -> list[SPNode | None]:
-        """Return the contacts and pins of each rung that can be in the way.
+    def decides(name: str | None, rung_index: int, called: str | None) -> list[SPNode | None]:
+        """Return the contacts and pins that decide what a rung does.
 
-        Such a rung stores the tag, ends early or has a call().  The rungs that write its contacts
-        count too.
+        They are its own, those of the calls that lead to it, and those of the rungs that write
+        these contacts.  Calls to the subroutine *called* do not count, because the path needs them.
         """
-        solves = [
-            (node, each, items)
-            for node in pdg.rung_nodes
-            if program and (rung := resolve_rung(program, node))
-            for each, _counts, items in _solves(rung)
-        ]
-        places = {
-            (node.subroutine, node.rung_index)
-            for node, _each, items in solves
-            if tag_name in node.all_writes
-            or node.calls
-            or any(isinstance(item, _EARLY_ENDS) for item in items)
-        }
-        read = {
-            name
-            for node, _each, _items in solves
-            if (node.subroutine, node.rung_index) in places
-            for name in node.condition_reads
-        }
-        trees = []
-        for node, each, items in solves:
-            if (node.subroutine, node.rung_index) in places or read & node.all_writes:
+        places: list[_Place] = [(name, rung_index)]
+        for place in places:
+            for node in pdg.rung_nodes:
+                caller = node.subroutine, node.rung_index
+                if place[0] != called and place[0] in node.calls and caller not in places:
+                    places.append(caller)
+        own = [n for n in pdg.rung_nodes if (n.subroutine, n.rung_index) in places]
+        read = {tag for node in own for tag in node.condition_reads}
+        writers = [n for n in pdg.rung_nodes if n not in own and read & n.all_writes]
+        trees: list[SPNode | None] = []
+        for node in [*own, *writers]:
+            rung = resolve_rung(program, node) if program else None
+            for each, _counts, items in _solves(rung) if rung else ():
                 pins = [pin for item in items for _name, pin in _pins(item)]
                 trees += [each.sp_tree(), *(conditions_to_sp([pin]) for pin in pins)]
         return trees
@@ -1405,7 +1411,8 @@ def projected_cause(
         """Return whether the answer may change a tag.
 
         An input can always change.  A tag that a rung writes needs a recorded value that gave its
-        contacts in the storing rung power, unless they have power now.
+        contacts in the storing rung power, unless they have power now.  A tag that changed too
+        often to read counts as able to change.
         """
         if structural or not pdg.writers_of.get(name) or _suits(name, [tree], state):
             return True
@@ -1414,31 +1421,13 @@ def projected_cause(
             _suits(name, [tree], state.with_tags({name: value})) for value in values
         )
 
-    @cache
-    def reads(name: str | None, rung_index: int, called: str | None) -> set[str]:
-        """Return the tags that decide whether a rung has power.
-
-        They are its contacts, those of the calls that lead to it, and those of the rungs that
-        write these contacts.  The path makes the calls of the subroutine *called* anyway.
-        """
-        places, own = [(name, rung_index)], set()
-        for place in places:
-            for node in pdg.rung_nodes:
-                if (node.subroutine, node.rung_index) == place:
-                    own |= node.condition_reads
-                caller = node.subroutine, node.rung_index
-                if place[0] != called and place[0] in node.calls and caller not in places:
-                    places.append(caller)
-        writers = {index for tag in own for index in pdg.writers_of.get(tag, ())}
-        return own.union(*(pdg.rung_nodes[index].condition_reads for index in writers))
-
     def values_for(name: str, trees: Iterable[SPNode]) -> list[Any]:
         """Return the values to try for a tag, first those that its contacts name."""
         now, mine = state.tags.get(name), contacts_of(name, trees)
         if isinstance(now, bool) or not isinstance(now, (int, float)):
             return [True, False] if isinstance(now, bool) else []
         needed = [_condition_needed_value(cond, state, now) for cond in mine]
-        return sorted(_numbers(mine, len(mine), state, now), key=lambda v: v not in needed)
+        return sorted(_numbers(mine, state, now), key=lambda v: v not in needed)
 
     def one_value_each(
         each: _Candidate,
@@ -1589,38 +1578,35 @@ def projected_cause(
 
         return proximate, enabling, rung_blockers
 
-    def fewest_changes(paths: Iterable[Iterator[_Path] | None]) -> list[ChainStep]:
+    def fewest_changes(paths: Iterable[tuple[_Path, _Others] | None]) -> list[ChainStep]:
         """Run a scan with the new values of each path, and return the steps of the best one."""
         best: list[ChainStep] = []
         fewest = 0
-        firsts = [(next(each), each) for each in paths if each is not None]
-        for first, others in sorted(firsts, key=lambda each: each[0][1]):
+        for first, others in sorted(filter(None, paths), key=lambda each: each[0][1]):
             if best and first[1] >= fewest:
                 break
-            for steps, changes, after, held, rows, pin in chain([first], others):
+            to_try, known = [first], set[_Place]()
+            for steps, changes, after, held, rows, pin in to_try:
                 below: list[ChainStep] | BlockingCondition | None = []
                 if program is not None:
                     below = _power_loss_steps(
                         history, program, after, state, effect_transition, held, rows, pin
                     )
+                if below == []:
+                    best, fewest = steps, changes
+                    break
+                in_the_way: set[_Place] = {(rows[0].node.subroutine, rows[0].node.rung_index)}
                 if isinstance(below, BlockingCondition):
+                    in_the_way = {(below.subroutine, below.rung_index)}
                     if below not in all_blockers:
                         all_blockers.append(below)
-                elif below is not None and (not best or changes + len(below) < fewest):
-                    best, fewest = [*steps, *below], changes + len(below)
-                if below is None:
-                    continue
-                # Another value of a number helps only if a rung in the way reads that number.
-                numbers = {
-                    t.tag_name
-                    for step in steps
-                    for t in step.triggers
-                    if not isinstance(t.to_value, bool)
-                }
-                rungs = [below] if isinstance(below, BlockingCondition) else below
-                called = steps[0].subroutine
-                if not any(numbers & reads(r.subroutine, r.rung_index, called) for r in rungs):
-                    break
+                elif below is not None:
+                    in_the_way = {(step.subroutine, step.rung_index) for step in below}
+                    if not best or changes + len(below) < fewest:
+                        best, fewest = [*steps, *below], changes + len(below)
+                # Each new rung in the way can need another value of a number.
+                to_try += others(in_the_way - known)
+                known |= in_the_way
         return best
 
     tries: dict[int, int] = {}

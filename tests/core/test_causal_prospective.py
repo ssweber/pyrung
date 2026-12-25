@@ -3060,6 +3060,63 @@ def test_a_rung_that_does_not_read_the_number_starts_no_search(
     assert len(scans) <= 2
 
 
+def test_a_number_that_the_storing_rung_reads_can_take_power_away() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(Step >= 5, C):
+                reset(Motor)
+            with rung(Step < 20, B):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(B):
+            call(clear)
+
+    assert "trigger:  Step 10->20" in _do_what_it_says(_latched(build, Step=10, B=True), Motor)
+
+
+def test_two_rungs_in_the_way_one_after_the_other() -> None:
+    mode = Int("Mode", external=True)
+
+    def build() -> None:
+        def body() -> None:
+            with rung(mode == 5, C):
+                reset(Motor)
+            with rung(Step == 10, mode == 5):
+                latch(Motor)
+            with rung(Step == 11, mode == 5):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 10):
+            call(clear)
+
+    # Only Mode 5 suits the reset, so Step has to pass both latches.
+    assert "trigger:  Step 0->12" in _do_what_it_says(_latched(build, Mode=5), Motor)
+
+
+def test_many_decoded_steps_are_not_in_the_way() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(Step < 600):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        work = _sub("work", lambda: None)
+        for step in range(10, 610, 10):
+            decoded = Bool(f"S{step}")
+            with rung(Step == step):
+                out(decoded)
+            with rung(decoded):
+                call(work)
+        with rung(Step >= 10):
+            call(clear)
+
+    assert "trigger:  Step 0->600" in _do_what_it_says(_latched(build), Motor)
+
+
 def test_a_loop_count_gets_no_other_value() -> None:
     runs: list[int] = []
 
