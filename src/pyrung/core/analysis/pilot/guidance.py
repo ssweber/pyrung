@@ -132,7 +132,7 @@ def survey_current_inputs(world: Any, *, max_evaluations: int = 64) -> SurveyRes
         replay._sync_runtime_flags_from_state()
         drop_patches(replay)
         replace_forces(replay, overrides.forces)
-        replay.patch({**overrides.patches, **dict(actions)})
+        replay._input_overrides.patch({**overrides.patches, **dict(actions)})
         replay.step_replay()
         return dict(replay._kernel.tags)
 

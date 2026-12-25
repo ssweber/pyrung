@@ -804,7 +804,7 @@ def research_intrascan_boundary_realization(
         consumer_scan: int | None = None
         try:
             fork = fork_with_pilot_rungs(source, pilot_rungs, history_budget=math.inf)
-            fork.patch(dict(assignments))
+            fork._input_overrides.patch(dict(assignments))
             consumer_capture = ConditionViewCapture()
             fork._run_single_scan(
                 consume_pause_request=False,
@@ -1112,7 +1112,7 @@ def _realize_staged_boundary(
         if not _values_match(fork.state.tags.get(producer.write.tag), producer.write.after):
             raise ValueError("stage producer value did not survive the scan boundary")
 
-        fork.patch(dict(assignments))
+        fork._input_overrides.patch(dict(assignments))
         consumer_capture = ConditionViewCapture()
         fork._run_single_scan(
             consume_pause_request=False,
@@ -1170,7 +1170,7 @@ def research_intrascan_traceback(
         consumer_assignments = tuple(request.consumer_assignments) or (
             (request.patch.dest, request.patch.value),
         )
-        fork.patch(
+        fork._input_overrides.patch(
             dict((tag, value) for tag, value in consumer_assignments if tag != request.patch.dest)
         )
         capture = ConditionViewCapture()

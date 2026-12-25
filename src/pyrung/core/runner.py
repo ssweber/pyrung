@@ -4614,7 +4614,9 @@ class PLC:
     def _refuse_unknown_names(self, tags: Iterable[str | Tag]) -> None:
         """Raise ``KeyError`` for a name that nothing in this PLC has.
 
-        A typo in a test would otherwise set a tag that nothing reads.
+        A typo in a test would otherwise set a tag that nothing reads.  pyrung's own code
+        patches through ``_input_overrides``, because a Modbus write or a data dump can
+        name a tag that no rung uses.
         """
         for name in tags:
             if isinstance(name, str) and not (

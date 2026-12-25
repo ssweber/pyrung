@@ -46,6 +46,7 @@ from pyrung.core.analysis.pilot.static_proofs import (
 )
 from pyrung.core.harness import Coupling
 from pyrung.core.physical import Physical
+from tests.patching import patch_names
 
 BOUND: dict[str, Any] = {"wall_clock_s": 30.0, "max_scans": 3000}
 
@@ -72,9 +73,9 @@ def _link_proof(program: Program, tag: Any) -> str | None:
 
 
 def _step_to(plc: PLC, tag: Any, inputs: dict[str, Any], scans: int) -> int | None:
-    plc.patch(inputs)
+    patch_names(plc, inputs)
     for scan in range(1, scans + 1):
-        plc.patch(inputs)
+        patch_names(plc, inputs)
         plc.step()
         if plc.state.tags.get(tag.name):
             return scan

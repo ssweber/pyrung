@@ -139,7 +139,7 @@ def _fork_for_execution(
     if len(set(names)) != len(names):
         raise ValueError("scan-entry configurations assign one tag more than once")
     if assignments:
-        fork.patch(dict(assignments))
+        fork._input_overrides.patch(dict(assignments))
         entry_snap.update(assignments)
     return _ExecutionLaunch(
         fork=fork,
@@ -663,7 +663,7 @@ def _apply_actions(
     session.arm_pens(_pen_tags(state, ctx))
     patch = {t: v for t, v in actions}
 
-    fork.patch(patch)
+    fork._input_overrides.patch(patch)
     session.step_kernel()
     session.note_pens()
     action_snap = dict(fork.state.tags)

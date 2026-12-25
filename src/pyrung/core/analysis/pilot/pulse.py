@@ -52,11 +52,11 @@ def _apply_pulse(
             if _needs_release(tag, value)
         }
         if release:
-            plc.patch(release)
+            plc._input_overrides.patch(release)
             session.step_kernel()
             session.note_pens()
 
-    plc.patch(patch)
+    plc._input_overrides.patch(patch)
     session.step_kernel()
     session.note_pens()
 

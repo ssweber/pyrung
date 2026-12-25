@@ -251,7 +251,7 @@ def _input_receipts(
         fork = fork_with_pilot_rungs(plc, pilot_rungs)
         patch = dict(context_actions)
         patch[tag] = value
-        fork.patch(patch)
+        fork._input_overrides.patch(patch)
         fork.step()
         runs = fork._replay_rung_runs_at(fork.state.scan_id)
         if writer_runs_for_node(

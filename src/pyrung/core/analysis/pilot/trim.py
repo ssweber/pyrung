@@ -187,7 +187,7 @@ def _drive(
                     kept = keys
             patch = {**patches.get(at + 1, {}), **sets}
             if patch:
-                fork.patch(patch)
+                fork._input_overrides.patch(patch)
             if at + 1 in forces:
                 replace_forces(fork, forces[at + 1])
             until = min([mark for mark in marks if at < mark < tip] or [tip])

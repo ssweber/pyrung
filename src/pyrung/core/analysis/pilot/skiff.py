@@ -140,7 +140,7 @@ def run_pinned_scan(
     replace_forces(fork, {**kept, **force_map})
     try:
         if actions:
-            fork.patch(dict(actions))
+            fork._input_overrides.patch(dict(actions))
         for _ in range(scans):
             fork.step()
     finally:

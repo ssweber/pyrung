@@ -362,7 +362,7 @@ def test_an_operand_a_waiting_force_names_is_known_in_stop() -> None:
     for _ in range(50):
         plc.step()
     plc.keep_forces_on_run = True
-    plc.force("StopForcedOperand", 5)
+    plc._input_overrides.add_force("StopForcedOperand", 5)
     _stop_by_calling_stop(plc)
 
     plan = plc.how(Count > other, max_scans=100)

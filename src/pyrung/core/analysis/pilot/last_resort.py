@@ -215,7 +215,7 @@ def try_moves(
     for name, value in _inputs_to_try(stopped, setup, tags_at_start):
         try:
             fork = start()
-            fork.patch({name: value})
+            fork._input_overrides.patch({name: value})
             fork.step()
             if not _avoid_scan_names(avoid_pred, dict(fork.state.tags)):
                 moved.append((name, value, fork))

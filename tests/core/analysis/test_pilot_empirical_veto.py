@@ -139,10 +139,10 @@ def test_veto_accepts_later_plant_restoration_after_hold_expiry() -> None:
         plant=[copy_hold_rung(value=0, dest=status)],
         holds=[copy_hold_rung(value=1, dest=status, guard=guard)],
     )
-    plc.patch({guard.name: True})
+    plc.patch({guard: True})
     plc.step()
     plc.step()
-    plc.patch({guard.name: False})
+    plc.patch({guard: False})
     plc.step()
     plc.step()
 
