@@ -930,8 +930,8 @@ def _classify_leaf(
 #: How many ways through the ``Or`` contacts of a rung to try one at a time.
 _MOST_WAYS = 16
 
-#: How many of the latest values of a tag to look at in the history.
-_RECORDED_VALUES = 100
+#: How many changes of a tag to read from the history.
+_MOST_CHANGES = 20_000
 
 _EDGES = (RisingEdgeCondition, FallingEdgeCondition)
 
@@ -1350,20 +1350,35 @@ def projected_cause(
 
     @cache
     def in_the_way() -> list[SPNode | None]:
-        """Return the contacts and pins of each rung that stores the tag, ends early or has a call()."""
-        places, trees = set(), []
-        for again in False, True:
-            for node in pdg.rung_nodes if program else ():
-                place = node.subroutine, node.rung_index
-                rung = resolve_rung(cast(Any, program), node)
-                for each, _counts, items in _solves(rung) if rung else ():
-                    if again and place in places:
-                        pins = [pin for item in items for _name, pin in _pins(item)]
-                        trees += [each.sp_tree(), *(conditions_to_sp([pin]) for pin in pins)]
-                    elif tag_name in node.all_writes or node.calls:
-                        places.add(place)
-                    elif any(isinstance(item, _EARLY_ENDS) for item in items):
-                        places.add(place)
+        """Return the contacts and pins of each rung that can be in the way.
+
+        Such a rung stores the tag, ends early or has a call().  The rungs that write its contacts
+        count too.
+        """
+        solves = [
+            (node, each, items)
+            for node in pdg.rung_nodes
+            if program and (rung := resolve_rung(program, node))
+            for each, _counts, items in _solves(rung)
+        ]
+        places = {
+            (node.subroutine, node.rung_index)
+            for node, _each, items in solves
+            if tag_name in node.all_writes
+            or node.calls
+            or any(isinstance(item, _EARLY_ENDS) for item in items)
+        }
+        read = {
+            name
+            for node, _each, _items in solves
+            if (node.subroutine, node.rung_index) in places
+            for name in node.condition_reads
+        }
+        trees = []
+        for node, each, items in solves:
+            if (node.subroutine, node.rung_index) in places or read & node.all_writes:
+                pins = [pin for item in items for _name, pin in _pins(item)]
+                trees += [each.sp_tree(), *(conditions_to_sp([pin]) for pin in pins)]
         return trees
 
     def kept(each: _Candidate) -> set[str]:
@@ -1374,10 +1389,18 @@ def projected_cause(
         return [cond for cond in conds if _condition_tag_name(cond) == name]
 
     @cache
-    def had(name: str, value: Any) -> bool:
-        return _has_observed_transition(history, name, value)
+    def recorded(name: str) -> set[Any] | None:
+        """Return each value that a tag had in the history, or None if it changed too often."""
+        values = {history.at(history.oldest_scan_id).tags.get(name)}
+        scan: int | None = None
+        for _ in range(_MOST_CHANGES):
+            change = history.previous_transition(name, at_or_before=scan)
+            if change is None:
+                return values
+            values.add(change.to_value)
+            scan = change.scan_id - 1
+        return None
 
-    @cache
     def had_power(name: str, tree: SPNode) -> bool:
         """Return whether the answer may change a tag.
 
@@ -1386,19 +1409,28 @@ def projected_cause(
         """
         if structural or not pdg.writers_of.get(name) or _suits(name, [tree], state):
             return True
+        values = recorded(name)
+        return values is None or any(
+            _suits(name, [tree], state.with_tags({name: value})) for value in values
+        )
 
-        def recorded() -> Iterator[Any]:
-            scan: int | None = None
-            for _ in range(_RECORDED_VALUES):
-                change = history.previous_transition(name, at_or_before=scan)
-                if change is None:
-                    return
-                yield change.to_value
-                scan = change.scan_id - 1
-            # Any older value counts only if a contact names it.
-            yield from (value for value in values_for(name, [tree]) if had(name, value))
+    @cache
+    def reads(name: str | None, rung_index: int, called: str | None) -> set[str]:
+        """Return the tags that decide whether a rung has power.
 
-        return any(_suits(name, [tree], state.with_tags({name: v})) for v in recorded())
+        They are its contacts, those of the calls that lead to it, and those of the rungs that
+        write these contacts.  The path makes the calls of the subroutine *called* anyway.
+        """
+        places, own = [(name, rung_index)], set()
+        for place in places:
+            for node in pdg.rung_nodes:
+                if (node.subroutine, node.rung_index) == place:
+                    own |= node.condition_reads
+                caller = node.subroutine, node.rung_index
+                if place[0] != called and place[0] in node.calls and caller not in places:
+                    places.append(caller)
+        writers = {index for tag in own for index in pdg.writers_of.get(tag, ())}
+        return own.union(*(pdg.rung_nodes[index].condition_reads for index in writers))
 
     def values_for(name: str, trees: Iterable[SPNode]) -> list[Any]:
         """Return the values to try for a tag, first those that its contacts name."""
@@ -1442,7 +1474,8 @@ def projected_cause(
             ]
             if values:
                 new = structural or not pdg.writers_of.get(name)
-                value = next((v for v in values if new or had(name, v)), None)
+                seen = values if new else recorded(name) or ()
+                value = next((v for v in values if v in seen), None)
                 if value is None and had_power(name, trees[0]):
                     value = values[0]  # The storing rung had power at another value.
                 if value is None:
@@ -1575,11 +1608,18 @@ def projected_cause(
                         all_blockers.append(below)
                 elif below is not None and (not best or changes + len(below) < fewest):
                     best, fewest = [*steps, *below], changes + len(below)
-                # Another value helps only if a rung in the way has a contact on that number.
-                if below is None or isinstance(below, BlockingCondition):
+                if below is None:
                     continue
-                contacts = [{e.tag_name for e in step.enablers} for step in below]
-                if all(names and held.isdisjoint(names) for names in contacts):
+                # Another value of a number helps only if a rung in the way reads that number.
+                numbers = {
+                    t.tag_name
+                    for step in steps
+                    for t in step.triggers
+                    if not isinstance(t.to_value, bool)
+                }
+                rungs = [below] if isinstance(below, BlockingCondition) else below
+                called = steps[0].subroutine
+                if not any(numbers & reads(r.subroutine, r.rung_index, called) for r in rungs):
                     break
         return best
 

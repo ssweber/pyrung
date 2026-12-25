@@ -2989,29 +2989,51 @@ def test_a_number_on_a_pin_gets_the_call_another_value() -> None:
     assert "trigger:  Step 0->5" in _do_what_it_says(plc, Parts.Done, True)
 
 
-def test_a_number_that_was_in_the_band_can_get_there() -> None:
-    raw = Int("Raw", external=True)
+@pytest.mark.parametrize(
+    "values",
+    [(10, 35, 56, 90), (90,), (56, *(90 + n % 3 for n in range(150)))],
+    ids=["once", "at power-up", "long ago"],
+)
+def test_a_number_that_was_in_the_band_can_get_there(values: tuple[int, ...]) -> None:
+    raw = Int("Raw", external=True, default=40)
 
     def build() -> None:
-        with rung():
-            math(raw * 1, Step)
-
         def body() -> None:
+            # 40 and 56 are in the band, and no contact names them.
             with rung(Step >= 20, Step <= 80, C):
                 reset(Motor)
 
         clear = _sub("clear", body)
+        with rung(A):
+            latch(Motor)
+        with rung():
+            math(raw * 1, Step)
         with rung(B):
             call(clear)
 
-    def whole() -> None:
-        with rung(A):
-            latch(Motor)
-        build()
+    plc = _run(build, {A: True}, {A: False}, *({raw: each} for each in values))
+    assert plc.recovers(Motor)
 
-    # 56 is in the band, and no contact names it.
-    values = ({raw: each} for each in (10, 35, 56, 90))
-    assert _run(whole, {A: True}, {A: False}, *values).recovers(Motor)
+
+@pytest.mark.parametrize("decoded", [False, True])
+def test_a_later_rung_with_another_contact_too(decoded: bool) -> None:
+    idle = Bool("Idle")
+
+    def build() -> None:
+        with rung(Step <= 15):
+            out(idle)
+
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(*([idle] if decoded else [D, Step <= 15])):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 10):
+            call(clear)
+
+    assert "trigger:  Step 0->16" in _do_what_it_says(_latched(build, D=True), Motor)
 
 
 def test_a_rung_that_does_not_read_the_number_starts_no_search(
