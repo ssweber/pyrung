@@ -56,6 +56,7 @@ from pyrung.core.analysis.causal.projected import projected_cause
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.instruction.control import ForLoopInstruction
 from pyrung.core.rung_firings import UnrecordedScansError
+from tests.patching import patch_names
 
 # ---------------------------------------------------------------------------
 # Worked example from spec (projected cause)
@@ -2100,7 +2101,7 @@ def _run(build: Callable[[], Any], *scans: dict[Any, Any]) -> PLC:
         build()
     plc = PLC(logic)
     for patch in scans:
-        plc.patch(patch)
+        patch_names(plc, patch)
         plc.step()
     return plc
 

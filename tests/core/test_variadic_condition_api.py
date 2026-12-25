@@ -17,6 +17,7 @@ from pyrung.core import (
     shift,
     time_drum,
 )
+from tests.patching import patch_names
 
 Tmr = Timer("Timer")
 Ctr = Counter("Counter")
@@ -366,20 +367,20 @@ def test_runner_when_and_run_until_accept_variadic_grouped_conditions() -> None:
 
     runner = PLC(logic=[])
     runner.when((a, b), c).pause()
-    runner.patch({"A": True, "B": True, "C": False})
+    patch_names(runner, {"A": True, "B": True, "C": False})
     runner.run(cycles=3)
     assert runner.current_state.scan_id == 3
 
-    runner.patch({"C": True})
+    patch_names(runner, {"C": True})
     runner.run(cycles=5)
     assert runner.current_state.scan_id == 4
 
     runner2 = PLC(logic=[])
-    runner2.patch({"A": True, "B": False, "C": True})
+    patch_names(runner2, {"A": True, "B": False, "C": True})
     result = runner2.run_until((a, b), c, max_cycles=3)
     assert result.scan_id == 3
 
-    runner2.patch({"B": True})
+    patch_names(runner2, {"B": True})
     result = runner2.run_until((a, b), c, max_cycles=5)
     assert result.scan_id == 4
 
@@ -404,7 +405,7 @@ def test_single_condition_forms_remain_supported_for_runner_controls() -> None:
 
     runner2 = PLC(logic=[])
     runner2.when(fault).pause()
-    runner2.patch({"Fault": True})
+    patch_names(runner2, {"Fault": True})
     runner2.run(cycles=3)
     assert runner2.current_state.scan_id == 1
 

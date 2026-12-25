@@ -908,7 +908,7 @@ def _replay_modbus_write(adapter: Any, command: str) -> ConsoleResult:
         adapter._resolve_target_locked(unquote_name(target)): adapter._parse_literal(raw)
         for target, raw in zip(words[1::2], words[2::2], strict=True)
     }
-    adapter._require_runner_locked().patch(values)
+    adapter._require_runner_locked()._input_overrides.patch(values)
     execution_flow.invalidate_mid_scan(adapter)
     return ConsoleResult(f"Modbus wrote {', '.join(values)}")
 

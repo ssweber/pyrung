@@ -49,7 +49,7 @@ runner = PLC(prog, dt=0.01)
 runner.patch({"Enable": True})
 runner.force(Held, True)
 runner.run_for(20.0, jit=JIT)
-runner.patch({"Patched": 7})
+runner.patch({Int("Patched"): 7})
 runner.run_for(20.0, jit=JIT)
 """
 

@@ -30,6 +30,7 @@ from pyrung.click.codegen.shaping import emitted_logic_mismatch
 from pyrung.core import PLC, Or, Program, rung
 from pyrung.core.program import branch, out, reset
 from tests.click.helpers import exec_with_source, join_continued, rung_drawing
+from tests.patching import patch_names
 
 x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()
 
@@ -144,11 +145,12 @@ def _readings(program: Program, names: dict[str, str], seed: int) -> list[dict[s
     plc = PLC(program, dt=0.01)
     seen: list[dict[str, object]] = []
     for _ in range(40):
-        plc.patch(
+        patch_names(
+            plc,
             {
                 names.get(address, address): rng.random() < 0.5
                 for address in ("X001", "X002", "C5", "C6")
-            }
+            },
         )
         plc.step()
         by_address = {address: name for name, address in names.items()}

@@ -43,6 +43,7 @@ from pyrung.core.state import SystemState
 from pyrung.core.storage import BLANK_CHAR
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.core.kernel_step import step_compiled_kernel
+from tests.patching import patch_names
 
 _OPS: dict[str, Callable[[Any, Any], Any]] = {
     "eq": operator.eq,
@@ -515,7 +516,7 @@ def _latches_on_some_input(logic: Program, pointer_max: int) -> bool:
     plc = PLC(logic, dt=0.010)
     for pointer in range(1, pointer_max + 1):
         for value in range(6):
-            plc.patch({"KP": pointer, "KS": value})
+            patch_names(plc, {"KP": pointer, "KS": value})
             plc.step()
     return plc.current_state.tags["KA"]
 

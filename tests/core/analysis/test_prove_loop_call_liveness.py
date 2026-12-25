@@ -65,6 +65,7 @@ from pyrung.core.validation._common import (
 )
 from pyrung.core.validation.duplicate_out import validate_conflicting_outputs
 from pyrung.core.validation.stuck_bits import COIL_STUCK_HIGH, validate_stuck_bits
+from tests.patching import patch_names
 
 Btn = Bool("Btn", external=True)
 G = Bool("G", external=True)
@@ -114,7 +115,7 @@ def _concrete_reaches(
         for runner in frontier:
             for combo in combos:
                 child = runner.fork()
-                child.patch(combo)
+                patch_names(child, combo)
                 child.step()
                 if predicate(child.current_state.tags):
                     return True

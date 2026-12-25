@@ -35,6 +35,11 @@ def read_only_system_point(name: str) -> str:
     return f"Tag '{name}' is a read-only system point. You cannot write it."
 
 
+def no_such_tag(name: str) -> str:
+    """Return the message for a patch or a force of *name*, which nothing in the PLC has."""
+    return f"No tag is named '{name}'. If no rung uses the tag, pass the tag and not its name."
+
+
 def system_point_not_forced(name: str) -> str:
     """Return the message for a force on the writable system tag *name*."""
     return f"Tag '{name}' is a system tag. You cannot force it. Patch it instead."

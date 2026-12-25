@@ -27,6 +27,7 @@ from pyrung.dap.handlers.simulation import frame_body_locked
 from pyrung.dap.live import send_command
 from pyrung.dap.modbus import SessionDataProvider
 from pyrung.dap.protocol import read_message, write_message
+from tests.patching import patch_names
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1299,7 +1300,7 @@ def test_a_raise_in_a_scan_with_no_rungs_ends_on_its_own_error(
         end_of_scan(ctx)
 
     monkeypatch.setattr(runner._system_runtime, "on_scan_end", raise_once)
-    runner.patch({"Flag": True})
+    patch_names(runner, {"Flag": True})
     started = _request(adapter, out_stream, "continue")
     _, seen = _wait_for(adapter, out_stream, "stopped", already=started)
     thread = adapter._continue_thread

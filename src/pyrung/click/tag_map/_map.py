@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -42,6 +42,7 @@ from ._types import (
 if TYPE_CHECKING:
     from pyrung.click.profile import HardwareProfile
     from pyrung.click.validation import ClickValidationReport, ValidationMode
+    from pyrung.core import PLC
     from pyrung.core.program import Program
     from pyrung.core.state import SystemState
 
@@ -55,6 +56,25 @@ _BLOCK_SLOT_OWNER_RE = re.compile(r"^block slot (?P<block_name>.+)\[(?P<addr>[0-
 def unmapped_tag_text(name: str) -> str:
     """Return the message for a tag that has no CLICK address."""
     return f"Tag {name!r} is not mapped to a CLICK address. Map it in your TagMap."
+
+
+def _read_dump(path: str | Path) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Return the values of a CLICK data dump and the TXT addresses that cannot be read."""
+    from pyclickplc import PlcDataReadError, read_plc_data
+
+    try:
+        return read_plc_data(path), ()
+    except PlcDataReadError as exc:
+        return exc.values, exc.addresses
+    except ValueError as exc:
+        raise ValueError(f"Cannot load snapshot: {exc}") from exc
+
+
+def _warn_of_skipped(path: str | Path, skipped: tuple[str, ...], *, left_at: str) -> None:
+    if skipped:
+        text = skipped_addresses_text(skipped, Path(path).name, left_at=left_at)
+        # The warning points at the caller of the public method that calls this.
+        warnings.warn(SkippedAddressesWarning(text, skipped), stacklevel=3)
 
 
 class TagMap:
@@ -437,20 +457,8 @@ class TagMap:
         logical tag names in this mapping.  Unmapped addresses are
         silently skipped unless *blocks* covers them.
 
-        To load a whole file as a starting state, call :meth:`load_snapshot`.
-        To patch a running PLC, read the file and translate it here:
-
-        .. code-block:: python
-
-            from pyclickplc import PlcDataReadError, read_plc_data
-
-            try:
-                data = read_plc_data("data.csv", skip_default=True)
-            except PlcDataReadError as exc:
-                # values holds every address except the TXT addresses
-                # that `read_plc_data` could not read.
-                data = exc.values
-            runner.patch(mapping.tags_from_plc_data(data))
+        To load a file, call :meth:`load_snapshot` for a starting state, or
+        :meth:`patch_snapshot` for a running PLC.
 
         Args:
             data: ``{hardware_address: value}`` dict — keys are normalised
@@ -465,36 +473,37 @@ class TagMap:
             ``{logical_name: value}`` dict containing only the addresses
             that appear in both *data* and this TagMap (or *blocks*).
         """
-        reverse: dict[str, str] = {}
-        for slot in self.mapped_slots():
-            if slot.memory_type in ("XD", "YD"):
-                continue
-            reverse[slot.hardware_address] = slot.logical_name
+        return {name: value for _, name, _, value in self._values_in(data, blocks)}
 
-        tags = {reverse[addr]: value for addr, value in data.items() if addr in reverse}
-        if blocks is None:
-            return tags
-
+    def _values_in(
+        self,
+        data: Mapping[str, bool | int | float | str],
+        blocks: Iterable[Any] | None,
+    ) -> Iterator[tuple[str, str, Any, bool | int | float | str]]:
+        """Yield ``(address, tag name, tag default, value)`` for each address of a known tag."""
+        mapped = {
+            slot.hardware_address: slot
+            for slot in self.mapped_slots()
+            if slot.memory_type not in ("XD", "YD")
+        }
         banks = {
             blk.name: blk
-            for blk in blocks
+            for blk in blocks or ()
             if isinstance(blk, Block) and blk.name in _PLAIN_DATA_BANKS
         }
         for addr, value in data.items():
-            if addr in reverse:
+            slot = mapped.get(addr)
+            if slot is not None:
+                yield addr, slot.logical_name, slot.default, value
+                continue
+            if not banks:
                 continue
             try:
                 memory_type, index = parse_address(addr)
-            except ValueError:
+                tag = banks[memory_type]._tag_at(index)
+            except (ValueError, KeyError, IndexError):
                 continue
-            bank = banks.get(memory_type)
-            if bank is None:
-                continue
-            try:
-                tags[bank._tag_at(index).name] = value
-            except IndexError:
-                continue
-        return tags
+            yield addr, tag.name, tag.default, value
 
     def load_snapshot(
         self,
@@ -515,9 +524,9 @@ class TagMap:
         Args:
             path: Path to a CSV file exported via Click Programming
                 Software's *PLC → Read Data from PLC → All → Save*.
-            skip_default: If ``True`` (default), omit addresses that
-                still hold their power-on default.  The hour, minute and
-                second of the PLC's clock are loaded even when they are 0.
+            skip_default: If ``True`` (default), omit zero, false and empty
+                values that the tag would start with anyway.  The hour, minute
+                and second of the PLC's clock are loaded even when they are 0.
             blocks: Click bank blocks to seed for slots used without a
                 TagMap entry; see :meth:`tags_from_plc_data`.  Generated
                 projects export this as ``blocks`` beside ``mapping``.
@@ -539,12 +548,47 @@ class TagMap:
                 keeps the reader's detail, such as the row that is malformed.
         """
         state, skipped = self._load_snapshot(path, skip_default=skip_default, blocks=blocks)
-        if skipped:
-            warnings.warn(
-                SkippedAddressesWarning(skipped_addresses_text(skipped, Path(path).name), skipped),
-                stacklevel=2,
-            )
+        _warn_of_skipped(path, skipped, left_at="power-on")
         return state
+
+    def patch_snapshot(
+        self,
+        plc: PLC,
+        path: str | Path,
+        *,
+        blocks: Iterable[Any] | None = None,
+    ) -> None:
+        """Patch a Click CSV data dump into a running PLC.
+
+        The next scan applies the values.  Zero, false and empty values are patched
+        too, because the tags may hold other values by now.  System points are left
+        out, so the PLC keeps its own clock, date and flags.
+
+        .. code-block:: python
+
+            mapping.patch_snapshot(plc, "data.csv")
+            plc.step()
+
+        Args:
+            plc: The PLC to patch.
+            path: Path to the CSV file; see :meth:`load_snapshot`.
+            blocks: Click bank blocks to patch for slots used without a
+                TagMap entry; see :meth:`tags_from_plc_data`.
+
+        Warns:
+            SkippedAddressesWarning: As in :meth:`load_snapshot`.
+
+        Raises:
+            ValueError: If the file is not a readable PLC data dump, or a tag cannot
+                hold its value.  Nothing is patched.
+        """
+        data, skipped = _read_dump(path)
+        tags = self.tags_from_plc_data(data, blocks=blocks)
+        # The dump can hold tags that no rung uses, and PLC.patch() refuses their names.
+        plc._input_overrides.patch(
+            {name: value for name, value in tags.items() if name not in SYSTEM_TAGS_BY_NAME}
+        )
+        _warn_of_skipped(path, skipped, left_at="present")
 
     def _load_snapshot(
         self,
@@ -554,22 +598,17 @@ class TagMap:
         blocks: Iterable[Any] | None = None,
     ) -> tuple[SystemState, tuple[str, ...]]:
         """Return the state that :meth:`load_snapshot` loads and the TXT addresses it skipped."""
-        from pyclickplc import PlcDataReadError, read_plc_data
-
         from pyrung.core.state import SystemState
 
-        skipped: tuple[str, ...] = ()
-        try:
-            data = read_plc_data(path)
-        except PlcDataReadError as exc:
-            data, skipped = exc.values, exc.addresses
-        except ValueError as exc:
-            raise ValueError(f"Cannot load snapshot: {exc}") from exc
-        if skip_default:
-            # SD24 to SD26 are the hour, minute and second. At 14:00:00 two of them are 0, and
-            # the PLC's clock needs all three.
-            data = {a: v for a, v in data.items() if v or a in ("SD24", "SD25", "SD26")}
-        tags = self.tags_from_plc_data(data, blocks=blocks)
+        data, skipped = _read_dump(path)
+        # SD24 to SD26 are the hour, minute and second. At 14:00:00 two of them are 0, and
+        # the PLC's clock needs all three.
+        clock = ("SD24", "SD25", "SD26")
+        tags = {
+            name: value
+            for addr, name, default, value in self._values_in(data, blocks)
+            if value or default or not skip_default or addr in clock
+        }
         return SystemState().with_tags(tags), skipped
 
     @property

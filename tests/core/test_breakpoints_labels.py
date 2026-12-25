@@ -9,6 +9,7 @@ import pytest
 from pyrung import Or, Program, Timer, latch, on_delay, out, rung
 from pyrung.core import PLC, Bool, Int
 from pyrung.core.state import SystemState
+from tests.patching import patch_names
 
 
 def _scan_ids(states: list[SystemState]) -> list[int]:
@@ -155,7 +156,7 @@ def test_expression_pause_breakpoint_accepts_tag_conditions() -> None:
     runner = PLC(logic=[])
     runner.when(fault).pause()
 
-    runner.patch({"Fault": True})
+    patch_names(runner, {"Fault": True})
     runner.run(cycles=10)
 
     assert runner.current_state.scan_id == 1
@@ -185,7 +186,7 @@ def test_run_until_expression_supports_inverted_bool_tag() -> None:
 def test_run_until_expression_supports_comparisons() -> None:
     step = Int("Step")
     runner = PLC(logic=[])
-    runner.patch({"Step": 2})
+    patch_names(runner, {"Step": 2})
 
     result = runner.run_until(step >= 2, max_cycles=10)
 

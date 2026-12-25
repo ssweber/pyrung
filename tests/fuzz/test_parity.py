@@ -22,6 +22,7 @@ from pyrung.core import (
     rung,
     search,
 )
+from tests.patching import patch_names
 
 from .conftest import DT, PARITY_EXAMPLES, PARITY_SCANS, PROFILE
 from .minimize import minimize
@@ -66,8 +67,8 @@ def test_engine_parity(data):
                 else:
                     inputs[name] = data.draw(st.sampled_from(spec.pool.int_input_domain(name)))
             input_history.append(inputs)
-            interpreted.patch(inputs)
-            compiled.patch(inputs)
+            patch_names(interpreted, inputs)
+            patch_names(compiled, inputs)
             interpreted.step()
             compiled.step()
 
@@ -86,8 +87,8 @@ def test_engine_parity(data):
                         interp = PLC(p, dt=DT)
                         comp = CompiledPLC(p, dt=DT)
                         for step_inputs in _hist[: _scan + 1]:
-                            interp.patch(step_inputs)
-                            comp.patch(step_inputs)
+                            patch_names(interp, step_inputs)
+                            patch_names(comp, step_inputs)
                             interp.step()
                             comp.step()
                         i_s = interp.current_state

@@ -45,6 +45,7 @@ from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.circuitpy.test_system_points import _StubBase
+from tests.patching import patch_names
 
 NOW = datetime(2026, 12, 3, 11, 30, 15)
 CLOCK = [12, 3, 5, 11, 30, 15]
@@ -66,7 +67,7 @@ def _start(engine, body, **values):
     plc = engine(logic, dt=0.01)
     plc.set_rtc(NOW)
     if values:
-        plc.patch(values)
+        patch_names(plc, values)
     return plc
 
 

@@ -34,6 +34,8 @@
   - The JSON of both answers changed in the same way. A DAP client can draw `heading` and the `lines` of each rung.
 - A patch that you make in STOP now applies in the first scan in RUN. 0.27.1 dropped it at the restart. The Console's `replay` drops a patch that still waits, and its reply names the tag.
   If a test expects the patch to be gone, remove the patch. If a replay needs the patch, make it while you record.
+- `patch()`, `force()` and `forced()` now raise a `KeyError` for a name that no tag has. 0.27.1 accepted a typo, so a test could pass without setting its input.
+  Correct the name. To patch a tag that no rung uses, pass the tag itself, as in `plc.patch({Spare: 5})`.
 - Most Console commands now refuse a word that they do not use. In 0.27.1, `clear_forces Start` cleared every force, and `cause Motor to=false` answered another question.
   Type `unforce Start` and `cause Motor:false`. If a replay stops at such a line, correct the recording.
 - Every Console command now accepts a comment after a `#` that stands alone, as in `force Button true  # hold it on`.
@@ -50,6 +52,7 @@
 - The Chain tab in VS Code can now run `why`, for the last scan or an earlier one.
 - The Console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
 - `pyrung.live` now exports `split_commands()`, which splits a typed line into its Console commands.
+- `TagMap.patch_snapshot()` patches a CLICK data dump into a PLC that is already running. Use it in place of `plc.patch(mapping.tags_from_plc_data(...))`, which failed for a whole dump. See [Loading PLC state](https://pyrung.com/pyrung/dialects/click/#loading-plc-state).
 - For DAP client authors, `why` and `cause` now also return their answer as data in the `evaluate` response, and each `pyrungScanFrame` has the PLC's time in `rtc`.
 
 ### Changed
@@ -60,6 +63,7 @@
 
 - A `reload` in the debugger now keeps the patches that wait for the next scan. 0.27.1 dropped them and did not say so. See [Reload](https://pyrung.com/pyrung/guides/console/#reload).
 - A PLC that starts from a CLICK data dump now runs its clocks and date from its first scan. In 0.27.1, a light that blinks on `sys.clock_1s` stopped.
+- A 0 in a CLICK data dump now loads into a tag that has another default. 0.27.1 started the tag at its default.
 - `pyrung live` no longer splits a line at a `;` inside quotes, as in `pyrung live "patch Sep ';'; step"`.
 - `cause(tag, to=False)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable. An input now counts as reachable too. The answer now also names a rung that has to `call()` the subroutine, and an `end_early()` that has to lose power. A value that a tag still has to get is now a trigger, not an enabler. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
 - P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.

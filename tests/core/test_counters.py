@@ -24,6 +24,7 @@ from pyrung.core import (
     rise,
     rung,
 )
+from tests.patching import patch_names
 
 Ctr = Counter("Counter")
 
@@ -536,7 +537,7 @@ class TestCounterIntegration:
                 copy(2, DataTest)
 
         runner = runner_factory(logic)
-        runner.patch({"DataTest": 1, "ResetBtn": False})
+        patch_names(runner, {"DataTest": 1, "ResetBtn": False})
 
         # Execute 1 scan
         runner.step()

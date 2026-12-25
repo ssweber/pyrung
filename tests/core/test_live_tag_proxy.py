@@ -139,7 +139,7 @@ def test_active_scope_is_context_local_and_supports_nesting() -> None:
 def test_patch_accepts_tag_keys_string_keys_and_mixed_keys() -> None:
     flag = Bool("Flag")
     count = Int("Count")
-    runner = PLC(logic=[])
+    runner = PLC(logic=[], initial_state=SystemState().with_tags({"Count": 0, "Other": 0}))
 
     runner.patch({flag: True})
     runner.patch({"Count": 2})

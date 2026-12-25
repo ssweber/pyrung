@@ -16,6 +16,7 @@ import pytest
 from pyrung.dap.console import format_literal
 from pyrung.dap.recording import parse_header, replay_recording
 from tests.dap.test_recording_waits import _lines, _Session
+from tests.patching import patch_names
 
 _PROGRAM = """\
 from pyrung.click import ClickBlocks, TagMap
@@ -158,7 +159,7 @@ class TestTheFirstLines:
         session.say("patch Press true")
         session.say("step 1")
         # A Modbus client can queue a write to a tag that no rung uses.  The console cannot.
-        session.runner.patch({"Unused": 7})
+        patch_names(session.runner, {"Unused": 7})
         session.say("record pressed")
         answer = session.say("record save")
         session.close()
@@ -170,7 +171,7 @@ class TestTheFirstLines:
     def test_a_tag_that_no_rung_uses_replays_its_value(self, tmp_path: Path):
         session = _Session(tmp_path, _PROGRAM)
         # A Modbus client can write a tag that no rung uses.  The console cannot.
-        session.runner.patch({"Unused": 5})
+        patch_names(session.runner, {"Unused": 5})
         session.say("step 1")
         session.say("record unused")
         answer = session.say("record save")

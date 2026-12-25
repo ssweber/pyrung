@@ -52,6 +52,7 @@ from pyrung import (
 from pyrung.core.analysis.causal import LiveRungs
 from pyrung.core.state import SystemState
 from pyrung.core.system_points import system
+from tests.patching import patch_names
 
 GO, STOP, PE, JAM = (Bool(name, external=True) for name in ("Go", "Stop", "PE", "Jam"))
 A, PTR = Int("A", external=True), Int("Ptr", external=True)
@@ -66,7 +67,7 @@ def run(build: Callable[[], None], *scans: dict[str, Any]) -> PLC:
         build()
     plc = PLC(logic, dt=0.01)
     for patch in scans:
-        plc.patch(patch)
+        patch_names(plc, patch)
         plc.step()
     return plc
 

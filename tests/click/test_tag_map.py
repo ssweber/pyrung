@@ -21,7 +21,7 @@ from pyrung.click.tag_map._parsers import (
     format_tag_meta,
     parse_tag_meta,
 )
-from pyrung.core import Block, Bool, Int, Physical, Tag, TagType
+from pyrung.core import PLC, Block, Bool, Int, Physical, Program, Tag, TagType, out, rung
 
 
 def test_resolve_standalone_tag():
@@ -2519,6 +2519,81 @@ def test_load_snapshot_returns_system_state(tmp_path, monkeypatch):
     assert state.tags["Valve_LS"] is True
     assert state.tags["Speed"] == 42
     assert "DS999" not in state.tags
+
+
+def test_load_snapshot_keeps_a_zero_that_is_not_the_default(tmp_path):
+    blocks = ClickBlocks()
+    blocks.ds.slot(3, name="Slot", default=9)
+    speed, level = Int("Speed", default=5), Int("Level")
+    mapping = TagMap({speed: blocks.ds[1], level: blocks.ds[2]})
+    dump = tmp_path / "data.csv"
+    pyclickplc.write_plc_data(dump, {"DS1": 0, "DS2": 0, "DS3": 0})
+
+    state = mapping.load_snapshot(dump, blocks=blocks)
+
+    assert state.tags["Speed"] == 0
+    assert state.tags["Slot"] == 0
+    assert "Level" not in state.tags
+
+
+# ── patch_snapshot ───────────────────────────────────────────────
+
+
+def test_patch_snapshot_patches_a_whole_dump_into_a_running_plc(tmp_path):
+    blocks = ClickBlocks()
+    go, lamp, speed, unused = Bool("Go"), Bool("Lamp"), Int("Speed"), Int("Unused")
+    with Program(strict=False) as logic:
+        with rung(go):
+            out(lamp)
+        with rung(blocks.ds[3] > 5, speed > 5):
+            out(Bool("Fast"))
+    mapping = TagMap(
+        {go: blocks.x[1], lamp: blocks.y[1], speed: blocks.ds[1], unused: blocks.ds[2]}
+    )
+    dump = tmp_path / "data.csv"
+    clock_and_date = {"SC1": True, "SC7": True, "SD20": 1999, "SD24": 3, "SD25": 4, "SD26": 5}
+    values = {"X001": True, "DS1": 0, "DS2": 8, "DS3": 7, "DS4": 6}
+    pyclickplc.write_plc_data(dump, {**values, **clock_and_date})
+    plc = PLC(logic, dt=0.01)
+    plc.patch({speed: 50})
+    plc.step()
+
+    mapping.patch_snapshot(plc, dump, blocks=blocks)
+    assert not any(name.startswith(("sys.", "rtc.")) for name in plc.pending_patches)
+    plc.step()
+
+    tags = plc.state.tags
+    assert tags["Lamp"] is True
+    assert (tags["Speed"], tags["Unused"], tags["DS3"], tags["DS4"]) == (0, 8, 7, 6)
+
+
+def test_patch_snapshot_leaves_an_unclear_txt_as_it_is(tmp_path):
+    from pyrung.click import SkippedAddressesWarning
+
+    first, unclear = Tag("First", TagType.CHAR), Tag("Unclear", TagType.CHAR)
+    mapping = TagMap({first: txt[1], unclear: txt[13]})
+    dump = tmp_path / "data.csv"
+    dump.write_text(_UNCLEAR_TXT_DUMP, encoding="utf-8")
+    plc = PLC([])
+    plc.patch({unclear: "q"})
+    plc.step()
+
+    with pytest.warns(SkippedAddressesWarning, match="left them at their present values") as record:
+        mapping.patch_snapshot(plc, dump)
+    plc.step()
+
+    assert record[0].filename == __file__
+    assert plc.state.tags["First"] == "A"
+    assert plc.state.tags["Unclear"] == "q"
+
+
+def test_patch_snapshot_refuses_a_malformed_dump(tmp_path):
+    dump = tmp_path / "data.csv"
+    dump.write_text("<DS=START>\nAddress,1,2,\nDS1,1,2,3,4,\n</DS=END>\n", encoding="utf-8")
+    plc = PLC([])
+    with pytest.raises(ValueError, match="Cannot load snapshot: "):
+        TagMap({}).patch_snapshot(plc, dump)
+    assert not plc.pending_patches
 
 
 def test_load_snapshot_names_the_row_of_a_malformed_dump(tmp_path):

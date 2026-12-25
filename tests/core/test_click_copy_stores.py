@@ -35,6 +35,7 @@ from pyrung.core import (
     unpack_to_words,
 )
 from pyrung.core.condition import AllCondition, CompareEq
+from tests.patching import patch_names
 
 _blocks = ClickBlocks()
 dd, df, dh, ds, txt = _blocks.dd, _blocks.df, _blocks.dh, _blocks.ds, _blocks.txt
@@ -47,7 +48,7 @@ SC46 = "fault.math_operation_error"
 def _one_scan(runner_factory, logic, patch=None):
     runner = runner_factory(logic)
     if patch:
-        runner.patch(patch)
+        patch_names(runner, patch)
     runner.step()
     return runner.current_state.tags
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from pyrung.core import PLC, Block, Bool, Int, Program, TagType, copy, rung, system
+from tests.patching import patch_names
 
 
 def _resolved(runner: PLC, tag_name: str):
@@ -24,7 +25,8 @@ def test_reboot_with_battery_keeps_retentive_tags_and_resets_the_rest():
     non_retentive_tag = Bool("RebootNonRet", retentive=False)
 
     runner = PLC(logic=[])
-    runner.patch({retentive_tag: 11, non_retentive_tag: True, "UnknownAdHoc": 99})
+    runner.patch({retentive_tag: 11, non_retentive_tag: True})
+    patch_names(runner, {"UnknownAdHoc": 99})
     runner.step()
 
     runner.patch({retentive_tag: 123})

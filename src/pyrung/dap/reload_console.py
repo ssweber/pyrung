@@ -298,7 +298,8 @@ def _carry_patches(old_view: ProgramView, new_view: ProgramView) -> list[str]:
             lines.append(f"Dropped the patch on {name} because {target} has a patch of its own.")
             continue
         try:
-            new_view.runner.patch({target: value})
+            # A Modbus write stays queued for a tag that no rung uses. PLC.patch() refuses its name.
+            new_view.runner._input_overrides.patch({target: value})
         except (ValueError, TypeError) as exc:
             lines.append(f"Dropped the patch on {name} because the new program refuses it ({exc}).")
             continue

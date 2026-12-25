@@ -10,6 +10,7 @@ import pytest
 
 from pyrung.core import PLC, Block, Bool, Dint, Int, Real, SystemState, TagType
 from tests.conftest import evaluate_condition, evaluate_program, evaluate_rung
+from tests.patching import patch_names
 
 
 class TestProgramContextManager:
@@ -2166,7 +2167,7 @@ class TestSubroutineDecorator:
 
         # Subroutine was never call()'d, so not registered
         runner = runner_factory(logic)
-        runner.patch({"Light": False, "SubLight": False})
+        patch_names(runner, {"Light": False, "SubLight": False})
         runner.step()
 
         assert runner.current_state.tags["Light"] is True

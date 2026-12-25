@@ -55,6 +55,7 @@ from tests.circuitpy.test_codegen import _IdleBase, _run_single_scan_source
 from tests.circuitpy.test_modbus_codegen import _ctx_and_source, _mbap
 from tests.core import test_char_holds_text
 from tests.core.test_char_holds_text import _on_every_backend
+from tests.patching import patch_names
 
 #: A soft PLC served from memory on a free local port, as a fixture.
 soft_plc = test_char_holds_text.soft_plc
@@ -244,7 +245,7 @@ def test_a_modbus_client_reads_and_writes_the_table_bytes() -> None:
 def test_a_txt_that_holds_80h_shows_the_euro_sign_over_modbus() -> None:
     runner = PLC(logic=[])
     send = _server(runner)
-    runner.patch({"TXT1": "€", "TXT2": "’"})
+    patch_names(runner, {"TXT1": "€", "TXT2": "’"})
     runner.step()
     answer = send(struct.pack(">BHH", 3, plc_to_modbus("TXT", 1)[0], 1))
     assert struct.unpack(">H", answer[2:])[0] == 0x9280

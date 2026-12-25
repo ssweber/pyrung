@@ -138,7 +138,7 @@ def test_a_force_on_an_address_no_rung_uses_waits(session: _Session):
 
 
 def test_a_force_that_the_program_sets_before_launch_stays_on_the_plc(tmp_path: Path):
-    source = _source(_START_RUNG) + 'runner.force("Spare", True)\n'
+    source = _source(_START_RUNG) + "runner.force(spare, True)\n"
     session = _Session(tmp_path, source)
 
     frame = session.frame_after("evaluate", {"expression": "step"})
@@ -148,7 +148,7 @@ def test_a_force_that_the_program_sets_before_launch_stays_on_the_plc(tmp_path: 
 
 
 def test_a_force_on_a_tag_the_plc_already_forces_changes_that_force(tmp_path: Path):
-    source = _source(_START_RUNG) + 'runner.force("Spare", True)\n'
+    source = _source(_START_RUNG) + "runner.force(spare, True)\n"
     session = _Session(tmp_path, source)
 
     sent = session.say("force Spare false")
@@ -171,7 +171,7 @@ def test_a_force_in_a_change_to_run_waits_when_the_change_clears_the_plcs_force(
     tmp_path: Path,
 ):
     # STOP -> RUN drops the program's force on Spare, so the new force on Spare must wait.
-    session = _Session(tmp_path, _source(_START_RUNG) + 'runner.force("Spare", True)\n')
+    session = _Session(tmp_path, _source(_START_RUNG) + "runner.force(spare, True)\n")
     session.say("mode stop")
 
     moded = session.say('mode run {"forces": {"Spare": false}}')

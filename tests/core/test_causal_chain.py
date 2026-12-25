@@ -830,10 +830,10 @@ class TestEdgeCases:
             plant=[copy_hold_rung(value=False, dest=Value)],
             holds=[copy_hold_rung(value=True, dest=Value, guard=Guard)],
         )
-        plc.patch({Guard.name: True})
+        plc.patch({Guard: True})
         plc.step()  # patch drains after synthesis
         plc.step()  # hold sees Guard=True and raises Value
-        plc.patch({Guard.name: False})
+        plc.patch({Guard: False})
         plc.step()  # hold still sees the prior input image
         plc.step()  # plant restores Value after the guard has expired
 

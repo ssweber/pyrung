@@ -55,6 +55,7 @@ from pyrung.core import (
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.circuitpy.test_scan_time_and_stop import _BoardClock, _hw
 from tests.circuitpy.test_system_points import _StubBase
+from tests.patching import patch_names
 
 DT = 0.01  # one 10 ms scan, as the board's loop takes
 SCANS = 90
@@ -198,7 +199,7 @@ def trace_core(
     plc = (PLC if backend == "interpreted" else CompiledPLC)(program, dt=DT)
     seen = []
     for row in rows:
-        plc.patch(row)
+        patch_names(plc, row)
         plc.step()
         tags = plc.current_state.tags
         seen.append(tuple(tags.get(t.name, 0) for t in watch))

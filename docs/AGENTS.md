@@ -52,6 +52,6 @@ All PLC methods accept Tag objects as the primary interface. String keys work to
 - **Branches** AND their condition with the parent rung's condition.
 - **Each rung starts fresh** — sees state as left by previous rung's instructions.
 - **`out`** de-energizes when rung is false. **`latch`** is sticky until `reset`.
-- **`.value` writes are one-shot** (consumed after one scan). **Forces** persist across scans.
+- **`.value` writes set the value once**, at the start of the next scan. **Forces** hold it on every scan.
 - **Blocks** are typically 1-indexed (PLC convention) but any start index is supported.
 - **pyrung matches CLICK.** Where pyrung knowingly differs, the docs say so.

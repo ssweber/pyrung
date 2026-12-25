@@ -435,7 +435,8 @@ class Tag:
     @value.setter
     def value(self, new_value: Any) -> None:
         runner = _require_active_runner(self.name)
-        runner.patch({self.name: new_value})
+        # PLC.patch() refuses the name of a tag that no rung uses.
+        runner._input_overrides.patch({self.name: new_value})
 
     def map_to(self, target: Tag) -> MappingEntry:
         """Create a logical-to-hardware mapping entry.

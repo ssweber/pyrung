@@ -119,7 +119,7 @@ Forces override tag values independently of logic. They are the simulation equiv
 
 | | `patch()` | `force()` |
 |---|---|---|
-| Duration | One scan | Until explicitly removed |
+| Duration | Sets the value once. The value stays until a rung or another patch changes it | Until explicitly removed |
 | Applied | Before the first rung, once | Before the first rung, and held for the whole scan |
 | Rung writes to the tag | Land as usual | Discarded |
 | Use case | Momentary inputs, test steps | Persistent overrides, test fixtures |
@@ -132,7 +132,7 @@ plc.force(StartButton, True)
 plc.run(cycles=10)
 assert Running.value is True     # the rung that writes Running set it from StartButton
 
-# A rung writes Running.  Patch it to change it for one scan.
+# A rung writes Running.  Patch it, and the rung can change it back.
 plc.patch({Running: False})
 ```
 

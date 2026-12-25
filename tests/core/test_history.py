@@ -16,6 +16,7 @@ import pytest
 from pyrung.core import PLC, Bool, Int, Program, TimeMode, copy, out, rung
 from pyrung.core.analysis.causal._rung_writes import build_scan_rung_write_projection
 from pyrung.core.state import SystemState
+from tests.patching import patch_names
 
 
 def _scan_ids(runner: PLC, n: int = 100) -> list[int]:
@@ -187,7 +188,7 @@ def test_previous_transition_validates_compressed_candidate_against_committed_bo
 def test_previous_transition_uses_recorded_external_input_changes() -> None:
     Input = Bool("HistoryTransitionInput", external=True)
     runner = PLC(logic=[])
-    runner.patch({Input.name: True})
+    runner.patch({Input: True})
     runner.step()
 
     transition = runner.history.previous_transition(Input, to=True)
@@ -303,7 +304,7 @@ def test_diff_sorts_keys_and_represents_absent_tags_as_none() -> None:
     initial = SystemState().with_tags({"B": 0, "A": 0})
     runner = PLC(logic=[], initial_state=initial)
 
-    runner.patch({"A": 1, "B": 2, "C": 3})
+    patch_names(runner, {"A": 1, "B": 2, "C": 3})
     runner.step()
 
     forward = runner.diff(0, 1)
@@ -388,20 +389,20 @@ def test_fork_starts_with_same_rtc_as_parent_at_fork_point() -> None:
 
 def test_fork_starts_clean_and_parent_fork_evolve_independently() -> None:
     runner = PLC(logic=[])
-    runner.patch({"X": 1})
+    patch_names(runner, {"X": 1})
     runner.step()
     runner.force("X", 5)
-    runner.patch({"Y": 2})  # pending only in parent runtime state
+    patch_names(runner, {"Y": 2})  # pending only in parent runtime state
 
     fork = runner.fork()
     assert dict(fork.forces) == {}
     assert fork._pending_patches == {}
 
     runner.clear_forces()
-    runner.patch({"X": 2})
+    patch_names(runner, {"X": 2})
     runner.step()
 
-    fork.patch({"X": 99})
+    patch_names(fork, {"X": 99})
     fork.step()
 
     assert runner.current_state.tags["X"] == 2
@@ -519,20 +520,20 @@ def test_fork_from_inherits_history_budget() -> None:
 
 def test_fork_from_starts_clean_and_parent_fork_evolve_independently() -> None:
     runner = PLC(logic=[])
-    runner.patch({"X": 1})
+    patch_names(runner, {"X": 1})
     runner.step()
     runner.force("X", 5)
-    runner.patch({"Y": 2})  # pending only in parent runtime state
+    patch_names(runner, {"Y": 2})  # pending only in parent runtime state
 
     fork = runner.fork_from(1)
     assert dict(fork.forces) == {}
     assert fork._pending_patches == {}
 
     runner.clear_forces()
-    runner.patch({"X": 2})
+    patch_names(runner, {"X": 2})
     runner.step()
 
-    fork.patch({"X": 99})
+    patch_names(fork, {"X": 99})
     fork.step()
 
     assert runner.current_state.tags["X"] == 2
