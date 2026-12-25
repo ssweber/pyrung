@@ -20,7 +20,7 @@ GitHub issues track current work. Read the issue with `gh issue view N`. The pul
 - `make test-bytecode` — only the tests of the code that reads bytecode (`BYTECODE_TESTS` in the Makefile). CI runs the full suite on Python 3.11 and 3.14, and only these tests on 3.12 and 3.13. Add the tests of any new code that reads bytecode to that list.
 - `make test-conformance` — conformance cases over Modbus TCP against the local soft PLC (`PLC=host[:port]` for a real CLICK, `TARGET=circuitpy` for the generated P1AM-200 code run locally, `GROUP=name` for some groups); `make conformance-export OUT=dir` writes the CLICK project
 - `make test-conformance-repeat` — the suite twice on one PLC, then each group alone. It takes as long as several suite runs, so run it before a hardware round. It is not in the gate
-- `gh workflow run heavy.yml --ref <branch> -f check=<check>` — run a heavy check on GitHub, for a branch that is pushed. The checks are `tumbler`, `how-compare`, `conformance`, `conformance-p1am` and `all`. Pull requests do not run them
+- `gh workflow run heavy.yml --ref <branch> -f check=<check>` — run a heavy check on GitHub. Push the branch first. `<check>` is `tumbler`, `how-compare` (compares the answers of `how()` with those on `main`), `conformance`, `conformance-p1am`, or `all` for all four. Pull requests do not run them
 - `make test-integration` — integration tests (needs hardware/network)
 - Conventional Commits (`feat(core):`, `fix(ladder):`, etc.)
 

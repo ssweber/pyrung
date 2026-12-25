@@ -8,7 +8,7 @@ plus a few minutes; with --full give the outer one 11500.
 
 --base   a git ref (its src/ is exported with git archive, cached by sha) or a directory with src/
 --tree   a directory with src/ (a worktree, or the merged tree of a train), or a ref
---full   the long set (378 cases instead of the fast set's 122)
+--full   the long set (458 cases instead of the fast set's 202)
 --only S run only cases whose name contains S (no match is an error)
 --expected FILE
          differences you expect, one per line: `<glob>[:field,...]  # reason`.  The glob is

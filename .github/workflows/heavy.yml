@@ -1,4 +1,5 @@
-# The checks that are too heavy for a pull request or a desktop computer. Start them by hand:
+# This workflow runs the checks that are too heavy for a pull request or a desktop computer.
+# Start it by hand:
 #
 #   gh workflow run heavy.yml --ref <branch> -f check=how-compare
 
@@ -13,15 +14,17 @@ on:
         options: [all, tumbler, how-compare, conformance, conformance-p1am]
         default: all
       base:
-        description: "how-compare: the tag, branch or commit to compare with"
-        default: "origin/main"
+        description: "how-compare: the branch, tag or commit to compare with"
+        default: "main"
       full:
         description: "how-compare: run the full set of programs"
         type: boolean
         default: false
 
+# Use one runner at a time, because other projects share them. A second run waits for the first.
 concurrency:
-  group: heavy-${{ github.ref }}
+  group: heavy
+  queue: max
 
 permissions:
   contents: read
@@ -31,13 +34,12 @@ jobs:
     name: ${{ matrix.check }}
     strategy:
       fail-fast: false
-      # One runner at a time, so other projects keep theirs.
       max-parallel: 1
       matrix:
         check: ${{ fromJSON(inputs.check == 'all' && '["tumbler", "how-compare", "conformance", "conformance-p1am"]' || format('["{0}"]', inputs.check)) }}
     runs-on: ubuntu-latest
-    # The full how-compare takes up to 90 minutes for each of its two sides.
-    timeout-minutes: 200
+    # The full how-compare can take 150 minutes for each of its two sides.
+    timeout-minutes: 330
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -63,9 +65,15 @@ jobs:
         if: matrix.check == 'how-compare'
         env:
           BASE: ${{ inputs.base }}
-          FULL: ${{ inputs.full && '--full' || '' }}
-        # shellcheck disable=SC2086
-        run: uv run python devtools/how_compare.py --no-runner --base "$BASE" --tree . $FULL
+          # The runner is slower than a desktop computer, so each side gets more than the default time.
+          LIMITS: ${{ inputs.full && '--full --timeout 9000' || '--timeout 2400' }}
+        # A checkout has the other branches only as origin/<branch>. LIMITS has no quotes, because
+        # it holds more than one argument.
+        run: |
+          if git rev-parse --quiet --verify "origin/$BASE^{commit}" > /dev/null; then
+            BASE="origin/$BASE"
+          fi
+          uv run python devtools/how_compare.py --no-runner --base "$BASE" --tree . $LIMITS
 
       - name: Conformance on the soft PLC
         if: matrix.check == 'conformance'
