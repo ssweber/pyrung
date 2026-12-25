@@ -1404,10 +1404,12 @@ def _advance_frontier(
         relational=isinstance(constraint, (Cmp, AffineCmp)),
         predicate=target_atom,
         children=[boundary, *needs],
-        note=("" if all_read else f"{constraint.tag} needs a condition that the trace cannot follow"),
+        note=(
+            "" if all_read else f"{constraint.tag} needs a condition that the trace cannot follow"
+        ),
     )
-    if not needs and all_read:
-        # Everything is met, so the next scans do the rest.
+    if step.progress is not None and not needs and all_read:
+        # The owner is moving and nothing else is needed, so the next scans do the rest.
         return result
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
