@@ -1013,8 +1013,9 @@ def projected_cause(
     evaluates their SP trees against the current state to identify which
     conditions are already met (enabling) vs which need to transition
     (projected proximate causes).  The contacts of a pin, such as the reset of a
-    counter, count in the same way.  A later rung that would store another value
-    has to lose power too.
+    counter, count in the same way.  So do the contacts of each call that leads to
+    the rung, and the counts of the loops around it.  An early end above the rung,
+    or a later rung that would store another value, has to lose power too.
 
     Returns ``mode='projected'`` when a reachable path exists, or
     ``mode='unreachable'`` with populated ``blockers`` when not.
