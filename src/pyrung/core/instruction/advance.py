@@ -306,10 +306,11 @@ def monotone_profile(
             if boundary is None:
                 return None
             try:
-                ahead = sign * (boundary - float(current)) >= 0
+                gap = sign * (boundary - float(current))
             except (TypeError, ValueError):
                 return None
-            if ahead:
+            # At the boundary itself, ``Acc < 5`` lies behind an Acc that counts up.
+            if gap > 0 or (gap == 0 and getattr(constraint, "op", None) != ("<" if sign > 0 else ">")):
                 return _advance(constraint, snapshot, prepared)
             if restore is None:
                 return None

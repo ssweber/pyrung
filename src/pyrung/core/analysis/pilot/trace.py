@@ -1187,12 +1187,27 @@ def _owner_call_gate_nodes(
     provenance: tuple[str, ...],
     depth: int,
 ) -> list[TraceNode]:
-    """Trace the call gate when an advance owner lives in a subroutine."""
+    """Trace what an advance owner's rung needs before it runs at all.
+
+    An early return or end above the rung must not fire. A rung in a subroutine also needs
+    its call.
+    """
 
     rung_index = _owner_rung(env, owner)
-    subroutine = None if rung_index is None else env.pdg.rung_nodes[rung_index].subroutine
-    if subroutine is None:
+    if rung_index is None:
         return []
+    rung_node = env.pdg.rung_nodes[rung_index]
+    guard_nodes: list[TraceNode] = []
+    for guard in return_early_guard_exprs(env.program, rung_node):
+        if not _expr_satisfied(guard, env.snapshot):
+            guard_nodes.extend(
+                _trace_expression(
+                    env, guard, "", provenance=provenance, _visited=set(), _depth=depth + 1
+                )
+            )
+    subroutine = rung_node.subroutine
+    if subroutine is None:
+        return guard_nodes
 
     call_gates: list[_CallGateTrace] = []
     for caller_index, caller in enumerate(env.pdg.rung_nodes):
@@ -1201,10 +1216,8 @@ def _owner_call_gate_nodes(
         rung = resolve_rung(env.program, caller)
         sp = rung.sp_tree() if rung is not None else None
         expression = _with_main_end_guards(env, caller, _sp_to_expr(sp) if sp is not None else None)
-        if expression is None:
-            return []
-        if _expr_satisfied(expression, env.snapshot):
-            return []
+        if expression is None or _expr_satisfied(expression, env.snapshot):
+            return guard_nodes
         call_gates.append(
             _CallGateTrace(
                 caller_index=caller_index,
@@ -1222,8 +1235,8 @@ def _owner_call_gate_nodes(
         )
     selected = _select_call_gate(env, subroutine, call_gates)
     if selected is None:
-        return []
-    return list(selected.nodes)
+        return guard_nodes
+    return [*guard_nodes, *selected.nodes]
 
 
 def _advance_frontier(
@@ -1285,19 +1298,21 @@ def _advance_frontier(
     gate_nodes = _owner_call_gate_nodes(env, owner, provenance, depth)
     running_linear = linear and step.progress is not None
     demand_nodes: list[TraceNode] = []
+    unread = ""
     for demand in holds:
         if running_linear and demand_holds(demand, env.snapshot):
             continue
-        demand_nodes.extend(
-            _trace_demand(
-                env,
-                demand,
-                pulse=False,
-                provenance=provenance,
-                depth=depth + 1,
-                retain_satisfied=not linear,
-            )
+        nodes = _trace_demand(
+            env,
+            demand,
+            pulse=False,
+            provenance=provenance,
+            depth=depth + 1,
+            retain_satisfied=not linear,
         )
+        if not nodes and not demand_holds(demand, env.snapshot):
+            unread = f"{constraint.tag} needs a condition that the trace cannot follow"
+        demand_nodes.extend(nodes)
     if step.pulse is not None:
         pulse_nodes = _trace_demand(
             env,
@@ -1366,6 +1381,10 @@ def _advance_frontier(
             # boundary. Scanning or coasting is the only useful operation.
             return boundary
     needs = [*gate_nodes, *demand_nodes]
+    writers = env.pdg.writers_of.get(constraint.tag, frozenset())
+    if len(writers) > 1 and not _route_judgment.route_has_no_dead_end(needs):
+        # Another rung may write the value that this instruction cannot get to.
+        return None
     target_atom = _trace_constraints._constraint_atom(constraint)
     result = TraceNode(
         tag=constraint.tag,
@@ -1374,18 +1393,14 @@ def _advance_frontier(
         relational=isinstance(constraint, (Cmp, AffineCmp)),
         predicate=target_atom,
         children=[boundary, *needs],
+        note=unread,
     )
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
-    writers = env.pdg.writers_of.get(constraint.tag)
     if not writers or not (establish_nodes or step.at_once):
         return result
     # The wait itself starts on a later read. Show only the nearer transition, as the trace of
     # any other rung does.
-    rung_index = _owner_rung(env, owner)
-    if len(writers) > 1 and not _route_judgment.route_has_no_dead_end(needs):
-        # Another rung may write the value that this instruction cannot get to.
-        return None
     if step.pulse is None:
         # The holds stay met together, so none of them is a stage before the others.
         for node in demand_nodes:
@@ -1396,7 +1411,7 @@ def _advance_frontier(
         nearer = TraceNode(tag=boundary.tag, value=boundary.value, provenance=provenance)
         result.children = [nearer]
     nearer.children = needs
-    nearer.writer_rung = rung_index
+    nearer.writer_rung = _owner_rung(env, owner)
     nearer.holds_own_conditions = bool(step.holds) and step.pulse is None
     return result
 
@@ -2004,6 +2019,18 @@ def _trace_expression(
                             predicate=expr,
                             provenance=provenance,
                             children=lever_children,
+                        )
+                    ]
+                owner = env.advance_index.resolve(expr.tag)
+                if owner is not None and owner.instruction is not None:
+                    # An empty answer means that the need is already met.
+                    return [
+                        TraceNode(
+                            tag=expr.tag,
+                            value=expr.operand,
+                            predicate=expr,
+                            provenance=provenance,
+                            note=f"no input that the trace found moves {expr.tag} there",
                         )
                     ]
             return []
