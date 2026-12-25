@@ -406,3 +406,26 @@ def test_an_enable_that_the_trace_cannot_follow_says_so() -> None:
 
     assert not tree.satisfied
     assert "cannot follow" in tree.note
+
+
+def test_a_timer_that_needs_only_one_more_scan_leaves_that_wait_in_the_trace() -> None:
+    """The preset drops to 0 while the enable is on, so nothing is left to press."""
+    timer, preset = Timer("T"), Int("Preset", external=True)
+    go = Bool("Go", external=True)
+
+    def program() -> None:
+        with rung(go):
+            on_delay(timer, preset)
+
+    plc = _plc(program)[0]
+    plc.patch({"Preset": 5000})
+    plc.step()
+    plc.patch({"Go": True})
+    plc.step()
+    tags = {**plc.state.tags, "Preset": 0}
+    tree = trace_back(
+        "T_Done", True, tags, build_program_graph(plc.program), plc.program, frozenset(["Go"])
+    )
+
+    assert [leaf.tag for leaf in tree.leaves() if not leaf.satisfied] == ["T_Done"]
+    assert any(leaf.advance is not None for leaf in tree.leaves())
