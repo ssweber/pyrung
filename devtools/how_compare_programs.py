@@ -43,6 +43,9 @@ Groups (this is the brief for the tool, written after two branches regressed how
                input compared with a set point plus 2
     relations  facts read from the generated code: an off delay asked for Acc from power-up,
                before its enable was ever on, and a counter whose reset is latched on
+    needs      what a timer or counter needs, asked for with one input and with two: its
+               enable, a step before it, a reset off, an early return above it, and a restart
+               from 0.  No plan should use the last resort or a restart
     enums      a copy and a fill of an IntEnum member, and a copy of sqrt() of a tag: the
                value each one stores, a value that no copy stores, and an IntEnum request
                that the ladder clears
@@ -97,6 +100,7 @@ from pyrung import (  # noqa: E402
     out,
     pack_bits,
     reset,
+    return_early,
     rung,
     sqrt,
     subroutine,
@@ -2000,10 +2004,7 @@ _add("accs", "accs/an input equal to a set point plus 2", _accs_level_above_a_se
 def _off_delay_never_armed():
     """An off delay times only after its enable has been on once, and a fresh PLC has not.
 
-    From power-up, Acc >= 2 needs Go on for a scan, then Go off for two seconds.  The off
-    delay's profile plans that first scan, but how() stops here today ("No productive next
-    action was found"), because the trace does not follow the profile's first step yet.  That
-    stop is the expected answer until the trace does.
+    From power-up, Acc >= 2 needs Go on for a scan, then Go off for two seconds.
     """
     go, timer = Bool("Go", external=True), Timer("Tof")
     with Program(strict=False) as prog:
@@ -2040,6 +2041,117 @@ def _counter_held_in_reset():
 
 _add("relations", "relations/off delay Acc from power-up, never enabled", _off_delay_never_armed)
 _add("relations", "relations/counter Done with its reset latched on", _counter_held_in_reset)
+
+
+# --------------------------------------------------------------------------- needs
+
+
+def _inputs(name, count):
+    return [Bool(f"{name}{i}", external=True) for i in range(count)]
+
+
+def _needs_row(program, count, *, start=(), scans=2):
+    """Build a row from *program*, which writes its rungs and returns the goal.
+
+    The inputs named in *start* are on at entry.
+    """
+
+    def build():
+        with Program(strict=False) as prog:
+            target = program(count)
+        plc = PLC(prog, dt=0.01)
+        if start:
+            plc.patch({f"{name}{i}": True for name in start for i in range(count)})
+        for _ in range(scans):
+            plc.step()
+        return dict(plc=plc, targets=(target,), goal=_auto_goal(target))
+
+    return build
+
+
+def _needs_enable(count):
+    timer, hit = Timer("NdT"), Bool("NdHit")
+    with rung(*_inputs("Run", count)):
+        on_delay(timer, 5000)
+    with rung(timer.Acc >= 2000):
+        latch(hit)
+    return hit
+
+
+def _needs_step(count):
+    timer, step, hit = Timer("NdT"), Int("NdStep"), Bool("NdHit")
+    with rung(Bool("Start", external=True), step == 0):
+        copy(1, step)
+    with rung(step == 1, *_inputs("Guard", count)):
+        on_delay(timer, 5000)
+    with rung(timer.Acc >= 2000):
+        latch(hit)
+    return hit
+
+
+def _needs_latched_reset(count):
+    counter, hold = Counter("NdC"), Bool("NdHold")
+    with rung(*_inputs("Arm", count)):
+        latch(hold)
+    with rung(*_inputs("Release", count)):
+        reset(hold)
+    with rung(Bool("Pulse", external=True)):
+        count_up(counter, 2).reset(hold)
+    return counter.Done
+
+
+def _needs_first_enable(count):
+    timer = Timer("NdTof")
+    with rung(*_inputs("Go", count)):
+        off_delay(timer, 3000)
+    return timer.Acc >= 2000
+
+
+def _needs_negative_preset(count):
+    counter = Counter("NdC")
+    with rung(Bool("Pulse", external=True)):
+        count_up(counter, -5).reset(And(*_inputs("Rst", count)))
+    return counter.Done
+
+
+def _needs_retentive_reset(count):
+    timer = Timer("NdT")
+    with rung(Bool("Go", external=True)):
+        on_delay(timer, 5000).reset(And(*_inputs("Rst", count)))
+    return timer.Acc >= 2000
+
+
+def _needs_no_early_return(count):
+    timer = Timer("NdT")
+    with rung(*_inputs("Call", count)):
+        call("timing")
+    with subroutine("timing"):
+        with rung(*_inputs("Skip", count)):
+            return_early()
+        with rung(Bool("Go", external=True)):
+            on_delay(timer, 5000)
+    return timer.Acc >= 2000
+
+
+def _needs_a_fresh_start(count):
+    timer = Timer("NdT")
+    with rung(*_inputs("Run", count)):
+        on_delay(timer, 5000)
+    return timer.Acc == 50
+
+
+for _count, _word in ((1, "one input"), (2, "two inputs")):
+    for _name, _program, _options in (
+        ("Acc behind an enable", _needs_enable, {}),
+        ("Acc behind a step and a guard", _needs_step, {}),
+        ("counter with its reset latched on", _needs_latched_reset, {"start": ("Arm",)}),
+        ("off delay never enabled", _needs_first_enable, {}),
+        ("counter -5 held in reset", _needs_negative_preset, {"start": ("Rst",)}),
+        ("retentive timer held in reset", _needs_retentive_reset, {"start": ("Rst",)}),
+        ("timer below an early return", _needs_no_early_return, {"start": ("Skip",)}),
+        ("timer already past the value", _needs_a_fresh_start, {"start": ("Run",), "scans": 12}),
+    ):
+        _add("needs", f"needs/{_name}, {_word}", _needs_row(_program, _count, **_options))
 
 
 # --------------------------------------------------------------------------- enums

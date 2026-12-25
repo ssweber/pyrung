@@ -90,7 +90,7 @@ from pyrung.core.crossing import (
     eq_target,
 )
 from pyrung.core.expression import ExprCompare
-from pyrung.core.instruction.advance import ConditionDemand, constraint_holds
+from pyrung.core.instruction.advance import ConditionDemand, constraint_holds, scalar_boundary
 from pyrung.core.instruction.conversions import copy_store_transform
 from pyrung.core.relations import relations_for
 from pyrung.core.tag import metadata_edits
@@ -2022,8 +2022,13 @@ def _trace_expression(
                         )
                     ]
                 owner = env.advance_index.resolve(expr.tag)
-                if owner is not None and owner.instruction is not None:
-                    # An empty answer means that the need is already met.
+                if (
+                    owner is not None
+                    and owner.instruction is not None
+                    and scalar_boundary(constraint, env.snapshot) is not None
+                ):
+                    # An empty answer means that the need is already met. Arithmetic on the
+                    # right-hand side still gets that answer, so how() only waits for it.
                     return [
                         TraceNode(
                             tag=expr.tag,
