@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import cache
 from itertools import islice, pairwise, product
-from math import ceil, floor, isfinite
+from math import ceil, floor, inf, isfinite
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import resolve_rung
@@ -519,12 +519,22 @@ def _power_loss_steps(
                     # A branch or a rung in a loop has the contacts of the rung around it too,
                     # and those cannot help if *run* needs that rung.
                     keeps = stays | _contact_names(trees[id(r)])
-            if power is None or evaluate_sp(
+            raw = _enablers(power, view_of, None, history, effect.scan_id) if power else ()
+            contacts = _still(raw, now)
+            stuck = power is None or evaluate_sp(
                 power,
                 lambda cond, view_of=view_of, keeps=keeps: (
                     _condition_tag_name(cond) in keeps and cond.evaluate(view_of(cond))
                 ),
-            ):
+            )
+            if power and each.enabled and not contacts:
+                # Each contact has another value in this scan.  Show the value now if it does too.
+                contacts = tuple(raw)
+                if _has_power(power, now):
+                    contacts = tuple(replace(e, value=now.tags.get(e.tag_name)) for e in raw)
+                else:
+                    stuck = stuck or sure
+            if stuck:
                 return BlockingCondition(
                     rung_index=each.rung_id.rung_index,
                     blocked_tag=tag_name,
@@ -534,7 +544,6 @@ def _power_loss_steps(
                     ),
                     subroutine=each.rung_id.subroutine,
                 )
-            contacts = _still(_enablers(power, view_of, None, history, effect.scan_id), now)
             step = ChainStep(
                 transition=effect,
                 rung_index=each.rung_id.rung_index,
@@ -1010,6 +1019,19 @@ def _suits(name: str, trees: Iterable[SPNode], on: SystemState) -> bool:
     )
 
 
+def _separate(steps: list[ChainStep]) -> int:
+    """Return how many contacts have to change so that each of the rungs loses power."""
+    shared: list[set[str]] = []
+    for step in steps:
+        names = {e.tag_name for e in step.enablers}
+        same = next((each for each in shared if each & names), None)
+        if same is None:
+            shared.append(names)
+        else:
+            same &= names
+    return len(shared)
+
+
 def _numbers(conds: list[Condition], state: SystemState, now: Any) -> list[Any]:
     """Return one number for each range between the limits of the contacts, and the limits.
 
@@ -1359,7 +1381,12 @@ def projected_cause(
                         continue
                     tried.add((name, value))
                     changes[name] = Transition(name, latest_scan, now, value)
-                    if value != now and _suits(name, trees, changed()) and next(spare, 0):
+                    fits = _suits(name, trees, changed())
+                    if value == now:
+                        # The other changes may be enough, as for one part of an Or.
+                        del changes[name]
+                        fits = bool(changes) and all(_has_power(t, changed()) for t in trees)
+                    if fits and next(spare, 0):
                         yield result()
                 changes.pop(name, None)
                 if change is not None:
@@ -1586,44 +1613,46 @@ def projected_cause(
 
         return proximate, enabling, rung_blockers
 
-    def fewest_changes(paths: Iterable[tuple[_Path, _Others] | None]) -> list[ChainStep]:
-        """Run a scan with the new values of each path, and return the steps of the best one."""
+    def fewest_changes(
+        paths: Iterable[tuple[_Path, _Others] | None],
+    ) -> tuple[list[ChainStep], float, bool]:
+        """Run a scan with the new values of each path, and return the steps of the best one.
+
+        The number is what the steps cost.  It is infinite if the scan did not get to the storing
+        rung, so that any other path is better.  The bool says that a number got another value.
+        """
         best: list[ChainStep] = []
-        fewest = 0
+        fewest, other = inf, False
         for first, others in sorted(filter(None, paths), key=lambda each: each[0][1]):
-            if best and first[1] >= fewest:
+            if first[1] >= fewest:
                 break
             to_try, known = [first], set[_Place]()
-            for steps, changes, after, held, rows, pin in to_try:
+            for path_ in to_try:
+                steps, changes, after, held, rows, pin = path_
+                scan = after, state, effect_transition, held, rows, pin
                 below: list[ChainStep] | BlockingCondition | None = []
                 if program is not None:
-                    below = _power_loss_steps(
-                        history,
-                        program,
-                        after,
-                        state,
-                        effect_transition,
-                        held,
-                        rows,
-                        pin,
-                        sure=steps is not first[0],
-                    )
-                in_the_way: set[_Place] = {(rows[0].node.subroutine, rows[0].node.rung_index)}
+                    below = _power_loss_steps(history, program, *scan, sure=True)
                 if isinstance(below, BlockingCondition):
                     in_the_way = {(below.subroutine, below.rung_index)}
                     if below not in all_blockers:
                         all_blockers.append(below)
-                elif below is not None:
+                elif below is None:
+                    in_the_way = {(row.node.subroutine, row.node.rung_index) for row in rows}
+                    if program and not best and path_ is first:
+                        best = steps if _power_loss_steps(history, program, *scan) == [] else []
+                else:
                     in_the_way = {(step.subroutine, step.rung_index) for step in below}
-                    if not best or changes + len(below) < fewest:
-                        best, fewest = [*steps, *below], changes + len(below)
+                    cost = changes + _separate(below)
+                    if cost < fewest:
+                        best, fewest, other = [*steps, *below], cost, path_ is not first
                     if not below:
                         break
                 # Each new rung in the way can need another value of a number.
                 if in_the_way - known:
                     known |= in_the_way
                     to_try += others(known)
-        return best
+        return best, fewest, other
 
     tries: dict[int, int] = {}
 
@@ -1645,11 +1674,17 @@ def projected_cause(
                     tried.append(way)
                     yield way
 
-    best = fewest_changes(path(each, tuple(row.tree for row in each.rows)) for each in candidates)
-    if not best:
+    best, fewest, other = fewest_changes(
+        path(each, tuple(row.tree for row in each.rows)) for each in candidates
+    )
+    if other or fewest == inf:
         # A path changes the contacts of every part of an Or.  One part alone may do.
         blockers = list(all_blockers)
-        best = fewest_changes(path(each, way) for each in candidates for way in parts(each))
+        part, cost, _other = fewest_changes(
+            path(each, way) for each in candidates for way in parts(each)
+        )
+        if part and (not best or cost < fewest or cost == fewest < inf):
+            best = part
         all_blockers = blockers
 
     if best:

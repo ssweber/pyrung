@@ -2316,10 +2316,12 @@ def _do_what_it_says(plc: PLC, tag: Any, to: Any = False) -> str:
     chain = plc.cause(tag, to=to)
     assert chain.mode == "projected", str(chain)
     patch: dict[Any, Any] = {t.tag_name: t.to_value for s in chain.steps for t in s.triggers}
+    lost: set[str] = set()
     for step in chain.steps:
-        if step.kind == "loses_power":
+        if step.kind == "loses_power" and not lost & {e.tag_name for e in step.enablers}:
             contact = next(each for each in step.enablers if each.tag_name not in patch)
             patch[contact.tag_name] = not contact.value
+            lost.add(contact.tag_name)
     trial = plc.fork()
     trial.patch(patch)
     trial.step()
@@ -3156,6 +3158,83 @@ def test_a_small_gap_between_two_rungs_in_the_way() -> None:
 
     says = _do_what_it_says(_latched(build, Pressure=5.0, B=True), Motor)
     assert "trigger:  Pressure 5.0->4.4" in says
+
+
+def test_a_rung_that_loses_power_names_a_contact_that_the_reset_changes() -> None:
+    def build() -> None:
+        with rung(Step == 10, C):
+            copy(20, Step)
+        with rung(C):
+            reset(Motor)
+        with rung(Step < 30):
+            latch(Motor)
+
+    plc = _latched(build, Step=10)
+    chain = plc.cause(Motor, to=False)
+    assert "Rung 4 loses power: Motor -> False\n    power from:  Step = 10" in str(chain)
+
+
+def test_a_number_that_turns_another_latch_on_is_no_answer() -> None:
+    high = Bool("High")
+
+    def build(jams: int) -> None:
+        with rung(Step >= 10):
+            out(high)
+        with rung(Step >= 1, C):
+            reset(Motor)
+        for jam in (D, E, B)[:jams]:
+            with rung(jam, Step < 10):
+                latch(Motor)
+        with rung(high):
+            latch(Motor)
+
+    for jams in 2, 3:
+        plc = _latched(lambda jams=jams: build(jams), Step=5, D=True, E=True, B=True)
+        assert "trigger:  Step" not in _do_what_it_says(plc, Motor)
+
+
+def test_one_contact_on_two_rungs_counts_once() -> None:
+    def build() -> None:
+        with rung(Step >= 1, C):
+            reset(Motor)
+        with rung(D, Step < 10):
+            latch(Motor)
+        with rung(D, Step < 8):
+            latch(Motor)
+
+    says = _do_what_it_says(_latched(build, Step=5, D=True), Motor)
+    assert "trigger:  Step" not in says
+
+
+def test_one_part_of_an_or_does_not_change_the_other() -> None:
+    def build() -> None:
+        with rung(Or(Step >= 10, C)):
+            reset(Motor)
+        with rung(Step >= 8):
+            latch(Motor)
+
+    assert _do_what_it_says(_latched(build, Step=5), Motor) == (
+        "Motor -> False  [projected]\n  Rung 2: Motor -> False\n    trigger:  C False->True"
+    )
+
+
+def test_a_first_number_that_stops_the_call_is_the_last_resort() -> None:
+    pressure, running = Real("Pressure", external=True), Bool("Running")
+
+    def build(*band: Any) -> None:
+        with rung(pressure >= 1.0):
+            out(running)
+
+        def body() -> None:
+            with rung(pressure < 1.5):
+                reset(Motor)
+
+        clear = _sub("clear", body)
+        with rung(running):
+            call(clear)
+
+    says = _do_what_it_says(_latched(build, Pressure=2.6), Motor)
+    assert "trigger:  Pressure 2.6->1.25" in says
 
 
 def test_many_decoded_steps_are_not_in_the_way() -> None:
