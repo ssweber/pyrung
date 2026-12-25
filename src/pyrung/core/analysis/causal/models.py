@@ -103,6 +103,7 @@ class BlockerReason(Enum):
     BLOCKED_UPSTREAM = "BLOCKED_UPSTREAM"
     STRUCTURAL_CONTRADICTION = "STRUCTURAL_CONTRADICTION"
     OVERWRITTEN = "OVERWRITTEN"
+    ENDS_EARLY = "ENDS_EARLY"
 
 
 @dataclass(frozen=True)
@@ -189,7 +190,8 @@ class ChainStep:
     the tag *holds* its value, and ``enablers`` are its stable supports (the absence
     hop).  ``"reset_blocked"`` marks a reset that did not fire while the tag held.
     ``"loses_power"`` marks a projected step in which the rung has to lose power, and
-    ``enablers`` are the contacts that give it power now.
+    ``enablers`` are the contacts that give it power now.  ``"calls"`` marks a projected step
+    in which the rung has to call the subroutine ``calls``.
     """
 
     transition: Transition
@@ -197,8 +199,9 @@ class ChainStep:
     triggers: tuple[Transition, ...]
     enablers: tuple[EnablingCondition, ...]
     fidelity: Literal["full", "timeline", "structural"] = "full"
-    kind: Literal["held", "reset_blocked", "loses_power"] | None = None
+    kind: Literal["held", "reset_blocked", "loses_power", "calls"] | None = None
     subroutine: str | None = None
+    calls: str | None = None
     caller_rung_index: int | None = None
     # Fidelity of the crossing-derived predecessor conclusion attached to this
     # causal step. ``None`` means the step came from ordinary SP-tree/timeline
@@ -244,6 +247,8 @@ class ChainStep:
             d["kind"] = self.kind
         if self.subroutine is not None:
             d["subroutine"] = self.subroutine
+        if self.calls is not None:
+            d["calls"] = self.calls
         if self.caller_rung_index is not None:
             d["caller_rung_index"] = self.caller_rung_index
         if self.crossing_exact is not None:
@@ -380,6 +385,9 @@ class CausalChain:
                 if b.reason is BlockerReason.OVERWRITTEN:
                     lines.append(f"  Rung {b.rung_index + 1} would then store another value")
                     continue
+                if b.reason is BlockerReason.ENDS_EARLY:
+                    lines.append(f"  Rung {b.rung_index + 1} ends the scan or subroutine early")
+                    continue
                 lines.append(
                     f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"
                 )
@@ -423,9 +431,10 @@ class CausalChain:
                 fidelity_note = "  (partial; re-run with scan_id for full fidelity)"
             elif step.fidelity == "structural":
                 fidelity_note = "  (structural)"
-            lines.append(
-                f"  Rung {_recorded_rung_label(step)}: {t.tag_name} -> {t.to_value!r}{fidelity_note}"
-            )
+            what = f": {t.tag_name} -> {t.to_value!r}"
+            if step.kind == "calls":
+                what = f" has to call {step.calls}"
+            lines.append(f"  Rung {_recorded_rung_label(step)}{what}{fidelity_note}")
             for pc in step.triggers:
                 if step.fidelity == "structural":
                     lines.append(f"    trigger:  {pc.tag_name} = {pc.to_value!r}")

@@ -819,6 +819,7 @@ class ConditionViewCapture(_NoopExecutionObserver):
         "_active_iterations",
         "_ordinal",
         "_causal_projection",
+        "idle_ends",
         "entry_tags",
         "exit_tags",
     )
@@ -839,6 +840,8 @@ class ConditionViewCapture(_NoopExecutionObserver):
         # another immutable view of this exact selected-scan journal, so it has
         # the same epoch/scan lifetime as the capture itself.
         self._causal_projection: Any = None
+        #: The early ends that have no effect in a trial scan.
+        self.idle_ends: list[Instruction] = []
         self.entry_tags: Mapping[str, Any] | None = None
         self.exit_tags: Mapping[str, Any] | None = None
 
@@ -1566,7 +1569,9 @@ def _execute_instruction(
             )
             return
 
-        if mode == "forced_on" and item_kind in (_EXECUTOR_RETURN, _EXECUTOR_LOOP_EXIT):
+        if item_kind in (_EXECUTOR_RETURN, _EXECUTOR_LOOP_EXIT) and (
+            mode == "forced_on" or instruction in getattr(observer, "idle_ends", ())
+        ):
             instruction.execute(ctx, False)
             return
 
