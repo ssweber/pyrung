@@ -82,6 +82,7 @@ from pyrung.core.analysis.pilot.overlay import (
 )
 from pyrung.core.analysis.pilot.pipeline_graph import target_reachable_values
 from pyrung.core.analysis.pilot.program_facts import scan_transient_rest
+from pyrung.core.analysis.pilot.session_overrides import queue_patch
 from pyrung.core.analysis.pilot.trace import target_reached
 from pyrung.core.analysis.pilot.types import (
     PilotGateEvent,
@@ -139,7 +140,7 @@ def _fork_for_execution(
     if len(set(names)) != len(names):
         raise ValueError("scan-entry configurations assign one tag more than once")
     if assignments:
-        fork._input_overrides.patch(dict(assignments))
+        queue_patch(fork, dict(assignments))
         entry_snap.update(assignments)
     return _ExecutionLaunch(
         fork=fork,
@@ -663,7 +664,7 @@ def _apply_actions(
     session.arm_pens(_pen_tags(state, ctx))
     patch = {t: v for t, v in actions}
 
-    fork._input_overrides.patch(patch)
+    queue_patch(fork, patch)
     session.step_kernel()
     session.note_pens()
     action_snap = dict(fork.state.tags)

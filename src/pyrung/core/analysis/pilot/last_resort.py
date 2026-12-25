@@ -21,6 +21,7 @@ from pyrung.core.analysis.pilot.avoid import _avoid_scan_names, _AvoidCheckRaise
 from pyrung.core.analysis.pilot.budget import WallClock
 from pyrung.core.analysis.pilot.overlay import fork_with_pilot_rungs
 from pyrung.core.analysis.pilot.physical import upstream_through_plant
+from pyrung.core.analysis.pilot.session_overrides import queue_patch
 from pyrung.core.scan_trace import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import TagType
 
@@ -215,7 +216,7 @@ def try_moves(
     for name, value in _inputs_to_try(stopped, setup, tags_at_start):
         try:
             fork = start()
-            fork._input_overrides.patch({name: value})
+            queue_patch(fork, {name: value})
             fork.step()
             if not _avoid_scan_names(avoid_pred, dict(fork.state.tags)):
                 moved.append((name, value, fork))

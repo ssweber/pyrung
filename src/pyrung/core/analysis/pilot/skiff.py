@@ -25,7 +25,11 @@ from pyrung.core.analysis.pilot.compass import (
 )
 from pyrung.core.analysis.pilot.effect_observation import value_or_varied_replay_scan_ids
 from pyrung.core.analysis.pilot.effects import expectation_from_writer
-from pyrung.core.analysis.pilot.session_overrides import replace_forces, session_overrides
+from pyrung.core.analysis.pilot.session_overrides import (
+    queue_patch,
+    replace_forces,
+    session_overrides,
+)
 from pyrung.core.analysis.sp_values import _values_match
 from pyrung.core.input_overrides import held_candidates
 
@@ -140,7 +144,7 @@ def run_pinned_scan(
     replace_forces(fork, {**kept, **force_map})
     try:
         if actions:
-            fork._input_overrides.patch(dict(actions))
+            queue_patch(fork, dict(actions))
         for _ in range(scans):
             fork.step()
     finally:

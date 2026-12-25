@@ -26,6 +26,15 @@ def session_overrides(plc: Any) -> SessionOverrides:
     return _NONE if manager is None else manager.snapshot()
 
 
+def queue_patch(plc: Any, values: Mapping[str, Any]) -> None:
+    """Patch *values* by name on *plc*.
+
+    ``PLC.patch()`` refuses a name that no tag has.  A queued Modbus write can hold the name
+    of a tag that no rung uses, and a fork has to take it.
+    """
+    plc._input_overrides.patch(values)
+
+
 def replace_forces(plc: Any, forces: Mapping[str, Any]) -> None:
     """Make *forces* the whole force map of *plc*, a PLC or a compiled replay of one."""
     plc._input_overrides.replace_forces(forces)

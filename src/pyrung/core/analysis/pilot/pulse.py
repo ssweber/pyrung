@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.analysis.pilot.coast import LIMITS, CoastSession
+from pyrung.core.analysis.pilot.session_overrides import queue_patch
 
 if TYPE_CHECKING:
     from pyrung.core.runner import PLC
@@ -52,11 +53,11 @@ def _apply_pulse(
             if _needs_release(tag, value)
         }
         if release:
-            plc._input_overrides.patch(release)
+            queue_patch(plc, release)
             session.step_kernel()
             session.note_pens()
 
-    plc._input_overrides.patch(patch)
+    queue_patch(plc, patch)
     session.step_kernel()
     session.note_pens()
 
