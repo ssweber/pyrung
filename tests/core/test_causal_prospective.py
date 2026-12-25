@@ -2990,6 +2990,19 @@ def test_the_or_contacts_of_a_call_that_has_power_do_not_use_up_the_limit() -> N
     )
 
 
+def test_a_call_that_has_power_through_one_part_of_an_or_needs_no_change() -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(Or(B, ~D)):
+            call(clear)
+        with rung(D, E):
+            latch(Motor)
+
+    # Nothing asks for D to turn off, so the latch still has power and the answer names it.
+    text = _do_what_it_says(_latched(build, B=True, D=True, E=True), Motor)
+    assert "Rung 3 loses power" in text
+
+
 def test_a_call_contact_that_was_never_on_is_still_named() -> None:
     def build() -> None:
         clear = _sub("clear", _clear)

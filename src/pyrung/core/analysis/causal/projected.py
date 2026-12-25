@@ -1303,6 +1303,8 @@ def projected_cause(
             if blockers:
                 all_blockers.extend(replace(b, subroutine=row.node.subroutine) for b in blockers)
                 return None
+            if row.calls and _has_power(tree, after):
+                needed = []  # The parts of an Or that are off do not matter then.
             for t in needed:
                 before = changes.get(t.tag_name, t).from_value
                 changes[t.tag_name] = replace(t, from_value=before)
