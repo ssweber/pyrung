@@ -1214,7 +1214,12 @@ def projected_cause(
                 {name: t.to_value for name, t in changes.items()}
             ).with_memory(edge_memory_seeding(program or logic, again))
             found.append((row, tree, needed, enabling))
-        if any(not has_power(t, after) and None not in _contact_names(t) for t in trees):
+        first = each.rows[0]
+        in_loop = program is not None and resolve_rung(program, first.node) is not first.rung
+        # The trial scan always gets to a rung that is not in a subroutine or a loop, and judges it.
+        if (in_loop or each.rows[1:]) and any(
+            not has_power(t, after) and None not in _contact_names(t) for t in trees
+        ):
             return None  # Two of the contacts need opposite values of a tag.
 
         steps: list[ChainStep] = []

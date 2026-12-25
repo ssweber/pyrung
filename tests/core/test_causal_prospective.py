@@ -2971,6 +2971,14 @@ def test_a_rung_in_the_loop_that_breaks_it_has_to_lose_power() -> None:
     assert "Rung 2 loses power" in _do_what_it_says(_latched(build, E=True), Motor)
 
 
+def test_a_loop_that_never_runs_is_no_path() -> None:
+    def build() -> None:
+        with rung(D, ~D), forloop(Times):
+            _clear()
+
+    assert not _latched(build).recovers(Motor)
+
+
 def test_a_later_latch_in_the_loop() -> None:
     def build(*contacts: Any) -> None:
         with rung(Or(B, D)), forloop(2):
