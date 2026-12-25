@@ -434,15 +434,10 @@ def _rung_produces_value(
     return enabled and value is True and tag_name in writes and _owns_done_bit(rung, tag_name)
 
 
-def _owns_done_bit(rung: Rung, tag_name: str, view: Any = None) -> bool:
-    """Return whether the tag is the Done bit of a box in the rung.
-
-    With *view*, a box does not count while its reset pin is on.
-    """
+def _owns_done_bit(rung: Rung, tag_name: str) -> bool:
+    """Return whether the tag is the Done bit of a box in the rung."""
     return any(
-        isinstance(done := getattr(i, "done_bit", None), TagArg)
-        and done.tag.name == tag_name
-        and not (view and any(p == "reset" and pin.evaluate(view) for p, pin in _pins(i)))
+        isinstance(done := getattr(i, "done_bit", None), TagArg) and done.tag.name == tag_name
         for i in rung._instructions
     )
 
@@ -565,10 +560,7 @@ def _power_loss_steps(
         settles = _rung_produces_value(run.rung, 0, tag_name, value, later, enabled=False)
         if run.rung is writer:
             counts = (
-                pin is None
-                and value is True
-                and run.enabled
-                and _owns_done_bit(run.rung, tag_name, run.view)
+                pin is None and value is True and run.enabled and _owns_done_bit(run.rung, tag_name)
             )
             if pin is not None and settles and not right:
                 in_the_way.append(run)
@@ -1178,7 +1170,8 @@ def projected_cause(
                                 next(iter(constraint.values)),
                             )
             # Whether the loops around it run is a question for the trial scan.
-            running = cand_state.with_tags(dict.fromkeys(_contact_names(_all_of(*counts or ())), 1))
+            looping = {name: 1 for name in _contact_names(_all_of(*counts or ())) if name}
+            running = cand_state.with_tags(looping)
             if source_req is not None or _rung_produces_value(
                 rung, node.rung_index, tag_name, to_value, running
             ):
@@ -1222,7 +1215,9 @@ def projected_cause(
                 first = _simulate_scan(program or logic, after.with_tags(again)).state_after
                 after = after.with_memory(dict(first.memory))
             found.append((row, tree, needed, enabling))
-        if any(not has_power(t, after) and None not in _contact_names(t) for t in trees):
+        if each.rows[1:] and any(
+            not has_power(t, after) and None not in _contact_names(t) for t in trees
+        ):
             return None  # Two of the rungs need opposite values of a tag.
 
         steps: list[ChainStep] = []
