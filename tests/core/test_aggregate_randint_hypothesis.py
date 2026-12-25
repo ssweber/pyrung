@@ -43,6 +43,7 @@ from pyrung.core import (
     rung,
     system,
 )
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.hypothesis
 
@@ -179,7 +180,7 @@ def test_aggregates_match_exact_arithmetic(values):
         for i, value in enumerate(values[src], start=1):
             patch[block[i].name] = value
     for runner in (plc, kernel):
-        runner.patch(patch)
+        patch_names(runner, patch)
         runner.step()
     assert dict(plc.current_state.tags) == dict(kernel.current_state.tags)
     tags = plc.current_state.tags
@@ -225,7 +226,7 @@ def test_aggregate_division_truncates_toward_zero_and_zero_divisor_faults(values
         patch.update({DIV_SRC[i].name: v for i, v in enumerate(values, start=1)})
         runners = (PLC(logic), CompiledPLC(logic))
         for runner in runners:
-            runner.patch(patch)
+            patch_names(runner, patch)
             runner.step()
         assert dict(runners[0].current_state.tags) == dict(runners[1].current_state.tags)
         tags = runners[0].current_state.tags

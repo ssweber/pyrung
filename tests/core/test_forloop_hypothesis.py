@@ -37,6 +37,7 @@ from pyrung.core import (
     out,
     rung,
 )
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.hypothesis
 
@@ -271,8 +272,8 @@ def test_forloop_body_matches_the_model(scenario):
     model = _Model()
     for enabled, counts in scans:
         patch = {"FlEnable": enabled, **{f"FlN{i}": v for i, v in enumerate(counts)}}
-        plc.patch(patch)
-        kernel.patch(patch)
+        patch_names(plc, patch)
+        patch_names(kernel, patch)
         plc.step()
         kernel.step()
         if enabled:  # a false For skips its body: coils and registers hold

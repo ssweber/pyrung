@@ -46,6 +46,7 @@ from pyrung.core import (
     timed,
     toggle,
 )
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.hypothesis
 
@@ -225,8 +226,8 @@ def test_interpreter_and_compiled_kernel_agree_every_scan(spec):
     plc, kernel = PLC(logic, dt=spec.dt), CompiledPLC(logic, dt=spec.dt)
     for stretch in spec.stretches:
         patch = _patch_for(stretch)
-        plc.patch(patch)
-        kernel.patch(patch)
+        patch_names(plc, patch)
+        patch_names(kernel, patch)
         for _ in range(stretch[3]):
             plc.step()
             kernel.step()
@@ -247,8 +248,8 @@ def test_a_long_run_lands_where_stepping_does(spec):
     ):
         for stretch in spec.stretches:
             patch = _patch_for(stretch)
-            fast.patch(patch)
-            stepped.patch(patch)
+            patch_names(fast, patch)
+            patch_names(stepped, patch)
             fast.run_for(stretch[3] * spec.dt)
             for _ in range(stretch[3]):
                 stepped.step()
