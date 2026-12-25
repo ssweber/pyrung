@@ -500,7 +500,9 @@ def _power_loss_steps(
         for each in above:
             # The box of a pin does not need the power of its rung.
             if each is run or each.rung_id != above[-1].rung_id or above[-1].kind == "loop_body":
-                stays |= _needed_contacts(trees[id(each)], each.condition_view)
+                needed = _needed_contacts(trees[id(each)], each.condition_view)
+                # The number of a call such as `Level > 5` can still change within its limits.
+                stays |= needed if each is run else needed - _ranged(trees[id(each)])
         ending = [runs[at] for at in getattr(journal, "ending", ())]
         steps: list[ChainStep] = []
         for each in [*ending, *reversed(in_the_way)]:
@@ -617,6 +619,17 @@ def _still(
 def _contact_names(tree: SPNode | None) -> set[str | None]:
     leaves = _collect_sp_leaves(tree) if tree is not None else []
     return {_condition_tag_name(leaf.condition) for leaf in leaves}
+
+
+def _ranged(tree: SPNode | None) -> set[str | None]:
+    """Return the tags that have a compare contact other than ``==``, which many values suit."""
+    leaves = _collect_sp_leaves(tree) if tree is not None else []
+    ranged = _COMPARE_OPERATORS.keys() - {"CompareEq"}
+    return {
+        _condition_tag_name(leaf.condition)
+        for leaf in leaves
+        if type(leaf.condition).__name__ in ranged
+    }
 
 
 def _needed_contacts(tree: SPNode | None, view_of: Callable[[Condition], Any]) -> set[str]:
@@ -977,19 +990,12 @@ def _calls_to(
     name: str | None,
     program: Program | None,
     pdg: ProgramGraph,
-    state: SystemState,
-    *,
-    with_power: bool = False,
     inside: tuple[str, ...] = (),
 ) -> Iterator[tuple[_Row, ...]]:
-    """Yield the calls that lead to a subroutine, the nearest one first, for each way to it.
-
-    A call that has power comes before the others.  *with_power* leaves the others out.
-    """
+    """Yield the calls that lead to a subroutine, the nearest one first, for each way to it."""
     if name is None or program is None:
         yield ()
         return
-    rows: list[_Row] = []
     for site in pdg.call_sites():
         node = pdg.rung_nodes[site.node_index]
         rung = resolve_rung(program, node)
@@ -997,18 +1003,9 @@ def _calls_to(
             continue
         for each, counts, items in _solves(rung):
             if any(isinstance(i, CallInstruction) and i.subroutine_name == name for i in items):
-                rows.append(_Row(node, each, _all_of(each.sp_tree(), *(counts or ())), name))
-    on = [row for row in rows if _has_power(row.tree, state)]
-    for row in on if with_power else [*on, *(row for row in rows if row not in on)]:
-        for further in _calls_to(
-            row.node.subroutine,
-            program,
-            pdg,
-            state,
-            with_power=with_power,
-            inside=(*inside, name),
-        ):
-            yield row, *further
+                row = _Row(node, each, _all_of(each.sp_tree(), *(counts or ())), name)
+                for further in _calls_to(site.caller, program, pdg, (*inside, name)):
+                    yield row, *further
 
 
 def _ways(node: SPNode) -> Iterator[SPNode]:
@@ -1132,14 +1129,10 @@ def projected_cause(
 
     def add(node: RungNode, rung: Rung, tree: SPNode, start: SystemState, **more: Any) -> None:
         """Add a candidate for each way in which the program calls the rung's subroutine."""
-        # The ways that have power do not use up the limit for the others.
-        ways = _calls_to(node.subroutine, program, pdg, state, with_power=True)
-        others = (
-            calls
-            for calls in _calls_to(node.subroutine, program, pdg, state)
-            if not all(_has_power(row.tree, state) for row in calls)
-        )
-        for calls in (*islice(ways, _MOST_WAYS), *islice(others, _MOST_WAYS)):
+        ways = islice(_calls_to(node.subroutine, program, pdg), _MOST_WAYS**2)
+        # The ways that need the fewest calls more come first, so that the limit keeps them.
+        near = sorted(ways, key=lambda way: sum(not _has_power(r.tree, state) for r in way))
+        for calls in near[:_MOST_WAYS]:
             candidates.append(_Candidate((_Row(node, rung, tree), *calls), start, **more))
 
     snapshot = dict(state.tags)
@@ -1260,14 +1253,10 @@ def projected_cause(
             after = changed()
             found.append((row, tree, needed, enabling))
 
-        first = each.rows[0]
-        in_loop = program is not None and resolve_rung(program, first.node) is not first.rung
         if not all(_has_power(tree, after) for tree in trees):
             # Two contacts need different values of a tag.
             has_or = any(len([*islice(_ways(tree), 2)]) > 1 for tree in trees)
-            fits = not has_or and one_value_each(each, trees, changes, changed)
-            # The trial scan gets to a rung that is not in a subroutine or a loop, and judges it.
-            if fits is False and (in_loop or each.rows[1:]):
+            if has_or or not one_value_each(each, trees, changes, changed):
                 return None
             after = changed()
 
@@ -1308,10 +1297,9 @@ def projected_cause(
         Return False if a tag has no such value.
         """
 
-        def had(value: Any) -> bool:
-            return not pdg.writers_of.get(name) or _has_observed_transition(history, name, value)
-
-        def suits() -> bool:
+        def suits(*change: Any) -> bool:
+            if change:
+                changes[name] = Transition(name, latest_scan, *change)
             view = cast(Any, _HistoricalView(changed()))
             return all(
                 evaluate_sp(tree, lambda c: _condition_tag_name(c) != name or c.evaluate(view))
@@ -1335,29 +1323,31 @@ def projected_cause(
                 beside = range(-len(mine), len(mine) + 1)
                 values = [value + by for value in needed for by in beside]
                 values += [type(now)((low + high) / 2) for low, high in pairwise(needed)]
-                values.sort(key=lambda v: (not had(v), v not in needed, abs(v - now)))
+                values.sort(key=lambda v: (v not in needed, abs(v - now)))
+            values = [value for value in values if suits(not value if edge else now, value)]
+            # A contact of a call counts also if its tag never had the value in the history.
+            free = structural or each.rows[1:] or not pdg.writers_of.get(name)
             for value in values:
-                changes[name] = Transition(name, latest_scan, not value if edge else now, value)
-                if suits():
+                if free or _has_observed_transition(history, name, value):
+                    suits(not value if edge else now, value)
                     break
             else:
+                if values:
+                    all_blockers.append(
+                        BlockingCondition(
+                            rung_index=each.rows[0].node.rung_index,
+                            blocked_tag=name,
+                            needed_value=values[0],
+                            reason=BlockerReason.BLOCKED_UPSTREAM,
+                        )
+                    )
+                    return False
                 if all(isinstance(getattr(cond, "value", 0), (int, float)) for cond in mine):
                     return False
                 # A contact that compares with another tag can get power through that tag.
                 changes.pop(name, None)
                 if named is not None:
                     changes[name] = named
-                continue
-            if not (structural or each.rows[1:] or had(value)):
-                all_blockers.append(
-                    BlockingCondition(
-                        rung_index=each.rows[0].node.rung_index,
-                        blocked_tag=name,
-                        needed_value=value,
-                        reason=BlockerReason.BLOCKED_UPSTREAM,
-                    )
-                )
-                return False
         return True
 
     def needs_of(

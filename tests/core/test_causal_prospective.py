@@ -2918,17 +2918,55 @@ def test_a_call_is_no_path_only_if_no_value_suits_its_contacts() -> None:
 
 def test_a_tag_that_a_rung_writes_gets_a_value_that_it_had() -> None:
     def build() -> None:
-        clear = _sub("clear", _clear)
         with rung(rise(D)):
             math(Step + 10, Step)
-        with rung(Step >= 10, Step <= 19):
-            call(clear)
+        with rung(Step >= 10, Step <= 19, C):
+            reset(Motor)
 
     plc = _latched(build)
     for on in (True, False) * 3:
         plc.patch({D: on})
         plc.step()
     assert "trigger:  Step 30->10" in str(plc.cause(Motor, to=False))
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_a_band_on_a_plain_rung_needs_a_value_that_the_tag_had(swap: bool) -> None:
+    band = (Step >= 10, Step <= 19)
+
+    def build() -> None:
+        with rung(rise(D)):
+            math(Step + 25, Step)
+        with rung(*(reversed(band) if swap else band), C):
+            reset(Motor)
+
+    plc = _latched(build)
+    plc.patch({D: True})
+    plc.step()
+    assert not plc.recovers(Motor)
+
+
+@pytest.mark.parametrize(("low", "high"), [(5, 80), (0, 12)])
+def test_a_number_that_the_call_compares_can_still_take_power_from_a_later_rung(
+    low: int, high: int
+) -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C):
+                reset(Motor)
+            with rung(Level > high):
+                latch(Motor)
+
+        alarms = _sub("alarms", body)
+        with rung(Level > low):
+            call(alarms)
+
+    plc = _latched(build, Level=90)
+    chain = plc.cause(Motor, to=False)
+    assert "Rung alarms:2 loses power" in str(chain)
+    plc.patch({C: True, Level: high})
+    plc.step()
+    assert not plc.current_state.tags["Motor"]
 
 
 def test_a_contact_that_is_on_and_a_rise_of_the_same_tag() -> None:
