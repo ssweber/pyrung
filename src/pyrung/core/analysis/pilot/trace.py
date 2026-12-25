@@ -90,7 +90,7 @@ from pyrung.core.crossing import (
     eq_target,
 )
 from pyrung.core.expression import ExprCompare
-from pyrung.core.instruction.advance import ConditionDemand, constraint_holds, scalar_boundary
+from pyrung.core.instruction.advance import ConditionDemand, constraint_holds
 from pyrung.core.instruction.conversions import copy_store_transform
 from pyrung.core.relations import relations_for
 from pyrung.core.tag import metadata_edits
@@ -157,6 +157,9 @@ class _TraceEnv:
     # reconstructs instruction state.
     execution_memory: Mapping[str, Any] | None = None
     advance_index: Any = None
+    # The steps whose needs are being traced right now, by owner and by what they hold. A
+    # timer that seals itself in through its own Acc leads back to a step in this set.
+    open_steps: frozenset[Any] = frozenset()
     # Per-trace memo for the writer-guard rejection arm (:func:`_writer_guard_verdict`).
     # Pure over the trace-invariant env (frozen snapshot + constant domains), so a
     # verdict is deterministic in ``(rung id, fire-pins, guard route key)`` and can
@@ -1287,6 +1290,17 @@ def _advance_frontier(
         # Acc is already at the preset. The counter sets Done on the next scan that its reset
         # is off, so no count is missing.
         step = replace(step, pulse=None)
+    demands = (*holds, step.pulse)
+    step_key = (id(owner), tuple((id(d.condition), d.value) for d in demands if d is not None))
+    if step_key in env.open_steps:
+        return TraceNode(
+            tag=constraint.tag,
+            value=getattr(constraint, "bound", True),
+            provenance=provenance,
+            cannot_start=True,
+            note=f"{constraint.tag} needs itself",
+        )
+    env = replace(env, open_steps=env.open_steps | {step_key})
     atom = _trace_constraints._constraint_atom(step.until)
     boundary = TraceNode(
         tag=step.until.tag,
@@ -1393,7 +1407,22 @@ def _advance_frontier(
         )
     needs = [*gate_nodes, *demand_nodes]
     writers = env.pdg.writers_of.get(constraint.tag, frozenset())
-    if len(writers) > 1 and not _route_judgment.route_has_no_dead_end(needs):
+    no_dead_end = _route_judgment.route_has_no_dead_end(needs)
+    if (
+        linear
+        and accumulator is not None
+        and constraint.tag == accumulator.name
+        and owner.instruction is not None
+        and not (counts_edges and step.pulse is not None)
+        and not (needs and no_dead_end)
+    ):
+        # Either everything is met, or the trace finds nothing that gives the rest. The
+        # program may still do it, so what is left is to wait. The note says what for.
+        if needs:
+            boundary.cannot_start = True
+            boundary.note = f"no input that the trace found starts {constraint.tag}"
+        return boundary
+    if len(writers) > 1 and not no_dead_end:
         # Another rung may write the value that this instruction cannot get to.
         return None
     target_atom = _trace_constraints._constraint_atom(constraint)
@@ -1880,11 +1909,12 @@ def _trace_expression(
                 for c in candidate
                 if (not c.satisfied and not c.is_steerable and not c.pipeline_internal)
             )
+            cannot_start = any(node.cannot_start for c in candidate for node in c.iter_nodes())
             alternatives.append(
                 _trace_alternative(
                     choice=tuple(candidate),
                     nodes=candidate,
-                    rank=(structural_score,),
+                    rank=(cannot_start, structural_score),
                     env=env,
                 )
             )
@@ -2035,23 +2065,6 @@ def _trace_expression(
                             predicate=expr,
                             provenance=provenance,
                             children=lever_children,
-                        )
-                    ]
-                owner = env.advance_index.resolve(expr.tag)
-                if (
-                    owner is not None
-                    and owner.instruction is not None
-                    and scalar_boundary(constraint, env.snapshot) is not None
-                ):
-                    # An empty answer means that the need is already met. Arithmetic on the
-                    # right-hand side still gets that answer, so how() only waits for it.
-                    return [
-                        TraceNode(
-                            tag=expr.tag,
-                            value=expr.operand,
-                            predicate=expr,
-                            provenance=provenance,
-                            note=f"no input that the trace found moves {expr.tag} there",
                         )
                     ]
             return []

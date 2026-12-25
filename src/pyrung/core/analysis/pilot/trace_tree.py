@@ -179,6 +179,9 @@ class TraceNode:
     # A real linear profile keeps prerequisite holds until its parent producer
     # settles. Synthetic and non-linear boundaries use ``AdvanceStep.until``.
     linear_boundary: bool = False
+    # A timer or counter that the trace finds no way to start, because it needs itself or
+    # because one of its needs is a dead end. An ``Or`` takes any other arm first.
+    cannot_start: bool = False
     # Edge-gated accumulator driver: a steerable leaf that must *toggle* each scan
     # (not hold steady) to keep firing the rise/fall that advances the counter.
     pulse: bool = False
