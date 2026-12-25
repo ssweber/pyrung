@@ -1167,6 +1167,16 @@ def _select_call_gate(
     return alternative.choice
 
 
+def _owner_rung(env: _TraceEnv, owner: Any) -> int | None:
+    for index, rung_node in enumerate(env.pdg.rung_nodes):
+        rung = resolve_rung(env.program, rung_node)
+        if rung is not None and any(
+            item is owner.instruction for item in getattr(rung, "_instructions", ())
+        ):
+            return index
+    return None
+
+
 def _owner_call_gate_nodes(
     env: _TraceEnv,
     owner: Any,
@@ -1289,6 +1299,7 @@ def _advance_frontier(
         and constraint.tag == owner.profile.accumulator.name
         and owner.instruction is not None
         and not (step.pulse is not None and counts_edges)
+        and all(demand_holds(demand, env.snapshot) for demand in step.holds)
     ):
         # Keep the established scalar coast shape for an accumulator threshold that an
         # instruction owns. The trace reads its enable at the producer that needs it.
@@ -1387,7 +1398,21 @@ def _advance_frontier(
         # (a plant timer that the harness synthesized) has no such trace. The demands of
         # its profile are the only route, so keep them.
         if env.pdg.writers_of.get(constraint.tag):
-            return None
+            target_atom = _trace_constraints._constraint_atom(constraint)
+            if step.pulse is None:
+                for node in demand_nodes:
+                    if node.data_flow == "enable":
+                        node.data_flow = None
+            return TraceNode(
+                tag=constraint.tag,
+                value=(target_atom.operand if target_atom is not None else constraint),
+                provenance=provenance,
+                relational=isinstance(constraint, (Cmp, AffineCmp)),
+                predicate=target_atom,
+                children=[*gate_nodes, *demand_nodes],
+                writer_rung=_owner_rung(env, owner),
+                holds_own_conditions=bool(step.holds) and step.pulse is None,
+            )
     children = [boundary, *gate_nodes, *demand_nodes]
     target_atom = _trace_constraints._constraint_atom(constraint)
     return TraceNode(
