@@ -106,6 +106,17 @@ R --timeout 2000 -- uv run python devtools/how_compare.py --base main --tree <wo
 hook runs a script only from a write root, so a reviewer cannot run this tool from `devtools/`;
 the orchestrator or builder runs it and the reviewer reads the output.)
 
+The user's computer is often not free for it. Then push the branch and run the compare on GitHub.
+The workflow takes no `--only` and no `--expected`, so a run with an expected difference ends red,
+and you compare its table with the expected file by hand:
+
+```
+gh workflow run heavy.yml --ref <branch> -f check=how-compare [-f base=<ref>] [-f full=true]
+```
+
+`check` can also be `tumbler`, `conformance`, `conformance-p1am` or `all`. The runs share GitHub's
+runners with the user's other projects, so do not start one while a pull request runs CI.
+
 - `--base` is a git ref (exported with `git archive`) or a directory; `--tree` is a directory
   with `src/` or a ref. Each side runs in its own process at below-normal priority with a memory
   limit and a per-row time limit, and prints `pyrung.__file__`, which the tool checks.
