@@ -4626,23 +4626,35 @@ class PLC:
                 or self._tags_rungs_reach.type_of(name) is not None
                 # A text copy fills the slots after the one that its rung names.
                 or name in self._ensure_pdg().tags
-                or self._plant_names(name)
+                or self._named_beside_the_rungs(name)
             ):
                 raise KeyError(no_such_tag(name))
 
-    def _plant_names(self, name: str) -> bool:
-        """Return True if a link or a ``Physical`` names *name*, which no rung has to."""
-        from pyrung.core.harness import Harness
+    def _named_beside_the_rungs(self, name: str) -> bool:
+        """Return True if a structure, a link or a ``Physical`` names *name*.
 
-        harness = self._harness
-        if harness is None:
-            harness = Harness(self)
-            try:
-                harness._discover_couplings()
-            except ValueError:
-                return False  # A link that cannot run. Installing the harness reports it.
-        couplings = (*harness.declared(), *harness.couplings())
-        return any(name in (c.en_name, c.fb_name, c.physical.approach_to) for c in couplings)
+        No rung has to use such a tag.  The lookup adds no tag to this PLC.
+        """
+        couplings = () if self._harness is None else self._harness.couplings()
+        if any(name in (c.en_name, c.fb_name, c.physical.approach_to) for c in couplings):
+            return True
+        structures: dict[int, Any] = {}
+        physicals: list[Any] = []
+        for tag in self._tags_rungs_reach.declared_with(self._known_tags_by_name).values():
+            structure = getattr(tag, "_pyrung_structure_runtime", None)
+            if structure is None:
+                physicals.append(tag.physical)
+            else:
+                structures[id(structure)] = structure
+        for structure in structures.values():
+            physicals += [spec.physical for spec in structure._field_specs.values()]
+            for block in structure._blocks.values():
+                if any(
+                    name == block._effective_slot_name(index)
+                    for index in range(1, structure.count + 1)
+                ):
+                    return True
+        return any(physical is not None and physical.approach_to == name for physical in physicals)
 
     def _rebuild_tags_for_reset(self, *, preserve_retentive: bool) -> dict[str, Any]:
         current_tags = self._state.tags

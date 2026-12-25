@@ -219,7 +219,11 @@ class _KernelRuntimeContext:
 
 
 class CompiledPLC:
-    """Fixed-step replay runner backed by a compiled kernel."""
+    """Fixed-step replay runner backed by a compiled kernel.
+
+    A replay patches names that the recording holds, so ``patch()`` and ``force()`` accept
+    a name that no tag has.  ``PLC`` refuses one.
+    """
 
     def __init__(
         self,

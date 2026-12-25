@@ -331,7 +331,10 @@ def test_a_slot_nothing_reaches_means_the_same_whichever_came_first(
     plc = engine(program, dt=0.01)
     held = []
     for how_named in order:
-        patch_names(plc, {"DS5" if how_named == "name" else slots[5]: value})
+        if how_named == "name":
+            patch_names(plc, {"DS5": value})
+        else:
+            plc.patch({slots[5]: value})
         plc.step()
         held.append(plc.current_state.tags["DS5"])
     assert held == [by_name if how_named == "name" else by_tag for how_named in order]

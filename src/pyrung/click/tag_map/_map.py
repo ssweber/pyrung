@@ -18,6 +18,7 @@ from pyclickplc.validation import validate_nickname
 
 from pyrung.click.system_mappings import SYSTEM_CLICK_SLOTS
 from pyrung.core import Block, BlockRange, Tag
+from pyrung.core.storage import BLANK_CHAR, store_char
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import MappingEntry, note_metadata_edit
 
@@ -56,6 +57,10 @@ _BLOCK_SLOT_OWNER_RE = re.compile(r"^block slot (?P<block_name>.+)\[(?P<addr>[0-
 def unmapped_tag_text(name: str) -> str:
     """Return the message for a tag that has no CLICK address."""
     return f"Tag {name!r} is not mapped to a CLICK address. Map it in your TagMap."
+
+
+def _is_blank(value: Any) -> bool:
+    return not value or value == BLANK_CHAR
 
 
 def _read_dump(path: str | Path) -> tuple[dict[str, Any], tuple[str, ...]]:
@@ -480,7 +485,10 @@ class TagMap:
         data: Mapping[str, bool | int | float | str],
         blocks: Iterable[Any] | None,
     ) -> Iterator[tuple[str, str, Any, bool | int | float | str]]:
-        """Yield ``(address, tag name, tag default, value)`` for each address of a known tag."""
+        """Yield ``(address, tag name, tag default, value)`` for each address of a known tag.
+
+        An empty TXT is "" in a dump and NUL in a tag, so its value is the NUL.
+        """
         mapped = {
             slot.hardware_address: slot
             for slot in self.mapped_slots()
@@ -491,7 +499,8 @@ class TagMap:
             for blk in blocks or ()
             if isinstance(blk, Block) and blk.name in _PLAIN_DATA_BANKS
         }
-        for addr, value in data.items():
+        for addr, dumped in data.items():
+            value = store_char(dumped)
             slot = mapped.get(addr)
             if slot is not None:
                 yield addr, slot.logical_name, slot.default, value
@@ -607,7 +616,7 @@ class TagMap:
         tags = {
             name: value
             for addr, name, default, value in self._values_in(data, blocks)
-            if value or default or not skip_default or addr in clock
+            if not (skip_default and _is_blank(value) and _is_blank(default)) or addr in clock
         }
         return SystemState().with_tags(tags), skipped
 

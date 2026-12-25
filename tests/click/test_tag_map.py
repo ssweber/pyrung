@@ -21,7 +21,7 @@ from pyrung.click.tag_map._parsers import (
     format_tag_meta,
     parse_tag_meta,
 )
-from pyrung.core import PLC, Block, Bool, Int, Physical, Program, Tag, TagType, out, rung
+from pyrung.core import PLC, Block, Bool, Char, Int, Or, Physical, Program, Tag, TagType, out, rung
 
 
 def test_resolve_standalone_tag():
@@ -2536,6 +2536,24 @@ def test_load_snapshot_keeps_a_zero_that_is_not_the_default(tmp_path):
     assert "Level" not in state.tags
 
 
+@pytest.mark.parametrize("skip_default", [True, False])
+def test_load_snapshot_reads_an_empty_txt_as_a_cold_start_does(tmp_path, skip_default):
+    empty, marked, alarm = Char("Empty"), Char("Marked", default="A"), Bool("Alarm")
+    with Program(strict=False) as logic:
+        with rung(Or(empty != "", marked != "")):
+            out(alarm)
+    dump = tmp_path / "data.csv"
+    pyclickplc.write_plc_data(dump, {"TXT1": "", "TXT2": ""})
+
+    mapping = TagMap({empty: txt[1], marked: txt[2]})
+    state = mapping.load_snapshot(dump, skip_default=skip_default)
+
+    assert dict(state.tags) == ({} if skip_default else {"Empty": "\0"}) | {"Marked": "\0"}
+    plc = PLC(logic, initial_state=state)
+    plc.step()
+    assert plc.state.tags["Alarm"] is False
+
+
 # ── patch_snapshot ───────────────────────────────────────────────
 
 
@@ -2656,13 +2674,13 @@ def test_load_snapshot_loads_the_rest_of_a_dump_with_unclear_txt(tmp_path):
     dump = tmp_path / "data.csv"
     dump.write_text(_UNCLEAR_TXT_DUMP, encoding="utf-8")
 
-    # skip_default=False keeps an empty TXT, so a skipped address differs from an empty one.
+    # skip_default=False keeps an empty TXT as NUL, so a skipped address differs from an empty one.
     with pytest.warns(SkippedAddressesWarning) as record:
         state = mapping.load_snapshot(dump, skip_default=False)
 
     assert state.tags["Level"] == 42
     assert state.tags["First"] == "A"
-    assert state.tags["Empty"] == ""
+    assert state.tags["Empty"] == "\0"
     assert state.tags["Second"] == "i"
     assert "Unclear" not in state.tags
     [warning] = record
