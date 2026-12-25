@@ -1497,7 +1497,7 @@ class PyrungHistoryPanelProvider {
       esc(rungLabel(step.rung_index, step.subroutine)) +
       "</span>" +
       "<span>" +
-      formatTransition(t) +
+      (step.kind === "calls" ? "has to call " + esc(step.calls) : formatTransition(t)) +
       "</span>" +
       "</div>" +
       forkButtons(t.scan) +
@@ -1544,7 +1544,7 @@ class PyrungHistoryPanelProvider {
     return (
       '<div class="blocker">' +
       '<div><span class="rung-tag">Rung ' +
-      esc(rungLabel(blocker.rung_index)) +
+      esc(rungLabel(blocker.rung_index, blocker.subroutine)) +
       "</span> needs " +
       '<span class="change-tag">' +
       esc(blocker.blocked_tag) +

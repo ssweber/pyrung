@@ -86,12 +86,12 @@ print(plc.cause(Fault, to=False))
 #     trigger:  ResetBtn False->True
 ```
 
-If a later rung would turn the tag on again, the answer names that rung too. All the changes have to be in place in the same scan. If a `rise()` contact is already on, turn it off first.
+If a later rung would turn the tag on again, the answer names that rung too. `Rung 2 has to call clear` means that the reset is in the subroutine `clear`, and that rung 2 needs power to call it. All the changes have to be in place in the same scan. If a `rise()` contact is already on, turn it off first.
 
 `chain.mode` is `'unreachable'` if pyrung finds no way, such as for a latch that no rung resets. `chain.blockers` then names the contacts that are in the way.
 
 !!! note "Reachability rules"
-    An input can always change, because its value comes from outside the ladder. A contact that a rung writes counts for a reset or a latch only if it had the needed value in the recorded history. So "unreachable" can also mean that no test has shown that contact change yet.
+    An input can always change, because its value comes from outside the ladder. A contact that a rung writes counts for a reset or a latch only if it had the needed value in the recorded history. The contacts of a rung with a `call()` do not need that. So "unreachable" can also mean that no test has shown that contact change yet.
 
 ## Projected effect — what *would* happen if...?
 

@@ -516,14 +516,15 @@ test("a blocker has the Console's rung number", async () => {
     formatValue: (_tag, value) => String(value),
   }, "renderBlocker");
 
-  const html = render({
+  const blocker = {
     rung_index: 1,
     blocked_tag: "Ack",
     needed_value: true,
     reason: "NO_OBSERVED_TRANSITION",
-  });
+  };
 
-  assert.match(html, />Rung 2<.*Ack<\/span> = true/);
+  assert.match(render(blocker), />Rung 2<.*Ack<\/span> = true/);
+  assert.match(render({ ...blocker, subroutine: "clear" }), />Rung clear:2</);
   assert.doesNotMatch(render({ rung_index: -1, blocked_tag: "Ack", needed_value: true }), /Rung/);
 });
 
@@ -540,6 +541,23 @@ test("a step that needs its rung to lose power says where the power comes from",
 
   assert.match(render({ ...step, kind: "loses_power" }), /Power from \(1\).*Start/);
   assert.match(render(step), /Enablers \(1\).*Start/);
+});
+
+test("a step that needs a call names the subroutine", async () => {
+  const render = await webviewFunction("renderStep", "renderRootGroup", {
+    esc: escapeHtml,
+    forkButtons: () => "",
+    formatTransition: () => "M true->false",
+    renderEnabler: () => "",
+    renderTrigger: (trigger) => trigger.tag,
+    rungLabel: (index) => index + 1,
+  });
+  const step = { rung_index: 1, transition: {}, triggers: [{ tag: "Run" }], enablers: [] };
+
+  const html = render({ ...step, kind: "calls", calls: "clear" });
+  assert.match(html, /Rung 2<.*has to call clear<.*Triggers.*Run/);
+  assert.doesNotMatch(html, /M true->false/);
+  assert.match(render(step), /M true->false/);
 });
 
 test("the Chain tab asks why with the scan and without the value", async () => {
