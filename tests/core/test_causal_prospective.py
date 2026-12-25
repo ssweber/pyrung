@@ -3054,7 +3054,7 @@ def test_a_rung_that_does_not_read_the_number_starts_no_search(
     scans: list[int] = []
     real = projected._power_loss_steps
     monkeypatch.setattr(
-        projected, "_power_loss_steps", lambda *args: scans.append(1) or real(*args)
+        projected, "_power_loss_steps", lambda *args, **more: scans.append(1) or real(*args, **more)
     )
     assert "Rung clear:2 loses power" in str(plc.cause(Motor, to=False))
     assert len(scans) <= 2
@@ -3093,6 +3093,69 @@ def test_two_rungs_in_the_way_one_after_the_other() -> None:
 
     # Only Mode 5 suits the reset, so Step has to pass both latches.
     assert "trigger:  Step 0->12" in _do_what_it_says(_latched(build, Mode=5), Motor)
+
+
+def test_a_number_that_stops_the_call_is_no_answer() -> None:
+    in_cycle = Bool("InCycle")
+
+    def build(*later: Any) -> None:
+        def body() -> None:
+            with rung(Step >= 1, C):
+                reset(Motor)
+            with rung(*later, Step < 10):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 1, Step <= 9):
+            out(in_cycle)
+        with rung(in_cycle):
+            call(clear)
+
+    says = _do_what_it_says(_latched(lambda: build(D), Step=5, D=True), Motor)
+    assert "power from:  D = True" in says
+    assert "trigger:  Step" not in says
+    assert not _latched(build, Step=5).recovers(Motor)
+
+
+@pytest.mark.parametrize(
+    ("resets", "level"),
+    [(lambda: (Step >= 1, C), 5), (lambda: (Or(Step <= 40, C),), 48)],
+    ids=["range", "or"],
+)
+def test_the_cause_that_is_still_there_comes_before_another_number(resets: Any, level: int) -> None:
+    raw = Int("Raw", external=True)
+
+    def build() -> None:
+        with rung():
+            copy(raw, Step)
+        with rung(*resets()):
+            reset(Motor)
+        with rung(D, Step < 10) if level < 10 else rung(D, Step > 20):
+            latch(Motor)
+
+    assert "power from:  D = True" in _do_what_it_says(
+        _latched(build, Raw=level, Step=level, D=True), Motor
+    )
+
+
+def test_a_small_gap_between_two_rungs_in_the_way() -> None:
+    pressure = Real("Pressure", external=True)
+
+    def build() -> None:
+        def body() -> None:
+            with rung(pressure >= 1.0, C):
+                reset(Motor)
+            with rung(pressure <= 4.0, B):
+                latch(Motor)
+            with rung(pressure >= 4.8, B):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(B):
+            call(clear)
+
+    says = _do_what_it_says(_latched(build, Pressure=5.0, B=True), Motor)
+    assert "trigger:  Pressure 5.0->4.4" in says
 
 
 def test_many_decoded_steps_are_not_in_the_way() -> None:

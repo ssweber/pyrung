@@ -459,6 +459,7 @@ def _power_loss_steps(
     held: Collection[str],
     rows: tuple[_Row, ...] = (),
     pin: SPNode | None = None,
+    sure: bool = False,
 ) -> list[ChainStep] | BlockingCondition | None:
     """Return the rungs that have to lose power for the tag to get its value.
 
@@ -475,6 +476,7 @@ def _power_loss_steps(
     keep the values of *state*, and *now* is the state without any change.
 
     Return the first rung in the way that cannot lose power, or None if no rung stores the value.
+    With *sure*, a scan that does not get to the first of *rows* also returns None.
     """
     tag_name, value = effect.tag_name, effect.to_value
     # An off-delay timer turns off only after its time has passed.
@@ -491,8 +493,8 @@ def _power_loss_steps(
         if reached or not rows:
             break
     if rows and not reached:
-        # The scan does not say what the rung would store.  Only a pin needs to be sure.
-        return None if pin else []
+        # The scan does not say what the rung would store.
+        return None if pin or sure else []
 
     in_the_way: list[RungRun] = []
 
@@ -967,6 +969,7 @@ _Place = tuple[str | None, int]
 #: The steps, the number of changes, the tags after them, the tags that keep their values in the
 #: scan, the rungs that need power, and the contacts of the pin.
 _Path = tuple[list[ChainStep], int, "SystemState", set[str], tuple[_Row, ...], "SPNode | None"]
+#: Takes the rungs that were in the way, and yields paths with other values.
 _Others = Callable[[Iterable[_Place]], Iterator[_Path]]
 
 
@@ -1010,7 +1013,7 @@ def _suits(name: str, trees: Iterable[SPNode], on: SystemState) -> bool:
 def _numbers(conds: list[Condition], state: SystemState, now: Any) -> list[Any]:
     """Return one number for each range between the limits of the contacts, and the limits.
 
-    A contact is on or off in a whole range, so no other number has to be tried.  The nearest
+    Each contact is on or off in a whole range, so one number for each range is enough.  The nearest
     comes first.  Numbers below 0 come last if the tag and the limits are not below 0.
     """
     limits = {_operand_value(cond, state) if hasattr(cond, "value") else 0 for cond in conds}
@@ -1309,11 +1312,15 @@ def projected_cause(
 
         def result() -> _Path:
             steps: list[ChainStep] = []
-            for row, tree, needed, enabling in found:
-                if row.calls and _has_power(tree, state):
-                    continue
-                # A tag that another rung of the path changes is a trigger here too.
-                names = [*(t.tag_name for t in needed), *(e.tag_name for e in enabling)]
+            shown = [each for each in found if not (each[0].calls and _has_power(each[1], state))]
+            # A tag that another rung of the path changes is a trigger here too.
+            named = [
+                [*(t.tag_name for t in needed), *(e.tag_name for e in enabling)]
+                for _row, _tree, needed, enabling in shown
+            ]
+            # The first step also names each change that no contact of a step names.
+            named[0] += sorted(changes.keys() - {name for names in named for name in names})
+            for (row, _tree, _needed, enabling), names in zip(shown, named, strict=True):
                 steps.append(
                     ChainStep(
                         transition=effect_transition,
@@ -1437,7 +1444,8 @@ def projected_cause(
     ) -> bool:
         """Change *changes* so that each tag gets one value that suits all its contacts.
 
-        The values to try are those that the contacts name, and the ones beside and between them.
+        The values to try are the limits of the contacts, and one number in each range between and
+        outside them.
         Return False if a tag has no such value.
         """
 
@@ -1590,11 +1598,16 @@ def projected_cause(
                 below: list[ChainStep] | BlockingCondition | None = []
                 if program is not None:
                     below = _power_loss_steps(
-                        history, program, after, state, effect_transition, held, rows, pin
+                        history,
+                        program,
+                        after,
+                        state,
+                        effect_transition,
+                        held,
+                        rows,
+                        pin,
+                        sure=steps is not first[0],
                     )
-                if below == []:
-                    best, fewest = steps, changes
-                    break
                 in_the_way: set[_Place] = {(rows[0].node.subroutine, rows[0].node.rung_index)}
                 if isinstance(below, BlockingCondition):
                     in_the_way = {(below.subroutine, below.rung_index)}
@@ -1604,9 +1617,12 @@ def projected_cause(
                     in_the_way = {(step.subroutine, step.rung_index) for step in below}
                     if not best or changes + len(below) < fewest:
                         best, fewest = [*steps, *below], changes + len(below)
+                    if not below:
+                        break
                 # Each new rung in the way can need another value of a number.
-                to_try += others(in_the_way - known)
-                known |= in_the_way
+                if in_the_way - known:
+                    known |= in_the_way
+                    to_try += others(known)
         return best
 
     tries: dict[int, int] = {}
