@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
-from itertools import islice, pairwise, product
+from functools import cache
+from itertools import chain, islice, pairwise, product
 from math import isfinite
 from typing import TYPE_CHECKING, Any, cast
 
@@ -626,7 +627,7 @@ def _contact_names(tree: SPNode | None) -> set[str | None]:
 
 
 def _ranged(tree: SPNode | None) -> set[str | None]:
-    """Return the tags with a contact that many values give power, such as ``Level > 5``."""
+    """Return the tags with a contact that has power at many values, such as ``Level > 5``."""
     leaves = _collect_sp_leaves(tree) if tree is not None else []
     ranged = {*_COMPARE_OPERATORS, "IntTruthyCondition"} - {"CompareEq"}
     return {
@@ -1000,15 +1001,19 @@ def _suits(name: str, trees: Iterable[SPNode], on: SystemState) -> bool:
 
 
 def _numbers(conds: list[Condition], beside: int, state: SystemState, now: Any) -> list[Any]:
-    """Return a number from each range that the limits of the contacts make, the nearest first.
+    """Return numbers from each range that the limits of the contacts make, the nearest first.
 
-    Each contact can rule out one more number beside a limit, as ``Step != 5`` does.
+    Each contact can rule out one more number beside a limit, as ``Step != 5`` does.  Numbers
+    below 0 come last if the tag and the limits are not below 0.
     """
     limits = {_operand_value(cond, state) if hasattr(cond, "value") else 0 for cond in conds}
     ends = sorted(v for v in limits if isinstance(v, (int, float)) and isfinite(v))
     values = [end + by for end in ends for by in range(-beside, beside + 1)]
     values += [(low + high) / 2 for low, high in pairwise(ends)]
-    return sorted({type(now)(value) for value in values}, key=lambda value: abs(value - now))
+    positive = min([now, *ends]) >= 0
+    return sorted(
+        {type(now)(value) for value in values}, key=lambda v: (positive and v < 0, abs(v - now))
+    )
 
 
 def _calls_to(
@@ -1248,10 +1253,11 @@ def projected_cause(
 
     all_blockers: list[BlockingCondition] = []
 
-    def path(each: _Candidate, trees: tuple[SPNode, ...]) -> Iterator[_Path]:
-        """Yield what has to change so that the contacts of *trees* give power, if it can.
+    def path(each: _Candidate, trees: tuple[SPNode, ...]) -> Iterator[_Path] | None:
+        """Return what has to change so that the contacts of *trees* give power, if it can.
 
-        A number comes with other values too, because a later rung can be in the way of one value.
+        The paths after the first one have another value for a number, because a later rung can be
+        in the way of the first value.
         """
         changes: dict[str, Transition] = {}
         after = each.state
@@ -1272,7 +1278,7 @@ def projected_cause(
             needed, enabling, blockers = needs_of(each, row, tree, after)
             if blockers:
                 all_blockers.extend(replace(b, subroutine=row.node.subroutine) for b in blockers)
-                return
+                return None
             if row.calls and _has_power(tree, after):
                 needed = []  # The parts of an Or that are off do not matter then.
             for t in needed:
@@ -1285,7 +1291,7 @@ def projected_cause(
             # Two contacts need different values of a tag.
             has_or = any(len([*islice(_ways(tree), 2)]) > 1 for tree in trees)
             if has_or or not one_value_each(each, trees, changes, changed):
-                return
+                return None
             after = changed()
 
         def result() -> _Path:
@@ -1314,26 +1320,48 @@ def projected_cause(
             pin = trees[0] if each.is_pin else None
             return steps, len(changes), changed(), held, each.rows, pin
 
-        yield result()
-        for name, change in list(changes.items()):
-            now = state.tags.get(name)
-            if isinstance(now, bool) or not isinstance(now, (int, float)) or name in kept(each):
-                continue
-            if not may_be_new(name, trees):
-                continue
-            nodes = [pdg.rung_nodes[i] for i in sorted(pdg.readers_of.get(name, ()))]
-            rungs = [resolve_rung(program, node) for node in nodes] if program else []
-            readers = [
-                r.sp_tree() for rung in rungs if rung for r, _counts, _items in _solves(rung)
-            ]
-            for value in _numbers(contacts_of(name, readers), 1, state, now):
-                changes[name] = replace(change, to_value=value)
-                if value != change.to_value and _suits(name, trees, changed()) and next(spare, 0):
-                    yield result()
-            changes[name] = change
+        def with_other_values() -> Iterator[_Path]:
+            yield result()
+            if program is None:
+                return
+            holders = filter(None, (resolve_rung(program, row.node) for row in each.rows))
+            # The count of a loop only has to run it.  A count of -1 runs it 65535 times.
+            loops = [_all_of(*counts or ()) for rung in holders for _r, counts, _i in _solves(rung)]
+            skip = kept(each).union(*map(_contact_names, loops))
+            for name, change in list(changes.items()):
+                now = state.tags.get(name)
+                if isinstance(now, bool) or not isinstance(now, (int, float)) or name in skip:
+                    continue
+                conds = contacts_of(name, [*trees, *in_the_way()])
+                for value in _numbers(conds, 1, state, now):
+                    changes[name] = replace(change, to_value=value)
+                    if value != change.to_value and _suits(name, trees, changed()):
+                        if had_power(name, trees[0]) and next(spare, 0):
+                            yield result()
+                changes[name] = change
 
-    #: How many other values of a number to try.
+        return with_other_values()
+
+    #: How many other values to try for all numbers together.
     spare = iter(range(8 * _MOST_WAYS, 0, -1))
+
+    @cache
+    def in_the_way() -> list[SPNode | None]:
+        """Return the contacts and pins of each rung that stores the tag, ends early or calls."""
+        places, trees = set(), []
+        for again in False, True:
+            for node in pdg.rung_nodes if program else ():
+                place = node.subroutine, node.rung_index
+                rung = resolve_rung(cast(Any, program), node)
+                for each, _counts, items in _solves(rung) if rung else ():
+                    if again and place in places:
+                        pins = [pin for item in items for _name, pin in _pins(item)]
+                        trees += [each.sp_tree(), *(conditions_to_sp([pin]) for pin in pins)]
+                    elif tag_name in node.all_writes or node.calls:
+                        places.add(place)
+                    elif any(isinstance(item, _EARLY_ENDS) for item in items):
+                        places.add(place)
+        return trees
 
     def kept(each: _Candidate) -> set[str]:
         return {*fixed, *each.pinned, *([each.source[0]] if each.source else [])}
@@ -1342,12 +1370,29 @@ def projected_cause(
         conds = [leaf.condition for tree in trees if tree for leaf in _collect_sp_leaves(tree)]
         return [cond for cond in conds if _condition_tag_name(cond) == name]
 
-    def may_be_new(name: str, trees: tuple[SPNode, ...]) -> bool:
-        """Return whether the tag may get a value that it never had in the history.
+    @cache
+    def had(name: str, value: Any) -> bool:
+        return _has_observed_transition(history, name, value)
 
-        A contact of the storing rung that is off and that a rung writes needs a value it had.
+    def had_power(name: str, tree: SPNode) -> bool:
+        """Return whether the contacts of a tag in the storing rung had power in the history.
+
+        Without that, a tag that a rung writes cannot change.
         """
-        return structural or not pdg.writers_of.get(name) or _suits(name, trees[:1], state)
+        if structural or not pdg.writers_of.get(name) or _suits(name, [tree], state):
+            return True
+        return any(
+            _suits(name, [tree], state.with_tags({name: value})) and had(name, value)
+            for value in values_for(name, [tree])
+        )
+
+    def values_for(name: str, trees: Iterable[SPNode]) -> list[Any]:
+        """Return the values to try for a tag, first those that its contacts name."""
+        now, mine = state.tags.get(name), contacts_of(name, trees)
+        if isinstance(now, bool) or not isinstance(now, (int, float)):
+            return [True, False] if isinstance(now, bool) else []
+        needed = [_condition_needed_value(cond, state, now) for cond in mine]
+        return sorted(_numbers(mine, len(mine), state, now), key=lambda v: v not in needed)
 
     def one_value_each(
         each: _Candidate,
@@ -1376,28 +1421,29 @@ def projected_cause(
             edge = any(isinstance(cond, _EDGES) for cond in mine)
             named = changes.pop(name, None)
             now = state.tags.get(name)
-            values: list[Any] = [True, False] if isinstance(now, bool) else []
-            if not values and isinstance(now, (int, float)):
-                needed = [_condition_needed_value(cond, state, now) for cond in mine]
-                values = _numbers(mine, len(mine), state, now)
-                values.sort(key=lambda value: value not in needed)
-            values = [value for value in values if suits(not value if edge else now, value)]
-            free = may_be_new(name, trees)
-            for value in values:
-                if free or _has_observed_transition(history, name, value):
-                    suits(not value if edge else now, value)
-                    break
-            else:
-                if values:
+            values = [
+                value
+                for value in values_for(name, trees)
+                if suits(not value if edge else now, value)
+            ]
+            if values:
+                new = structural or not pdg.writers_of.get(name)
+                value = next((v for v in values if new or had(name, v)), None)
+                if value is None and had_power(name, trees[0]):
+                    value = values[0]  # Only the call needs a value that the tag never had.
+                if value is None:
                     all_blockers.append(
                         BlockingCondition(
                             rung_index=each.rows[0].node.rung_index,
                             blocked_tag=name,
                             needed_value=values[0],
                             reason=BlockerReason.BLOCKED_UPSTREAM,
+                            subroutine=each.rows[0].node.subroutine,
                         )
                     )
                     return False
+                suits(not value if edge else now, value)
+            else:
                 if all(isinstance(getattr(cond, "value", 0), (int, float)) for cond in mine):
                     return False
                 # A contact that compares with another tag can get power through that tag.
@@ -1496,23 +1542,27 @@ def projected_cause(
 
         return proximate, enabling, rung_blockers
 
-    def fewest_changes(paths: Iterable[_Path]) -> list[ChainStep]:
+    def fewest_changes(paths: Iterable[Iterator[_Path] | None]) -> list[ChainStep]:
         """Run a scan with the new values of each path, and return the steps of the best one."""
         best: list[ChainStep] = []
         fewest = 0
-        for steps, changes, after, held, rows, pin in sorted(paths, key=lambda each: each[1]):
-            if best and changes >= fewest:
+        firsts = [(next(each), each) for each in paths if each is not None]
+        for first, others in sorted(firsts, key=lambda each: each[0][1]):
+            if best and first[1] >= fewest:
                 break
-            below: list[ChainStep] | BlockingCondition | None = []
-            if program is not None:
-                below = _power_loss_steps(
-                    history, program, after, state, effect_transition, held, rows, pin
-                )
-            if isinstance(below, BlockingCondition):
-                if below not in all_blockers:
-                    all_blockers.append(below)
-            elif below is not None and (not best or changes + len(below) < fewest):
-                best, fewest = [*steps, *below], changes + len(below)
+            for steps, changes, after, held, rows, pin in chain([first], others):
+                below: list[ChainStep] | BlockingCondition | None = []
+                if program is not None:
+                    below = _power_loss_steps(
+                        history, program, after, state, effect_transition, held, rows, pin
+                    )
+                if isinstance(below, BlockingCondition):
+                    if below not in all_blockers:
+                        all_blockers.append(below)
+                elif below is not None and (not best or changes + len(below) < fewest):
+                    best, fewest = [*steps, *below], changes + len(below)
+                if below == []:
+                    break  # Another value cannot do better.
         return best
 
     tries: dict[int, int] = {}
@@ -1535,15 +1585,11 @@ def projected_cause(
                     tried.append(way)
                     yield way
 
-    best = fewest_changes(
-        found for each in candidates for found in path(each, tuple(row.tree for row in each.rows))
-    )
+    best = fewest_changes(path(each, tuple(row.tree for row in each.rows)) for each in candidates)
     if not best:
         # A path changes the contacts of every part of an Or.  One part alone may do.
         blockers = list(all_blockers)
-        best = fewest_changes(
-            found for each in candidates for way in parts(each) for found in path(each, way)
-        )
+        best = fewest_changes(path(each, way) for each in candidates for way in parts(each))
         all_blockers = blockers
 
     if best:

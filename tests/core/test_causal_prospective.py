@@ -53,6 +53,7 @@ from pyrung.core import (
 from pyrung.core import runner as runner_module
 from pyrung.core.analysis.causal.projected import projected_cause
 from pyrung.core.analysis.pdg import build_program_graph
+from pyrung.core.instruction.control import ForLoopInstruction
 from pyrung.core.rung_firings import UnrecordedScansError
 
 # ---------------------------------------------------------------------------
@@ -2905,7 +2906,7 @@ def test_a_real_between_two_limits_gets_a_value_between_them() -> None:
         (lambda: Step >= 10, lambda: Step == 10, 0, 11),
         (lambda: Step >= 10, lambda: Step <= 12, 0, 13),
         (lambda: Step > 5, lambda: Step < 80, 0, 80),
-        (lambda: Step, lambda: Step == 1, 0, -1),
+        (lambda: Step, lambda: Step == 1, 0, 2),
     ],
 )
 def test_a_later_rung_gets_the_call_another_value(
@@ -2925,6 +2926,88 @@ def test_a_later_rung_gets_the_call_another_value(
     plc = _latched(build, Step=level)
     assert f"trigger:  Step {level}->{value}" in _do_what_it_says(plc, Motor)
     assert plc.recovers(Motor)
+
+
+def _ramp(build: Callable[[], Any], **on: Any) -> PLC:
+    """Return a PLC in which rung 1 latched the motor, and Step went from 0 to 90 in tens."""
+
+    def whole() -> None:
+        with rung(A):
+            latch(Motor)
+        with rung(D):
+            math(Step + 10, Step)
+        build()
+
+    return _run(whole, {A: True}, {A: False}, *[{D: True}] * 9, {D: False, **on})
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_only_the_storing_rung_needs_a_number_from_the_history(later: bool) -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(Step <= 60, C):
+                reset(Motor)
+            if later:
+                with rung(Step == 9):
+                    latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 1, Step <= 9):
+            call(clear)
+
+    # Step was at 60, but never between 1 and 9.
+    assert f"trigger:  Step 90->{8 if later else 9}" in _do_what_it_says(_ramp(build), Motor)
+
+
+def test_a_number_that_a_rung_writes_gets_another_value() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(Step <= 60, C):
+                reset(Motor)
+            with rung(Step == 60):
+                latch(Motor)
+
+        clear = _sub("clear", body)
+        with rung(B):
+            call(clear)
+
+    assert "trigger:  Step 90->59" in _do_what_it_says(_ramp(build), Motor)
+
+
+def test_a_number_on_a_pin_gets_the_call_another_value() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(), forloop(1), rung(rise(C)):
+                count_up(Parts, preset=1).reset(Step <= 4)
+
+        clear = _sub("clear", body)
+        with rung(Step >= 1):
+            call(clear)
+
+    plc = _run(build, {})
+    assert "trigger:  Step 0->5" in _do_what_it_says(plc, Parts.Done, True)
+
+
+def test_a_loop_count_gets_no_other_value() -> None:
+    runs: list[int] = []
+
+    def build() -> None:
+        with rung(C), forloop(Times):
+            _clear()
+        with rung():
+            latch(Motor)
+
+    plc = _latched(build)
+    original = ForLoopInstruction.iterations
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            ForLoopInstruction,
+            "iterations",
+            lambda self, ctx: runs.append(original(self, ctx)) or runs[-1],
+        )
+        assert not plc.recovers(Motor)
+    # A count of -1 would run the loop 65535 times.
+    assert max(runs) == 1
 
 
 def test_a_number_contact_of_a_call_can_keep_its_power() -> None:
