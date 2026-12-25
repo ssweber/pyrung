@@ -516,14 +516,15 @@ test("a blocker has the Console's rung number", async () => {
     formatValue: (_tag, value) => String(value),
   }, "renderBlocker");
 
-  const html = render({
+  const blocker = {
     rung_index: 1,
     blocked_tag: "Ack",
     needed_value: true,
     reason: "NO_OBSERVED_TRANSITION",
-  });
+  };
 
-  assert.match(html, />Rung 2<.*Ack<\/span> = true/);
+  assert.match(render(blocker), />Rung 2<.*Ack<\/span> = true/);
+  assert.match(render({ ...blocker, subroutine: "clear" }), />Rung clear:2</);
   assert.doesNotMatch(render({ rung_index: -1, blocked_tag: "Ack", needed_value: true }), /Rung/);
 });
 

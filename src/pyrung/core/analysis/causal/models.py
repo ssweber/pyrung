@@ -159,6 +159,7 @@ class BlockingCondition:
     reason: BlockerReason
     sub_blockers: tuple[BlockingCondition, ...] = ()
     relation: BlockingRelation | None = None
+    subroutine: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -167,6 +168,8 @@ class BlockingCondition:
             "needed_value": self.needed_value,
             "reason": self.reason.value,
         }
+        if self.subroutine is not None:
+            d["subroutine"] = self.subroutine
         if self.sub_blockers:
             d["sub_blockers"] = [b.to_dict() for b in self.sub_blockers]
         if self.relation is not None:
@@ -382,15 +385,14 @@ class CausalChain:
                 if b.rung_index < 0:
                     lines.append("  Found no path to this value from the current state")
                     continue
+                label = _recorded_rung_label(b)
                 if b.reason is BlockerReason.OVERWRITTEN:
-                    lines.append(f"  Rung {b.rung_index + 1} would then store another value")
+                    lines.append(f"  Rung {label} would then store another value")
                     continue
                 if b.reason is BlockerReason.ENDS_EARLY:
-                    lines.append(f"  An early end at rung {b.rung_index + 1} cannot lose power")
+                    lines.append(f"  Rung {label} would then skip the rung that stores the value")
                     continue
-                lines.append(
-                    f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"
-                )
+                lines.append(f"  Rung {label} would clear, but {b.blocked_tag} is unreachable")
                 if b.relation is not None:
                     rel = b.relation
                     lines.append(
@@ -469,7 +471,7 @@ class CausalChain:
         )
 
 
-def _recorded_rung_label(step: ChainStep) -> str:
+def _recorded_rung_label(step: ChainStep | BlockingCondition) -> str:
     """Render stable writer identity without exposing bracket offsets."""
     if step.subroutine in ("plant", "PILOT"):
         return f"{step.subroutine}:{step.rung_index}"

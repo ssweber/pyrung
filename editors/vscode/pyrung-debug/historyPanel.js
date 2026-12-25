@@ -1544,7 +1544,7 @@ class PyrungHistoryPanelProvider {
     return (
       '<div class="blocker">' +
       '<div><span class="rung-tag">Rung ' +
-      esc(rungLabel(blocker.rung_index)) +
+      esc(rungLabel(blocker.rung_index, blocker.subroutine)) +
       "</span> needs " +
       '<span class="change-tag">' +
       esc(blocker.blocked_tag) +

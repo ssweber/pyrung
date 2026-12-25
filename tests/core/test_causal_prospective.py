@@ -25,6 +25,7 @@ from pyrung.core import (
     Int,
     Or,
     Program,
+    Real,
     TagType,
     Timer,
     branch,
@@ -2849,6 +2850,146 @@ def test_a_call_and_its_rung_compare_the_same_tag() -> None:
     assert (level.from_value, level.to_value) == (0, 6)
 
 
+_BANDS = [
+    (lambda: (Level >= 10, Level <= 19), 25, 19),
+    (lambda: (Level >= 10, Level <= 19), 5, 10),
+    (lambda: (Level != 0, Level != 1), 0, 2),
+    (lambda: (Level <= 5, Level != 5, Level != 4), 9, 3),
+]
+
+
+@pytest.mark.parametrize(("contacts", "now", "needed"), _BANDS)
+@pytest.mark.parametrize("place", ["call", "both", "own", "loop", "plain"])
+def test_two_contacts_on_one_tag_get_one_value(
+    contacts: Any, now: int, needed: int, place: str
+) -> None:
+    first, *others = contacts()
+    on_call = {"call": (first, *others), "both": (first,)}.get(place, (B,))
+    own = {"call": (C,), "both": (*others, C)}.get(place, (first, *others, C))
+
+    def body() -> None:
+        with rung(*own):
+            reset(Motor)
+
+    def build() -> None:
+        if place == "plain":
+            body()
+        elif place == "loop":
+            with rung(first, *others), forloop(2):
+                _clear()
+        else:
+            clear = _sub("clear", body)
+            with rung(*on_call):
+                call(clear)
+
+    plc = _latched(build, Level=now)
+    _do_what_it_says(plc, Motor)
+    roots = {t.tag_name: t.to_value for t in plc.cause(Motor, to=False).conjunctive_roots}
+    assert roots["Level"] == needed
+
+
+def test_a_real_between_two_limits_gets_a_value_between_them() -> None:
+    heat = Real("Heat", external=True)
+
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(heat > 1.0, heat < 1.5):
+            call(clear)
+
+    assert "trigger:  Heat 3.0->1.25" in _do_what_it_says(_latched(build, Heat=3.0), Motor)
+
+
+def test_a_call_is_no_path_only_if_no_value_suits_its_contacts() -> None:
+    limit = Int("Limit", external=True)
+
+    def calls(*contacts: Any) -> Callable[[], None]:
+        def build() -> None:
+            clear = _sub("clear", _clear)
+            with rung(*contacts):
+                call(clear)
+
+        return build
+
+    assert not _latched(calls(Level > 5, Level < 3)).recovers(Motor)
+    assert not _latched(calls(B, ~B)).recovers(Motor)
+    # A change of Limit can help here, so the answer still names the reset.
+    assert _latched(calls(Level > 5, Level < limit), Limit=3).recovers(Motor)
+
+
+def test_a_tag_that_a_rung_writes_gets_a_value_that_it_had() -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(rise(D)):
+            math(Step + 10, Step)
+        with rung(Step >= 10, Step <= 19):
+            call(clear)
+
+    plc = _latched(build)
+    for on in (True, False) * 3:
+        plc.patch({D: on})
+        plc.step()
+    assert "trigger:  Step 30->10" in str(plc.cause(Motor, to=False))
+
+
+def test_a_contact_that_is_on_and_a_rise_of_the_same_tag() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(C, rise(C), D):
+                reset(Motor)
+
+        clear = _sub("clear", body)
+        with rung(B):
+            call(clear)
+
+    # The rung was scanned with C on, so C has to go off and turn on again.
+    chain = _latched(build, B=True, C=True).cause(Motor, to=False)
+    changes = {t.tag_name: (t.from_value, t.to_value) for t in chain.steps[0].triggers}
+    assert changes == {"C": (False, True), "D": (False, True)}
+
+
+def test_a_call_that_has_power_is_not_lost_among_many() -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(rise(D)):
+            copy(18, Step)
+        for number in range(1, 21):
+            with rung(Step == number):
+                call(clear)
+
+    plc = _latched(build, D=True)
+    for assume in None, {"Step": 18}:
+        assert str(plc.cause(Motor, to=False, assume=assume)) == (
+            "Motor -> False  [projected]\n"
+            "  Rung clear:1: Motor -> False\n"
+            "    trigger:  C False->True"
+        )
+
+
+def test_the_or_contacts_of_a_call_that_has_power_do_not_use_up_the_limit() -> None:
+    x, y, z = ([Bool(f"{name}{i}", external=True) for i in range(4)] for name in "XYZ")
+
+    def build() -> None:
+        def reset_it() -> None:
+            with rung(Or(x[0], x[1])):
+                reset(Motor)
+
+        inner = _sub("inner", reset_it)
+
+        def call_it() -> None:
+            with rung(Or(*y)):
+                call(inner)
+
+        outer = _sub("outer", call_it)
+        with rung(Or(*z)):
+            call(outer)
+        with rung(x[0]):
+            latch(Motor)
+
+    assert _do_what_it_says(_latched(build, Y0=True, Z0=True), Motor) == (
+        "Motor -> False  [projected]\n  Rung inner:1: Motor -> False\n    trigger:  X1 False->True"
+    )
+
+
 def test_a_call_contact_that_was_never_on_is_still_named() -> None:
     def build() -> None:
         clear = _sub("clear", _clear)
@@ -2906,8 +3047,53 @@ def test_an_early_end_that_stays_is_no_path() -> None:
 
     for build in always, same_contact:
         assert str(_latched(build).cause(Motor, to=False)) == (
-            "Motor -> False  [unreachable]\n  An early end at rung 2 cannot lose power"
+            "Motor -> False  [unreachable]\n  Rung 2 would then skip the rung that stores the value"
         )
+
+
+def test_a_rung_in_a_subroutine_that_is_in_the_way_has_the_name_of_the_subroutine() -> None:
+    def ends() -> None:
+        with rung(C):
+            return_early()
+        _clear()
+
+    def stores() -> None:
+        _clear()
+        with rung():
+            latch(Motor)
+
+    for body, place, text in (
+        (ends, 1, "skip the rung that stores the value"),
+        (stores, 2, "store another value"),
+    ):
+
+        def build(body: Any = body) -> None:
+            clear = _sub("clear", body)
+            with rung(B):
+                call(clear)
+
+        chain = _latched(build, B=True).cause(Motor, to=False)
+        assert str(chain).endswith(f"  Rung clear:{place} would then {text}")
+        blocker = chain.to_dict()["blockers"][0]
+        assert (blocker["rung_index"], blocker["subroutine"]) == (place - 1, "clear")
+
+
+def test_an_early_end_below_a_rung_that_stores_nothing_is_not_named_for_it() -> None:
+    table = Block("Table", TagType.INT, 1, 5)
+    pointer = Int("Ptr", external=True, min=1, max=5, default=1)
+
+    def build() -> None:
+        with rung(C, table[pointer] == 5):
+            reset(Motor)
+        with rung(E):
+            end_early()
+        with rung(C):
+            reset(Motor)
+
+    # Rung 2 gets no power through the pointer, so only rung 4 can store the value.
+    text = _do_what_it_says(_latched(build, E=True), Motor)
+    assert "Rung 4: Motor -> False" in text
+    assert "Rung 2" not in text
 
 
 def test_an_early_end_below_the_rung_keeps_its_power() -> None:
@@ -3010,6 +3196,25 @@ def test_a_count_has_to_get_to_the_value_below_first() -> None:
         "    trigger:  A False->True"
     )
     assert "enabler:  Step = 1" in _do_what_it_says(plc, Step, 2)
+
+
+@pytest.mark.parametrize(
+    ("formula", "to", "before"),
+    [(lambda: Step * 2, 6, 3), (lambda: Step * 3, 9, 3), (lambda: Step * -1, 5, -5)],
+)
+@pytest.mark.parametrize("guard", [(), (Step < 100,)])
+def test_a_product_has_to_get_to_the_value_before_first(
+    formula: Any, to: int, before: int, guard: Any
+) -> None:
+    def build() -> None:
+        with rung(rise(B)):
+            copy(1, Step)
+        with rung(rise(A), *guard):
+            math(formula(), Step)
+
+    plc = _run(build, {B: True})
+    text = _do_what_it_says(plc, Step, to)
+    assert f"trigger:  Step 1->{before}\n    trigger:  A False->True" in text
 
 
 def test_a_tag_that_follows_from_the_count_is_not_named() -> None:
