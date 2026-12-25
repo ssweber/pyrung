@@ -238,17 +238,7 @@ def monotone_profile(
     move the owner, such as enabling an off delay that was never enabled.
     """
 
-    from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
-
     sign = 1 if direction >= 0 else -1
-    # What else must stay as it is while a held *advance* moves the accumulator. A timer's
-    # reset is an example. An edge reset is off on every scan but the one where it rises.
-    kept_off = tuple(
-        control
-        for control in completion_controls or ()
-        if control.condition is not advance.condition
-        and not isinstance(control.condition, (RisingEdgeCondition, FallingEdgeCondition))
-    )
 
     def _preset_value(snapshot: Snapshot) -> int | None:
         raw = resolve_snapshot_value(preset, snapshot)
@@ -287,8 +277,7 @@ def monotone_profile(
     def _advance(until: Eq | Cmp | AffineCmp, snapshot: Snapshot, prepared: bool) -> AdvanceStep:
         if prepared and prepare is not None and (first := prepare(snapshot)) is not None:
             return first
-        step = _operation(until, advance, advance_is_pulse, progress_receipt=progress)
-        return step if advance_is_pulse else replace(step, holds=(*step.holds, *kept_off))
+        return _operation(until, advance, advance_is_pulse, progress_receipt=progress)
 
     def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
         return _plan(constraint, snapshot, prepared=True)

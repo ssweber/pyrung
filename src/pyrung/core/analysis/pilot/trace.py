@@ -806,33 +806,40 @@ def _edges_as_levels(expr: Any) -> Any:
     return expr
 
 
-def _counter_reset_off(owner: Any, step: Any, counts_edges: bool) -> tuple[ConditionDemand, ...]:
-    """Return the level inputs that must hold for a count on the pulsed input to land.
+def _resets_off(owner: Any, step: Any, counts_edges: bool) -> tuple[ConditionDemand, ...]:
+    """Return the level inputs that must stay off, or the step loses what it adds to Acc.
 
-    A counter's generated code counts only under the ``else`` of its reset. So while
-    the counter advances, the reset is one more hold. An edge reset (``rise(R)``) is
-    off on every scan except the one where it rises, so it adds no hold.
+    A counter's generated code counts only under the ``else`` of its reset, and a retentive
+    timer times only there. So while the owner advances, the reset is one more hold. An
+    edge reset (``rise(R)``) is off on every scan except the one where it rises, so it adds
+    no hold.
     """
 
-    if not counts_edges or step.pulse is None:
-        return ()
     instruction = owner.instruction
-    relations = relations_for(instruction)
-    pulsed = next(
-        (
-            field
-            for field in type(instruction)._conditions
-            if getattr(instruction, field, None) is step.pulse.condition
-        ),
-        None,
-    )
-    holds = None if relations is None or pulsed is None else relations.count_holds(pulsed)
-    return tuple(
-        ConditionDemand(condition, value)
-        for field, value in holds or ()
-        if not isinstance(
-            condition := getattr(instruction, field), (RisingEdgeCondition, FallingEdgeCondition)
+    if counts_edges and step.pulse is not None:
+        pulsed = next(
+            (
+                field
+                for field in type(instruction)._conditions
+                if getattr(instruction, field, None) is step.pulse.condition
+            ),
+            None,
         )
+        levels = None if pulsed is None else relations_for(instruction).count_holds(pulsed)
+        controls = [ConditionDemand(getattr(instruction, f), value) for f, value in levels or ()]
+    elif step.pulse is None:
+        held = [demand.condition for demand in step.holds]
+        controls = [
+            control
+            for control in owner.profile.completion_controls or ()
+            if not control.value and not any(control.condition is own for own in held)
+        ]
+    else:
+        controls = []
+    return tuple(
+        control
+        for control in controls
+        if not isinstance(control.condition, (RisingEdgeCondition, FallingEdgeCondition))
     )
 
 
@@ -1285,8 +1292,9 @@ def _advance_frontier(
     stage_boundary = not linear
     relations = relations_for(owner.instruction)
     counts_edges = relations is not None and relations.counts_on_rise
-    holds = (*step.holds, *_counter_reset_off(owner, step, counts_edges))
-    if counts_edges and step.at_once and step.pulse is not None and holds:
+    resets_off = _resets_off(owner, step, counts_edges)
+    holds = (*step.holds, *resets_off)
+    if counts_edges and step.at_once and step.pulse is not None and resets_off:
         # Acc is already at the preset. The counter sets Done on the next scan that its reset
         # is off, so no count is missing.
         step = replace(step, pulse=None)
@@ -1324,6 +1332,7 @@ def _advance_frontier(
     gate_nodes, all_read = _owner_call_gate_nodes(env, owner, provenance, depth)
     running_linear = linear and step.progress is not None
     demand_nodes: list[TraceNode] = []
+    enable_nodes: list[TraceNode] = []
     for demand in holds:
         if running_linear and demand_holds(demand, env.snapshot):
             continue
@@ -1338,6 +1347,8 @@ def _advance_frontier(
         if not nodes and not demand_holds(demand, env.snapshot):
             all_read = False
         demand_nodes.extend(nodes)
+        if demand not in resets_off:
+            enable_nodes.extend(nodes)
     if step.pulse is not None:
         pulse_nodes = _trace_demand(
             env,
@@ -1380,6 +1391,16 @@ def _advance_frontier(
         for node in (*gate_nodes, *demand_nodes)
         if node.data_flow == "enable" and not node.satisfied
     ]
+    if (
+        owner.profile.done is not None
+        and constraint.tag == owner.profile.done.name
+        and env.pdg.writers_of.get(constraint.tag)
+        and any(node in establish_nodes for node in (*gate_nodes, *enable_nodes))
+    ):
+        # The rung waits for an earlier program stage. The ordinary writer trace of Done reads
+        # the same conditions, and it knows what this trace has already visited. It does not
+        # read the reset, so a reset that needs a stage stays here.
+        return None
     comes_by_itself = False
     if establish_nodes and not step.at_once:
         scalar_coast = (
@@ -1455,7 +1476,7 @@ def _advance_frontier(
     if step.at_once and step.until is not constraint:
         nearer = TraceNode(tag=boundary.tag, value=boundary.value, provenance=provenance)
         result.children = [nearer]
-    nearer.children = needs
+    nearer.children = [*demand_nodes, *gate_nodes]
     nearer.writer_rung = _owner_rung(env, owner)
     nearer.holds_own_conditions = bool(step.holds) and step.pulse is None
     return result
