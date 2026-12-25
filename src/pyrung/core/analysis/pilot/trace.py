@@ -1123,6 +1123,19 @@ def _with_main_end_guards(env: _TraceEnv, caller: Any, gate: Any) -> Any:
     return guards[0] if len(guards) == 1 else And(tuple(guards))
 
 
+def _call_gate(env: _TraceEnv, caller: Any, subroutine: str) -> Any:
+    """Return what *caller* needs on a scan before it calls *subroutine*, or None for nothing."""
+    rung = resolve_rung(env.program, caller)
+    sp = rung.sp_tree() if rung is not None else None
+    gate = _sp_to_expr(sp) if sp is not None else None
+    loop_gate = _loop_call_gates(env.program).get(
+        (caller.subroutine, caller.rung_index, caller.branch_path, subroutine)
+    )
+    if loop_gate is not None:
+        gate = loop_gate if gate is None else And((gate, loop_gate))
+    return _with_main_end_guards(env, caller, gate)
+
+
 def _select_call_gate(
     env: _TraceEnv,
     subroutine: str,
@@ -1213,9 +1226,7 @@ def _owner_call_gate_nodes(
     for caller_index, caller in enumerate(env.pdg.rung_nodes):
         if subroutine not in caller.calls:
             continue
-        rung = resolve_rung(env.program, caller)
-        sp = rung.sp_tree() if rung is not None else None
-        expression = _with_main_end_guards(env, caller, _sp_to_expr(sp) if sp is not None else None)
+        expression = _call_gate(env, caller, subroutine)
         if expression is None or _expr_satisfied(expression, env.snapshot):
             return guard_nodes
         call_gates.append(
@@ -1354,6 +1365,7 @@ def _advance_frontier(
         for node in (*gate_nodes, *demand_nodes)
         if node.data_flow == "enable" and not node.satisfied
     ]
+    comes_by_itself = False
     if establish_nodes and not step.at_once:
         scalar_coast = (
             linear
@@ -1371,15 +1383,13 @@ def _advance_frontier(
             for node in establish_nodes
             for leaf in node.leaves()
         )
-        if (
+        # The instruction is not active yet, but the program stage that it waits for may come
+        # by itself. Then the wait can start now, next to whatever else must be held.
+        comes_by_itself = (
             scalar_coast
             and not requires_action
             and _route_judgment.route_has_no_dead_end(establish_nodes)
-        ):
-            # The instruction is not active yet, but the program stage that it owns
-            # will establish itself without an external act. Keep the future scalar
-            # boundary. Scanning or coasting is the only useful operation.
-            return boundary
+        )
     needs = [*gate_nodes, *demand_nodes]
     writers = env.pdg.writers_of.get(constraint.tag, frozenset())
     if len(writers) > 1 and not _route_judgment.route_has_no_dead_end(needs):
@@ -1397,7 +1407,7 @@ def _advance_frontier(
     )
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
-    if not writers or not (establish_nodes or step.at_once):
+    if not writers or comes_by_itself or not (establish_nodes or step.at_once):
         return result
     # The wait itself starts on a later read. Show only the nearer transition, as the trace of
     # any other rung does.
@@ -2401,17 +2411,9 @@ def _trace_back(
             call_gates: list[_CallGateTrace] = []
             for ci, cn in enumerate(env.pdg.rung_nodes):
                 if rung_node.subroutine in cn.calls:
-                    call_ro = resolve_rung(env.program, cn)
-                    if call_ro is None:
+                    if resolve_rung(env.program, cn) is None:
                         continue
-                    call_sp = call_ro.sp_tree()
-                    loop_gate = _loop_call_gates(env.program).get(
-                        (cn.subroutine, cn.rung_index, cn.branch_path, rung_node.subroutine)
-                    )
-                    gate = _sp_to_expr(call_sp) if call_sp is not None else None
-                    if loop_gate is not None:
-                        gate = loop_gate if gate is None else And((gate, loop_gate))
-                    gate = _with_main_end_guards(env, cn, gate)
+                    gate = _call_gate(env, cn, rung_node.subroutine)
                     if gate is None:
                         call_gates.append(_CallGateTrace(caller_index=ci, nodes=()))
                         continue

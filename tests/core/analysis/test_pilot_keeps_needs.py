@@ -26,6 +26,7 @@ from pyrung import (
     count_up,
     end_early,
     fall,
+    forloop,
     latch,
     off_delay,
     on_delay,
@@ -136,6 +137,42 @@ def test_a_return_above_the_timer_is_kept_from_firing(count: int, result: str) -
         return timer.Done if result == "Done" else timer.Acc >= 500
 
     assert _reached_by_the_trace(*_plc(program, skip))["T_Acc"] >= 500
+
+
+@ONE_AND_TWO
+@pytest.mark.parametrize("result", ["Acc", "Done"])
+def test_a_guard_is_held_while_the_step_comes_by_itself(count: int, result: str) -> None:
+    """The trace must show the guard before the step is on, or the plan waits without it."""
+    before, timer, step = Timer("Before"), Timer("T"), Int("Step")
+
+    def program() -> Any:
+        with rung():
+            on_delay(before, 1000)
+        with rung(before.Done, step == 0):
+            copy(1, step)
+        with rung(step == 1, *_inputs("Guard", count)):
+            on_delay(timer, 1000)
+        return timer.Done if result == "Done" else timer.Acc >= 500
+
+    plc, goal = _plc(program)
+
+    assert _reached_by_the_trace(plc, goal)["T_Acc"] >= 500
+    assert plc.how(goal, max_scans=3000).total_scans < 300
+
+
+def test_a_call_inside_a_loop_needs_the_loop_to_run() -> None:
+    timer, loops = Timer("T"), Int("Loops", external=True, min=0, max=3)
+
+    def program() -> Any:
+        with rung(Bool("Go", external=True)):
+            with forloop(loops):
+                call("timing")
+        with subroutine("timing"):
+            with rung(Bool("Run", external=True)):
+                on_delay(timer, 1000)
+        return timer.Acc >= 500
+
+    assert _reached_by_the_trace(*_plc(program))["T_Acc"] >= 500
 
 
 def test_an_end_above_the_timer_is_kept_from_firing() -> None:
