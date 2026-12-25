@@ -73,7 +73,7 @@
 - The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs.
 - The Chain tab now lists the triggers and enablers of each step of an `effect` answer.
 - `how()` no longer answers `Reached` for a goal that the program reaches only after it stops itself.
-- `how()` now finds more of the inputs that a timer or counter needs, such as two guards that must be on together, or the input that clears a latched reset. 0.27.1 stopped, or had to try inputs one at a time.
+- `how()` now finds more of the inputs that a timer or counter needs. Examples are two guards that must be on together, and the input that clears a latched reset. For some of these goals, 0.27.1 stopped, tried inputs one at a time or restarted the PLC.
 
 ## v0.27.1 (2026-12-18)
 
