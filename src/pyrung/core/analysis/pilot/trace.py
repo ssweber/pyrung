@@ -1391,58 +1391,45 @@ def _advance_frontier(
         for node in (*gate_nodes, *demand_nodes)
         if node.data_flow == "enable" and not node.satisfied
     ]
+    needs = [*gate_nodes, *demand_nodes]
+    writers = env.pdg.writers_of.get(constraint.tag, frozenset())
+    no_dead_end = _route_judgment.route_has_no_dead_end(needs)
+    asks_for_act = any(
+        not leaf.satisfied
+        and (
+            leaf.is_steerable
+            or leaf.tag in env.steerable
+            or env.pdg.tag_roles.get(leaf.tag) == TagRole.INPUT
+        )
+        for node in needs
+        for leaf in node.leaves()
+    )
+    if (
+        linear
+        and accumulator is not None
+        and step.until.tag == accumulator.name
+        and owner.instruction is not None
+        and not (counts_edges and step.pulse is not None)
+    ):
+        acc_goal = constraint.tag == accumulator.name
+        if no_dead_end and not asks_for_act and (acc_goal or establish_nodes):
+            # Everything is met, or the program meets it by itself. Only the wait is left.
+            return boundary
+        if acc_goal and not no_dead_end:
+            # The trace finds nothing that gives one of the needs, but the program may.
+            boundary.cannot_start = True
+            boundary.note = f"no input that the trace found starts {constraint.tag}"
+            return boundary
     if (
         owner.profile.done is not None
         and constraint.tag == owner.profile.done.name
-        and env.pdg.writers_of.get(constraint.tag)
+        and writers
         and any(node in establish_nodes for node in (*gate_nodes, *enable_nodes))
     ):
         # The rung waits for an earlier program stage. The ordinary writer trace of Done reads
         # the same conditions, and it knows what this trace has already visited. It does not
         # read the reset, so a reset that needs a stage stays here.
         return None
-    comes_by_itself = False
-    if establish_nodes and not step.at_once:
-        scalar_coast = (
-            linear
-            and accumulator is not None
-            and step.until.tag == accumulator.name
-            and owner.instruction is not None
-        )
-        requires_action = any(
-            not leaf.satisfied
-            and (
-                leaf.is_steerable
-                or leaf.tag in env.steerable
-                or env.pdg.tag_roles.get(leaf.tag) == TagRole.INPUT
-            )
-            for node in establish_nodes
-            for leaf in node.leaves()
-        )
-        # The instruction is not active yet, but the program stage that it waits for may come
-        # by itself. Then the wait can start now, next to whatever else must be held.
-        comes_by_itself = (
-            scalar_coast
-            and not requires_action
-            and _route_judgment.route_has_no_dead_end(establish_nodes)
-        )
-    needs = [*gate_nodes, *demand_nodes]
-    writers = env.pdg.writers_of.get(constraint.tag, frozenset())
-    no_dead_end = _route_judgment.route_has_no_dead_end(needs)
-    if (
-        linear
-        and accumulator is not None
-        and constraint.tag == accumulator.name
-        and owner.instruction is not None
-        and not (counts_edges and step.pulse is not None)
-        and not (needs and no_dead_end)
-    ):
-        # Either everything is met, or the trace finds nothing that gives the rest. The
-        # program may still do it, so what is left is to wait. The note says what for.
-        if needs:
-            boundary.cannot_start = True
-            boundary.note = f"no input that the trace found starts {constraint.tag}"
-        return boundary
     if len(writers) > 1 and not no_dead_end:
         # Another rung may write the value that this instruction cannot get to.
         return None
@@ -1463,7 +1450,7 @@ def _advance_frontier(
         return result
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
-    if not writers or comes_by_itself or not (establish_nodes or step.at_once):
+    if not writers or not (establish_nodes or step.at_once):
         return result
     # The wait itself starts on a later read. Show only the nearer transition, as the trace of
     # any other rung does.
