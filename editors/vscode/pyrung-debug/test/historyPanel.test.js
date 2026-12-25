@@ -542,6 +542,23 @@ test("a step that needs its rung to lose power says where the power comes from",
   assert.match(render(step), /Enablers \(1\).*Start/);
 });
 
+test("a step that needs a call names the subroutine", async () => {
+  const render = await webviewFunction("renderStep", "renderRootGroup", {
+    esc: escapeHtml,
+    forkButtons: () => "",
+    formatTransition: () => "M true->false",
+    renderEnabler: () => "",
+    renderTrigger: (trigger) => trigger.tag,
+    rungLabel: (index) => index + 1,
+  });
+  const step = { rung_index: 1, transition: {}, triggers: [{ tag: "Run" }], enablers: [] };
+
+  const html = render({ ...step, kind: "calls", calls: "clear" });
+  assert.match(html, /Rung 2<.*has to call clear<.*Triggers.*Run/);
+  assert.doesNotMatch(html, /M true->false/);
+  assert.match(render(step), /M true->false/);
+});
+
 test("the Chain tab asks why with the scan and without the value", async () => {
   const field = (value) => ({ value });
   const chainScan = field("5");

@@ -1497,7 +1497,7 @@ class PyrungHistoryPanelProvider {
       esc(rungLabel(step.rung_index, step.subroutine)) +
       "</span>" +
       "<span>" +
-      formatTransition(t) +
+      (step.kind === "calls" ? "has to call " + esc(step.calls) : formatTransition(t)) +
       "</span>" +
       "</div>" +
       forkButtons(t.scan) +

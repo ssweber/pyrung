@@ -1323,7 +1323,7 @@ def projected_cause(
             program=program,
             func_deps=func_deps,
             structural=structural,
-            pinned=each.pinned,
+            pinned=each.pinned | fixed if row.calls else each.pinned,
         )
         proximate.extend(sp_prox)
         enabling.extend(sp_enab)

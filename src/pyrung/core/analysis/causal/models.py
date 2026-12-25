@@ -386,7 +386,7 @@ class CausalChain:
                     lines.append(f"  Rung {b.rung_index + 1} would then store another value")
                     continue
                 if b.reason is BlockerReason.ENDS_EARLY:
-                    lines.append(f"  Rung {b.rung_index + 1} ends the scan or subroutine early")
+                    lines.append(f"  An early end at rung {b.rung_index + 1} cannot lose power")
                     continue
                 lines.append(
                     f"  Rung {b.rung_index + 1} would clear, but {b.blocked_tag} is unreachable"

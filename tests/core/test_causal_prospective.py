@@ -28,9 +28,11 @@ from pyrung.core import (
     TagType,
     Timer,
     branch,
+    break_loop,
     call,
     copy,
     count_up,
+    end_early,
     event_drum,
     fall,
     forloop,
@@ -40,6 +42,7 @@ from pyrung.core import (
     on_delay,
     out,
     reset,
+    return_early,
     rise,
     rung,
     shift,
@@ -2221,7 +2224,15 @@ def test_a_subroutine_counts_only_while_the_program_calls_it() -> None:
     assert _power_from(plc, Motor) == [(0, {"A"})]
     plc.patch({B: False})
     plc.step()
-    assert not plc.recovers(Motor)
+    # The out() is off only while the subroutine runs.
+    assert _do_what_it_says(plc, Motor) == (
+        "Motor -> False  [projected]\n"
+        "  Rung sometimes:1: Motor -> False\n"
+        "  Rung 1 has to call sometimes\n"
+        "    trigger:  B False->True\n"
+        "  Rung sometimes:1 loses power: Motor -> False\n"
+        "    power from:  A = True"
+    )
 
     @subroutine("holds")
     def holds() -> None:
@@ -2708,3 +2719,313 @@ def test_effect_starts_from_the_value_it_was_given() -> None:
 def test_stranded_bits_leaves_out_a_latch_that_an_out_turns_off() -> None:
     assert _run(_out_above_latch, {B: True}).query.stranded_bits() == []
     assert len(_run(_latch_only, {A: True}).query.stranded_bits()) == 1
+
+
+# ---------------------------------------------------------------------------
+# What lets the rung run: a call, an early end above it and a loop around it
+# ---------------------------------------------------------------------------
+
+D = Bool("D", external=True)
+E = Bool("E", external=True)
+Times = Int("Times", external=True)
+
+
+def _sub(name: str, build: Callable[[], Any]) -> Any:
+    return subroutine(name, strict=False)(build)
+
+
+def _clear() -> None:
+    with rung(C):
+        reset(Motor)
+
+
+def _latched(build: Callable[[], Any], **on: Any) -> PLC:
+    """Return a PLC in which a latch in rung 1 turned the motor on, and then the tags in *on*."""
+
+    def whole() -> None:
+        with rung(A):
+            latch(Motor)
+        build()
+
+    return _run(whole, {A: True}, {"A": False, **on})
+
+
+def _call_clear() -> None:
+    clear = _sub("clear", _clear)
+    with rung(B):
+        call(clear)
+
+
+def test_a_call_that_needs_power_is_a_step() -> None:
+    plc = _latched(_call_clear)
+    assert _do_what_it_says(plc, Motor) == (
+        "Motor -> False  [projected]\n"
+        "  Rung clear:1: Motor -> False\n"
+        "    trigger:  C False->True\n"
+        "  Rung 2 has to call clear\n"
+        "    trigger:  B False->True"
+    )
+    chain = plc.cause(Motor, to=False)
+    assert [each.tag_name for each in chain.conjunctive_roots] == ["C", "B"]
+    step = chain.to_dict()["steps"][1]
+    assert (step["kind"], step["calls"], step["rung_index"]) == ("calls", "clear", 1)
+    assert "subroutine" not in step
+
+
+def test_a_call_that_has_power_is_not_a_step() -> None:
+    assert _do_what_it_says(_latched(_call_clear, B=True), Motor) == (
+        "Motor -> False  [projected]\n  Rung clear:1: Motor -> False\n    trigger:  C False->True"
+    )
+
+
+def test_each_call_on_the_way_is_a_step() -> None:
+    def build() -> None:
+        inner = _sub("inner", _clear)
+
+        def body() -> None:
+            with rung(D):
+                call(inner)
+
+        outer = _sub("outer", body)
+        with rung(B):
+            call(outer)
+
+    text = _do_what_it_says(_latched(build), Motor)
+    assert "Rung outer:1 has to call inner\n    trigger:  D" in text
+    assert text.endswith("Rung 2 has to call outer\n    trigger:  B False->True")
+
+
+def test_the_call_that_needs_the_fewest_changes_is_named() -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(B, D):
+            call(clear)
+        with rung(E):
+            call(clear)
+
+    assert "Rung 3 has to call clear" in _do_what_it_says(_latched(build), Motor)
+    # An assumed tag keeps its value.
+    chain = _latched(build).cause(Motor, to=False, assume={"E": False})
+    assert "Rung 2 has to call clear" in str(chain)
+
+
+@pytest.mark.parametrize(
+    ("contacts", "expected"),
+    [
+        (lambda: (~C,), None),
+        (lambda: (Or(~C, D),), ["D"]),
+        (lambda: (C, D), ["C", "D"]),
+        (lambda: (rise(C),), ["C"]),
+    ],
+)
+def test_a_call_and_its_rung_share_a_contact(contacts: Any, expected: Any) -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(*contacts()):
+            call(clear)
+
+    plc = _latched(build)
+    if expected is None:
+        assert not plc.recovers(Motor)
+        return
+    _do_what_it_says(plc, Motor)
+    chain = plc.cause(Motor, to=False)
+    assert sorted(each.tag_name for each in chain.steps[1].triggers) == expected
+
+
+def test_a_call_and_its_rung_compare_the_same_tag() -> None:
+    def build() -> None:
+        def body() -> None:
+            with rung(Level > 3):
+                reset(Motor)
+
+        clear = _sub("clear", body)
+        with rung(Level > 5):
+            call(clear)
+
+    plc = _latched(build)
+    _do_what_it_says(plc, Motor)
+    (level,) = plc.cause(Motor, to=False).conjunctive_roots
+    assert (level.from_value, level.to_value) == (0, 6)
+
+
+def test_a_call_contact_that_was_never_on_is_still_named() -> None:
+    def build() -> None:
+        clear = _sub("clear", _clear)
+        with rung(D):
+            out(Inner)
+        with rung(Inner):
+            call(clear)
+
+    chain = _latched(build).cause(Motor, to=False)
+    assert "Rung 3 has to call clear\n    trigger:  Inner False->True" in str(chain)
+
+
+def _end_above() -> None:
+    with rung(E):
+        end_early()
+    _clear()
+
+
+def _return_above() -> None:
+    def body() -> None:
+        with rung(E):
+            return_early()
+        _clear()
+
+    clear = _sub("clear", body)
+    with rung(B):
+        call(clear)
+
+
+def _end_above_call() -> None:
+    with rung(E):
+        end_early()
+    _call_clear()
+
+
+@pytest.mark.parametrize(
+    ("build", "place"), [(_end_above, "2"), (_return_above, "clear:1"), (_end_above_call, "2")]
+)
+def test_an_early_end_above_the_rung_has_to_lose_power(build: Any, place: str) -> None:
+    text = _do_what_it_says(_latched(build, E=True), Motor)
+    assert text.endswith(f"  Rung {place} loses power: Motor -> False\n    power from:  E = True")
+    assert "loses power" not in _do_what_it_says(_latched(build), Motor)
+
+
+def test_an_early_end_that_stays_is_no_path() -> None:
+    def always() -> None:
+        with rung():
+            end_early()
+        _clear()
+
+    def same_contact() -> None:
+        with rung(C):
+            end_early()
+        _clear()
+
+    for build in always, same_contact:
+        assert str(_latched(build).cause(Motor, to=False)) == (
+            "Motor -> False  [unreachable]\n  An early end at rung 2 cannot lose power"
+        )
+
+
+def test_an_early_end_below_the_rung_keeps_its_power() -> None:
+    def build() -> None:
+        _clear()
+        with rung(E):
+            end_early()
+        with rung():
+            latch(Motor)
+
+    assert "loses power" not in _do_what_it_says(_latched(build, E=True), Motor)
+
+
+def test_an_out_below_an_early_end_turns_off_when_the_scan_reaches_it() -> None:
+    def build() -> None:
+        with rung(E):
+            end_early()
+        with rung(A):
+            out(Motor)
+
+    plc = _run(build, {A: True}, {A: False, E: True})
+    assert "Rung 1 loses power" in _do_what_it_says(plc, Motor)
+
+
+def _loop(count: Any = 2) -> None:
+    with rung(B), forloop(count):
+        _clear()
+
+
+def test_a_loop_and_its_rung_are_one_step() -> None:
+    assert _do_what_it_says(_latched(_loop), Motor) == (
+        "Motor -> False  [projected]\n"
+        "  Rung 2: Motor -> False\n"
+        "    trigger:  B False->True\n"
+        "    trigger:  C False->True"
+    )
+
+
+def test_a_loop_that_counts_to_0_needs_a_count() -> None:
+    def bare() -> None:
+        with rung(B), forloop(Times):
+            reset(Motor)
+
+    def calls() -> None:
+        clear = _sub("clear", _clear)
+        with rung(B), forloop(Times), rung(D):
+            call(clear)
+
+    for build in bare, calls, lambda: _loop(Times):
+        assert "trigger:  Times 0->1" in _do_what_it_says(_latched(build), Motor)
+        assert "trigger:  Times" not in _do_what_it_says(_latched(build, Times=2), Motor)
+
+
+def test_a_rung_in_the_loop_that_breaks_it_has_to_lose_power() -> None:
+    def build() -> None:
+        with rung(B), forloop(2):
+            with rung(E):
+                break_loop()
+            _clear()
+
+    assert "Rung 2 loses power" in _do_what_it_says(_latched(build, E=True), Motor)
+
+
+def test_a_later_latch_in_the_loop() -> None:
+    def build(*contacts: Any) -> None:
+        with rung(Or(B, D)), forloop(2):
+            _clear()
+            with rung(*contacts):
+                latch(Motor)
+
+    # The loop needs B or D, so the latch cannot lose power through them.
+    assert not _latched(build, B=True, D=True).recovers(Motor)
+    chain = _latched(lambda: build(E), B=True, D=True, E=True).cause(Motor, to=False)
+    assert "E" in {each.tag_name for each in chain.steps[1].enablers}
+
+
+# ---------------------------------------------------------------------------
+# An enabler has the value now
+# ---------------------------------------------------------------------------
+
+
+def test_a_count_has_to_get_to_the_value_below_first() -> None:
+    def build() -> None:
+        with rung(rise(A)):
+            math(Step + 1, Step)
+
+    plc = _run(build, {A: True}, {A: False})
+    assert _do_what_it_says(plc, Step, 5) == (
+        "Step -> 5  [projected]\n"
+        "  Rung 1: Step -> 5\n"
+        "    trigger:  Step 1->4\n"
+        "    trigger:  A False->True"
+    )
+    assert "enabler:  Step = 1" in _do_what_it_says(plc, Step, 2)
+
+
+def test_a_tag_that_follows_from_the_count_is_not_named() -> None:
+    parity = Int("Parity")
+
+    def build() -> None:
+        with rung():
+            math(Step % 2, parity)
+        with rung(parity != 1, A):
+            math(Step + 1, Step)
+
+    plc = _run(build, {A: True}, {A: False})
+    assert plc.current_state.tags["Step"] == 1
+    assert "Parity" not in _do_what_it_says(plc, Step, 5)
+
+
+def test_a_contact_that_changes_in_the_same_scan_is_not_shown_with_its_new_value() -> None:
+    def build() -> None:
+        with rung(B):
+            reset(Motor)
+        with rung(B):
+            out(Inner)
+        with rung(Inner, D):
+            latch(Motor)
+
+    chain = _latched(build, D=True).cause(Motor, to=False)
+    assert str(chain).endswith("Rung 4 loses power: Motor -> False\n    power from:  D = True")
