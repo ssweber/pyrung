@@ -1168,10 +1168,14 @@ def _select_call_gate(
 
 
 def _owner_rung(env: _TraceEnv, owner: Any) -> int | None:
+    """Return the index of the rung that runs an advance owner's instruction."""
+
+    if owner.instruction is None:
+        return None
     for index, rung_node in enumerate(env.pdg.rung_nodes):
         rung = resolve_rung(env.program, rung_node)
         if rung is not None and any(
-            item is owner.instruction for item in getattr(rung, "_instructions", ())
+            instruction is owner.instruction for instruction in getattr(rung, "_instructions", ())
         ):
             return index
     return None
@@ -1185,15 +1189,8 @@ def _owner_call_gate_nodes(
 ) -> list[TraceNode]:
     """Trace the call gate when an advance owner lives in a subroutine."""
 
-    instruction = owner.instruction
-    if instruction is None:
-        return []
-    subroutine: str | None = None
-    for rung_node in env.pdg.rung_nodes:
-        rung = resolve_rung(env.program, rung_node)
-        if rung is not None and instruction in getattr(rung, "_instructions", ()):
-            subroutine = rung_node.subroutine
-            break
+    rung_index = _owner_rung(env, owner)
+    subroutine = None if rung_index is None else env.pdg.rung_nodes[rung_index].subroutine
     if subroutine is None:
         return []
 
@@ -1255,23 +1252,25 @@ def _advance_frontier(
     step = owner.profile.plan(constraint, env.snapshot)
     if step is None:
         return None
-    if (
-        owner.instruction is not None
-        and owner.profile.linear is not None
-        and owner.profile.done is not None
-        and constraint.tag == owner.profile.done.name
-        and owner.profile.linear.distance(constraint, env.snapshot) is None
-        and step.progress is None
-    ):
-        # An ordinary instruction restore/clear is not forward scalar motion;
-        # correction and regression policy own it. A harness coupling has no
-        # program instruction and its declared upstream demand is the only
-        # semantic route to the physical feedback boundary, so retain that
-        # reader-owned chain.
-        return None
-    stage_boundary = owner.profile.linear is None
+    accumulator = owner.profile.accumulator
+    done = owner.profile.done
+    linear = owner.profile.linear is not None
+    # An Acc goal whose step ends anywhere else has something to do first. An off delay that
+    # was never enabled must be enabled once. A timer that is past the value must restart.
+    first_stage = (
+        linear
+        and accumulator is not None
+        and constraint.tag == accumulator.name
+        and step.until is not constraint
+    )
+    stage_boundary = not linear
     relations = relations_for(owner.instruction)
     counts_edges = relations is not None and relations.counts_on_rise
+    holds = (*step.holds, *_counter_reset_off(owner, step, counts_edges))
+    if counts_edges and done is not None and step.until == Eq(done.name, frozenset((True,))):
+        # Acc is already at the preset. The counter sets Done on the next scan that its reset
+        # is off, so no count is missing.
+        step = replace(step, pulse=None)
     atom = _trace_constraints._constraint_atom(step.until)
     boundary = TraceNode(
         tag=step.until.tag,
@@ -1292,26 +1291,9 @@ def _advance_frontier(
         stage_boundary=stage_boundary,
         linear_boundary=not stage_boundary,
     )
-    if (
-        isinstance(constraint, (Cmp, AffineCmp))
-        and owner.profile.linear is not None
-        and owner.profile.accumulator is not None
-        and constraint.tag == owner.profile.accumulator.name
-        and owner.instruction is not None
-        and not (step.pulse is not None and counts_edges)
-        and all(demand_holds(demand, env.snapshot) for demand in step.holds)
-    ):
-        # Keep the established scalar coast shape for an accumulator threshold that an
-        # instruction owns. The trace reads its enable at the producer that needs it.
-        # Expanding that future enable here would add a second prerequisite and distort
-        # route scoring and target distance. A counter is the exception. It counts
-        # edges, so its accumulator never moves under a coast. It needs the same pulse
-        # demand as its Done.
-        return boundary
     gate_nodes = _owner_call_gate_nodes(env, owner, provenance, depth)
-    running_linear = owner.profile.linear is not None and step.progress is not None
+    running_linear = linear and step.progress is not None
     demand_nodes: list[TraceNode] = []
-    holds = (*step.holds, *_counter_reset_off(owner, step, counts_edges))
     for demand in holds:
         if running_linear and demand_holds(demand, env.snapshot):
             continue
@@ -1322,7 +1304,7 @@ def _advance_frontier(
                 pulse=False,
                 provenance=provenance,
                 depth=depth + 1,
-                retain_satisfied=owner.profile.linear is None,
+                retain_satisfied=not linear,
             )
         )
     if step.pulse is not None:
@@ -1332,7 +1314,7 @@ def _advance_frontier(
             pulse=True,
             provenance=provenance,
             depth=depth + 1,
-            retain_satisfied=owner.profile.linear is None,
+            retain_satisfied=not linear,
             counts_edges=counts_edges,
         )
         if counts_edges:
@@ -1366,11 +1348,11 @@ def _advance_frontier(
         for node in (*gate_nodes, *demand_nodes)
         if node.data_flow == "enable" and not node.satisfied
     ]
-    if establish_nodes:
+    if establish_nodes and not first_stage:
         scalar_coast = (
-            owner.profile.linear is not None
-            and owner.profile.accumulator is not None
-            and step.until.tag == owner.profile.accumulator.name
+            linear
+            and accumulator is not None
+            and step.until.tag == accumulator.name
             and owner.instruction is not None
         )
         requires_action = any(
@@ -1392,37 +1374,40 @@ def _advance_frontier(
             # will establish itself without an external act. Keep the future scalar
             # boundary. Scanning or coasting is the only useful operation.
             return boundary
-        # A persistent program prerequisite still needs an action. Let the ordinary
-        # writer trace expose that nearer transition. After it lands, retracing makes
-        # this profile the immediate frontier. A channel that the program does not write
-        # (a plant timer that the harness synthesized) has no such trace. The demands of
-        # its profile are the only route, so keep them.
-        if env.pdg.writers_of.get(constraint.tag):
-            target_atom = _trace_constraints._constraint_atom(constraint)
-            if step.pulse is None:
-                for node in demand_nodes:
-                    if node.data_flow == "enable":
-                        node.data_flow = None
-            return TraceNode(
-                tag=constraint.tag,
-                value=(target_atom.operand if target_atom is not None else constraint),
-                provenance=provenance,
-                relational=isinstance(constraint, (Cmp, AffineCmp)),
-                predicate=target_atom,
-                children=[*gate_nodes, *demand_nodes],
-                writer_rung=_owner_rung(env, owner),
-                holds_own_conditions=bool(step.holds) and step.pulse is None,
-            )
-    children = [boundary, *gate_nodes, *demand_nodes]
+    needs = [*gate_nodes, *demand_nodes]
     target_atom = _trace_constraints._constraint_atom(constraint)
-    return TraceNode(
+    result = TraceNode(
         tag=constraint.tag,
         value=(target_atom.operand if target_atom is not None else constraint),
         provenance=provenance,
         relational=isinstance(constraint, (Cmp, AffineCmp)),
         predicate=target_atom,
-        children=children,
+        children=[boundary, *needs],
     )
+    # A channel that the program does not write is a plant timer that the harness
+    # synthesized. It has no rung, so its wait stays beside its needs.
+    writers = env.pdg.writers_of.get(constraint.tag)
+    if not writers or not (establish_nodes or first_stage):
+        return result
+    # The wait itself starts on a later read. Show only the nearer transition, as the trace of
+    # any other rung does.
+    rung_index = _owner_rung(env, owner)
+    if len(writers) > 1 and not _route_judgment.route_has_no_dead_end(needs):
+        # Another rung may write the value that this instruction cannot get to.
+        return None
+    if step.pulse is None:
+        # The holds stay met together, so none of them is a stage before the others.
+        for node in demand_nodes:
+            if node.data_flow == "enable":
+                node.data_flow = None
+    nearer = result
+    if first_stage:
+        nearer = TraceNode(tag=boundary.tag, value=boundary.value, provenance=provenance)
+        result.children = [nearer]
+    nearer.children = needs
+    nearer.writer_rung = rung_index
+    nearer.holds_own_conditions = bool(step.holds) and step.pulse is None
+    return result
 
 
 def _writer_holds_its_conditions(env: _TraceEnv, rung: Any, tag: str, value: Any) -> bool:
