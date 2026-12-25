@@ -42,6 +42,7 @@ import pytest
 
 from pyrung import program, rung
 from pyrung.core import PLC, Bool, Dint, Int, Program, copy, math, out, system
+from tests.patching import patch_names
 
 # --------------------------------------------------------------------------- #
 # Equality helper — explicit field coverage for every replay channel.
@@ -122,12 +123,12 @@ def test_replay_patches() -> None:
     source = PLC(dt=0.01)
 
     source.step()  # scan 1, no patch
-    source.patch({"A": True, "B": 42})
+    patch_names(source, {"A": True, "B": 42})
     source.step()  # scan 2
     source.step()  # scan 3, no patch
-    source.patch({"C": 7})
+    patch_names(source, {"C": 7})
     source.step()  # scan 4
-    source.patch({"A": False})
+    patch_names(source, {"A": False})
     source.step()  # scan 5 — final-scan patch
 
     replay = source.replay_to(source.current_state.scan_id)
@@ -420,7 +421,7 @@ def test_replay_across_multiple_checkpoints() -> None:
     source.force(Bool("X"), True)
     for _ in range(12):
         source.step()  # scan 1..12
-    source.patch({"A": 1})
+    patch_names(source, {"A": 1})
     source.step()  # scan 13 with a patch, post-second checkpoint
     for _ in range(5):
         source.step()  # scan 14..18
@@ -445,7 +446,7 @@ def test_replay_across_multiple_checkpoints() -> None:
     fresh.force(Bool("X"), True)
     for _ in range(12):
         fresh.step()
-    fresh.patch({"A": 1})
+    patch_names(fresh, {"A": 1})
     fresh.step()
     assert_plc_state_equal(fresh, replay_13, context="replay_to(13)")
 

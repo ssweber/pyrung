@@ -12,6 +12,7 @@ from pyrung.dap import reload_console
 from pyrung.dap.modbus import SessionDataProvider
 from tests.dap.test_recording_waits import _lines, _Session
 from tests.dap.test_stop_by_a_rung import Scan, _record, committed
+from tests.patching import patch_names
 
 __all__ = ["committed"]
 
@@ -226,7 +227,7 @@ def test_a_patch_on_a_tag_that_gets_an_address_says_so(tmp_path: Path):
 
 def test_a_patch_that_the_new_program_refuses_is_dropped(session: _Session):
     # No rung uses Spare yet, so nothing checks the value against its type.
-    session.runner.patch({"Spare": "AB", "Recipe": 7})
+    patch_names(session.runner, {"Spare": "AB", "Recipe": 7})
     _edit(session, _READ_SPARE)
     reply = session.say("reload")
     assert "Dropped the patch on Spare because the new program refuses it (patch() of" in reply

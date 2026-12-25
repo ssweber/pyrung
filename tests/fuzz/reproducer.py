@@ -427,6 +427,8 @@ def format_parity_reproducer(
         "    to_ascii, to_binary, to_text, to_value, unpack_to_bits, unpack_to_words,",
         ")",
         "",
+        "from tests.patching import patch_names",
+        "",
         "",
         "def test_reproducer():",
     ]
@@ -449,8 +451,8 @@ def format_parity_reproducer(
     # Only emit inputs up to the failing scan + 1
     for inputs in input_history[: scan + 1]:
         if inputs:
-            lines.append(f"    interpreted.patch({inputs!r})")
-            lines.append(f"    compiled.patch({inputs!r})")
+            lines.append(f"    patch_names(interpreted, {inputs!r})")
+            lines.append(f"    patch_names(compiled, {inputs!r})")
         lines.append("    interpreted.step()")
         lines.append("    compiled.step()")
         lines.append("")

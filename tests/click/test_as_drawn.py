@@ -37,6 +37,7 @@ from pyrung.core import (
     subroutine,
 )
 from tests.core.kernel_step import step_compiled_kernel
+from tests.patching import patch_names
 
 _BRIDGE = "the circuit is not series-parallel (C0001)"
 _NO_BOX = "row 1, column A in CLICK's numbering: the contact's output reaches no box (C0202)"
@@ -179,7 +180,7 @@ _ALL_ON = {f"X00{n}": True for n in range(1, 7)}
 def test_no_rung_after_a_marker_runs(imported, engine) -> None:
     _, namespace = imported
     runner = engine(namespace["logic"], dt=0.010)
-    runner.patch(_ALL_ON)
+    patch_names(runner, _ALL_ON)
     runner.step()
     runner.run_for(0.5)
     tags = runner.current_state.tags

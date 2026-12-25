@@ -168,7 +168,7 @@ def _reset(plc: Any, slot: _NamedArrayRuntime, indexes: Collection[int]) -> set[
     """
     if plc.mode == "stop":
         plc.start()
-    plc.patch({getattr(slot[i], f).name: 0 for i in indexes for f in SLOT_FIELDS})
+    plc.patch({getattr(slot[i], f): 0 for i in indexes for f in SLOT_FIELDS})
     waiting = set(indexes)
     for _ in range(round(RESET_TIMEOUT_S / DT)):
         plc.step()
@@ -190,7 +190,7 @@ def _fire(
     """
     if not indexes:
         return {}
-    plc.patch({slot[i].Cmd.name: 1 for i in indexes})
+    plc.patch({slot[i].Cmd: 1 for i in indexes})
     for _ in range(max(case_list[i - 1].scans for i in indexes)):
         if plc.mode == "stop":
             break

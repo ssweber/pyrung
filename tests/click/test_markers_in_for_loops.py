@@ -42,6 +42,7 @@ from pyrung.core import (
     subroutine,
 )
 from tests.core.kernel_step import step_compiled_kernel
+from tests.patching import patch_names
 
 _NO_BOX = "row 1, column A in CLICK's numbering: the contact's output reaches no box (C0202)"
 _ERROR = "bad bytes at offset 12"
@@ -415,7 +416,7 @@ def test_the_imported_loop_runs_as_drawn(imported) -> None:
     _, namespace = imported
     for engine in _ENGINES:
         runner = engine(namespace["logic"], dt=0.010)
-        runner.patch({f"X00{n}": True for n in range(1, 7)})
+        patch_names(runner, {f"X00{n}": True for n in range(1, 7)})
         runner.step()
         tags = runner.current_state.tags
         assert tags["Y002"] is True

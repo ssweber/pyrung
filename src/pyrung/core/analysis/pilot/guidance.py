@@ -16,6 +16,7 @@ from pyrung.core.analysis.pilot.compass import CompassObservation
 from pyrung.core.analysis.pilot.physical import upstream_through_plant
 from pyrung.core.analysis.pilot.session_overrides import (
     drop_patches,
+    queue_patch,
     replace_forces,
     session_overrides,
 )
@@ -132,7 +133,7 @@ def survey_current_inputs(world: Any, *, max_evaluations: int = 64) -> SurveyRes
         replay._sync_runtime_flags_from_state()
         drop_patches(replay)
         replace_forces(replay, overrides.forces)
-        replay.patch({**overrides.patches, **dict(actions)})
+        queue_patch(replay, {**overrides.patches, **dict(actions)})
         replay.step_replay()
         return dict(replay._kernel.tags)
 

@@ -33,7 +33,7 @@ def _empty_program() -> Program:
 class TestPLCForce:
     def test_add_force_persists_across_scans(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("Button", True)
+        runner.force(Bool("Button"), True)
 
         runner.patch({"Button": False})
         runner.step()
@@ -80,7 +80,7 @@ class TestPLCForce:
 
     def test_remove_force(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("Light", True)
+        runner.force(Bool("Light"), True)
 
         runner.unforce("Light")
         runner.patch({"Light": False})
@@ -107,8 +107,8 @@ class TestPLCForce:
 
     def test_clear_forces(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("A", True)
-        runner.force("B", False)
+        runner.force(Bool("A"), True)
+        runner.force(Bool("B"), False)
 
         runner.clear_forces()
         runner.patch({"A": False, "B": True})
@@ -120,7 +120,7 @@ class TestPLCForce:
 
     def test_force_overwrites_patch(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("A", True)
+        runner.force(Bool("A"), True)
 
         runner.patch({"A": False})
         runner.step()
@@ -129,7 +129,7 @@ class TestPLCForce:
 
     def test_force_reasserts_after_logic(self):
         runner = PLC(logic=[_SetTagRung("A", False)])
-        runner.force("A", True)
+        runner.force(Bool("A"), True)
 
         runner.step()
 
@@ -137,7 +137,7 @@ class TestPLCForce:
 
     def test_a_read_after_a_write_to_a_forced_tag_sees_the_force(self):
         runner = PLC(logic=[_MidCycleWriteProbeRung()])
-        runner.force("Signal", True)
+        runner.force(Bool("Signal"), True)
 
         runner.step()
 
@@ -147,7 +147,7 @@ class TestPLCForce:
     def test_force_context_manager_temporary(self, runner_factory):
         runner = runner_factory(_empty_program())
 
-        with runner.forced({"A": True}):
+        with runner.forced({Bool("A"): True}):
             runner.step()
             assert runner.current_state.tags["A"] is True
             assert dict(runner.forces) == {"A": True}
@@ -175,11 +175,11 @@ class TestPLCForce:
 
     def test_force_context_manager_nested(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("Outer", True)
+        runner.force(Bool("Outer"), True)
 
-        with runner.forced({"Outer": False, "Mid": True}):
+        with runner.forced({Bool("Outer"): False, Bool("Mid"): True}):
             assert dict(runner.forces) == {"Outer": False, "Mid": True}
-            with runner.forced({"Mid": False, "Inner": True}):
+            with runner.forced({Bool("Mid"): False, Bool("Inner"): True}):
                 assert dict(runner.forces) == {"Outer": False, "Mid": False, "Inner": True}
             assert dict(runner.forces) == {"Outer": False, "Mid": True}
 
@@ -187,17 +187,17 @@ class TestPLCForce:
 
     def test_force_context_manager_exception_safe(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("Baseline", True)
+        runner.force(Bool("Baseline"), True)
 
         with pytest.raises(RuntimeError, match="boom"):
-            with runner.forced({"Temp": True}):
+            with runner.forced({Bool("Temp"): True}):
                 raise RuntimeError("boom")
 
         assert dict(runner.forces) == {"Baseline": True}
 
     def test_forces_property_readonly(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("A", True)
+        runner.force(Bool("A"), True)
 
         active_forces = runner.forces
         assert dict(active_forces) == {"A": True}
@@ -223,8 +223,8 @@ class TestPLCForce:
 
     def test_force_multiple_tags(self, runner_factory):
         runner = runner_factory(_empty_program())
-        runner.force("A", True)
-        runner.force("Count", 42)
+        runner.force(Bool("A"), True)
+        runner.force(Int("Count"), 42)
 
         runner.step()
 

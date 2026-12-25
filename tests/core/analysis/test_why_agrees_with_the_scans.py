@@ -65,6 +65,7 @@ from pyrung.core.state import SystemState, value_changed
 from pyrung.core.system_points import system
 from pyrung.core.validation._common import walk_instructions
 from pyrung.core.validation.render import render_instruction
+from tests.patching import patch_names
 
 INPUTS = [Int("A", external=True), Int("D", external=True)]
 SWITCHES = [Bool(name, external=True) for name in ("Go", "Stop", "Mode")]
@@ -227,7 +228,7 @@ def _generated(seed: int, quiet_scans: int = 0) -> tuple[PLC, PLC]:
         patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
         patch["Ptr"] = pick.randint(1, 3)
         patch |= {tag.name: pick.random() < 0.5 for tag in SWITCHES}
-        plc.patch(patch)
+        patch_names(plc, patch)
         plc.step()
     for _ in range(quiet_scans):
         plc.step()
@@ -557,7 +558,7 @@ def _run_on(plc: PLC, pick: random.Random, scans: int, kept: Answers) -> None:
         if pick.random() < 0.6:
             patch: dict[str, Any] = {tag.name: pick.choice([0, 3, 5]) for tag in INPUTS}
             patch |= {tag.name: pick.random() < 0.5 for tag in SWITCHES}
-            plc.patch({**patch, "Ptr": pick.randint(1, 3)})
+            patch_names(plc, {**patch, "Ptr": pick.randint(1, 3)})
         kind = pick.randrange(8)
         if kind == 0:
             plc.force(pick.choice([*BITS, *SWITCHES]), pick.random() < 0.5)

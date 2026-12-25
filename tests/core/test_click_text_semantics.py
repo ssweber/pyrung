@@ -22,6 +22,7 @@ from pyrung.core import (
 )
 from pyrung.core.copy_converters import to_ascii, to_binary, to_value
 from pyrung.core.storage import TXT_CHARS
+from tests.patching import patch_names
 
 FAULT = "fault.out_of_range"
 
@@ -181,8 +182,9 @@ def _search_from(runner_factory, start):
         with rung(Enable):
             search(DS.select(3, 7) == 5, result=Result, found=Found, continuous=True)
     runner = runner_factory(logic)
-    runner.patch(
-        {"Enable": True, "Result": start, "Found": False, **{f"DS{i}": 5 for i in range(1, 11)}}
+    patch_names(
+        runner,
+        {"Enable": True, "Result": start, "Found": False, **{f"DS{i}": 5 for i in range(1, 11)}},
     )
     runner.step()
     return runner.current_state.tags["Result"]

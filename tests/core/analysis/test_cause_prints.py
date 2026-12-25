@@ -41,6 +41,7 @@ from pyrung import (
     system,
 )
 from pyrung.core.synthesis import Synthesis, copy_hold_rung
+from tests.patching import patch_names
 
 Scan = dict[str, Any] | Callable[[PLC], None]
 
@@ -559,7 +560,7 @@ def test_a_value_that_how_holds() -> None:
     plc = PLC(program, dt=0.01)
     plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Go, guard=A)])
     plc.step()
-    plc.patch({"A": True})
+    patch_names(plc, {"A": True})
     plc.run(2)
     assert str(plc.cause(Go)) == _text("""
         Go False->True at scan 3  [cause]

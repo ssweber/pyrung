@@ -31,6 +31,7 @@ from pyrung.core.analysis.observed import runs_for_node, writer_runs_for_node
 from pyrung.core.analysis.pilot.advance import build_advance_index, demand_holds
 from pyrung.core.analysis.pilot.avoid import _avoid_weighed_names
 from pyrung.core.analysis.pilot.overlay import fork_with_pilot_rungs
+from pyrung.core.analysis.pilot.session_overrides import queue_patch
 from pyrung.core.analysis.pilot.trace import trace_back
 from pyrung.core.analysis.pilot.trace_tree import TraceAction, TraceNode
 from pyrung.core.analysis.sp_values import _values_match
@@ -251,7 +252,7 @@ def _input_receipts(
         fork = fork_with_pilot_rungs(plc, pilot_rungs)
         patch = dict(context_actions)
         patch[tag] = value
-        fork.patch(patch)
+        queue_patch(fork, patch)
         fork.step()
         runs = fork._replay_rung_runs_at(fork.state.scan_id)
         if writer_runs_for_node(

@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast, overlo
 
 from pyrsistent import PMap, pmap
 
-from pyrung.core._messages import NEEDS_MODBUS_CLIENT
+from pyrung.core._messages import NEEDS_MODBUS_CLIENT, no_such_tag
 from pyrung.core.analysis.causal.models import Transition
 from pyrung.core.bounds import BoundsViolation, TagConstraint, build_constraint_index, check_bounds
 from pyrung.core.compiled_plc import CompiledPLC, absent_scalars
@@ -4611,6 +4611,51 @@ class PLC:
             if isinstance(key, TagClass):
                 self._register_tag_no_rung_gave(key)
 
+    def _refuse_unknown_names(self, tags: Iterable[str | Tag]) -> None:
+        """Raise ``KeyError`` for a name that nothing in this PLC has.
+
+        A typo in a test would otherwise set a tag that nothing reads.  pyrung's own code
+        patches through ``_input_overrides``, because a Modbus write or a data dump can
+        name a tag that no rung uses.
+        """
+        for name in tags:
+            if isinstance(name, str) and not (
+                name in self._known_tags_by_name
+                or name in self._state.tags
+                or self._system_runtime.is_system_point(name)
+                or self._tags_rungs_reach.type_of(name) is not None
+                # A text copy fills the slots after the one that its rung names.
+                or name in self._ensure_pdg().tags
+                or self._named_beside_the_rungs(name)
+            ):
+                raise KeyError(no_such_tag(name))
+
+    def _named_beside_the_rungs(self, name: str) -> bool:
+        """Return True if a structure, a link or a ``Physical`` names *name*.
+
+        No rung has to use such a tag.  The lookup adds no tag to this PLC.
+        """
+        couplings = () if self._harness is None else self._harness.couplings()
+        if any(name in (c.en_name, c.fb_name, c.physical.approach_to) for c in couplings):
+            return True
+        structures: dict[int, Any] = {}
+        physicals: list[Any] = []
+        for tag in self._tags_rungs_reach.declared_with(self._known_tags_by_name).values():
+            structure = getattr(tag, "_pyrung_structure_runtime", None)
+            if structure is None:
+                physicals.append(tag.physical)
+            else:
+                structures[id(structure)] = structure
+        for structure in structures.values():
+            physicals += [spec.physical for spec in structure._field_specs.values()]
+            for block in structure._blocks.values():
+                if any(
+                    name == block._effective_slot_name(index)
+                    for index in range(1, structure.count + 1)
+                ):
+                    return True
+        return any(physical is not None and physical.approach_to == name for physical in physicals)
+
     def _rebuild_tags_for_reset(self, *, preserve_retentive: bool) -> dict[str, Any]:
         current_tags = self._state.tags
         rebuilt: dict[str, Any] = {}
@@ -4789,7 +4834,11 @@ class PLC:
 
         Args:
             tags: Dict of tag names or Tag objects to values.
+
+        Raises:
+            KeyError: If no tag has one of the names. Nothing is patched.
         """
+        self._refuse_unknown_names(tags)
         self._register_known_tags_from_mapping_keys(tags)
         self._input_overrides.patch(tags)
 
@@ -4816,10 +4865,12 @@ class PLC:
             value: Value to hold. Must be compatible with the tag's type.
 
         Raises:
+            KeyError: If no tag has the name.
             ValueError: If the tag is a read-only system point.
         """
         from pyrung.core.tag import Tag as TagClass
 
+        self._refuse_unknown_names((tag,))
         if isinstance(tag, TagClass):
             self._register_tag_no_rung_gave(tag)
         self._input_overrides.add_force(tag, value)
@@ -4868,6 +4919,7 @@ class PLC:
             # AutoMode and Fault forces released here
             ```
         """
+        self._refuse_unknown_names(overrides)
         self._register_known_tags_from_mapping_keys(overrides)
         with self._input_overrides.force(overrides):
             yield self

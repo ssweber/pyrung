@@ -26,6 +26,7 @@ from pyrung.core import (
     time_event_drum,
 )
 from tests.core.scan_loop_counts import NEVER
+from tests.patching import patch_names
 
 
 def test_event_drum_requires_reset_builder() -> None:
@@ -818,24 +819,24 @@ def _long_run_event_program() -> Program:
 def test_time_drums_complete_pause_and_reset_over_long_runs(kind: str) -> None:
     """Long ``run_for`` windows, in the loop: ``make test-fold`` checks them scan by scan."""
     plc = PLC(_long_run_time_program(kind), dt=0.01)
-    plc.patch({"Enable": True, "E3": True})
+    patch_names(plc, {"Enable": True, "E3": True})
     plc.run_for(0.4)
-    plc.patch({"E2": True})
+    patch_names(plc, {"E2": True})
     plc.run_for(3.0)  # The drum completes, outputs off, timing clamped.
     assert plc.current_state.tags["Done"] is True
     assert plc.current_state.tags["Y3"] is False
     # While paused, jog and jump still act.
-    plc.patch({"Enable": False, "Jump": True})
+    patch_names(plc, {"Enable": False, "Jump": True})
     plc.run_for(0.5)
     assert plc.current_state.tags["Step"] == 2
-    plc.patch({"Enable": True, "Jump": False})
+    patch_names(plc, {"Enable": True, "Jump": False})
     plc.run_for(2.0)
-    plc.patch({"Jog": True})
+    patch_names(plc, {"Jog": True})
     plc.run_for(1.0)
-    plc.patch({"Reset": True, "Jog": False})
+    patch_names(plc, {"Reset": True, "Jog": False})
     plc.run_for(0.5)
     assert plc.current_state.tags["Y1"] is False
-    plc.patch({"Reset": False})
+    patch_names(plc, {"Reset": False})
     plc.run_for(5.0)
 
 
@@ -932,10 +933,10 @@ def test_drum_reads_its_jump_step_before_it_moves(kind: str, backend) -> None:
             drum.reset(Bool("Reset")).jump(Bool("Go"), step=step)
 
     plc = backend(logic)
-    plc.patch({"Enable": True})
+    patch_names(plc, {"Enable": True})
     plc.step()
     assert plc.current_state.tags["Step"] == 1
-    plc.patch({"E1": True, "Acc": 1000, "Go": True})
+    patch_names(plc, {"E1": True, "Acc": 1000, "Go": True})
     plc.step()
     assert plc.current_state.tags["Step"] == 1
 
@@ -1325,7 +1326,7 @@ def test_a_constant_preset_of_zero_or_below_ends_its_step_at_once(
     """
     second = Int("P") if beside_a_tag else 30_000
     plc = backend(_preset_drum(kind, [preset, second]), dt=0.01)
-    plc.patch({"Enable": True, "P": 30_000})
+    patch_names(plc, {"Enable": True, "P": 30_000})
     plc.step()
     assert _snapshot(plc) == (1, True, False, False)
     plc.step()
@@ -1488,8 +1489,8 @@ def test_backends_agree_scan_by_scan(kind: str, seed: int) -> None:
     compiled = CompiledPLC(_busy_drum(base, bool(zero)), dt=0.01)
     for scan in range(300):
         patch = _random_patch(rng)
-        interpreted.patch(patch)
-        compiled.patch(patch)
+        patch_names(interpreted, patch)
+        patch_names(compiled, patch)
         interpreted.step()
         compiled.step()
         assert _drum_view(compiled) == _drum_view(interpreted), (scan, patch)
@@ -1529,8 +1530,8 @@ def _equal_stepping(
     stepped = PLC(build(), dt=0.01)
     before = scan_trace.TOTALS["loop scans"]
     for patch, scans in segments:
-        looped.patch(patch)
-        stepped.patch(patch)
+        patch_names(looped, patch)
+        patch_names(stepped, patch)
         looped.run_until(NEVER, max_cycles=scans, jit=True)
         stepped.run_until(NEVER, max_cycles=scans, jit=False)
         assert looped.state.scan_id == stepped.state.scan_id

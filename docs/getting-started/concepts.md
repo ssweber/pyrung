@@ -257,7 +257,7 @@ Inside a `with PLC(...) as plc:` block (or `with runner:` when you have a runner
 
 ```python
 with PLC(logic) as plc:
-    State.value = "g"           # Write (one-shot, consumed after one scan)
+    State.value = "g"           # Write (applied at the next scan)
     print(State.value)          # Read
     plc.step()                  # Step with current values
 ```

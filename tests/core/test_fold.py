@@ -37,6 +37,7 @@ from pyrung.core.rung_firings import UnrecordedScansError
 from pyrung.core.runner import PLC
 from pyrung.core.state import SystemState
 from tests.core.scan_loop_counts import NEVER, ScansOutsideLoop
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
@@ -1154,9 +1155,9 @@ def _plain_tags(plc: PLC) -> dict[str, Any]:
 def _started(shape: Callable[[], Any]) -> tuple[PLC, Bool, Timer]:
     prog, hit, tmr = _gated_hit_program(shape)
     plc = PLC(prog, dt=0.010)
-    plc.patch({"Go": True})
+    patch_names(plc, {"Go": True})
     plc.step()
-    plc.patch({"Sensor": True})
+    patch_names(plc, {"Sensor": True})
     return plc, hit, tmr
 
 
@@ -1636,7 +1637,7 @@ def _folded_and_stepped(
         plc = PLC(build(), dt=dt)
         plc.set_rtc(datetime(*start))
         if patch:
-            plc.patch(patch)
+            patch_names(plc, patch)
         plc.step()
         run(plc, jit)
         out.append(plc)
@@ -4744,9 +4745,9 @@ class TestContestedTimer:
     @pytest.mark.parametrize("kind", ["two_on_delays", "copy_before", "copy_after", "sub_twice"])
     def test_history_replay_matches_stepping(self, kind: str) -> None:
         def run(plc: PLC, jit: bool) -> None:
-            plc.patch({"B": True, "Btn": True})
+            patch_names(plc, {"B": True, "Btn": True})
             _run_scans(plc, 150, jit=jit)
-            plc.patch({"Btn": False})
+            patch_names(plc, {"Btn": False})
             _run_scans(plc, 300, jit=jit)
 
         folded, stepped = _folded_and_stepped(self._shape(kind), run)

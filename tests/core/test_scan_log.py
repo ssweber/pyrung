@@ -17,6 +17,7 @@ import pytest
 from pyrung.core import PLC, Bool, Int, Program, copy, rung
 from pyrung.core.scan_log import ScanLog
 from pyrung.core.time_mode import TimeMode
+from tests.patching import patch_names
 
 
 def _idle_plc(*, checkpoint_interval: int | None = None) -> PLC:
@@ -49,7 +50,7 @@ def test_idle_scans_cost_zero_bytes():
 def test_patches_recorded_at_the_scan_they_apply_to():
     plc = _idle_plc()
     plc.step()  # scan_id 1
-    plc.patch({"X": True})
+    patch_names(plc, {"X": True})
     plc.step()  # scan_id 2 — patches apply here
     plc.step()  # scan_id 3 — no patches
 
@@ -291,13 +292,13 @@ def test_fixed_step_mode_elides_dts():
 
 def test_snapshot_is_decoupled_from_subsequent_writes():
     plc = _idle_plc()
-    plc.patch({"X": 1})
+    patch_names(plc, {"X": 1})
     plc.step()
 
     snap = plc._scan_log.snapshot()
     assert snap.patches_by_scan == {1: {"X": 1}}
 
-    plc.patch({"Y": 2})
+    patch_names(plc, {"Y": 2})
     plc.step()
 
     # Snapshot taken earlier must not see the new write.
@@ -309,7 +310,7 @@ def test_snapshot_is_decoupled_from_subsequent_writes():
 
 def test_fork_inherits_parent_log_independently():
     plc = _idle_plc()
-    plc.patch({"X": 1})
+    patch_names(plc, {"X": 1})
     plc.step()
     plc.step()
 
@@ -322,7 +323,7 @@ def test_fork_inherits_parent_log_independently():
     # But the inherited log is an independent copy: extending the fork does not
     # touch the parent's log.
     parent_bytes = plc._scan_log.bytes_estimate()
-    fork.patch({"X": 2})
+    patch_names(fork, {"X": 2})
     fork.step()
     assert fork._scan_log.bytes_estimate() > parent_bytes
     assert plc._scan_log.bytes_estimate() == parent_bytes
@@ -390,11 +391,11 @@ def test_effective_input_changes_respect_trimmed_base_scan():
 
 def test_trim_before_drops_sparse_dict_entries():
     plc = _idle_plc(checkpoint_interval=1000)
-    plc.patch({"X": 1})
+    patch_names(plc, {"X": 1})
     plc.step()  # scan 1 — patch lands here
-    plc.patch({"Y": 2})
+    patch_names(plc, {"Y": 2})
     plc.step()  # scan 2
-    plc.patch({"Z": 3})
+    patch_names(plc, {"Z": 3})
     plc.step()  # scan 3
 
     plc._scan_log.trim_before(2)  # drop scan 1
@@ -417,7 +418,7 @@ def test_trim_before_noop_when_at_or_below_base():
 
 def test_trim_before_idle_tail_still_zero_bytes():
     plc = _idle_plc(checkpoint_interval=1000)
-    plc.patch({"X": 1})
+    patch_names(plc, {"X": 1})
     plc.step()  # scan 1
     # 10 idle scans
     for _ in range(10):

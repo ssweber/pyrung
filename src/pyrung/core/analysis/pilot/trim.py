@@ -51,7 +51,11 @@ from pyrung.core.analysis.pilot.budget import (
 from pyrung.core.analysis.pilot.coast import CoastSession, CoastTrigger
 from pyrung.core.analysis.pilot.overlay import PILOT_RUNGS_BUILT_FROM, fork_with_pilot_rungs
 from pyrung.core.analysis.pilot.recording import with_logic
-from pyrung.core.analysis.pilot.session_overrides import replace_forces, session_overrides
+from pyrung.core.analysis.pilot.session_overrides import (
+    queue_patch,
+    replace_forces,
+    session_overrides,
+)
 from pyrung.core.analysis.pilot.world_key import _rung_identity
 from pyrung.core.coast_run import memo_of
 
@@ -187,7 +191,7 @@ def _drive(
                     kept = keys
             patch = {**patches.get(at + 1, {}), **sets}
             if patch:
-                fork.patch(patch)
+                queue_patch(fork, patch)
             if at + 1 in forces:
                 replace_forces(fork, forces[at + 1])
             until = min([mark for mark in marks if at < mark < tip] or [tip])

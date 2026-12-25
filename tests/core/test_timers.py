@@ -32,6 +32,7 @@ from pyrung.core import (
     out,
     rung,
 )
+from tests.patching import patch_names
 
 Tmr = Timer("Timer")
 
@@ -745,11 +746,11 @@ class TestTimerIntegration:
                 out(MotorOutput)
 
         runner = runner_factory(logic, dt=0.010)
-        runner.patch({"StartBtn": False, "Motor": False})
+        patch_names(runner, {"StartBtn": False, "Motor": False})
         runner.step()
 
         # Start motor
-        runner.patch({"Motor": True})
+        patch_names(runner, {"Motor": True})
 
         # Wait for start delay (5 scans = 50ms)
         for _ in range(5):
@@ -760,7 +761,7 @@ class TestTimerIntegration:
         assert runner.current_state.tags["MotorOutput"] is True
 
         # Stop motor - TOF starts counting, output should stay on
-        runner.patch({"Motor": False})
+        patch_names(runner, {"Motor": False})
         runner.step()
 
         # TON resets immediately

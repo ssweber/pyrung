@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
 from pyrung import PLC, Bool, Program, Timer, latch, on_delay, out, reset, rung, system
 from pyrung.core.analysis.graph import PlanStatus
+from tests.patching import patch_names
 
 
 def _follow(plc, plan):
@@ -197,7 +200,7 @@ def test_the_session_keeps_its_own_forces_and_patches() -> None:
     plc = PLC(logic, dt=0.01)
     plc.step()
     plc.force("Go", False)
-    plc.patch({"Other": True})
+    plc.patch({Bool("Other"): True})
     scan = plc.state.scan_id
 
     plc.how(hit, max_scans=500)
@@ -211,7 +214,7 @@ def test_a_public_fork_still_starts_clean() -> None:
     logic, _hit = _latch_on_go()
     plc = PLC(logic, dt=0.01)
     plc.force("Go", False)
-    plc.patch({"Other": True})
+    plc.patch({Bool("Other"): True})
 
     fork = plc.fork()
 
@@ -277,3 +280,23 @@ def test_a_restart_still_releases_every_force_and_says_so() -> None:
     assert plan.released is None
     assert plan.restart.reached is True
     assert "This releases the force on Unrelated." in str(plan)
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_a_modbus_write_to_a_tag_that_no_rung_uses_does_not_stop_how(applied: bool) -> None:
+    go, ready, hit, wait = Bool("Go"), Bool("Ready"), Bool("Hit"), Timer("Wait")
+    with Program(strict=False) as logic:
+        with rung(go, ready):
+            on_delay(wait, 500)
+        with rung(wait.Done):
+            latch(hit)
+    plc = PLC(logic, dt=0.01)
+    plc.step()
+    patch_names(plc, {"Unused": 1})
+    if applied:
+        plc.step()
+
+    plan = plc.how(hit, max_scans=500)
+
+    assert plan.status is PlanStatus.REACHED
+    assert plan.replay().state.tags["Hit"] is True

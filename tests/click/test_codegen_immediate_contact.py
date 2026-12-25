@@ -19,6 +19,7 @@ from pyrung.click import ladder_to_pyrung, ladder_to_pyrung_project, pyrung_to_l
 from pyrung.click.ladder.types import LadderBundle
 from pyrung.core import CompiledPLC
 from tests.click.helpers import build_program, exec_with_source, rows_logic
+from tests.patching import patch_names
 
 _HEADER = CSV_HEADER
 
@@ -301,10 +302,10 @@ def test_an_imported_pin_reads_its_input(
         for scan in range(4):
             # A count and a clock need an edge, so the pin turns on after the first scan.
             contact = pin_on and scan > 0
-            plc.patch({"X001": scan != 1, "X002": contact != negated, "X005": False})
+            patch_names(plc, {"X001": scan != 1, "X002": contact != negated, "X005": False})
             if watch == "DS1" and scan == 0:
                 # Reset and jump go to step 1. Jog goes from step 1 to step 2.
-                plc.patch({"DS1": 1 if pins[-1] == ".jog()" else 2, "DS2": 1})
+                patch_names(plc, {"DS1": 1 if pins[-1] == ".jog()" else 2, "DS2": 1})
             plc.step()
             seen.append(plc.current_state.tags.get(watch))
         return seen

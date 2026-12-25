@@ -331,7 +331,7 @@ def test_a_real_holding_inf_reads_as_inf_and_a_nan_write_is_accepted():
     mapping = TagMap({level: df[1]})
     runner = PLC(logic=[])
     provider = ClickDataProvider(runner, mapping)
-    runner.patch({"Level": math.inf})
+    runner.patch({level: math.inf})
     runner.step()
 
     assert provider.read("DF1") == math.inf
@@ -366,7 +366,7 @@ def test_a_real_holding_any_nan_serves_its_own_bits(bits):
     runner = PLC(logic=[])
     send = _server(ClickDataProvider(runner, TagMap({level: df[1]})))
     nan = struct.unpack("<f", struct.pack("<I", bits))[0]
-    runner.patch({"Level": nan})
+    runner.patch({level: nan})
     runner.step()
 
     assert _registers(send(struct.pack(">BHH", 3, DF1, 2))) == _words(nan)

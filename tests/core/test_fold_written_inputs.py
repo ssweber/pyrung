@@ -41,6 +41,7 @@ from pyrung.core.coast_run import coast_until
 from pyrung.core.runner import PLC
 from pyrung.core.system_points import system
 from tests.core.scan_loop_counts import NEVER, ScansOutsideLoop
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
@@ -86,7 +87,7 @@ def _run(
 ) -> PLC:
     plc = PLC(_program(body)(), dt=dt)
     if patch:
-        plc.patch(patch)
+        patch_names(plc, patch)
     if force:
         plc.force(*force)
     plc.step()
@@ -111,7 +112,7 @@ def _kernel_scans(
 ) -> int:
     plc = PLC(_program(body)(), dt=dt)
     if patch:
-        plc.patch(patch)
+        patch_names(plc, patch)
     plc.step()
     counter = ScansOutsideLoop(plc)
     plc.run_until(NEVER, max_cycles=scans, jit=True)
@@ -387,7 +388,7 @@ class TestReplaySeek:
         def run(scans: int) -> PLC:
             plc = PLC(_program(body)(), dt=0.01)
             if patch:
-                plc.patch(patch)
+                patch_names(plc, patch)
             plc.step()
             plc.run_until(NEVER, max_cycles=scans, jit=False)
             return plc

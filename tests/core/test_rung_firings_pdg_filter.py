@@ -32,6 +32,7 @@ Covers:
 from __future__ import annotations
 
 from pyrung.core import PLC, Bool, Int, Program, copy, out, rung
+from tests.patching import patch_names
 
 
 def test_pdg_filter_drops_unconsumed_non_bool_writes() -> None:
@@ -288,7 +289,7 @@ def test_pdg_filter_bypassed_for_non_standard_rungs() -> None:
 def test_pdg_filter_default_off_for_logic_less_plc() -> None:
     """PLC with no logic: filter returns None, capture proceeds unfiltered."""
     runner = PLC()
-    runner.patch({"Some_Tag": True})
+    patch_names(runner, {"Some_Tag": True})
     runner.step()
     assert runner.rung_firings() == runner.rung_firings()
     assert len(runner.rung_firings()) == 0

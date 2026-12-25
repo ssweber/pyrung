@@ -3,7 +3,7 @@
 TDD: Write tests first, then implement to pass.
 """
 
-from pyrung.core import Program, SystemState
+from pyrung.core import Bool, Char, Int, Program, SystemState
 
 
 def _empty_program() -> Program:
@@ -100,7 +100,7 @@ class TestPLCPatch:
         """patch() applies tag values at start of next scan."""
         runner = runner_factory(_empty_program())
 
-        runner.patch(tags={"Button": True})
+        runner.patch(tags={Bool("Button"): True})
         runner.step()
 
         assert runner.current_state.tags["Button"] is True
@@ -111,7 +111,7 @@ class TestPLCPatch:
 
         runner = PLC(logic=[])
 
-        runner.patch(tags={"Button": True})
+        runner.patch(tags={Bool("Button"): True})
         runner.step()  # Button=True applied
 
         # Without logic to maintain it, we need to verify patch was consumed
@@ -122,8 +122,8 @@ class TestPLCPatch:
         """Multiple patch() calls before step() merge together."""
         runner = runner_factory(_empty_program())
 
-        runner.patch(tags={"A": 1})
-        runner.patch(tags={"B": 2})
+        runner.patch(tags={Int("A"): 1})
+        runner.patch(tags={Int("B"): 2})
         runner.step()
 
         assert runner.current_state.tags["A"] == 1
@@ -133,8 +133,8 @@ class TestPLCPatch:
         """Later patch() overwrites earlier patch() for same tag."""
         runner = runner_factory(_empty_program())
 
-        runner.patch(tags={"X": 1})
-        runner.patch(tags={"X": 99})
+        runner.patch(tags={Int("X"): 1})
+        runner.patch(tags={Int("X"): 99})
         runner.step()
 
         assert runner.current_state.tags["X"] == 99
@@ -143,7 +143,7 @@ class TestPLCPatch:
         """patch() supports CHAR-like string values."""
         runner = runner_factory(_empty_program())
 
-        runner.patch(tags={"TXT1": "B"})
+        runner.patch(tags={Char("TXT1"): "B"})
         runner.step()
 
         assert runner.current_state.tags["TXT1"] == "B"
@@ -235,7 +235,7 @@ class TestPLCEdgeHistory:
         runner.step()
         assert "_prev:NeverSeen" not in runner.current_state.memory
 
-        runner.patch({"DefaultBool": False})
+        runner.patch({Bool("DefaultBool"): False})
         runner.step()
         assert "_prev:DefaultBool" not in runner.current_state.memory
 

@@ -35,6 +35,7 @@ from pyrung.core import (
 )
 from pyrung.core.compiled_plc import CompiledPLC
 from tests.core.test_fault_flags import _run
+from tests.patching import patch_names
 
 ds = ClickBlocks()[6]
 Enable, Lamp = Bool("Enable"), Bool("Lamp")
@@ -213,7 +214,7 @@ def test_a_copy_of_a_non_finite_into_a_bool_is_false_in_generated_code(
 def test_a_name_nothing_reads_has_no_type_to_hold() -> None:
     """A patched name that nothing in the program types keeps the value as written."""
     plc = PLC(_program(), dt=0.01)
-    plc.patch({"NoSuchTag": 0.5})
+    patch_names(plc, {"NoSuchTag": 0.5})
     plc.step()
     assert plc.state.tags["NoSuchTag"] == 0.5
 
@@ -306,7 +307,7 @@ def test_a_slot_outside_what_rungs_reach_stays_as_given_on_both_engines() -> Non
     """A slot that nothing in the program reaches has "no type to hold", like any other name."""
     for engine in (PLC, CompiledPLC):
         plc = engine(_names_a_slot_only_a_range_uses(), dt=0.01)
-        plc.patch({"DS5": 0.5})
+        patch_names(plc, {"DS5": 0.5})
         plc.step()
         assert plc.current_state.tags["DS5"] == 0.5
 
@@ -330,7 +331,10 @@ def test_a_slot_nothing_reaches_means_the_same_whichever_came_first(
     plc = engine(program, dt=0.01)
     held = []
     for how_named in order:
-        plc.patch({"DS5" if how_named == "name" else slots[5]: value})
+        if how_named == "name":
+            patch_names(plc, {"DS5": value})
+        else:
+            plc.patch({slots[5]: value})
         plc.step()
         held.append(plc.current_state.tags["DS5"])
     assert held == [by_name if how_named == "name" else by_tag for how_named in order]
@@ -365,7 +369,7 @@ def test_a_name_means_what_the_rungs_say_whatever_else_happened_to_the_program(
             blockcopy(slots.select(1, 3), Block("DR", TagType.REAL, 1, 5).select(1, 3))
     happened(slots, program)
     plc = engine(program, dt=0.01)
-    plc.patch({"DS5": 99999, "DS2": 99999})
+    patch_names(plc, {"DS5": 99999, "DS2": 99999})
     plc.step()
     assert plc.current_state.tags["DS5"] == 99999
     assert plc.current_state.tags["DS2"] == 32767
@@ -488,7 +492,7 @@ def test_a_replay_takes_text_in_a_slot_as_the_scan_did() -> None:
 def test_a_replay_past_a_name_the_runner_learned_later_holds_what_was_given() -> None:
     """Replay past a name that the runner did not know when it was patched but knows at the seek."""
     plc = PLC(_program(), dt=0.01)
-    plc.patch({"Spare": "text"})
+    patch_names(plc, {"Spare": "text"})
     plc.run(4)
     assert plc.state.tags["Spare"] == "text"
     plc.force(Int("Spare"), 7)

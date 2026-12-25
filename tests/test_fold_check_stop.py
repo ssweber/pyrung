@@ -1544,7 +1544,7 @@ def test_own_twin_compare_sees_the_runner_around_the_state() -> None:
     plc.run(3)
     twin = _plc()
     twin.run(3)
-    twin.force("Unrelated", True)
+    twin.force(Bool("Unrelated"), True)
     with (
         fold_check.deliberate(),
         pytest.raises(FoldMismatch, match="the runner differs at scan 3: forces"),

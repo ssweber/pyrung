@@ -247,7 +247,8 @@ class ClickDataProvider:
                 else:
                     self._runner.stop()
             return
-        self._runner.patch({mapped.logical_name: value})
+        # A client can write a tag that no rung uses, and PLC.patch() refuses its name.
+        self._runner._input_overrides.patch({mapped.logical_name: value})
 
     def _read_mirrored_word(self, word_bank: str, word_index: int) -> int:
         bit_bank, slot_index = self._resolve_xy_slot(word_bank, word_index)

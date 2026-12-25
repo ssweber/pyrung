@@ -680,7 +680,7 @@ runner = PLC(logic, initial_state=state)
 
 `load_snapshot()` reads the CSV and seeds each tag that the TagMap maps. It skips any address that isn't mapped.
 
-By default (`skip_default=True`) it also skips zero, false and empty values. A PLC dump lists every address, and most sit at their default. Skipping them keeps the state small.
+A PLC dump lists every address, and most hold nothing. By default (`skip_default=True`) `load_snapshot()` skips a zero, false or empty value if the tag starts with it anyway. Skipping them keeps the state small.
 
 Some programs use CLICK bank slots directly, such as `x.slot(1, name="Button")` or a bare `ds[5]`. Generated projects do this for plain nicknames. These addresses have no TagMap entry. Pass the bank set as `blocks` to seed them too:
 
@@ -690,20 +690,14 @@ state = mapping.load_snapshot("data.csv", blocks=blocks)
 
 CLICK writes a TXT comma without quotes, so a TXT row that holds a comma and an empty address can be read more than one way. `load_snapshot()` leaves those TXT addresses out, loads the rest of the file and warns with `SkippedAddressesWarning`. The warning's `addresses` attribute lists the skipped addresses.
 
-To inject a PLC snapshot mid-run, read the file with `pyclickplc` and translate the hardware addresses with `tags_from_plc_data()`:
+To load a snapshot into a PLC that is already running, use `patch_snapshot()`:
 
 ```python
-from pyclickplc import PlcDataReadError, read_plc_data
-
-try:
-    data = read_plc_data("data.csv", skip_default=True)
-except PlcDataReadError as exc:
-    data = exc.values
-runner.patch(mapping.tags_from_plc_data(data, blocks=blocks))
+mapping.patch_snapshot(runner, "data.csv", blocks=blocks)
 runner.step()  # applied at the start of this scan
 ```
 
-`read_plc_data()` raises `PlcDataReadError` on a file with those TXT rows. The error's `values` attribute holds every other address, and its `addresses` attribute lists the TXT addresses it could not read.
+The PLC keeps its own system points, such as its clock and date.
 
 ## ClickDataProvider — soft PLC
 

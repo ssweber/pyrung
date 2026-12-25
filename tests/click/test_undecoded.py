@@ -42,6 +42,7 @@ from pyrung.core import (
 from pyrung.dap.adapter import DAPAdapter
 from pyrung.dap.protocol import read_message
 from tests.core.kernel_step import step_compiled_kernel
+from tests.patching import patch_names
 
 _MAIN_ERROR = "bad bytes at offset 12"
 _SUB_ERROR = "unknown instruction (40 bytes)"
@@ -266,7 +267,7 @@ def test_the_finding_says_where_the_for_may_have_been(tmp_path: Path) -> None:
 def test_a_scan_stops_at_a_marker_that_stands_above_a_lone_next(tmp_path: Path, engine) -> None:
     logic = _load(_lone_next_code(tmp_path, _BODY_AND_NEXT, 1))["logic"]
     runner = engine(logic, dt=0.010)
-    runner.patch(_ALL_ON)
+    patch_names(runner, _ALL_ON)
     runner.step()
     runner.run_for(0.2)
     tags = runner.current_state.tags
@@ -426,7 +427,7 @@ def test_undecoded_rejects_a_to_the_end_that_is_not_a_bool() -> None:
 def test_a_scan_stops_at_a_to_the_end_marker(tmp_path: Path, engine) -> None:
     logic = _load(ladder_to_pyrung(_to_the_end_project(tmp_path)))["logic"]
     runner = engine(logic, dt=0.010)
-    runner.patch(_ALL_ON)
+    patch_names(runner, _ALL_ON)
     runner.step()
     runner.run_for(0.2)
     tags = runner.current_state.tags
@@ -464,7 +465,7 @@ _ALL_ON = {name: True for name in ("X001", "X002", "X003", "X004", "X005")}
 def test_no_rung_after_a_marker_runs(imported, engine) -> None:
     _, namespace = imported
     runner = engine(namespace["logic"], dt=0.010)
-    runner.patch(_ALL_ON)
+    patch_names(runner, _ALL_ON)
     runner.step()
     runner.run_for(0.5)
     tags = runner.current_state.tags

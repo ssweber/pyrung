@@ -21,6 +21,7 @@ from pyrung.core import CompiledPLC, out, system, to_ascii, to_binary
 from pyrung.core.validation.render import declared_call
 from tests.circuitpy.test_codegen import _on_every_backend
 from tests.click.test_codegen import _contact_row
+from tests.patching import patch_names
 
 _blocks = ClickBlocks()
 x, ds, txt = _blocks.x, _blocks.ds, _blocks.txt
@@ -133,7 +134,7 @@ def test_the_import_of_a_hex_fill_runs(token):
     exec(code, namespace)
     for runner in (PLC, CompiledPLC):
         plc = runner(namespace["logic"])
-        plc.patch({"X001": True, "TXT5": "-"})
+        patch_names(plc, {"X001": True, "TXT5": "-"})
         plc.step()
         tags = plc.current_state.tags
         assert [tags[f"TXT{i}"] for i in range(1, 6)] == ["F", "F", "F", "F", "-"]

@@ -31,6 +31,7 @@ from pyrung.core.executor import (
 from pyrung.core.instruction.control import CallInstruction
 from pyrung.core.state import value_changed
 from pyrung.core.validation.render import operand_name
+from tests.patching import patch_names
 
 from .test_why_agrees_with_the_scans import (
     BITS,
@@ -229,8 +230,9 @@ def _set(plc: PLC, inputs: dict[str, Any], forces: dict[str, Any]) -> None:
         plc.unforce(name)
     for name, value in forces.items():
         if name not in held or held[name] != value:
-            plc.force(name, value)
-    plc.patch(inputs)
+            # Not every program has every tag, and PLC.force() refuses an unknown name.
+            plc._input_overrides.add_force(name, value)
+    patch_names(plc, inputs)
 
 
 class _Anything(list[str]):

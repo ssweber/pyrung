@@ -39,6 +39,7 @@ from pyrung.core.program import (
     subroutine,
 )
 from tests.click.helpers import exec_with_source, join_continued, rung_drawing
+from tests.patching import patch_names
 
 Tmr = Timer("Timer")
 Ctr = Counter("Counter")
@@ -301,7 +302,7 @@ def _readings(program: Program, tag_map: TagMap, seed: int) -> list[dict[str, ob
     plc = PLC(program, dt=0.01)
     seen: list[dict[str, object]] = []
     for _ in range(60):
-        plc.patch({f"X00{i}": rng.random() < 0.5 for i in range(1, 8)})
+        patch_names(plc, {f"X00{i}": rng.random() < 0.5 for i in range(1, 8)})
         plc.step()
         tags = plc.current_state.tags
         seen.append({names.get(name, name): value for name, value in tags.items()})

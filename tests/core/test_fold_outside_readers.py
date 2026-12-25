@@ -37,6 +37,7 @@ from pyrung.core.coast_run import coast_until
 from pyrung.core.runner import PLC
 from pyrung.core.system_points import system
 from tests.core.scan_loop_counts import NEVER
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
@@ -368,7 +369,9 @@ class TestAMonitor:
     def test_a_callback_counting_into_a_tag_counts_as_stepped(self) -> None:
         def run(jit: bool) -> PLC:
             plc = _plc(_rebuilt_seconds, {"A": True})
-            plc.monitor(Secs, lambda _c, _p: plc.patch({"N": plc.state.tags.get("N", 0) + 1}))
+            plc.monitor(
+                Secs, lambda _c, _p: patch_names(plc, {"N": plc.state.tags.get("N", 0) + 1})
+            )
             plc.run_until(NEVER, max_cycles=1000, jit=jit)
             return plc
 
@@ -538,7 +541,7 @@ class TestWhenDo:
         def act(_state: Any) -> None:
             fired.append(plc.state.scan_id)
             if patch:
-                plc.patch(patch)
+                patch_names(plc, patch)
 
         plc.when(condition).do(act)
         stats: dict[str, int] = {}

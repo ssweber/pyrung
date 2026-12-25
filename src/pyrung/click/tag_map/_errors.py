@@ -90,10 +90,12 @@ def address_runs(addresses: Iterable[str]) -> str:
     )
 
 
-def skipped_addresses_text(addresses: Iterable[str], file_name: str) -> str:
+def skipped_addresses_text(
+    addresses: Iterable[str], file_name: str, *, left_at: str = "power-on"
+) -> str:
     """Return the message that names the TXT addresses skipped in the PLC data file *file_name*."""
     return (
         f"pyrung skipped {address_runs(addresses)} in {file_name} and left them at their "
-        "power-on values. CLICK writes a TXT comma without quotes, so their values in the "
+        f"{left_at} values. CLICK writes a TXT comma without quotes, so their values in the "
         "file are unclear. The rest of the file loaded. Check these addresses in CLICK."
     )

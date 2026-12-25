@@ -25,6 +25,7 @@ from hypothesis import example, given, note, settings
 from pyrung import Bool, Counter, Int, Program, Timer, count_up, math, on_delay, out, rung
 from pyrung.core import rise, system
 from pyrung.core.runner import PLC
+from tests.patching import patch_names
 
 from .conftest import PROFILE
 
@@ -104,7 +105,7 @@ def _build(spec: dict):
 def _run(spec: dict, *, jit: bool) -> dict:
     prog, done = _build(spec)
     plc = PLC(prog, dt=spec["dt"])
-    plc.patch({"Enable": True, "A": spec["a"], "B": spec["b"]})
+    patch_names(plc, {"Enable": True, "A": spec["a"], "B": spec["b"]})
     plc.run_until(done, max_cycles=40_000, jit=jit)
     # Return every tag, the scan-time diagnostics included. A landing records the
     # normal dt of the scan it stands for.
@@ -249,7 +250,7 @@ def _build_stable(spec: dict):
 def _run_stable(spec: dict, *, jit: bool) -> dict:
     prog, done, _stable = _build_stable(spec)
     plc = PLC(prog, dt=spec["dt"])
-    plc.patch({"Enable": True, "A": spec["a"], "B": spec["b"]})
+    patch_names(plc, {"Enable": True, "A": spec["a"], "B": spec["b"]})
     plc.run_until(done, max_cycles=40_000, jit=jit)
     return dict(plc.state.tags)
 

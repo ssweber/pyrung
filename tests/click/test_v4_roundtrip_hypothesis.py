@@ -34,6 +34,7 @@ from pyrung.core import (
 )
 from tests.click.helpers import exec_with_source
 from tests.core.test_v4_agreement_hypothesis import Spec, _spec
+from tests.patching import patch_names
 
 pytestmark = pytest.mark.hypothesis
 
@@ -153,8 +154,8 @@ def test_v4_programs_behave_the_same_after_export_and_import(spec):
         patch = {f"X{i + 1:03d}": v for i, v in enumerate(inputs)}
         patch["DS100"] = level
         patch.update({f"DS{100 + i}": v for i, v in enumerate(rg, start=1)})
-        left.patch(patch)
-        right.patch(patch)
+        patch_names(left, patch)
+        patch_names(right, patch)
         for _ in range(scans):
             left.step()
             right.step()

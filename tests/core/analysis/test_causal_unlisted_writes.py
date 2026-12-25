@@ -13,6 +13,7 @@ from pyrung import PLC, Block, Bool, Int, Program, copy, out, rung
 from pyrung.core.analysis.causal import CausalChain, LiveRungs
 from pyrung.core.state import SystemState
 from pyrung.core.tag import TagType
+from tests.patching import patch_names
 
 WRITE = Bool("Write", external=True)
 SET = Bool("Set", external=True)
@@ -38,9 +39,9 @@ def _program(*, listed: bool = False, dest: Any = None) -> tuple[Program, Block]
 def _write_once(prog: Program, **pointer: int) -> PLC:
     plc = PLC(prog, dt=0.01)
     plc.step()
-    plc.patch({"At": 5, "Source": 100, "Write": True, **pointer})
+    patch_names(plc, {"At": 5, "Source": 100, "Write": True, **pointer})
     plc.step()
-    plc.patch({"Write": False})
+    patch_names(plc, {"Write": False})
     plc.step()
     assert plc.current_state.tags["Big5"] == 100
     return plc

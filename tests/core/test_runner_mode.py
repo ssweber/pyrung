@@ -21,6 +21,7 @@ from pyrung.core import (
     rung,
     system,
 )
+from tests.patching import patch_names
 
 
 def _resolved(runner: PLC, tag_name: str):
@@ -52,7 +53,8 @@ def test_step_after_stop_performs_stop_to_run_transition_and_resets_runtime_scop
             copy(system.sys.first_scan, first_scan_latched)
 
     runner = PLC(logic=program)
-    runner.patch({retentive_tag: 7, non_retentive_tag: True, "UnknownAdHoc": 1})
+    runner.patch({retentive_tag: 7, non_retentive_tag: True})
+    patch_names(runner, {"UnknownAdHoc": 1})
     runner.step()
 
     runner.patch({retentive_tag: 9})

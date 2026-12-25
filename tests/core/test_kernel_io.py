@@ -61,7 +61,7 @@ def _nop_raw_program():
 
 def _run(program, *, stepped: bool) -> PLC:
     plc = PLC(program, dt=0.01)
-    plc.patch({Enable.name: True, Walk.name: True, RxCode.name: 7, RxOk.name: True})
+    plc.patch({Enable: True, Walk: True, RxCode: 7, RxOk: True})
     if stepped:
         for _ in range(SCANS):
             plc.run_until(NEVER, max_cycles=1, jit=False)

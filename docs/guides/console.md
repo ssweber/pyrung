@@ -80,7 +80,7 @@ get Button Counter        # read one or more current values
 force Button true          # persistent override, held across scans
 unforce Button             # remove a force
 clear_forces               # remove all forces
-patch Button true          # one-shot input, consumed after one scan
+patch Button true          # set once, stays until something writes it
 patch Button true Speed 5  # both tags change in the same scan
 patch Sep " " Button true  # put quotes around a value that is or holds a space
 force "Start PB" true      # put quotes around a tag name that holds a space

@@ -372,9 +372,9 @@ class TestAnOperandNoRungHasGiven:
         plc = PLC(program, dt=0.01)
         plc.step()
         if given == "patch":
-            plc.patch({"Lim": 5})
+            plc._input_overrides.patch({"Lim": 5})
         else:
-            plc.force("Lim", 5)
+            plc._input_overrides.add_force("Lim", 5)
         plc.step()
 
         plan = plc.how(count > Int("Lim"), **BOUND)
@@ -398,9 +398,9 @@ class TestAnOperandNoRungHasGiven:
         plc.patch({"Trip": False})
         plc.step()
         if given == "patch":
-            plc.patch({"Lim": 5})
+            plc._input_overrides.patch({"Lim": 5})
         else:
-            plc.force("Lim", 5)
+            plc._input_overrides.add_force("Lim", 5)
         plc.step()
 
         by_hand = plc.fork()

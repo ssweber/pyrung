@@ -817,7 +817,8 @@ def test_launch_with_snapshot_seeds_initial_state(tmp_path: Path, monkeypatch: A
         "x, y, c, t, ct, sc, ds, dd, dh, df, xd, yd, xd0u, yd0u, td, ctd, sd, txt = ClickBlocks()\n"
         "Sensor = Bool('Sensor')\n"
         "Level = Tag('Level', TagType.INT)\n"
-        "mapping = TagMap({Sensor: c[1], Level: ds[1]})\n"
+        "Speed = Tag('Speed', TagType.INT, default=5)\n"
+        "mapping = TagMap({Sensor: c[1], Level: ds[1], Speed: ds[2]})\n"
     )
     _write_script(tmp_path, "tags.py", tags_script)
 
@@ -837,7 +838,7 @@ def test_launch_with_snapshot_seeds_initial_state(tmp_path: Path, monkeypatch: A
     csv_path.write_text("")
     monkeypatch.setattr(
         "pyclickplc.read_plc_data",
-        lambda path, **kw: {"C1": True, "DS1": 42},
+        lambda path, **kw: {"C1": True, "DS1": 42, "DS2": 0},
     )
 
     out_stream = io.BytesIO()
@@ -857,6 +858,7 @@ def test_launch_with_snapshot_seeds_initial_state(tmp_path: Path, monkeypatch: A
     state = adapter._runner._state
     assert state.tags["Sensor"] is True
     assert state.tags["Level"] == 42
+    assert state.tags["Speed"] == 0
 
 
 def test_launch_with_snapshot_finds_tag_map_in_generated_package(tmp_path: Path, monkeypatch: Any):

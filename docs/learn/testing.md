@@ -137,7 +137,7 @@ Three ways to set a tag's value, each with different persistence:
 
 | Mechanism | Persistence | Use case |
 |---|---|---|
-| `tag.value = X` (inside `with plc:`) | one scan | Setting an initial value, simulating a one-shot input |
+| `tag.value = X` (inside `with plc:`) | until a rung or another write changes it | Setting an initial value, pressing a button |
 | `plc.force(tag, X)` | persistent until removed | Holding a sensor on across many scans |
 | `plc.unforce(tag)` | releases the force | Letting the logic see the computed value again |
 
