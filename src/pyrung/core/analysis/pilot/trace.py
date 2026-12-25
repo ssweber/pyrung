@@ -2217,11 +2217,6 @@ def _trace_back(
     if advance is not None:
         return advance
 
-    # Counter/timer Done bit: reaching Done==True means driving the accumulator
-    # to preset (a coast), not firing the writer rung once.  Surface the
-    # accumulator frontier instead of the naive rung-condition walk — the counter
-    # branch adds an advance driver; the timer branch owns only the already-running
-    # case (enable satisfied, nothing left to hold).
     _child_ancestry = (*_ancestry, (tag, value))
 
     if env.pdg.tag_roles.get(tag) == TagRole.INPUT:
