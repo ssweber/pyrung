@@ -11,6 +11,9 @@ question about each smaller need.  So a tool never knows which tool comes next.
 
 from __future__ import annotations
 
+import math
+import time
+from collections import Counter, deque
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -65,9 +68,10 @@ YES, NO = Const(True), Const(False)
 # What a move costs.  An input is what an operator has.  A tag that nothing writes and that is
 # not declared external is a set point or a constant, so it is moved only if no input will do.
 INPUT, SET_POINT, WAIT = 1.0, 4.0, 0.5
+STEP = 0.01  # each answer costs a little, so the shortest chain of needs wins
 MAX_WAYS = 8
 MAX_ASKED = 4000
-MAX_DEPTH = 120
+MAX_TURNS = 12  # how often the ways of one need are worked out again
 MAX_TABLE = 2000
 
 
@@ -144,6 +148,7 @@ class Coordinator:
     def __init__(self, plc: Any, pdg: Any, inputs: frozenset[str], avoid: Any) -> None:
         self.plc, self.pdg, self.inputs, self.avoid = plc, pdg, inputs, avoid
         self.program = plc._program
+        self.deadline = math.inf
         self.tags = {**plc._known_tags_by_name, **pdg.tags}
         self.owners = build_advance_index(self.program, plc._harness)
         self.written: dict[tuple[int, str], tuple[tuple[Any, Expr], ...]] = {}
@@ -208,14 +213,14 @@ class Coordinator:
         self.now.update(state.tags)
         for name in READ_ONLY_SYSTEM_TAG_NAMES & self.tags.keys():
             self.now[name] = plc._system_runtime.resolve(name, state)[1]
-        self.memo: dict[Any, list[Way]] = {}
+        self.known: dict[Atom, list[Way]] = {}
+        self.agreed: dict[frozenset[Atom], dict[str, Any] | None] = {}
         self.quiet: dict[Any, tuple[Expr, ...]] = {}
-        self.stack: dict[Any, int] = {}
-        self.asked, self.cut = 0, 10**9
         self.unread: dict[str, str] = {}  # what no tool could read, by rung or tag
         self.dead: dict[str, str] = {}  # the needs with no answer
         self.circular: dict[str, str] = {}  # the needs with no answer that does not need itself
         self.goal = goal
+        self.work_back(goal)
         return self.ways(goal)
 
     def holds(self, expr: Expr) -> bool:
@@ -286,30 +291,57 @@ class Coordinator:
             return joined
         if self.holds(expr):
             return [Way(keep=frozenset(self.fixed(expr)))]
-        if expr in self.memo:
-            return self.memo[expr]
-        depth = len(self.stack)
-        if expr in self.stack or depth > MAX_DEPTH or self.asked > MAX_ASKED:
-            self.cut = min(self.cut, self.stack.get(expr, 0))
+        return self.known.get(expr, [])
+
+    def parts(self, expr: Expr) -> list[Atom]:
+        """Return the needs inside *expr* that do not hold.  One that is never met has none."""
+        if isinstance(expr, And) and NO in expr.terms:
             return []
-        self.asked += 1
-        outer, self.cut = self.cut, 10**9
-        self.stack[expr] = depth
-        found = self.best([way for tool in self.tools for a in tool(expr) for way in self.meet(a)])
-        del self.stack[expr]
-        # An answer that left out a need above it is only right below that need.
-        if self.cut >= depth:
-            self.memo[expr] = found
-        if not found:
-            kind = self.dead if self.cut >= depth else self.circular
-            kind.setdefault(render(expr), self.writers_text(expr.tag))
-        self.cut = min(outer, self.cut if self.cut < depth else 10**9)
-        return found
+        if isinstance(expr, And | Or):
+            return [part for term in expr.terms for part in self.parts(term)]
+        return [expr] if isinstance(expr, Atom) and not self.holds(expr) else []
+
+    def work_back(self, goal: Expr) -> None:
+        """Ask the tools about *goal*, then about each smaller need, each need once.
+
+        Needs that need each other are common, such as the steps of a sequence.  So the ways
+        are worked out from the moves up, and a need is worked out again when one below it
+        finds a better way.
+        """
+        answers: dict[Atom, list[Answer]] = {}
+        above: dict[Atom, set[Atom]] = {}
+        queue = deque(self.parts(goal))
+        while queue and len(answers) < MAX_ASKED and time.perf_counter() < self.deadline:
+            need = queue.popleft()
+            if need in answers:
+                continue
+            self.need = need
+            answers[need] = [answer for tool in self.tools for answer in tool(need)]
+            for part in {p: None for a in answers[need] for p in self.parts(a.needs)}:
+                above.setdefault(part, set()).add(need)
+                queue.append(part)
+        todo = dict.fromkeys(reversed(answers))
+        turns: Counter[Atom] = Counter()
+        while todo and time.perf_counter() < self.deadline:
+            need = next(iter(todo))
+            del todo[need]
+            found = self.best([way for answer in answers[need] for way in self.meet(answer)])
+            before, self.known[need] = self.known.get(need), found
+            cheaper = found and (not before or found[0].cost < before[0].cost - STEP / 2)
+            if cheaper and turns[need] < MAX_TURNS:
+                turns[need] += 1
+                todo.update(dict.fromkeys(n for n in above.get(need, ()) if n in answers))
+        for need, given in answers.items():
+            if not self.known.get(need):
+                leaf = not any(self.parts(answer.needs) for answer in given)
+                kind = self.dead if leaf else self.circular
+                kind.setdefault(render(need), self.writers_text(need.tag))
 
     def meet(self, answer: Answer) -> Iterator[Way]:
         """Yield the ways of one answer: the ways of its needs, then its move or its wait."""
         for way in self.ways(answer.needs):
-            way = replace(way, cost=way.cost + answer.cost, later=way.later or answer.later)
+            cost = way.cost + answer.cost + STEP
+            way = replace(way, cost=cost, later=way.later or answer.later)
             if answer.move is not None:
                 way = replace(way, now=way.now | {answer.move})
             if answer.wait is not None:
@@ -346,9 +378,10 @@ class Coordinator:
         for first, other in [(a, b)] * a.later + [(b, a)] * b.later:
             clash = not self.agree(first.now | other.keep)
             out.append(Way(cost + clash, first.now, first.keep, first.waits, True))
-        # Two needs that both take time can run side by side.
-        side_by_side = -0.1 if a.later and b.later else 0.3
-        return out + [replace(both, cost=cost + side_by_side)] * together
+        # Two needs that both take time can run side by side.  The two never cost less than one
+        # of them, or a need that needs itself would get cheaper on each turn.
+        beside = max(a.cost, b.cost, cost - 0.1) if a.later and b.later else cost + 0.3
+        return out + [replace(both, cost=beside)] * together
 
     def best(self, ways: list[Way]) -> list[Way]:
         """Return the cheapest ways that differ in what they do first."""
@@ -365,6 +398,11 @@ class Coordinator:
 
     def values(self, wanted: frozenset[Atom]) -> dict[str, Any] | None:
         """Return one value for each input that meets all of *wanted*, or None."""
+        if wanted not in self.agreed:
+            self.agreed[wanted] = self.agreed_on(wanted)
+        return self.agreed[wanted]
+
+    def agreed_on(self, wanted: frozenset[Atom]) -> dict[str, Any] | None:
         by_tag: dict[str, list[Atom]] = {}
         for need in wanted:
             by_tag.setdefault(need.tag, []).append(need)
@@ -643,10 +681,17 @@ class Coordinator:
             high = getattr(pointer, "max", None)
             anywhere = range(0 if low is None else low, (block.end if high is None else high) + 1)
             known = index_values(table.index_tag, self.now, self.pdg, self.program)
-            for index in dict.fromkeys((*known, *anywhere[:MAX_TABLE])):
-                value = _read_table(table, index, self.now)
-                if value is not None and _eval_expr_from_state(need, {need.tag: value}):
+            for indexes in (known, anywhere[:MAX_TABLE]):
+                met = [
+                    index
+                    for index in indexes
+                    if (value := _read_table(table, index, self.now)) is not None
+                    and _eval_expr_from_state(need, {need.tag: value})
+                ]
+                for index in met[:MAX_WAYS]:
                     yield atom(table.index_tag, "==", index), True, 0
+                if met:
+                    break
 
     def need_of(self, part: Any, written: str = "") -> Expr:
         """Return a crossing's constraint as a need.  NO stands for one that cannot be met."""
@@ -676,7 +721,7 @@ class Coordinator:
         return NO
 
     def prior(self, part: Prior) -> Expr:
-        need = next(reversed(self.stack))
+        need = self.need
         if need.form in ("xic", "xio"):
             return Atom(part.source, need.form)
         return atom(part.source, OPS[need.form], (need.operand - part.offset) / part.scale)

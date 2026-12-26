@@ -192,7 +192,7 @@ class Loop:
 
     def search(self, max_scans: int, wall_s: float) -> tuple[Node | None, Node, str]:
         """Return the node that reached the goal or None, the nearest node, and why it ended."""
-        self.deadline = time.perf_counter() + min(wall_s, WALL_S)
+        self.deadline = self.asks.deadline = time.perf_counter() + min(wall_s, WALL_S)
         queue: list[Any] = []
         order = itertools.count()
 
@@ -220,13 +220,20 @@ class Loop:
                 continue
             found: list[Way] = []
 
-            def better(plc: Any, node: Node = node, way: Way = way, errand: Any = errand) -> bool:
+            bar, asked = way.cost if errand else node.left, {}
+
+            def better(
+                plc: Any, bar: float = bar, errand: Any = errand, asked: dict[int, bool] = asked
+            ) -> bool:
                 nonlocal found
-                found = self.asks.read(plc, errand or self.goal)
-                if errand is not None and self.asks.holds(errand):
-                    found = self.asks.read(plc, self.goal)
-                    return True
-                return bool(found) and found[0].cost < (way.cost if errand else node.left)
+                scan = plc.state.scan_id
+                if scan not in asked:
+                    found = self.asks.read(plc, errand or self.goal)
+                    asked[scan] = bool(found) and found[0].cost < bar
+                    if errand is not None and self.asks.holds(errand):
+                        found = self.asks.read(plc, self.goal)
+                        asked[scan] = True
+                return asked[scan]
 
             self.tried += 1
             plc = self.run(node.plc, move, better)
