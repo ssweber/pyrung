@@ -11,7 +11,7 @@ on:
       check:
         description: "Check to run"
         type: choice
-        options: [all, tumbler, how-compare, conformance, conformance-p1am, fold, hypothesis]
+        options: [ablate, all, tumbler, how-compare, conformance, conformance-p1am, fold, hypothesis]
         default: all
       base:
         description: "how-compare: the branch, tag or commit to compare with"
@@ -92,3 +92,11 @@ jobs:
       - name: Property tests
         if: matrix.check == 'hypothesis'
         run: make test-hypothesis
+
+      - name: Switch parts of PILOT off
+        if: matrix.check == 'ablate'
+        run: |
+          mkdir -p off
+          PARTS="none all corrections excursion intrascan continuation rebases forcing skiff survey last_resort release restart trim"
+          for p in $PARTS; do echo "$p compare"; echo "$p tumbler"; done | xargs -P 4 -L 1 bash devtools/off_one.sh
+          uv run --no-sync python devtools/off_report.py "$(echo $PARTS | tr ' ' ',')"

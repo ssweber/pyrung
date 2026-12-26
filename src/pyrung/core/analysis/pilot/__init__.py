@@ -12,3 +12,4 @@ __all__ = [
     "pilot_events",
     "pilot_how",
 ]
+import pyrung.core.analysis.pilot._off  # noqa: E402,F401
