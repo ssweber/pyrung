@@ -113,7 +113,7 @@ The branch must contain `heavy.yml`, so merge `main` into an older branch first.
 gh workflow run heavy.yml --ref <branch> -f check=how-compare [-f base=<ref>] [-f full=true]
 ```
 
-`check` can also be `tumbler`, `conformance`, `conformance-p1am` or `all`. The runs share GitHub's
+`check` can also be `tumbler`, `conformance`, `conformance-p1am`, `fold`, `hypothesis` or `all`. The runs share GitHub's
 runners with the user's other projects, so do not start one while a pull request runs CI.
 
 A red compare is not always a fault of the branch:

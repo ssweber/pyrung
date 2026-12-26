@@ -16,6 +16,12 @@
 
 ## Unreleased
 
+## v0.28.0 (2026-12-26)
+
+This release makes it easier to find out why a tag is on or off. `why()` shows the whole rungs that write the tag, with live values, and `cause()` shows what changed in the scan that switched it. Both name the scans to look at next. A CLICK data dump now loads its zeros and keeps its clocks running.
+
+Read Breaking changes before you upgrade. A tag with a default is no longer retentive, and a misspelled tag name in `patch()` or `force()` is now an error. Upgrade the VS Code extension together with pyrung. If you use ClickNick, wait for a version that uses 0.28.0.
+
 ### Breaking changes
 
 - `run_function()` and `run_enabled_function()` are gone. A rung can no longer call a Python function. The finding codes `CPY_FUNCTION_CALL_VERIFY` and `CLK_FUNCTION_CALL_NOT_PORTABLE` are gone too.

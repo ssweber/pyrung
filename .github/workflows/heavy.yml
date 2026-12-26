@@ -11,7 +11,7 @@ on:
       check:
         description: "Check to run"
         type: choice
-        options: [all, tumbler, how-compare, conformance, conformance-p1am]
+        options: [all, tumbler, how-compare, conformance, conformance-p1am, fold, hypothesis]
         default: all
       base:
         description: "how-compare: the branch, tag or commit to compare with"
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        check: ${{ fromJSON(inputs.check == 'all' && '["tumbler", "how-compare", "conformance", "conformance-p1am"]' || format('["{0}"]', inputs.check)) }}
+        check: ${{ fromJSON(inputs.check == 'all' && '["tumbler", "how-compare", "conformance", "conformance-p1am", "fold", "hypothesis"]' || format('["{0}"]', inputs.check)) }}
     runs-on: ubuntu-latest
     # The full how-compare can take 150 minutes for each of its two sides.
     timeout-minutes: 330
@@ -82,3 +82,13 @@ jobs:
       - name: Conformance on the generated P1AM code
         if: matrix.check == 'conformance-p1am'
         run: make test-conformance TARGET=circuitpy
+
+      - name: Long runs against plain stepping
+        if: matrix.check == 'fold'
+        run: make test-fold
+        env:
+          PYTEST_WORKERS: auto
+
+      - name: Property tests
+        if: matrix.check == 'hypothesis'
+        run: make test-hypothesis
