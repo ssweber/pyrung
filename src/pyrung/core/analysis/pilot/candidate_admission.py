@@ -339,12 +339,14 @@ def _consumer_already_reads_it(detail: TraceAction, plc: Any, snapshot: Any, ctx
     """
 
     boundary = detail.operation_boundary
-    if boundary is None or detail.until is None:
+    # A goal of several conditions has no one tag that a rung writes.
+    until_tag = getattr(detail.until, "tag", None)
+    if boundary is None or until_tag is None:
         return False
     tag, wanted = boundary
     if _values_match(snapshot.get(tag), wanted):
         return False
-    consumers = ctx.pdg.writers_of.get(detail.until.tag, frozenset()) & ctx.pdg.readers_of.get(
+    consumers = ctx.pdg.writers_of.get(until_tag, frozenset()) & ctx.pdg.readers_of.get(
         tag, frozenset()
     )
     if not consumers:

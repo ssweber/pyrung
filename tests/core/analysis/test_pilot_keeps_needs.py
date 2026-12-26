@@ -654,3 +654,18 @@ def test_a_goal_of_two_bits_whose_inputs_cannot_change_together(
         return And(both, late)
 
     _reached_by_the_trace(*_plc(program, scans=0))
+
+
+def test_a_goal_of_two_conditions_that_needs_a_step_first_does_not_raise() -> None:
+    """The need is held for the whole goal, and no single tag stands for that."""
+    first, second, arm = Timer("A"), Timer("B"), Bool("Arm", external=True)
+
+    def program() -> Any:
+        with rung(Or(first.Acc < 90, second.Acc >= 90), Or(arm, ~arm)):
+            off_delay(first, 100)
+        with rung(Bool("Go", external=True)):
+            on_delay(second, 100)
+        return And(first.Acc >= 90, ~second.Done)
+
+    plc, goal = _plc(program, scans=1)
+    assert plc.how(goal, max_scans=500).status is PlanStatus.STOPPED
