@@ -1412,6 +1412,9 @@ def _advance_frontier(
             # Everything is met, or the program meets it by itself. Only the wait is left.
             return boundary
         if acc_goal and not no_dead_end:
+            if step.at_once:
+                # Acc has to go back to 0, and a wait does not bring it there.
+                return None
             # The trace finds nothing that gives one of the needs, but the program may.
             boundary.unmeetable = True
             boundary.note = f"no input that the trace found starts {constraint.tag}"

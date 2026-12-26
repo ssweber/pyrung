@@ -379,6 +379,28 @@ def test_another_rung_that_writes_acc_is_used_when_the_timer_cannot_run() -> Non
     assert plan.replay().state.tags["T_Acc"] == 3000
 
 
+def test_a_reset_that_the_trace_cannot_follow_is_not_waited_for() -> None:
+    """Acc is past 50. A wait would use all of max_scans, so how() must try the inputs instead."""
+    first, second = Timer("A"), Timer("B")
+    begin, mode, ready = Bool("Begin", external=True), Bool("Mode", external=True), Bool("Ready")
+
+    def program() -> Any:
+        with rung(Or(begin, second.Acc >= 50, ~mode)):
+            on_delay(first, 100)
+        with rung(ready):
+            on_delay(second, 100)
+        with rung(Bool("Again", external=True)):
+            off_delay(second, 100)
+        with rung(mode):
+            out(ready)
+        return And(begin, first.Acc < 50)
+
+    plc, goal = _plc(program, scans=20)
+    plan = plc.how(goal, max_scans=2000)
+
+    assert plan.status is PlanStatus.REACHED, plan.reason
+
+
 def test_a_value_that_a_timer_cannot_reach_is_not_taken_as_met() -> None:
     """An on delay starts at 0 and counts up, so its Acc never reaches -5."""
     timer = Timer("T")
