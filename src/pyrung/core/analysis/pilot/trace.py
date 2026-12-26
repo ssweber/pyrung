@@ -825,7 +825,8 @@ def _resets_off(owner: Any, step: Any, counts_edges: bool) -> tuple[ConditionDem
             ),
             None,
         )
-        levels = None if pulsed is None else relations_for(instruction).count_holds(pulsed)
+        relations = relations_for(instruction)
+        levels = None if relations is None or pulsed is None else relations.count_holds(pulsed)
         controls = [ConditionDemand(getattr(instruction, f), value) for f, value in levels or ()]
     elif step.pulse is None:
         held = [demand.condition for demand in step.holds]
