@@ -198,8 +198,8 @@ class LiveReason:
     #: Whether the contact of the other rungs or of their pin passes power.  None when a tag dump
     #: does not show it.
     on: bool | None = None
-    #: True for a For, a break or a continue that is here only because of its loop.  Another
-    #: instruction in that loop writes the tag, makes the call or returns early.
+    #: True for a For, a break or a continue that does not write the tag, make the call or return
+    #: early itself.  Another instruction in the same rung of the program does.
     loop: bool = False
     #: True when only a pointer can write the tag, and it does not aim at the tag in this scan.
     aims_elsewhere: bool = False
@@ -391,7 +391,7 @@ class LiveRungs:
                 call = each.use == "call"
                 verb, what = ("calls", each.subroutine or "") if call else ("can skip", where[0])
             if each.loop or each.tag is None or by is None:
-                named.setdefault((f"in the loop that {verb}" if each.loop else verb, what), [])
+                named.setdefault((f"in the rung that {verb}" if each.loop else verb, what), [])
             elif (what, *where) not in seen:
                 # One rung can use a tag twice.  The use that comes first says the most.
                 seen.add((what, *where))

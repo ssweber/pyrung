@@ -20,10 +20,6 @@
 
 - `why()` now says why each rung is in the answer, so you can go from a contact to the rung that writes its tag and back. A line ends with `[writes Motor]` or `[for Ready in r3]`. A `*`, as in `[for *Ready in r3]`, marks a contact that passes no power in rung 3. In `to_dict()`, each rung has its `reasons`. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 
-### Fixed
-
-- `why()` and `cause()` no longer show a For loop, or a `break_loop()` or `continue_loop()` in it, if that loop cannot change the tag. 0.28.0 showed them when another loop in the same rung wrote the tag.
-
 ## v0.28.0 (2026-12-26)
 
 This release makes it easier to find out why a tag is on or off. `why()` shows the whole rungs that write the tag, with live values, and `cause()` shows what changed in the scan that switched it. Both name the scans to look at next. A PLC that starts from a CLICK data dump now gets the zeros in the dump, and its clocks run.

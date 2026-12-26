@@ -387,7 +387,7 @@ Each entry in the `rungs` of a `why` answer has `reasons`, a list that is never 
 - `subroutine` is the subroutine of a `call` or a `return`. It is `null` for the main program.
 - `pin` is the name of the pin, such as `reset`.
 - `on` says whether the contact passes power. It is `null` when a tag dump does not show it, and for every use other than `contact` and `pin`.
-- `loop` is `true` for a For, a break or a continue that is here only because of its loop. Another instruction in that loop writes the tag, makes the call or returns early.
+- `loop` is `true` for a For, a break or a continue that does not write the tag, make the call or return early itself. Another instruction in the same program rung does.
 - `aims_elsewhere` is `true` when only a pointer can write the tag, and it does not aim at the tag in this scan. An example is `copy(A, Fifo[Head])` with `Head` at 7, for the tag `Fifo2`.
 
 Each entry in the `rungs` of a `cause` answer has these keys too:

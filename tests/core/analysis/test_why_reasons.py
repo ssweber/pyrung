@@ -255,7 +255,7 @@ def test_a_loop_says_that_it_only_holds_the_writer() -> None:
         ('call("Sub")', {("call", False)}),
         ("copy(0, Step)", {("contact", False)}),
     ]
-    assert told(answer)[1] == "r1 [in the loop that calls Sub; in the loop that writes X]"
+    assert told(answer)[1] == "r1 [in the rung that calls Sub; in the rung that writes X]"
 
 
 def test_a_pointer() -> None:
@@ -323,7 +323,7 @@ def test_a_pointer_in_a_loop_wrote_the_tag_in_an_earlier_pass() -> None:
     assert told(plc.why("Q1"))[1] == "r1 [writes Q1]"
     # No pass stored in Q9, and the For says so too.
     never = told(plc.why("Q9"))
-    assert never[0].startswith("r1 [in the loop that can write Q9; ")
+    assert never[0].startswith("r1 [in the rung that can write Q9; ")
     assert never[1] == "r1 [can write Q9]"
 
 
@@ -380,14 +380,12 @@ def _a_loop_around_the_writer() -> None:
 @pytest.mark.parametrize(
     ("build", "expected"),
     [
-        (_loops_side_by_side, ["forloop(2)", "copy(A, X)"]),
-        (_a_loop_beside_the_writer, ["forloop(2)", "copy(A, X)"]),
+        (_loops_side_by_side, ["forloop(2)", "copy(A, X)", "forloop(2)", "break_loop()"]),
+        (_a_loop_beside_the_writer, ["forloop(2)", "forloop(2)", "break_loop()", "copy(A, X)"]),
         (_a_loop_around_the_writer, ["forloop(2)", "break_loop()", "forloop(2)", "copy(A, X)"]),
     ],
 )
-def test_a_loop_is_here_only_if_it_holds_the_writer(
-    build: Callable[[], None], expected: list[str]
-) -> None:
+def test_every_loop_of_the_rung_is_here(build: Callable[[], None], expected: list[str]) -> None:
     plc = run(build, {}, {"Go": True, "A": 5})
     answer = plc.why(LAMP)
     check_reasons(answer)
@@ -396,6 +394,44 @@ def test_a_loop_is_here_only_if_it_holds_the_writer(
     assert cause is not None
     names = {each.instructions[0].text for each in cause.rungs}
     assert names <= {"out(Lamp)", *expected}
+
+
+def test_a_break_before_a_reader_in_the_same_rung() -> None:
+    def build() -> None:
+        with rung(GO):
+            with forloop(2):
+                with rung(JAM):
+                    break_loop()
+                copy(A, X)
+            math(X + 1, STEP)
+
+    plc = run(build, {"Go": True, "A": 5, "Jam": True})
+    plc.patch({"Jam": False})
+    plc.step()
+    cause = plc.cause(STEP)
+    assert cause is not None
+    assert "break_loop()" in {each.instructions[0].text for each in cause.rungs}
+    assert "Jam True->False" in str(cause)
+
+
+def test_a_break_that_skips_an_early_return() -> None:
+    def build() -> None:
+        with rung():
+            call("Sub")
+        with subroutine("Sub"), rung(GO), forloop(2):
+            with forloop(2):
+                with rung(PE):
+                    break_loop()
+                with rung(JAM):
+                    return_early()
+            copy(A, X)
+
+    for skipped, value in ((True, 5), (False, 0)):
+        plc = run(build, {"Go": True, "Jam": True, "A": 5, "PE": skipped})
+        assert plc.state.tags["X"] == value
+        answer = plc.why(X)
+        check_reasons(answer)
+        assert "PE(" in str(answer)
 
 
 def test_another_rung_with_the_same_label() -> None:
@@ -415,7 +451,7 @@ def test_another_rung_with_the_same_label() -> None:
     plc = run(build, {})
     looped = [each.split(" ", 1)[1] for each in told(plc.why(LAMP))]
     assert looped[1:] == [
-        "[in the loop that writes Step, X]",
+        "[in the rung that writes Step, X]",
         "[for X in this rung]",
         "[for *Step > 3 in r4]",
     ]

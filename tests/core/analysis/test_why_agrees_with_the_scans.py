@@ -383,7 +383,7 @@ def check_reasons(answer: LiveRungs) -> None:
             assert loop or not each["loop"], (label, each)
             assert not each["aims_elsewhere"] or each["tag"], (label, each)
             if each["loop"]:
-                # Another rung in the loop does what the reason says.
+                # Another part of the program rung does what the reason says.
                 same = {**each, "loop": False, "aims_elsewhere": None}
                 places = [r for r in rungs if _place_of(r) == _place_of(shown)]
                 assert same in [{**e, "aims_elsewhere": None} for r in places for e in r["reasons"]]

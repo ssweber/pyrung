@@ -328,7 +328,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "X = 7  [why]",
             "  on  r1: copy(0, X) -- no condition    [writes X]",
-            "  on  r2: forloop(3) -- Go(True)    [in the loop that writes X, Picked; for _forloop_idx in this rung]",
+            "  on  r2: forloop(3) -- Go(True)    [in the rung that writes X, Picked; for _forloop_idx in this rung]",
             "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)    [for Picked in this rung]",
             # The last pass added 3 to the 4 that was there.
             "  on  r2: math((X(4) + Picked(3)), X) -- Go(True)    [writes X]",
@@ -424,7 +424,7 @@ SEVERAL: dict[str, tuple[Callable[[], None], list[str]]] = {
     "two rungs in a loop": (
         _two_rungs_in_a_loop,
         [
-            "  on  r1: forloop(2) -- Go(True)    [in the loop that writes Motor, Request]",
+            "  on  r1: forloop(2) -- Go(True)    [in the rung that writes Motor, Request]",
             "  off r1: latch(Motor) -- Go(True), *Jam(False)    [for *Motor in r2]",
             "  off r1: latch(Request) -- Go(True), *PE(False)    [for *Request in r2]",
         ],

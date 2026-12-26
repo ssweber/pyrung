@@ -122,8 +122,8 @@ class _Row:
 
     index: int
     rung: Rung
-    #: The loops that hold the row, the outermost one first.  A For is in its own loop.
-    loops: tuple[ForLoopInstruction, ...] = ()
+    #: The outermost loop that the row belongs to.
+    loop: ForLoopInstruction | None = None
     #: The For or the instruction directly in a loop, which has no rung of its own in the program.
     alone: Any = None
     instructions: list[Any] = field(default_factory=list)
@@ -131,11 +131,6 @@ class _Row:
     chosen: dict[int, list[str]] = field(default_factory=dict)
     #: The goals of the rung, the first one that led here first.
     leads_to: list[str] = field(default_factory=list)
-
-    @property
-    def loop(self) -> ForLoopInstruction | None:
-        """The outermost loop that the row belongs to."""
-        return self.loops[0] if self.loops else None
 
 
 class _Walk:
@@ -234,11 +229,11 @@ class _Walk:
             # No rung writes an input, so that goal has no rows.
             led_to = self._led_to.get(goal, {})
             for row, loop in led_to.items():
-                # The rungs in the loop that write the tag speak for its For and its break.
+                # What writes the tag in the program rung speaks for a For and a break there.
                 inside = [
                     at
                     for each in (led_to if loop else ())
-                    if not led_to[each] and any(row.loops[-1] is one for one in each.loops)
+                    if not led_to[each] and each.index == row.index
                     for at in places[each]
                 ]
                 for at in places[row]:
@@ -328,9 +323,7 @@ class _Walk:
         kind, name, _before = goal
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
         found = [
-            (row, at)
-            for row, at in every
-            if self._leads(row.instructions[at], index, kind, name, row.loops[-1:])
+            (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
         ]
         label = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
         fresh: dict[_Row, list[int]] = {}
@@ -404,13 +397,11 @@ class _Walk:
             self._written[id(instr)] = written | (stored - faults), faults, pointers
         return self._written[id(instr)]
 
-    def _leads(
-        self, instr: Any, index: int, kind: str, name: str | None, loops: Sequence[Any] = ()
-    ) -> bool:
-        """Return whether an instruction leads to a goal.  *loops* holds the loop around it."""
+    def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
         if isinstance(instr, _LEAVES_A_PASS):
-            # It can skip only what is in its own loop.
-            return any(self._leads(loop, index, kind, name) for loop in loops)
+            # It can skip the rung in the loop that leads to the goal, or a rung that this rung
+            # reads.  So one in a loop beside that rung counts too.
+            return True
         if isinstance(instr, ForLoopInstruction) and any(
             self._leads(each, index, kind, name) for each in instr.instructions
         ):
@@ -639,22 +630,22 @@ def _rows_of(index: int, rung: Rung) -> list[_Row]:
     """Return the rungs that CLICK draws for a rung of the program, in their order."""
     rows: list[_Row] = []
 
-    def add(holder: Rung, items: Iterable[Any], loops: tuple[Any, ...], directly: bool) -> None:
-        own = _Row(index, holder, loops)
+    def add(holder: Rung, items: Iterable[Any], loop: Any, directly: bool) -> None:
+        own = _Row(index, holder, loop)
         for item in items:
             if isinstance(item, Rung):
-                add(item, item._execution_items, loops, False)
+                add(item, item._execution_items, loop, False)
             elif isinstance(item, ForLoopInstruction):
-                rows.append(_Row(index, holder, (*loops, item), item, [item]))
-                add(holder, item.body, (*loops, item), True)
+                rows.append(_Row(index, holder, loop or item, item, [item]))
+                add(holder, item.body, loop or item, True)
             elif directly:
-                rows.append(_Row(index, holder, loops, item, [item]))
+                rows.append(_Row(index, holder, loop, item, [item]))
             else:
                 if not own.instructions:
                     rows.append(own)
                 own.instructions.append(item)
 
-    add(rung, rung._instructions, (), False)
+    add(rung, rung._instructions, None, False)
     return rows
 
 
