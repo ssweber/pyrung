@@ -122,7 +122,14 @@ def propose(
     crossing = crossing_for(instr)
     if crossing is None:
         return NO_CROSSING_PROPOSAL
-    return crossing.propose(instr, rung, target, ctx)
+    symbolic = crossing.propose(instr, rung, target, ctx)
+    if not symbolic.empty:
+        return symbolic
+    # Any instruction whose forward value is a formula gets this answer for every formula.
+    from pyrung.core.analysis.crossings.by_trial import propose_by_trial
+
+    claim = crossing.forward(instr, getattr(target, "tag", ""), ctx)
+    return propose_by_trial(instr, claim, target, ctx)
 
 
 def registered_classes() -> frozenset[type]:

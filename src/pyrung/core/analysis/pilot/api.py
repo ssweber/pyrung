@@ -6,10 +6,12 @@ requested conditions into that engine's inputs and assembles public plans.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import wraps
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec
 
 import pyrung.core.analysis.pilot.budget as _budget
@@ -30,6 +32,10 @@ from pyrung.core.runner import AvoidCheckError
 
 if TYPE_CHECKING:
     from pyrung.core.runner import PLC
+
+
+# This branch answers how() with the coordinator.  Set PYRUNG_HOW=pilot to ask PILOT instead.
+_USE_PILOT = os.environ.get("PYRUNG_HOW") == "pilot"
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +380,29 @@ def pilot_how(
             for event in _stopped_events(stopped):
                 on_event(event)
         return stopped
+    if not _USE_PILOT:
+        from pyrung.core.analysis.coordinator_loop import coordinated_how
+
+        targets = _parse_targets(*conditions)
+        program = plc._program
+        assert program is not None
+        from pyrung.core.analysis.pdg import build_program_graph
+
+        _check_operands(
+            targets,
+            build_program_graph(program),
+            {**plc.state.tags, **session_overrides(plc).inputs},
+        )
+        return coordinated_how(
+            plc,
+            lambda work: _carry_goal_tags(SimpleNamespace(work=work), conditions),  # ty: ignore
+            targets,
+            _goal_check(conditions),
+            max_scans=max_scans,
+            avoid=avoid_pred,
+            unlink=unlink,
+            wall_s=wall_clock_s,
+        )
     clock = _budget.WallClock.starting_now(wall_clock_s)
     plan, setup, outcome = _how_from(
         plc, conditions, max_scans, avoid_pred, unlink, on_event, wall_clock_s
