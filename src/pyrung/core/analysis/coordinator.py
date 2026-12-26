@@ -226,11 +226,16 @@ class Coordinator:
         edge = isinstance(expr, Atom) and expr.form in ("rise", "fall")
         return [] if edge or self.holds(expr) else [expr]
 
-    def threats(self, lost: Atom, before: Mapping[str, Any]) -> list[Expr]:
+    def threats(
+        self, lost: Atom, before: Mapping[str, Any], asked: tuple[str, ...] = ()
+    ) -> list[Expr]:
         """Return what would have kept each rung from ending *lost*, which held on *before*.
 
-        A contact that a running time turned on would have needed that time to start again.
+        A contact that a running time turned on would have needed that time to start again.  A
+        contact that was still right before is asked about in turn.
         """
+        if render(lost) in asked:
+            return []
         after, out = self.now, []
         self.now = {**after, lost.tag: before[lost.tag]}
 
@@ -248,6 +253,10 @@ class Coordinator:
                     owner = self.owners.resolve(cause.tag)
                     clock = owner and owner.profile.accumulator
                     out.append(atom(clock.name, "==", 0) if clock is not None else negate(cause))
+        deeper = [t for t in out if isinstance(t, Atom) and _eval_expr_from_state(t, before)]
+        for threat in deeper:
+            if threat.tag not in self.inputs:
+                out += self.threats(threat, before, (*asked, render(lost)))
         self.now = after
         return out
 
@@ -322,7 +331,8 @@ class Coordinator:
         them all at once is the second choice.
         """
         # A first step that both need counts once.
-        cost = a.cost + b.cost - (INPUT if a.now & b.now or a.waits & b.waits else 0)
+        shared = INPUT if a.now & b.now else WAIT if a.waits & b.waits else 0
+        cost = max(a.cost, b.cost, a.cost + b.cost - shared)
         both = Way(cost, a.now | b.now, a.keep | b.keep, a.waits | b.waits, a.later or b.later)
         together = self.agree(both.now | both.keep)
         if not (a.now or a.waits) or not (b.now or b.waits) or not (a.later or b.later):
@@ -507,6 +517,11 @@ class Coordinator:
         linear = profile.linear
         if step.pulse is None:
             scans = linear and linear.estimate_scans(wanted, self.now, self.plc._dt)
+            if not scans and owner.instruction is None:
+                # A simulated sensor says itself how long it still takes.
+                harness: Any = self.plc._harness
+                due = harness.pending_ms().get(need.tag) if harness is not None else None
+                scans = due and int(due / ((self.plc._dt or 0.01) * 1000)) + 2
             yield Answer(And(tuple(held)), wait=until, scans=scans or 0)
             return
         # A counter counts the edges of its rung, so its rung goes off between two counts.

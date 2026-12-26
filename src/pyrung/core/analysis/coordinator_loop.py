@@ -29,7 +29,7 @@ from pyrung.core.analysis.pilot.navigation_contracts import TargetSpec
 from pyrung.core.analysis.pilot.overlay import _atom_condition, fork_with_pilot_rungs
 from pyrung.core.analysis.pilot.physical import install_harness, upstream_through_plant
 from pyrung.core.analysis.pilot.session_overrides import session_overrides
-from pyrung.core.analysis.simplified import And, Atom, render
+from pyrung.core.analysis.simplified import And, Atom, Or, render
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.condition import AnyCondition
 from pyrung.core.relations import relations_for
@@ -39,6 +39,13 @@ SETTLE = 4  # scans that a move gets to show an effect
 BLIND_WAIT = 2000  # scans for a wait whose length nothing tells
 MAX_WAIT = 2_000_000
 STALE = 0.5  # what each move costs that did not bring the goal nearer
+
+
+def level(expr: Any) -> bool:
+    """Return whether *expr* reads only levels.  An edge is over on the next scan anyway."""
+    if isinstance(expr, And | Or):
+        return all(level(term) for term in expr.terms)
+    return isinstance(expr, Atom) and expr.form not in ("rise", "fall")
 
 
 @dataclass(frozen=True)
@@ -151,7 +158,7 @@ class Loop:
         opaque = any(m.condition is None for m in members)
         needs = [term for wait in move.waits for term in getattr(wait.needs, "terms", ())]
         ends = [wait.until for wait in move.waits]
-        ends += [negate(term) for term in needs if self.asks.holds(term)]
+        ends += [negate(term) for term in needs if self.asks.holds(term) and level(term)]
         if opaque or _avoid_weighed_names(self.avoid, before):
             for _ in range(limit):
                 plc.step()
