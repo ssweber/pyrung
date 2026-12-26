@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
-from pyrung.core.analysis.coordinator import YES, Coordinator, Way, atom
+from pyrung.core.analysis.coordinator import YES, Coordinator, Wait, Way, atom, negate
 from pyrung.core.analysis.graph import Plan, PlanStatus, PlanStep, _format_value
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.pilot import multitarget, static_proofs
@@ -46,7 +46,7 @@ class Move:
     """What the loop did between two states.  It sets inputs, or it waits."""
 
     sets: tuple[tuple[str, Any], ...] = ()
-    waits: tuple[tuple[Any, int], ...] = ()
+    waits: tuple[Wait, ...] = ()
     scans: int = 0
 
 
@@ -120,10 +120,12 @@ class Loop:
         return bool(set(names) - set(_avoid_weighed_names(self.avoid, before)))
 
     def run(self, start: Any, move: Move, better: Callable[[Any], bool] | None = None) -> Any:
-        """Do *move* on a fork of *start*.  Return the fork, or None if avoid= forbids it."""
+        """Do *move* on a fork of *start*.  ``tripped`` says whether it did what avoid= forbids."""
         plc = fork_with_pilot_rungs(start, (), history_budget=math.inf)
+        self.tripped = False
         if move.waits and not move.sets:
-            return plc if self.wait(plc, move) else None
+            self.tripped = not self.wait(plc, move)
+            return plc
         if move.sets:
             plc.patch(dict(move.sets))
         for _ in range(move.scans or SETTLE):
@@ -131,7 +133,8 @@ class Loop:
             plc.step()
             self.work += 1
             if self.trips(plc, before):
-                return None
+                self.tripped = True
+                break
             if self.reached(plc.state.tags) or not plc._running:
                 break
             if not move.scans and better is not None and better(plc):
@@ -139,15 +142,17 @@ class Loop:
         return plc
 
     def wait(self, plc: Any, move: Move) -> bool:
-        """Run until the goal or one of the waits holds.  Return False if avoid= trips."""
-        known = [scans for _need, scans in move.waits]
+        """Run until a wait is over or one of its needs is lost.  Return False if avoid= trips."""
+        known = [wait.scans for wait in move.waits]
         limit = min(MAX_WAIT, max(known) + 10 if all(known) else BLIND_WAIT)
         limit = move.scans or limit
         members = getattr(self.avoid, "members", ())
         before = dict(plc.state.tags)
         opaque = any(m.condition is None for m in members)
+        needs = [term for wait in move.waits for term in getattr(wait.needs, "terms", ())]
+        ends = [wait.until for wait in move.waits]
+        ends += [negate(term) for term in needs if self.asks.holds(term)]
         if opaque or _avoid_weighed_names(self.avoid, before):
-            goals = [need for need, _ in move.waits]
             for _ in range(limit):
                 plc.step()
                 self.work += 1
@@ -155,13 +160,13 @@ class Loop:
                     return False
                 before = dict(plc.state.tags)
                 self.asks.now = {**self.asks.now, **before}
-                if self.reached(before) or any(map(self.asks.holds, goals)) or not plc._running:
+                if self.reached(before) or any(map(self.asks.holds, ends)) or not plc._running:
                     return True
                 if time.perf_counter() > self.deadline:
                     return True
             return True
-        stops = [_atom_condition(plc, need) for need, _ in move.waits]
-        stops += [_atom_condition(plc, self.goal), *(m.condition for m in members)]
+        stops = [_atom_condition(plc, end) for end in (*ends, self.goal)]
+        stops += [m.condition for m in members]
         began = plc.state.scan_id
         plc.run_until(AnyCondition(*stops), max_cycles=limit)
         self.work += 3 + (plc.state.scan_id - began) // 100
@@ -184,22 +189,22 @@ class Loop:
         queue: list[Any] = []
         order = itertools.count()
 
-        def add(node: Node, ways: list[Way]) -> None:
+        def add(node: Node, ways: list[Way], errand: Any = None) -> None:
             for way in ways:
-                rank = way.cost + STALE * node.stale
-                heapq.heappush(queue, (rank, -len(node.moves), next(order), node, way))
+                rank = way.cost + STALE * node.stale + (node.left if errand else 0)
+                heapq.heappush(queue, (rank, -len(node.moves), next(order), node, way, errand))
 
         ways = self.asks.read(self.root, self.goal)
         nearest = Node(self.root, left=ways[0].cost if ways else math.inf)
         self.note(nearest)
         add(nearest, ways)
-        seen = {self.key(nearest)}
+        seen = {(self.key(nearest), None, 0)}
         while queue:
             if self.work > max_scans:
                 return None, nearest, f"the search used its max_scans={max_scans}"
             if time.perf_counter() > self.deadline:
                 return None, nearest, f"the search ran out of its {min(wall_s, WALL_S):g} s"
-            _rank, _depth, _n, node, way = heapq.heappop(queue)
+            _rank, _depth, _n, node, way, errand = heapq.heappop(queue)
             self.asks.read(node.plc, YES)
             sets = self.asks.values(way.now | way.keep) or self.asks.values(way.now) or {}
             sets = {n: v for n, v in sets.items() if v != self.asks.now[n]}
@@ -208,37 +213,49 @@ class Loop:
                 continue
             found: list[Way] = []
 
-            def better(plc: Any, node: Node = node) -> bool:
+            def better(plc: Any, node: Node = node, way: Way = way, errand: Any = errand) -> bool:
                 nonlocal found
-                found = self.asks.read(plc, self.goal)
-                return bool(found) and found[0].cost < node.left
+                found = self.asks.read(plc, errand or self.goal)
+                if errand is not None and self.asks.holds(errand):
+                    found = self.asks.read(plc, self.goal)
+                    return True
+                return bool(found) and found[0].cost < (way.cost if errand else node.left)
 
             self.tried += 1
             plc = self.run(node.plc, move, better)
-            if plc is None:
+            if self.tripped and move.sets:
                 continue
             scans = plc.state.scan_id - node.plc.state.scan_id
             moves = (*node.moves, Move(move.sets, move.waits, scans))
-            if self.reached(plc.state.tags):
+            if self.reached(plc.state.tags) and not self.tripped:
                 return Node(plc, moves), nearest, ""
             if not plc._running:
                 continue
             nearer = better(plc)
-            for need, _ in () if nearer or move.sets else move.waits:
-                if not self.asks.holds(need) and need != self.goal:
-                    off = " and ".join(self.asks.missing(need)) or "nothing that a tool can name"
-                    self.missed[render(need)] = off
-            if not found:
+            still = None if errand is None or self.asks.holds(errand) else errand
+            threats = []
+            for wait in () if move.sets else move.waits:
+                if self.asks.holds(wait.until) or wait.until == self.goal:
+                    continue
+                lost = self.asks.lost(wait.needs)
+                self.missed[render(wait.until)] = " and ".join(map(render, lost)) or "more time"
+                before = {**self.asks.now, **node.plc.state.tags}
+                threats += [t for n in lost for t in self.asks.threats(n, before)]
+            # Something ended the wait.  Going back, the first errand is to keep that from coming.
+            for threat in () if errand else dict.fromkeys(threats):
+                add(node, self.asks.read(node.plc, threat), threat)
+            if not found or self.tripped:
                 continue
-            left = found[0].cost
-            child = Node(plc, moves, left, 0 if left < node.left else node.stale + 1)
-            if (key := self.key(child)) in seen:
+            left = node.left if still else found[0].cost
+            child = Node(plc, moves, left, 0 if nearer else node.stale + 1)
+            # Errands go round and round while a time runs, so the scan tells the states apart.
+            if (key := (self.key(child), still, plc.state.scan_id if errand else 0)) in seen:
                 continue
             seen.add(key)
             if left < nearest.left:
                 nearest = child
                 self.note(child)
-            add(child, found)
+            add(child, found, still)
         return None, nearest, ""
 
     def note(self, node: Node) -> None:
@@ -260,12 +277,12 @@ class Loop:
             for move in trial:
                 plc = self.run(plc, Move(move.sets, move.waits, move.scans if move.sets else 0))
                 if (
-                    plc is None
+                    self.tripped
                     or self.reached(plc.state.tags)
                     or time.perf_counter() > self.deadline
                 ):
                     break
-            if plc is not None and plc is not self.root and self.reached(plc.state.tags):
+            if trial and not self.tripped and self.reached(plc.state.tags):
                 if plc.state.scan_id <= node.plc.state.scan_id:
                     kept, node = trial, Node(plc, tuple(trial))
         return node
@@ -285,7 +302,7 @@ class Loop:
                 scans += moves[0].scans
                 times += 1
                 last = moves.pop(0).sets
-            text = [render(need) for need, _ in move.waits if need != self.goal]
+            text = [render(wait.until) for wait in move.waits if wait.until != self.goal]
             notes = ()
             if times > 1:
                 end = _format_value(last[0][1])

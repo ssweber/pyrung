@@ -75,9 +75,19 @@ class Answer:
 
     needs: Expr = YES  # must hold together, and the coordinator asks about each
     move: Atom | None = None  # an input that an operator can set
-    wait: tuple[Atom, int] | None = None  # comes by itself while `needs` hold, in about n scans
+    wait: Atom | None = None  # comes by itself while `needs` hold
+    scans: int = 0  # about how long the wait is, or 0 when nothing tells
     cost: float = 0.0
     later: bool = False  # the need holds only on a scan after the one where `needs` hold
+
+
+@dataclass(frozen=True)
+class Wait:
+    """Something that comes by itself after about *scans* scans, while *needs* hold."""
+
+    until: Expr
+    scans: int = 0
+    needs: Expr = YES
 
 
 @dataclass(frozen=True)
@@ -87,7 +97,7 @@ class Way:
     cost: float = 0.0
     now: frozenset[Atom] = frozenset()  # inputs to set together
     keep: frozenset[Atom] = frozenset()  # inputs that are right already
-    waits: frozenset[tuple[Atom, int]] = frozenset()
+    waits: frozenset[Wait] = frozenset()
     later: bool = False
 
 
@@ -186,20 +196,37 @@ class Coordinator:
     def holds(self, expr: Expr) -> bool:
         return _eval_expr_from_state(expr, self.now) is True
 
-    def missing(self, waited: Atom) -> list[str]:
-        """Return the contacts that are off now and that had to stay on for *waited* to come."""
-        off: list[str] = []
+    def lost(self, expr: Expr) -> list[Expr]:
+        """Return the parts of *expr* that do not hold now."""
+        if isinstance(expr, And):
+            return [part for term in expr.terms for part in self.lost(term)]
+        edge = isinstance(expr, Atom) and expr.form in ("rise", "fall")
+        return [] if edge or self.holds(expr) else [expr]
 
-        def walk(expr: Expr) -> None:
-            if isinstance(expr, And):
+    def threats(self, lost: Atom, before: Mapping[str, Any]) -> list[Expr]:
+        """Return what would have kept each rung from ending *lost*, which held on *before*.
+
+        A contact that a running time turned on would have needed that time to start again.
+        """
+        after, out = self.now, []
+        self.now = {**after, lost.tag: before[lost.tag]}
+
+        def causes(expr: Expr) -> Iterator[Atom]:
+            if isinstance(expr, And | Or):
                 for term in expr.terms:
-                    walk(term)
-            elif not self.holds(expr):
-                off.append(render(expr))
+                    if self.holds(term):
+                        yield from causes(term)
+            elif isinstance(expr, Atom) and expr.tag != lost.tag:
+                yield expr
 
-        for answer in self.by_progress(waited):
-            walk(answer.needs)
-        return off
+        for node in sorted(self.pdg.writers_of.get(lost.tag, ())):
+            for _instr, power in self.instructions(node, lost.tag):
+                for cause in causes(power) if self.holds(power) else ():
+                    owner = self.owners.resolve(cause.tag)
+                    clock = owner and owner.profile.accumulator
+                    out.append(atom(clock.name, "==", 0) if clock is not None else negate(cause))
+        self.now = after
+        return out
 
     def fixed(self, need: Atom) -> list[Atom]:
         """Return *need* against a plain value, when its tag is an input."""
@@ -254,13 +281,14 @@ class Coordinator:
             if answer.wait is not None:
                 # The wait starts only once the needs hold.
                 if not way.now and not way.waits:
-                    way = replace(way, waits=frozenset((answer.wait,)))
+                    wait = Wait(answer.wait, answer.scans, answer.needs)
+                    way = replace(way, waits=frozenset((wait,)))
                 # An operator would rather do something than wait for long.
-                seconds = answer.wait[1] * (self.plc._dt or 0)
+                seconds = answer.scans * (self.plc._dt or 0)
                 way = replace(way, cost=way.cost + WAIT + min(seconds / 10, 3), later=True)
             elif not way.now and not way.waits:
                 # Nothing is left to do, yet the need does not hold.  The next scan decides.
-                way = replace(way, waits=frozenset(((self.goal, 2),)), cost=way.cost + WAIT)
+                way = replace(way, waits=frozenset((Wait(self.goal, 2),)), cost=way.cost + WAIT)
             yield way
 
     def join(self, a: Way, b: Way) -> list[Way]:
@@ -456,7 +484,7 @@ class Coordinator:
         linear = profile.linear
         if step.pulse is None:
             scans = linear and linear.estimate_scans(wanted, self.now, self.plc._dt)
-            yield Answer(And(tuple(held)), wait=(until, scans or 0))
+            yield Answer(And(tuple(held)), wait=until, scans=scans or 0)
             return
         # A counter counts the edges of its rung, so its rung goes off between two counts.
         left = max(1, (linear and linear.distance(wanted, self.now)) or 1)
@@ -470,7 +498,7 @@ class Coordinator:
         """A clock bit or another system tag: it moves by itself."""
         if need.tag in READ_ONLY_SYSTEM_TAG_NAMES and need.form not in ("rise", "fall"):
             if need.tag.startswith(("sys.clock", "sys.scan_c", "rtc.")) and not self.bound(need):
-                yield Answer(wait=(need, 0))
+                yield Answer(wait=need)
 
     def by_rungs(self, need: Atom) -> Iterator[Answer]:
         """The rungs that write the tag: power on the rung, and the value that it stores."""
