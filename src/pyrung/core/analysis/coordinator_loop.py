@@ -29,7 +29,7 @@ from pyrung.core.analysis.pilot.navigation_contracts import TargetSpec
 from pyrung.core.analysis.pilot.overlay import _atom_condition, fork_with_pilot_rungs
 from pyrung.core.analysis.pilot.physical import install_harness, upstream_through_plant
 from pyrung.core.analysis.pilot.session_overrides import session_overrides
-from pyrung.core.analysis.simplified import And, render
+from pyrung.core.analysis.simplified import And, Atom, render
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.condition import AnyCondition
 from pyrung.core.relations import relations_for
@@ -107,6 +107,7 @@ class Loop:
                 clocked.add(owner.profile.accumulator.name)
         self.cone = sorted(cone - clocked)
         self.work = 0
+        self.tried = 0
         self.missed: dict[str, str] = {}  # the waits that ended without what they waited for
 
     # ------------------------------------------------------------------ one move
@@ -212,6 +213,7 @@ class Loop:
                 found = self.asks.read(plc, self.goal)
                 return bool(found) and found[0].cost < node.left
 
+            self.tried += 1
             plc = self.run(node.plc, move, better)
             if plc is None:
                 continue
@@ -306,14 +308,19 @@ class Loop:
 
     def why(self, ended: str) -> str:
         """Return the open need, its rung, and what no tool could read."""
-        parts = [ended] if ended else ["how() found no next step that makes progress"]
+        parts = [ended or f"how() tried every move that it found, {self.tried} in all"]
         if self.unread:
             parts += [
                 "no tool can read " + ", ".join(f"{v} ({k})" for k, v in [*self.unread.items()][:3])
             ]
         for need, off in [*self.missed.items()][:3]:
             parts.append(f"a wait for {need} ended without it, because it needs {off}")
-        waiting = ", ".join(f"{need} ({rung})" for need, rung in [*self.open.items()][:3])
+        still = self.open or {
+            render(term): self.asks.writers_text(term.tag)
+            for term in self.goal.terms
+            if isinstance(term, Atom) and not self.asks.holds(term)
+        }
+        waiting = ", ".join(f"{need} ({rung})" for need, rung in [*still.items()][:3])
         return ". ".join(parts) + (f"; still waiting on {waiting}" if waiting else "")
 
 
