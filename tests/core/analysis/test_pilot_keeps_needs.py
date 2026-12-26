@@ -363,21 +363,23 @@ def _stuck_timer(load: bool) -> PLC:
     return _plc(program)[0]
 
 
-def test_an_enable_that_nothing_can_turn_on_stays_in_the_trace() -> None:
+def test_an_enable_that_nothing_can_turn_on_says_so() -> None:
     tree = _trace(_stuck_timer(load=False), Atom("T_Acc", "ge", 2000), ["Go"])
 
-    assert any(node.tag == "Stuck" and not node.satisfied for node in tree.iter_nodes())
+    assert any(node.unmeetable and "starts T_Acc" in node.note for node in tree.iter_nodes())
     plan = _stuck_timer(load=False).how(Timer("T").Acc >= 2000, max_scans=500)
     assert plan.status is PlanStatus.STOPPED
 
 
 def test_another_rung_that_writes_acc_is_used_when_the_timer_cannot_run() -> None:
-    plc = _stuck_timer(load=True)
+    """The trace offers only the timer. how() finds the copy when it tries the other inputs."""
+    plan = _stuck_timer(load=True).how(Timer("T").Acc >= 2000, max_scans=3000)
 
-    assert _reached_by_the_trace(plc, Timer("T").Acc >= 2000)["T_Acc"] == 3000
+    assert plan.status is PlanStatus.REACHED, plan.reason
+    assert plan.replay().state.tags["T_Acc"] == 3000
 
 
-def test_a_value_that_a_timer_cannot_reach_says_so() -> None:
+def test_a_value_that_a_timer_cannot_reach_is_not_taken_as_met() -> None:
     """An on delay starts at 0 and counts up, so its Acc never reaches -5."""
     timer = Timer("T")
 
@@ -385,10 +387,10 @@ def test_a_value_that_a_timer_cannot_reach_says_so() -> None:
         with rung(Bool("Go", external=True)):
             on_delay(timer, 1000)
 
-    tree = _trace(_plc(program)[0], Atom("T_Acc", "le", -5), ["Go"])
+    plc = _plc(program)[0]
 
-    assert not tree.satisfied
-    assert "T_Acc" in tree.note
+    assert not _trace(plc, Atom("T_Acc", "le", -5), ["Go"]).satisfied
+    assert plc.how(timer.Acc <= -5, max_scans=500).status is PlanStatus.STOPPED
 
 
 def test_an_enable_that_the_trace_cannot_follow_says_so() -> None:
@@ -429,3 +431,204 @@ def test_a_timer_that_needs_only_one_more_scan_leaves_that_wait_in_the_trace() -
 
     assert [leaf.tag for leaf in tree.leaves() if not leaf.satisfied] == ["T_Done"]
     assert any(leaf.advance is not None for leaf in tree.leaves())
+
+
+def test_an_input_that_must_be_on_and_off_at_once_says_so() -> None:
+    timer, both = Timer("T"), Bool("Both", external=True)
+
+    def program() -> Any:
+        with rung(both, ~both):
+            off_delay(timer, 500)
+        return timer.Acc >= 200
+
+    plc, goal = _plc(program)
+    tree = _trace(plc, Atom("T_Acc", "ge", 200), ["Both"])
+
+    assert any("two values at once" in node.note for node in tree.iter_nodes())
+    assert plc.how(goal, max_scans=500).status is PlanStatus.STOPPED
+
+
+# ---------------------------------------------------------------------------
+# Needs that lead back to themselves
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("latched", [False, True], ids=["start input", "start latch"])
+@pytest.mark.parametrize("seal_first", [False, True], ids=["start first", "seal first"])
+@pytest.mark.parametrize("result", ["Acc", "Done"])
+def test_a_timer_that_its_own_acc_seals_in_is_started(
+    result: str, seal_first: bool, latched: bool
+) -> None:
+    timer, start = Timer("T"), Bool("Start", external=True)
+    begin = Bool("Begun") if latched else start
+
+    def program() -> Any:
+        if latched:
+            with rung(start):
+                latch(begin)
+        seal = timer.Acc >= 1
+        with rung(Or(seal, begin) if seal_first else Or(begin, seal)):
+            on_delay(timer, 1000)
+        return timer.Done if result == "Done" else timer.Acc >= 500
+
+    assert _reached_by_the_trace(*_plc(program))["T_Acc"] >= 500
+
+
+def test_a_lamp_on_a_sealed_timer_is_lit() -> None:
+    timer, lamp = Timer("T"), Bool("Lamp")
+
+    def program() -> Any:
+        with rung(Or(Bool("Start", external=True), timer.Acc > 0), ~Bool("Stop", external=True)):
+            on_delay(timer, 1000)
+        with rung(timer.Acc >= 500):
+            out(lamp)
+        return lamp
+
+    _reached_by_the_trace(*_plc(program))
+
+
+def test_two_timers_that_enable_each_other_are_started() -> None:
+    first, second = Timer("A"), Timer("B")
+
+    def program() -> Any:
+        with rung(Or(Bool("Start", external=True), second.Acc > 0)):
+            on_delay(first, 1000)
+        with rung(first.Acc >= 500):
+            on_delay(second, 1000)
+        return second.Done
+
+    _reached_by_the_trace(*_plc(program))
+
+
+def test_two_timers_that_reset_each_other_are_started() -> None:
+    first, second = Timer("A"), Timer("B")
+
+    def program() -> Any:
+        with rung(Bool("Go", external=True)):
+            on_delay(first, 1000).reset(second.Acc < 10)
+        with rung(Bool("Go2", external=True)):
+            on_delay(second, 1000).reset(first.Acc > 900)
+        return first.Acc >= 500
+
+    _reached_by_the_trace(*_plc(program))
+
+
+def test_an_or_takes_the_arm_beside_a_timer_that_needs_itself() -> None:
+    timer, bit = Timer("T"), Bool("Bit")
+
+    def program() -> Any:
+        with rung(timer.Acc >= 20):
+            on_delay(timer, 100)
+        with rung(Or(timer.Done, Bool("Go", external=True))):
+            out(bit)
+        return bit
+
+    _reached_by_the_trace(*_plc(program))
+
+
+@pytest.mark.parametrize("gate", ["call", "early end"])
+def test_a_gate_that_reads_the_timer_is_opened_by_its_input(gate: str) -> None:
+    timer, go, run = Timer("T"), Bool("Go", external=True), Bool("Run", external=True)
+
+    def program() -> Any:
+        if gate == "early end":
+            with rung(~go, timer.Acc < 100):
+                end_early()
+            with rung(run):
+                on_delay(timer, 1000)
+        else:
+            with rung(Or(go, timer.Acc >= 100)):
+                call("Timing")
+            with subroutine("Timing"), rung(run):
+                on_delay(timer, 1000)
+        return timer.Acc >= 500
+
+    _reached_by_the_trace(*_plc(program))
+
+
+@pytest.mark.parametrize("owner", ["counter", "off delay"])
+def test_an_owner_that_only_its_own_acc_keeps_on_does_not_raise(owner: str) -> None:
+    """The start input alone gives the counter one count. The timer needs its input off."""
+    counter, timer, start = Counter("C"), Timer("T"), Bool("Start", external=True)
+
+    def program() -> Any:
+        if owner == "counter":
+            with rung(Or(start, counter.Acc >= 1)):
+                count_up(counter, 3).reset(Bool("Rst", external=True))
+            return counter.Done
+        with rung(Or(start, timer.Acc >= 100)):
+            off_delay(timer, 1000)
+        return timer.Acc >= 500
+
+    plc, goal = _plc(program)
+    assert plc.how(goal, max_scans=500).status is PlanStatus.STOPPED
+
+
+# ---------------------------------------------------------------------------
+# One input that moves two needs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("shape", ["Done", "Acc", "coil"])
+def test_an_auto_and_hand_enable_is_turned_off_without_changing_mode(shape: str) -> None:
+    """Both run inputs are on. A mode change turns the enable off in one arm and on in the other."""
+    timer, bit, motor = Timer("T"), Bool("Bit"), Bool("Motor")
+    auto = Bool("Auto", external=True)
+    runs = [Bool("AutoRun", external=True), Bool("HandRun", external=True)]
+
+    def program() -> Any:
+        enable = Or(And(auto, runs[0]), And(~auto, runs[1]))
+        if shape == "coil":
+            with rung(enable):
+                out(motor)
+        else:
+            with rung(enable):
+                on_delay(timer, 50)
+        off = {"Done": ~timer.Done, "Acc": timer.Acc < 30, "coil": ~motor}[shape]
+        with rung(off, Bool("Go", external=True)):
+            latch(bit)
+        return bit
+
+    _reached_by_the_trace(*_plc(program, runs, 20))
+
+
+@pytest.mark.parametrize("shape", ["latch", "timer"])
+def test_an_input_is_pressed_for_a_latch_and_then_let_go_of(shape: str) -> None:
+    timer, ready, bit = Timer("T"), Bool("Ready"), Bool("Bit")
+    first, second = Bool("First", external=True), Bool("Second", external=True)
+
+    def program() -> Any:
+        with rung(first, second):
+            latch(ready)
+        with rung(ready, ~first, Bool("Go", external=True)):
+            if shape == "latch":
+                latch(bit)
+            else:
+                on_delay(timer, 50)
+        return bit if shape == "latch" else timer.Acc >= 20
+
+    _reached_by_the_trace(*_plc(program))
+
+
+@pytest.mark.parametrize("reset_on", ["edge", "level"])
+@pytest.mark.parametrize("count_done", [False, True], ids=["Acc", "Done"])
+def test_a_goal_of_two_bits_whose_inputs_cannot_change_together(
+    count_done: bool, reset_on: str
+) -> None:
+    """Zero resets the count, so Count must come on again after Zero."""
+    timer, counter = Timer("T"), Counter("C")
+    zero, count = Bool("Zero", external=True), Bool("Count", external=True)
+    both, late = Bool("Both"), Bool("Late")
+
+    def program() -> Any:
+        with rung(timer.Acc >= 50, count):
+            out(late)
+        with rung(count):
+            count_up(counter, 3).reset(rise(zero) if reset_on == "edge" else zero)
+        with rung(count, zero):
+            latch(both)
+        with rung(counter.Done if count_done else counter.Acc >= 1):
+            on_delay(timer, 100)
+        return And(both, late)
+
+    _reached_by_the_trace(*_plc(program, scans=0))

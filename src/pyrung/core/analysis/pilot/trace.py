@@ -1396,11 +1396,7 @@ def _advance_frontier(
     no_dead_end = _route_judgment.route_has_no_dead_end(needs)
     asks_for_act = any(
         not leaf.satisfied
-        and (
-            leaf.is_steerable
-            or leaf.tag in env.steerable
-            or env.pdg.tag_roles.get(leaf.tag) == TagRole.INPUT
-        )
+        and (leaf.tag in env.steerable or env.pdg.tag_roles.get(leaf.tag) == TagRole.INPUT)
         for node in needs
         for leaf in node.leaves()
     )
@@ -1445,12 +1441,11 @@ def _advance_frontier(
             "" if all_read else f"{constraint.tag} needs a condition that the trace cannot follow"
         ),
     )
-    if step.progress is not None and not needs and all_read:
-        # The owner is moving and nothing else is needed, so the next scans do the rest.
-        return result
+    # When the owner is moving and nothing else is needed, the next scans do the rest.
+    moving = step.progress is not None and not needs and all_read
     # A channel that the program does not write is a plant timer that the harness
     # synthesized. It has no rung, so its wait stays beside its needs.
-    if not writers or not (establish_nodes or step.at_once):
+    if moving or not writers or not (establish_nodes or step.at_once):
         return result
     # The wait itself starts on a later read. Show only the nearer transition, as the trace of
     # any other rung does.
@@ -1902,6 +1897,7 @@ def _trace_expression(
                     _visited=set(_visited),
                     _ancestry=_ancestry,
                     _codemands=_codemands,
+                    _siblings=_siblings,
                     _relational_goal=term,
                     _depth=_depth,
                 )
