@@ -36,7 +36,7 @@ from pyrung.core.relations import relations_for
 
 WALL_S = 30.0
 SETTLE = 4  # scans that a move gets to show an effect
-BLIND_WAIT = 2000  # scans for a wait whose length nothing tells
+BLIND_WAIT = 20_000  # scans for a wait whose length nothing tells
 MAX_WAIT = 2_000_000
 STALE = 0.5  # what each move costs that did not bring the goal nearer
 

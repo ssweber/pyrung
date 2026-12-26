@@ -64,7 +64,7 @@ YES, NO = Const(True), Const(False)
 
 # What a move costs.  An input is what an operator has.  A tag that nothing writes and that is
 # not declared external is a set point or a constant, so it is moved only if no input will do.
-INPUT, SET_POINT, WAIT, GUESS = 1.0, 4.0, 0.5, 2.0
+INPUT, SET_POINT, WAIT = 1.0, 4.0, 0.5
 MAX_WAYS = 8
 MAX_ASKED = 4000
 MAX_DEPTH = 120
@@ -146,6 +146,7 @@ class Coordinator:
         self.program = plc._program
         self.tags = {**plc._known_tags_by_name, **pdg.tags}
         self.owners = build_advance_index(self.program, plc._harness)
+        self.written: dict[tuple[int, str], tuple[tuple[Any, Expr], ...]] = {}
         self.tools = (
             self.by_input,
             self.by_edge,
@@ -208,6 +209,7 @@ class Coordinator:
         for name in READ_ONLY_SYSTEM_TAG_NAMES & self.tags.keys():
             self.now[name] = plc._system_runtime.resolve(name, state)[1]
         self.memo: dict[Any, list[Way]] = {}
+        self.quiet: dict[Any, tuple[Expr, ...]] = {}
         self.stack: dict[Any, int] = {}
         self.asked, self.cut = 0, 10**9
         self.unread: dict[str, str] = {}  # what no tool could read, by rung or tag
@@ -559,7 +561,9 @@ class Coordinator:
                     if oneshot and powered:
                         yield Answer(negate(power), cost=INPUT, later=True)
                         continue
-                    others = self.undisturbed(node, need)
+                    if (node, need) not in self.quiet:
+                        self.quiet[node, need] = tuple(self.undisturbed(node, need))
+                    others = self.quiet[node, need]
                     # Out writes on each scan, and so does a rung without a contact.
                     level = isinstance(instr, OutInstruction) or isinstance(power, Const)
                     yield Answer(And((value, run, *others)), cost=cost, later=not level)
@@ -569,8 +573,13 @@ class Coordinator:
 
     # ------------------------------------------------------------------ what a rung stores
 
-    def instructions(self, node: int, tag: str) -> Iterator[tuple[Any, Expr]]:
-        """Yield the instructions of a rung that write *tag*, with the power each needs."""
+    def instructions(self, node: int, tag: str) -> tuple[tuple[Any, Expr], ...]:
+        """Return the instructions of a rung that write *tag*, with the power each needs."""
+        if (node, tag) not in self.written:
+            self.written[node, tag] = tuple(self.written_by(node, tag))
+        return self.written[node, tag]
+
+    def written_by(self, node: int, tag: str) -> Iterator[tuple[Any, Expr]]:
 
         def walk(items: Any, power: Expr) -> Iterator[tuple[Any, Expr]]:
             for item in items:
