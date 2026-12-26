@@ -1239,7 +1239,7 @@ name from `src/plc/tags.py` instead.
 | `get ExampleState ExampleOutput` | Reads tag values. |
 | `patch ExampleInput true` | Sets a value once. The program runs normally after that. |
 | `force ExampleInput false` | Holds a value across scans, like a stuck sensor. |
-| `why ExampleFault` | Shows each rung that writes a tag, then the rungs that lead to those. Each contact shows its value, and `*` marks a contact that passes no power. Name several tags to see them together. |
+| `why ExampleFault` | Shows each rung that writes a tag, then the rungs that lead to those. Each contact shows its value, and `*` marks a contact that passes no power. The end of each line says why the rung is there. Name several tags to see them together. |
 | `cause ExampleOutput` | Shows what differed in the scan that last changed a tag. |
 | `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |

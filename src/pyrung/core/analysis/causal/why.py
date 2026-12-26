@@ -152,8 +152,8 @@ class _Walk:
             if any(_returns(instr) for row in rows for instr in row.instructions)
         ]
         self._seen: set[_Goal] = set()
-        #: The rows that each goal led to.  True marks a row that is only part of a loop which
-        #: holds the instruction that reaches the goal.
+        #: The rows that each goal led to.  True marks a For, a break or a continue that
+        #: does not reach the goal itself.  Another instruction in the program rung does.
         self._led_to: dict[_Goal, dict[_Row, bool]] = {}
         self._written: dict[int, tuple[set[str], set[str], list[Any]]] = {}
         #: The tags in which each instruction stored in the scan.
