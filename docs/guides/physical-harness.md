@@ -107,7 +107,7 @@ The `link="Tag:value"` syntax triggers on a specific value. The part after the c
 ```python
 from pyrung import Int, Bool, Field, Physical, UDT, NamedArray
 
-class SortStateType(NamedArray, base_type=Int):
+class SortStateType(NamedArray, base_type=Int, stride=3):
     IDLE = 0
     RUNNING = 1
     SORTING = 2

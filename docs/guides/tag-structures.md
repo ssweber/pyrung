@@ -94,7 +94,7 @@ A named array is a structure whose fields all share one `TagType`. Subclass `Nam
 ```python
 from pyrung import Field, Int, NamedArray
 
-class SensorType(NamedArray, base_type=Int):
+class SensorType(NamedArray, base_type=Int, stride=2):
     Reading = Field()
     Setpoint = 100
 Sensor = SensorType(count=4)
@@ -112,7 +112,7 @@ Sensor[3].Setpoint  # third sensor's setpoint
 You can select one or more complete instances as a contiguous `BlockRange`. This works with both dense and sparse layouts. The stride is known, so instance boundaries are always well-defined:
 
 ```python
-class RecipeProfileType(NamedArray, base_type=Int):
+class RecipeProfileType(NamedArray, base_type=Int, stride=3):
     MixSeconds = Field()
     HoldSeconds = Field()
     TargetTemp = Field()

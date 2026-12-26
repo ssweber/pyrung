@@ -68,7 +68,7 @@ mapping = TagMap({})
 With `nickname_csv=` pointing to a CSV that has named-array markers:
 
 ```python
-class ChannelType(NamedArray, base_type=Int):
+class ChannelType(NamedArray, base_type=Int, stride=2):
     Id = Field()
     Val = Field()
 Channel = ChannelType("Channel", count=2)

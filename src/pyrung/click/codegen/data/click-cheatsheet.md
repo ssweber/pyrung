@@ -320,7 +320,7 @@ Single-type structures for grouping related registers. The most common way to or
 ```python
 from pyrung import NamedArray, Int, Real
 
-class SensorType(NamedArray, base_type=Int):
+class SensorType(NamedArray, base_type=Int, stride=3):
     Raw = 0
     Scaled = 0
     Setpoint = 100
@@ -328,7 +328,6 @@ Sensor = SensorType(count=4)
 
 Sensor[1].Raw             # first sensor's raw reading
 Sensor[3].Setpoint        # third sensor's setpoint
-Sensor.select(1, 3)       # fields 1-3 as a BlockRange
 Sensor.instance(2)        # all fields for instance 2
 Sensor.instance_select(1, 2)  # all fields for instances 1-2
 ```

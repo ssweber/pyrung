@@ -16,6 +16,12 @@
 
 ## Unreleased
 
+## v0.28.0 (2026-12-26)
+
+This release makes it easier to find out why a tag is on or off. `why()` shows the whole rungs that write the tag, with live values, and `cause()` shows what changed in the scan that switched it. Both name the scans to look at next. A PLC that starts from a CLICK data dump now gets the zeros in the dump, and its clocks run.
+
+Read Breaking changes before you upgrade. A tag with a default is no longer retentive, and a misspelled tag name in `patch()` or `force()` is now an error. Upgrade the VS Code extension together with pyrung. If you use ClickNick, wait for a version that uses 0.28.0.
+
 ### Breaking changes
 
 - `run_function()` and `run_enabled_function()` are gone. A rung can no longer call a Python function. The finding codes `CPY_FUNCTION_CALL_VERIFY` and `CLK_FUNCTION_CALL_NOT_PORTABLE` are gone too.
@@ -25,7 +31,7 @@
 - A tag, block slot or structure field with a default is no longer retentive, even with a default of 0. It goes back to its default at each STOP to RUN, and the CLICK export writes Retentive No. A CLICK never loads the initial value of a retentive address.
   - To keep the last value of such a tag, remove its default. Write `Int()`, or `X = Field()` for a named-array field `X = 0`.
   - If pyrung generated your code from a CLICK project, import the project again.
-  - On a P1AM, such a tag starts at 0 once if it still had its old default. Check it before you run the machine.
+  - On a P1AM, a tag whose default you removed starts at 0 once if it still had its old default. Check it before you run the machine.
 - A tag with both a default and `retentive=True` now starts at 0, as on a CLICK. 0.27.1 started it at the default. The CLICK check reports it as `CLK_RETENTIVE_INITIAL_VALUE`, which is an error in strict mode.
   Remove `retentive=True` if the tag must start at its default. For such a tag, `tag.default` is now 0 too, and `tag.initial_value` holds the default that you wrote.
 - `why()` now returns a `LiveRungs`, and `cause()` returns a `StepCause`. 0.27.1 returned a `CausalChain` for both. `cause(to=...)` and `effect()` still return a `CausalChain`.
@@ -37,18 +43,20 @@
 - `patch()`, `force()` and `forced()` now raise a `KeyError` for a name that no tag has. 0.27.1 accepted a typo, so a test could pass without setting its input.
   Correct the name. To patch a tag that no rung uses, pass the tag itself, as in `plc.patch({Spare: 5})`. To patch a CLICK data dump, use `TagMap.patch_snapshot()`.
 - Most Console commands now refuse a word that they do not use. In 0.27.1, `clear_forces Start` cleared every force, and `cause Motor to=false` answered another question.
-  Type `unforce Start` and `cause Motor:false`. If a replay stops at such a line, correct the recording.
+  Type `unforce Start` and `cause Motor:false`. If a replay stops at such a line, correct the recording. The guide in a project that pyrung generated still shows the old form, so import the project again to update it.
 - Every Console command now accepts a comment after a `#` that stands alone, as in `force Button true  # hold it on`.
   To write a `#` as a value, put it in quotes, as in `patch Sep "#"`. Do the same in your recordings.
-- The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value, so it can report more.
+- The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write. 0.27.1 missed that case.
   Give such a pointer a default inside the bank.
+- `cause(tag, to=...)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable, and `recovers()` returned False. In the answer, a value that a tag still has to get is now a trigger, not an enabler.
+  Correct a test that checks these answers. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
 
 ### Added
 
 - `why()` now shows the whole rungs that write a tag, as you would see them on the CLICK screen, and the rungs that lead to them. Each contact has its value, and a `*` marks one that passes no power. It also follows a copied or calculated value back to its source. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 - `why(tag, scan=12)` shows the rungs as they ran in an earlier scan. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
 - `cause()` now shows what differed between the scan that changed a tag and the scan before it, with the old and the new values. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
-- `why()` and `cause()` now name the scans to look at next, so you can go back step by step to where a value came from. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
+- In Python and the Console, `why()` and `cause()` now name the scans to look at next, so you can go back step by step to where a value came from. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
 - The Chain tab in VS Code can now run `why`, for the last scan or an earlier one.
 - The Console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).
 - `pyrung.live` now exports `split_commands()`, which splits a typed line into its Console commands.
@@ -65,11 +73,9 @@
 - A PLC that starts from a CLICK data dump now runs its clocks and date from its first scan. In 0.27.1, a light that blinks on `sys.clock_1s` stopped.
 - A 0 in a CLICK data dump now loads into a tag that has another default. 0.27.1 started the tag at its default.
 - `pyrung live` no longer splits a line at a `;` inside quotes, as in `pyrung live "patch Sep ';'; step"`.
-- `cause(tag, to=False)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable. An input now counts as reachable too. The answer now also names a rung that has to `call()` the subroutine, and an `end_early()` that has to lose power. A value that a tag still has to get is now a trigger, not an enabler. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
+- `cause(tag, to=...)` now also names a rung that has to `call()` the subroutine, and an `end_early()` that has to lose power. An input now counts as reachable.
 - P1AM code that you generate again now loads the saved values of the tags that are still retentive. 0.27.1 loaded none of them when the set of retentive tags had changed.
-- The Console's `run 2 s` and `run until ... within 2 s` now count from the restart when the PLC starts in STOP. 0.27.1 could run longer.
 - `replay` no longer stops at a recorded Modbus write to a tag whose name holds `: `. It also finds a file whose name holds two spaces in a row, as in `replay "a  b.rec" --harness off`.
-- The history now keeps a force that you clear and set again before the next scan.
 - The tag values in VS Code no longer jump back to an earlier scan for a moment when you force or patch a tag while Continue runs.
 - The Chain tab now lists the triggers and enablers of each step of an `effect` answer.
 - `how()` no longer answers `Reached` for a goal that the program reaches only after it stops itself.
