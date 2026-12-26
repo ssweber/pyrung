@@ -7,6 +7,7 @@ a new PLC that has only its tags, as from a tag dump.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime
@@ -79,11 +80,16 @@ def dump(plc: PLC, **tags: Any) -> PLC:
 
 
 def lines(answer: LiveRungs) -> list[str]:
-    """Return the lines about the rungs.
+    """Return the lines about the rungs, without their reasons.
 
-    They leave out the line that explains the star, and the one that names earlier scans.  A PLC
+    They leave out the line that explains the star and the one that names earlier scans.  A PLC
     that starts from a tag dump has no earlier scans, and test_why_crumbs.py checks that line.
     """
+    return [re.sub(r"    \[.*\]$", "", each) for each in lines_with_reasons(answer)]
+
+
+def lines_with_reasons(answer: LiveRungs) -> list[str]:
+    """Return the same lines, each with the reason why the rung is there."""
     every = str(answer).splitlines()
     return [each for each in every if not each.startswith(("  (* =", "  to trace back: "))]
 
@@ -194,7 +200,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Motor",
         [
             "Motor = True  [why]",
-            "  on  r1: out(Motor) -- Or(*Go(False), Motor(True)), ~Stop(False)",
+            "  on  r1: out(Motor) -- Or(*Go(False), Motor(True)), ~Stop(False)    [writes Motor]",
         ],
     ),
     "a latch that a jam stops": (
@@ -203,9 +209,9 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Motor",
         [
             "Motor = True  [why]",
-            "  off r2: latch(Motor) -- Request(True), *~Jam(True)",
-            "  off r3: reset(Request), reset(Motor) -- *Stop(False)",
-            "  off r1: latch(Request) -- *Go(False)",
+            "  off r2: latch(Motor) -- Request(True), *~Jam(True)    [writes Motor]",
+            "  off r3: reset(Request), reset(Motor) -- *Stop(False)    [writes Motor; for Request in r2]",
+            "  off r1: latch(Request) -- *Go(False)    [for Request in r2]",
         ],
     ),
     "a step that waits": (
@@ -214,10 +220,10 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Step",
         [
             "Step = FILL  [why]",
-            "  off r2: copy(2, Step) -- Step(FILL) == 1, *PE(False)",
-            "  off r4: copy(0, Step) -- *T.Done(False)",
-            "  off r1: copy(1, Step) -- *Step(FILL) == 0, *Go(False)",
-            "  off r3: on_delay(T, preset=50) -- *Step(FILL) == 2; reads T.Acc(0)",
+            "  off r2: copy(2, Step) -- Step(FILL) == 1, *PE(False)    [writes Step]",
+            "  off r4: copy(0, Step) -- *T.Done(False)    [writes Step]",
+            "  off r1: copy(1, Step) -- *Step(FILL) == 0, *Go(False)    [writes Step]",
+            "  off r3: on_delay(T, preset=50) -- *Step(FILL) == 2; reads T.Acc(0)    [for *T.Done in r4]",
         ],
     ),
     "a step with a timer": (
@@ -226,10 +232,10 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Step",
         [
             "Step = MIX  [why]",
-            "  off r4: copy(0, Step) -- *T.Done(False)",
-            "  off r1: copy(1, Step) -- *Step(MIX) == 0, *Go(False)",
-            "  off r2: copy(2, Step) -- *Step(MIX) == 1, *PE(False)",
-            "  on  r3: on_delay(T, preset=50) -- Step(MIX) == 2; reads T.Acc(30)",
+            "  off r4: copy(0, Step) -- *T.Done(False)    [writes Step]",
+            "  off r1: copy(1, Step) -- *Step(MIX) == 0, *Go(False)    [writes Step]",
+            "  off r2: copy(2, Step) -- *Step(MIX) == 1, *PE(False)    [writes Step]",
+            "  on  r3: on_delay(T, preset=50) -- Step(MIX) == 2; reads T.Acc(30)    [for *T.Done in r4]",
         ],
     ),
     "a counter that waits": (
@@ -238,8 +244,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = False  [why]",
-            "  off r2: out(Lamp) -- *Ct.Done(False)",
-            "  off r1: count_up(Ct, preset=3) -- *PE(False); reset: *Stop(False); reads Ct.Acc(2)",
+            "  off r2: out(Lamp) -- *Ct.Done(False)    [writes Lamp]",
+            "  off r1: count_up(Ct, preset=3) -- *PE(False); reset: *Stop(False); reads Ct.Acc(2)    [for *Ct.Done in r2]",
         ],
     ),
     "a reset that is on": (
@@ -248,8 +254,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = False  [why]",
-            "  off r2: out(Lamp) -- *Ct.Done(False)",
-            "  off r1: count_up(Ct, preset=3) -- *PE(False); reset: Stop(True); reads Ct.Acc(0)",
+            "  off r2: out(Lamp) -- *Ct.Done(False)    [writes Lamp]",
+            "  off r1: count_up(Ct, preset=3) -- *PE(False); reset: Stop(True); reads Ct.Acc(0)    [for *Ct.Done in r2]",
         ],
     ),
     "a shift register": (
@@ -258,8 +264,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = False  [why]",
-            "  off r2: out(Lamp) -- *Z3(False)",
-            "  on  r1: shift(Z1..Z4) -- PE(True); clock: *Go(False); reset: *Stop(False)",
+            "  off r2: out(Lamp) -- *Z3(False)    [writes Lamp]",
+            "  on  r1: shift(Z1..Z4) -- PE(True); clock: *Go(False); reset: *Stop(False)    [for *Z3 in r2]",
         ],
     ),
     "a subroutine that no rung calls": (
@@ -268,9 +274,9 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = False  [why]",
-            "  not run Fill r2: latch(Lamp) -- PE(True)",
-            '  off r1: call("Fill") -- *Go(False)',
-            "  not run Fill r1: return_early() -- *Jam(False)",
+            "  not run Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
+            '  off r1: call("Fill") -- *Go(False)    [calls Fill]',
+            "  not run Fill r1: return_early() -- *Jam(False)    [can skip Fill r2]",
         ],
     ),
     "a rung that return_early skips": (
@@ -279,9 +285,9 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = False  [why]",
-            "  not run Fill r2: latch(Lamp) -- PE(True)",
-            '  on  r1: call("Fill") -- Go(True)',
-            "  on  Fill r1: return_early() -- Jam(True)",
+            "  not run Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
+            '  on  r1: call("Fill") -- Go(True)    [calls Fill]',
+            "  on  Fill r1: return_early() -- Jam(True)    [can skip Fill r2]",
         ],
     ),
     "a rung that return_early can skip": (
@@ -290,9 +296,9 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = True  [why]",
-            "  on  Fill r2: latch(Lamp) -- PE(True)",
-            '  on  r1: call("Fill") -- Go(True)',
-            "  off Fill r1: return_early() -- *Jam(False)",
+            "  on  Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
+            '  on  r1: call("Fill") -- Go(True)    [calls Fill]',
+            "  off Fill r1: return_early() -- *Jam(False)    [can skip Fill r2]",
         ],
     ),
     "a value read through a pointer": (
@@ -301,8 +307,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = True  [why]",
-            "  on  r2: out(Lamp) -- X(7) > A(0)",
-            "  off r1: copy(Q[Ptr(2)], X) -- *Go(False); reads Q2(7)",
+            "  on  r2: out(Lamp) -- X(7) > A(0)    [writes Lamp]",
+            "  off r1: copy(Q[Ptr(2)], X) -- *Go(False); reads Q2(7)    [for X > A in r2]",
         ],
     ),
     "a value stored through a pointer": (
@@ -311,8 +317,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "Lamp",
         [
             "Lamp = True  [why]",
-            "  on  r2: out(Lamp) -- Q2(5) > 3",
-            "  on  r1: copy(A(5), Q[Ptr(2)]) to Q2 -- Go(True)",
+            "  on  r2: out(Lamp) -- Q2(5) > 3    [writes Lamp]",
+            "  on  r1: copy(A(5), Q[Ptr(2)]) to Q2 -- Go(True)    [for Q2 > 3 in r2]",
         ],
     ),
     "a loop": (
@@ -321,11 +327,11 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         "X",
         [
             "X = 7  [why]",
-            "  on  r1: copy(0, X) -- no condition",
-            "  on  r2: forloop(3) -- Go(True)",
-            "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)",
+            "  on  r1: copy(0, X) -- no condition    [writes X]",
+            "  on  r2: forloop(3) -- Go(True)    [in the rung that writes X, Picked; for _forloop_idx in this rung]",
+            "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)    [for Picked in this rung]",
             # The last pass added 3 to the 4 that was there.
-            "  on  r2: math((X(4) + Picked(3)), X) -- Go(True)",
+            "  on  r2: math((X(4) + Picked(3)), X) -- Go(True)    [writes X]",
         ],
     ),
     "a register that a later rung uses": (
@@ -335,9 +341,9 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = True  [why]",
             # The contact read 5, though X holds 0 when the scan ends.
-            "  on  r2: out(Lamp) -- X(5) > 3",
-            "  on  r1: copy(A(5), X) -- no condition",
-            "  on  r3: copy(0, X) -- no condition",
+            "  on  r2: out(Lamp) -- X(5) > 3    [writes Lamp]",
+            "  on  r1: copy(A(5), X) -- no condition    [for X > 3 in r2]",
+            "  on  r3: copy(0, X) -- no condition    [for X > 3 in r2]",
         ],
     ),
     "an input": (sealed_motor, [{}], "Go", ["Go = False  [why]", "  no rung writes it"]),
@@ -348,8 +354,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
 def test_the_whole_answer(case: str) -> None:
     build, scans, tag, expected = ANSWERS[case]
     plc = run(build, *scans)
-    assert lines(plc.why(tag)) == expected
-    assert lines(dump(plc).why(tag)) == expected
+    assert lines_with_reasons(plc.why(tag)) == expected
+    assert lines_with_reasons(dump(plc).why(tag)) == expected
 
 
 def test_one_contact_can_read_two_values_in_a_rung() -> None:
@@ -407,26 +413,28 @@ def _copies_beside_a_call_and_a_return() -> None:
 SEVERAL: dict[str, tuple[Callable[[], None], list[str]]] = {
     "two copies": (
         _two_copies,
-        ["  on  r1: copy(A(5), X), copy(Ptr(1), Step) -- Go(True)"],
+        ["  on  r1: copy(A(5), X), copy(Ptr(1), Step) -- Go(True)    [for *Step > 3, X > 3 in r2]"],
     ),
     "a calculation in two steps": (
         _two_calculations,
-        ["  on  r1: math((A(5) * 2), Step), math((Step(10) + Ptr(1)), X) -- Go(True)"],
+        [
+            "  on  r1: math((A(5) * 2), Step), math((Step(10) + Ptr(1)), X) -- Go(True)    [for *X > 100 in r2]"
+        ],
     ),
     "two rungs in a loop": (
         _two_rungs_in_a_loop,
         [
-            "  on  r1: forloop(2) -- Go(True)",
-            "  off r1: latch(Motor) -- Go(True), *Jam(False)",
-            "  off r1: latch(Request) -- Go(True), *PE(False)",
+            "  on  r1: forloop(2) -- Go(True)    [in the rung that writes Motor, Request]",
+            "  off r1: latch(Motor) -- Go(True), *Jam(False)    [for *Motor in r2]",
+            "  off r1: latch(Request) -- Go(True), *PE(False)    [for *Request in r2]",
         ],
     ),
     "a call and an early return": (
         _copies_beside_a_call_and_a_return,
         [
-            '  on  r1: copy(A(5), X), call("Sub") -- Go(True)',
-            "  on  Sub r2: copy(0, X) -- no condition",
-            "  off Sub r1: copy(Ptr(1), Step), return_early() -- *Jam(False)",
+            '  on  r1: copy(A(5), X), call("Sub") -- Go(True)    [for *X > 3 in r2; calls Sub]',
+            "  on  Sub r2: copy(0, X) -- no condition    [for *X > 3 in r2]",
+            "  off Sub r1: copy(Ptr(1), Step), return_early() -- *Jam(False)    [for *Step > 3 in r2; can skip Sub r2]",
         ],
     ),
 }
@@ -437,7 +445,7 @@ def test_a_rung_shows_each_instruction_that_leads_to_the_tag(case: str) -> None:
     build, expected = SEVERAL[case]
     plc = run(build, {"Go": True, "A": 5, "Ptr": 1}, {})
     for each in (plc, dump(plc)):
-        assert lines(each.why(LAMP))[2:] == expected
+        assert lines_with_reasons(each.why(LAMP))[2:] == expected
 
 
 def test_the_rungs_of_a_loop_have_their_own_lines() -> None:

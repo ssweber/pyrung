@@ -256,7 +256,7 @@ class _Compare:
         kind = goal[0]
         label = goal[1] if kind == "tag" else "a call" if kind == "call" else "a return"
         for walk in self._walks:
-            walk._choose(index, *goal[:2])
+            walk._choose(index, goal)
         for rows in zip(*(walk._rows[index] for walk in self._walks), strict=True):
             chosen = {
                 at: list(dict.fromkeys(rows[0].chosen.get(at, []) + rows[1].chosen.get(at, [])))
@@ -348,7 +348,7 @@ class _Compare:
         """Return what to look for next: the values that differ, and what skipped the rung."""
         moved, (now, old) = _moved(pair) | self._read_in_loop(pair), pair.entries
         both = zip(self._walks, pair.entries, strict=True)
-        goals = dict.fromkeys(goal for walk, each in both for goal in walk._leads_back(each))
+        goals = dict.fromkeys(goal for walk, each in both for goal, _use in walk._leads_back(each))
         return [g for g in goals if (g[1] in moved if g[0] == "tag" else now.ran != old.ran)]
 
     # -- One shown rung ------------------------------------------------------------------

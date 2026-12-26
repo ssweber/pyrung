@@ -12,6 +12,7 @@ why() gave right after that scan.
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter as Counts
 from collections.abc import Callable, Sequence
 from copy import deepcopy
@@ -352,6 +353,100 @@ def check_nothing_is_left_out(plc: PLC, answer: LiveRungs, asked: str) -> str | 
     return check_instructions(plc, answer, followed)
 
 
+def check_reasons(answer: LiveRungs) -> None:
+    """Check the reasons against the rest of the data, without the walk that found them."""
+    data = answer.to_dict()
+    rungs, asked = data["rungs"], {each["tag"] for each in data["effects"]}
+
+    def uses(rung: dict[str, Any]) -> set[tuple[Any, ...]]:
+        """Return each tag that a rung leads back to, with how it uses the tag."""
+        contacts = [("contact", None, each) for each in rung["contacts"]]
+        for pin, each in rung["pins"].items():
+            contacts += [("pin", pin, contact) for contact in each["contacts"]]
+        found = {(use, pin, tag, c["on"]) for use, pin, c in contacts for tag in c["tags"]}
+        return found | {("read", None, each["tag"], None) for each in rung["reads"]}
+
+    used = [uses(shown) for shown in rungs]
+    loops = [r for r in rungs if r["instructions"][0].startswith("forloop(")]
+    for shown in rungs:
+        reasons, label = shown["reasons"], shown["label"]
+        calls = [text for text in shown["instructions"] if text.startswith("call(")]
+        returns = any(text.startswith(_RETURNS) for text in shown["instructions"])
+        assert reasons, f"{label} has no reason"
+        keys = [{**each, "rungs": None} for each in reasons]
+        assert all(keys.count(each) == 1 for each in keys), (label, reasons)
+        # They lead to the same things as the rung does.
+        named = {"call": "a call", "return": "a return"}
+        assert {each["tag"] or named[each["use"]] for each in reasons} == set(shown["leads_to"])
+        for each in reasons:
+            loop = any(text.startswith(_LOOPS) for text in shown["instructions"])
+            assert loop or not each["loop"], (label, each)
+            assert not each["aims_elsewhere"] or each["tag"], (label, each)
+            if each["loop"]:
+                # Another part of the program rung does what the reason says.
+                same = {**each, "loop": False, "aims_elsewhere": None}
+                places = [r for r in rungs if _place_of(r) == _place_of(shown)]
+                assert same in [{**e, "aims_elsewhere": None} for r in places for e in r["reasons"]]
+            elif each["tag"]:
+                _check_aim(shown, each, any(_place_of(r) == _place_of(shown) for r in loops))
+            if each["use"] == "asked":
+                assert each["rungs"] == [] and each["tag"] in asked
+                continue
+            assert each["rungs"] == sorted({*each["rungs"]}) != []
+            for at in each["rungs"]:
+                other, use = rungs[at], (each["use"], each["pin"], each["tag"], each["on"])
+                if each["tag"]:
+                    assert use in used[at], (label, each)
+                    continue
+                assert each["subroutine"] == other["subroutine"]
+                if each["use"] == "call":
+                    assert each["loop"] or f'call("{other["subroutine"]}")' in calls
+                else:
+                    assert shown["subroutine"] == other["subroutine"]
+                    assert shown["rung_index"] < other["rung_index"]
+        # Nothing that leads here is left out.
+        told = {(at, e["use"], e["pin"], e["tag"], e["on"]) for e in reasons for at in e["rungs"]}
+        assert asked & {*shown["writes"]} <= {e["tag"] for e in reasons if e["use"] == "asked"}
+        for at, other in enumerate(rungs):
+            for use, pin, tag, on in used[at]:
+                # The walk does not follow a contact that passes no power in a rung with power.
+                followed = use != "contact" or on is not False or not other["powered"]
+                if followed and tag in shown["writes"]:
+                    assert (at, use, pin, tag, on) in told, (label, other["label"], tag)
+            if f'call("{other["subroutine"]}")' in calls:
+                assert (at, "call", None, None, None) in told, (label, other["label"])
+            above = shown["rung_index"] < other["rung_index"]
+            if returns and above and shown["subroutine"] == other["subroutine"]:
+                assert (at, "return", None, None, None) in told, (label, other["label"])
+    text = [each for each in str(answer).splitlines() if re.match("  (on|off|[?]|not run) ", each)]
+    assert all(re.search(r"\S    \[\w.*\]$", line) for line in text), text
+
+
+_LOOPS = "forloop(", "break_loop(", "continue_loop("
+_RETURNS = "return_early(", "end_early("
+#: The text of an instruction that stores through a pointer, and where the pointer aims.
+_THROUGH_A_POINTER = re.compile(r".*\[[^\]]*\]\)(?: to (.*))?")
+
+
+def _place_of(rung: dict[str, Any]) -> tuple[Any, ...]:
+    return rung["subroutine"], rung["rung_index"], tuple(rung["branch"])
+
+
+def _check_aim(shown: dict[str, Any], reason: dict[str, Any], in_a_loop: bool) -> None:
+    """Check that a reason says when no pointer of the rung aims at the tag."""
+    name, fault = reason["tag"], (shown["label"], shown["instructions"], reason)
+    pointers = [_THROUGH_A_POINTER.fullmatch(text) for text in shown["instructions"]]
+    aims = [tag for each in pointers if each and each[1] for tag in each[1].split(", ")]
+    if reason["aims_elsewhere"]:
+        assert any(pointers) and name not in aims, fault
+        assert not any(re.search(rf"[ (]{re.escape(name)}\)$", t) for t in shown["instructions"])
+    elif all(pointers) and not in_a_loop:
+        # In a loop, a pointer can have aimed at the tag in an earlier pass.
+        assert name in aims, fault
+    if all(pointers) and name in aims:
+        assert not reason["aims_elsewhere"], fault
+
+
 def check_inputs(plc: PLC, answer: LiveRungs, asked: str) -> str | None:
     """Check that the answer names each input that can change the tag in the next scan."""
 
@@ -384,6 +479,7 @@ def check_dump(plc: PLC, dump: PLC, tag: str) -> str | None:
     The next scans of the PLC that ran show what the dump cannot know.
     """
     answer = dump.why(tag)
+    check_reasons(answer)
     if answer.changing:
         return "the next scan changes nothing"
     after = plc.fork()
@@ -431,7 +527,12 @@ def test_why_agrees_with_its_scan(seeds: Sequence[int]) -> None:
         for tag in written(plc):
             answer = plc.why(tag)
             assert check_rungs(plc, answer, journal) is None, (seed, tag)
+            check_reasons(answer)
             assert check_nothing_is_left_out(plc, answer, tag) is None, (seed, tag)
+        # The pointer into the small table often aims at another element than the asked one.
+        for at in (1, 2, 3):
+            if TABLE[at].name in plc._ensure_pdg().tags:
+                check_reasons(plc.why(TABLE[at]))
 
 
 @pytest.mark.parametrize("seeds", _SEEDS, ids=lambda seeds: str(seeds[0]))
@@ -780,6 +881,8 @@ def test_each_entry_agrees_with_the_passes_of_its_loop(seed: int) -> None:
         scan = plc._replay_rung_write_projection_at(plc.current_state.scan_id)
         answer, journal = plc.why(*_asked(plc)), _Journal(scan)
         assert check_entries(plc, answer, journal) is None, plc.current_state.scan_id
+        check_reasons(answer)
+        check_reasons(plc.why(_asked(plc)[plc.current_state.scan_id % len(_asked(plc))]))
         # An instruction that stored in an asked tag has an entry.
         texts = [each.text for shown in answer.rungs for each in shown.instructions]
         for instr in walk_instructions(plc._program):

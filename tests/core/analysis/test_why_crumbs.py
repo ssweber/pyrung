@@ -310,8 +310,8 @@ def test_the_last_line_names_the_scans_to_ask_cause_about() -> None:
     assert str(plc.why(LAMP)).splitlines() == [
         "Lamp = True  [why]",
         "  (* = passes no power)",
-        "  on  r2: out(Lamp) -- Motor(True)",
-        "  on  r1: out(Motor) -- Or(*Go(False), Motor(True)), ~Stop(False)",
+        "  on  r2: out(Lamp) -- Motor(True)    [writes Lamp]",
+        "  on  r1: out(Motor) -- Or(*Go(False), Motor(True)), ~Stop(False)    [for Motor in r2]",
         "  to trace back: Lamp (since scan 2), Motor (since scan 2)",
     ]
     assert _trail(plc.why(LAMP, scan=1)) == ""

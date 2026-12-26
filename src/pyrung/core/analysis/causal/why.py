@@ -24,7 +24,11 @@ from pyrung.core.analysis.pdg import (
     resolve_rung,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
-from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_written_tags
+from pyrung.core.analysis.write_sites import (
+    instruction_fault_writes,
+    instruction_write_targets,
+    instruction_written_tags,
+)
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.executor import InstructionRun, LoopIterationRun
 from pyrung.core.instruction.control import (
@@ -54,6 +58,7 @@ from .live_rungs import (
     LiveContact,
     LiveGroup,
     LiveInstruction,
+    LiveReason,
     LiveRung,
     LiveRungs,
     LiveValue,
@@ -87,6 +92,7 @@ def why_rungs(
     walk.run(tags)
     answer = LiveRungs(state.scan_id, [walk.present(name) for name in tags], walk.rungs)
     answer.crumbs = [walk.crumbs(rung, crumbs) for rung in walk.rungs]
+    answer.reasons = walk.reasons(tags)
     for value in answer.asked:
         answer.asked_crumbs.add(value, crumbs.after(scan, value, state.scan_id))
     answer.computed = [name for name in tags if crumbs.derived(scan, name)]
@@ -146,6 +152,9 @@ class _Walk:
             if any(_returns(instr) for row in rows for instr in row.instructions)
         ]
         self._seen: set[_Goal] = set()
+        #: The rows that each goal led to.  True marks a For, a break or a continue that
+        #: does not reach the goal itself.  Another instruction in the program rung does.
+        self._led_to: dict[_Goal, dict[_Row, bool]] = {}
         self._written: dict[int, tuple[set[str], set[str], list[Any]]] = {}
         #: The tags in which each instruction stored in the scan.
         self._stored: dict[int, set[str]] = {}
@@ -178,12 +187,12 @@ class _Walk:
             group: list[_Row] = []
             found: list[LiveRung] = []
             for index in self._leading_to(*goal):
-                for row, places in self._choose(index, *goal[:2]):
+                for row, places in self._choose(index, goal):
                     if len(places) == len(row.chosen):
                         group.append(row)
                     found += self._entries(row, places)
             groups.append(group)
-            todo += [back for rung in _nearest(found) for back in self._leads_back(rung)]
+            todo += [back for rung in _nearest(found) for back, _use in self._leads_back(rung)]
         loops: set[int] = set()
         for group in groups:
             blocks: list[list[LiveRung]] = []
@@ -200,6 +209,63 @@ class _Walk:
                 blocks += [shown] if row.loop is not None else [[rung] for rung in shown]
             blocks.sort(key=lambda block: min(map(_distance, block)))
             self.rungs += [rung for block in blocks for rung in block]
+
+    def reasons(self, tags: Sequence[str]) -> list[list[LiveReason]]:
+        """Return why each rung of the answer is in it, in the order of the rungs."""
+        places: dict[_Row, list[int]] = {}
+        #: How the rungs use each goal, with the places of the rungs that use it so.
+        uses: dict[_Goal, dict[LiveReason, list[int]]] = {
+            ("tag", name, 0): {LiveReason("asked", tag=name): []} for name in tags
+        }
+        for at, rung in enumerate(self.rungs):
+            places.setdefault(self._row_of[id(rung)], []).append(at)
+            for goal, use in self._leads_back(rung):
+                # A dict, because two contacts of a rung can say the same.
+                by = uses.setdefault(goal, {}).setdefault(use, [])
+                if at not in by[-1:]:
+                    by.append(at)
+        found: list[dict[LiveReason, list[int]]] = [{} for _rung in self.rungs]
+        for goal, by_use in uses.items():
+            # No rung writes an input, so that goal has no rows.
+            led_to = self._led_to.get(goal, {})
+            for row, loop in led_to.items():
+                # What writes the tag in the program rung speaks for a For and a break there.
+                inside = [
+                    at
+                    for each in (led_to if loop else ())
+                    if not led_to[each] and each.index == row.index
+                    for at in places[each]
+                ]
+                for at in places[row]:
+                    writers = [self.rungs[each] for each in inside or [at]]
+                    elsewhere = goal[0] == "tag" and all(
+                        self._aims_elsewhere(each, goal[1]) for each in writers
+                    )
+                    for use, by in by_use.items():
+                        reason = replace(use, loop=loop, aims_elsewhere=elsewhere)
+                        found[at].setdefault(reason, []).extend(by)
+        return [
+            [replace(each, rungs=tuple(sorted(by))) for each, by in reasons.items()]
+            for reasons in found
+        ]
+
+    def _aims_elsewhere(self, rung: LiveRung, name: str | None) -> bool:
+        """Return whether only pointers of a rung can write a tag, and none aims at it."""
+        row = self._row_of[id(rung)]
+        for box, at in zip(rung.instructions, sorted(row.chosen), strict=True):
+            instr = row.instructions[at]
+            if name not in row.chosen[at] or isinstance(instr, _LEAVES_A_PASS):
+                continue
+            fixed = {tag.name for tag in instruction_written_tags(instr)}
+            fixed.update(instruction_fault_writes(instr))
+            if not _pointers(instr) or name in fixed.union(box.aims):
+                return False
+            # In a loop, the pointer can have aimed at the tag in an earlier pass.
+            runs = [r for r in self._runs_of(row.rung) if self._call_of[id(r)] == rung.run]
+            writes = [w for run in runs for w in self._scan.journal.writes_for_run(run)]
+            if any(w.transition.tag_name == name and instruction_of(w) is instr for w in writes):
+                return False
+        return True
 
     def _leading_to(self, kind: str, name: str | None, before: int) -> list[int]:
         """Return the rungs that reach a goal."""
@@ -219,14 +285,20 @@ class _Walk:
         }
         return sorted(pdg.all_writers_of(name) | aimed)
 
-    def _leads_back(self, rung: LiveRung) -> Iterator[_Goal]:
-        if rung.subroutine is not None:
-            yield "call", rung.subroutine, 0
-        yield "return", rung.subroutine, rung.rung_index
-        contacts = [*rung.conditions.contacts(passing=rung.powered is True)]
-        contacts += [each for pin in rung.pins.values() for each in pin.contacts()]
-        for value in (*(v for contact in contacts for v in contact.values), *rung.reads):
-            yield "tag", value.tag_name, 0
+    def _leads_back(self, rung: LiveRung) -> Iterator[tuple[_Goal, LiveReason]]:
+        """Yield what a rung leads back to, and how the rung uses it."""
+        subroutine = rung.subroutine
+        if subroutine is not None:
+            yield ("call", subroutine, 0), LiveReason("call", subroutine=subroutine)
+        returns = LiveReason("return", subroutine=subroutine)
+        yield ("return", subroutine, rung.rung_index), returns
+        contacts = rung.conditions.contacts(passing=rung.powered is True)
+        used = [(LiveReason("contact", on=each.on), each.values) for each in contacts]
+        for name, pin in rung.pins.items():
+            used += [(LiveReason("pin", pin=name, on=c.on), c.values) for c in pin.contacts()]
+        for use, values in (*used, (LiveReason("read"), rung.reads)):
+            for value in values:
+                yield ("tag", value.tag_name, 0), replace(use, tag=value.tag_name)
 
     def _rung(self, index: int) -> Rung:
         node = self._pdg.rung_nodes[index]
@@ -243,23 +315,29 @@ class _Walk:
 
     # -- One rung ------------------------------------------------------------------------
 
-    def _choose(self, index: int, kind: str, name: str | None) -> list[tuple[_Row, list[int]]]:
+    def _choose(self, index: int, goal: _Goal) -> list[tuple[_Row, list[int]]]:
         """Note the instructions of a rung that lead to a goal.
 
         Return the rows in which there are some that no earlier goal led to, with their places.
         """
+        kind, name, _before = goal
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
         found = [
             (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
         ]
-        goal = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
+        label = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
         fresh: dict[_Row, list[int]] = {}
+        led_to = self._led_to.setdefault(goal, {})
         for row, at in found or every:
+            instr = row.instructions[at]
+            loop = isinstance(instr, (ForLoopInstruction, *_LEAVES_A_PASS))
+            loop = loop and not self._reaches(instr, index, kind, name)
+            led_to[row] = loop and led_to.get(row, True)
             if at not in row.chosen:
                 fresh.setdefault(row, []).append(at)
-            row.chosen.setdefault(at, []).append(goal)
-            if goal not in row.leads_to:
-                row.leads_to.append(goal)
+            row.chosen.setdefault(at, []).append(label)
+            if label not in row.leads_to:
+                row.leads_to.append(label)
         return list(fresh.items())
 
     def _entries(self, row: _Row, places: list[int] | None = None) -> list[LiveRung]:
@@ -321,12 +399,17 @@ class _Walk:
 
     def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
         if isinstance(instr, _LEAVES_A_PASS):
-            # It can skip the rung in the loop that leads to the goal.
+            # It can skip the rung in the loop that leads to the goal, or a rung that this rung
+            # reads.  So one in a loop beside that rung counts too.
             return True
         if isinstance(instr, ForLoopInstruction) and any(
             self._leads(each, index, kind, name) for each in instr.instructions
         ):
             return True
+        return self._reaches(instr, index, kind, name)
+
+    def _reaches(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
+        """Return whether an instruction itself writes the tag, makes the call or returns early."""
         if kind != "tag":
             called = isinstance(instr, CallInstruction) and instr.subroutine_name == name
             return called if kind == "call" else _returns(instr)
@@ -373,7 +456,7 @@ class _Walk:
                 pairs = zip(reads, stored, strict=True)
                 reads = [read for read, _name in sorted(pairs, key=lambda p: p[1] not in names)]
             text = self._text(instr, names, aims)
-            boxes.append(LiveInstruction(text, tuple(reads), tuple(row.chosen[at])))
+            boxes.append(LiveInstruction(text, tuple(reads), tuple(row.chosen[at]), tuple(aims)))
         tree = row.rung.sp_tree() if run is None else run.sp_tree()
         view_of = (lambda _: view) if run is None else run.condition_view
         conditions = self._group(tree, view_of)
