@@ -138,6 +138,7 @@ class Coordinator:
             self.by_input,
             self.by_edge,
             self.by_operand,
+            self.by_value,
             self.by_pointer,
             self.by_progress,
             self.by_clock,
@@ -392,6 +393,18 @@ class Coordinator:
             return
         yield Answer(atom(need.tag, OPS[need.form], value))
 
+    def by_value(self, need: Atom) -> Iterator[Answer]:
+        """A limit on a number that a rung stores: one value that meets it."""
+        value, step = need.operand, {"gt": 1, "lt": -1, "ge": 0, "le": 0, "ne": 1}.get(need.form)
+        if step is None or not isinstance(value, int | float) or self.owners.resolve(need.tag):
+            return
+        if need.tag in self.inputs or isinstance(value, bool):
+            return
+        values = (value + step, value - 1, 0, 1) if need.form == "ne" else (value + step,)
+        yield Answer(
+            Or(tuple(atom(need.tag, "==", v) for v in values if v != value or not step)), cost=0.1
+        )
+
     def by_pointer(self, need: Atom) -> Iterator[Answer]:
         """A pointer element: the element that the pointer selects now."""
         if need.indirect_ref is None:
@@ -426,14 +439,24 @@ class Coordinator:
             expr = _condition_to_expr(d.condition)
             return expr if d.value else negate(expr)
 
-        held = tuple(demand(d) for d in step.holds if d.condition is not None)
+        held = [demand(d) for d in step.holds if d.condition is not None]
+        # While it runs, its own reset stays off.  The generated code of a timer or a counter
+        # says so itself.  A drum has only the field.
+        reset = getattr(owner.instruction, "reset_condition", None)
+        asked = [d.condition for d in (*step.holds, step.pulse) if d is not None]
+        if not any(condition is reset for condition in asked):
+            controls = profile.completion_controls
+            if controls is not None:
+                held += [demand(d) for d in controls if all(d.condition is not c for c in asked)]
+            elif reset is not None:
+                held.append(negate(_condition_to_expr(reset)))
         until = self.need_of(step.until)
         if not isinstance(until, Atom) or self.holds(until):
             until = need
         linear = profile.linear
         if step.pulse is None:
             scans = linear and linear.estimate_scans(wanted, self.now, self.plc._dt)
-            yield Answer(And(held), wait=(until, scans or 0))
+            yield Answer(And(tuple(held)), wait=(until, scans or 0))
             return
         # A counter counts the edges of its rung, so its rung goes off between two counts.
         left = max(1, (linear and linear.distance(wanted, self.now)) or 1)

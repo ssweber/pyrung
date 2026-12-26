@@ -167,7 +167,11 @@ class Loop:
     def key(self, node: Node) -> Any:
         """Return what makes two states the same for the goal.  A running time does not count."""
         tags = node.plc.state.tags
-        return round(node.left, 2), tuple(tags.get(name) for name in self.cone)
+        # The clock bits are not in the state.  The last read has them.
+        value = [
+            self.asks.now.get(n) if n.startswith("sys.clock") else tags.get(n) for n in self.cone
+        ]
+        return round(node.left, 2), tuple(value)
 
     def search(self, max_scans: int, wall_s: float) -> tuple[Node | None, Node, str]:
         """Return the node that reached the goal or None, the nearest node, and why it ended."""

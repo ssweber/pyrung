@@ -50,7 +50,7 @@ class SearchCrossing(BaseCrossing):
             return REVERSE_FALLTHROUGH
         tag = target.tag
         value = next(iter(target.values))
-        if tag != instr.found.tag.name or value is not True:
+        if tag != instr.found.tag.name:
             return REVERSE_FALLTHROUGH  # result-address chase is the frontier
         tags = fixed_tags(instr.search_range)
         if not tags:
@@ -77,11 +77,12 @@ class SearchCrossing(BaseCrossing):
             case _:
                 assert_never(search_value)
         block = tuple(t.name for t in tags)
+        opposite = {"==": "!=", "!=": "==", "<": ">=", "<=": ">", ">": "<=", ">=": "<"}
         return single(
             Quant(
-                kind="exists",
+                kind="exists" if value else "forall",
                 block=block,
-                op=instr.condition,
+                op=instr.condition if value else opposite[instr.condition],
                 value=bound,
                 value_is_tag=value_is_tag,
             ),
