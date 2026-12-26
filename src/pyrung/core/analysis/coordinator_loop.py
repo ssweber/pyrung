@@ -32,6 +32,7 @@ from pyrung.core.analysis.pilot.session_overrides import session_overrides
 from pyrung.core.analysis.simplified import And, render
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.condition import AnyCondition
+from pyrung.core.relations import relations_for
 
 WALL_S = 30.0
 SETTLE = 4  # scans that a move gets to show an effect
@@ -99,7 +100,10 @@ class Loop:
         for owner in self.asks.owners.owners.values():
             channels = {tag.name for tag in owner.profile.channels}
             cone |= channels if channels & cone else set()
-            if owner.profile.accumulator is not None:
+            # A count is progress.  A running time is not.
+            facts = relations_for(owner.instruction) if owner.instruction else None
+            counts = facts is not None and facts.counts_on_rise
+            if owner.profile.accumulator is not None and not counts:
                 clocked.add(owner.profile.accumulator.name)
         self.cone = sorted(cone - clocked)
         self.work = 0
@@ -274,16 +278,17 @@ class Loop:
         while moves:
             move = moves.pop(0)
             scans, names, times = move.scans, [n for n, _ in move.sets], 1
+            last = move.sets
             while len(names) == 1 and moves and [n for n, _ in moves[0].sets] == names:
                 scans += moves[0].scans
                 times += 1
-                moves.pop(0)
+                last = moves.pop(0).sets
             text = [render(need) for need, _ in move.waits if need != self.goal]
             notes = ()
             if times > 1:
-                last = _format_value(move.sets[0][1] if times % 2 else not move.sets[0][1])
+                end = _format_value(last[0][1])
                 notes = (
-                    f"then change it {times - 1} more times in {scans} scans, to end at {last}",
+                    f"then change it {times - 1} more times in {scans} scans, to end at {end}",
                 )
             steps.append(
                 PlanStep(
