@@ -1468,9 +1468,9 @@ def _writer_holds_its_conditions(env: _TraceEnv, rung: Any, tag: str, value: Any
     """Return True if this writer is the owner that reaches ``tag == value`` by holding its rung.
 
     A timer's Done is an example. Its profile says to hold, and the conditions of its
-    rung are what it holds. This trace gets to such a writer when more than one rung writes
-    the tag. The act must then last until the Done, not until the first boundary nested
-    under it.
+    rung are what it holds. The writer trace reads such a rung when one of the conditions
+    waits for an earlier program stage, or when more than one rung writes the tag. The act
+    must then last until the Done, not until the first boundary nested under it.
     """
     owner = env.advance_index.resolve(tag)
     if owner is None or owner.instruction is None:

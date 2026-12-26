@@ -46,7 +46,8 @@ Groups (this is the brief for the tool, written after two branches regressed how
     needs      what a timer or counter needs, asked for with one input and with two: its
                enable, a step before it, a reset off, an early return above it, and a restart
                from 0.  Also timers that need themselves or each other, and inputs that move
-               two needs.  No plan should use the last resort or a restart
+               two needs.  No plan should use the last resort or a restart, except the one for
+               two bits from one input that has two inputs to reset with
     enums      a copy and a fill of an IntEnum member, and a copy of sqrt() of a tag: the
                value each one stores, a value that no copy stores, and an IntEnum request
                that the ladder clears

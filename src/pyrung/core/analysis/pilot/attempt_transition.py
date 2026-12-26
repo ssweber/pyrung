@@ -347,6 +347,8 @@ def transition_once(
             # this world once the condition is composed into the scan.
             pass
         elif attempt.proof_rejection:
+            # The rejected act may have installed temporary rungs. The next read starts without
+            # them, so the rejection belongs to the world from before the act.
             state.proof_rejected_acts.add(
                 _proof_rejection_identity(
                     frame.key,
