@@ -17,6 +17,7 @@ from typing import Any
 
 from pyrung.core.analysis.crossings import forward, propose, reverse
 from pyrung.core.analysis.crossings._ranges import stored_value_possible
+from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.pilot.advance import build_advance_index
 from pyrung.core.analysis.pilot.avoid import _avoid_weighed_names
 from pyrung.core.analysis.pilot.static_expressions import index_values
@@ -52,6 +53,7 @@ from pyrung.core.crossing import (
 from pyrung.core.expression import Expression
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import ForLoopInstruction
+from pyrung.core.instruction.operands import TagArg
 from pyrung.core.system_points import READ_ONLY_SYSTEM_TAG_NAMES
 from pyrung.core.tag import TagType
 
@@ -164,7 +166,13 @@ class Coordinator:
             )
             for i, node in enumerate(pdg.rung_nodes)
         }
-        calls = {site.callee: site.node_index for site in reversed(pdg.call_sites())}
+        sites = pdg.call_sites()
+        for i, node in enumerate(pdg.rung_nodes):
+            into = [site.node_index for site in sites if site.callee == node.subroutine]
+            if len(into) == 1:
+                counts = self.loops(resolve_rung(self.program, pdg.rung_nodes[into[0]]), node)
+                self.scope[i] = Or(tuple(And((t, *counts)) for t in self.scope[i].terms))
+        calls = {site.callee: site.node_index for site in reversed(sites)}
         self.order = {}
         for i, node in enumerate(pdg.rung_nodes):
             path, at, seen = [i], node, set()
@@ -173,6 +181,21 @@ class Coordinator:
                 path.append(calls[at.subroutine])
                 at = pdg.rung_nodes[path[-1]]
             self.order[i] = tuple(reversed(path))
+
+    @staticmethod
+    def turns(loop: ForLoopInstruction) -> tuple[Expr, ...]:
+        """Return the need that a For runs its body at all, when its count is a tag."""
+        return (atom(loop.count.tag.name, ">=", 1),) if isinstance(loop.count, TagArg) else ()
+
+    def loops(self, caller: Any, node: Any) -> tuple[Expr, ...]:
+        """Return what the For instructions around the call of *node*'s subroutine need."""
+        for item in getattr(caller, "_instructions", ()):
+            if isinstance(item, ForLoopInstruction):
+                for inner in item.body:
+                    calls = getattr(inner, "_instructions", (inner,))
+                    if any(getattr(c, "subroutine_name", None) == node.subroutine for c in calls):
+                        return self.turns(item)
+        return ()
 
     # ------------------------------------------------------------------ one state
 
@@ -533,7 +556,6 @@ class Coordinator:
 
     def instructions(self, node: int, tag: str) -> Iterator[tuple[Any, Expr]]:
         """Yield the instructions of a rung that write *tag*, with the power each needs."""
-        from pyrung.core.analysis.pdg import resolve_rung
 
         def walk(items: Any, power: Expr) -> Iterator[tuple[Any, Expr]]:
             for item in items:
@@ -541,7 +563,7 @@ class Coordinator:
                     inner = _conditions_list_to_expr(item._conditions)
                     yield from walk(item._instructions, And((power, inner)))
                 elif isinstance(item, ForLoopInstruction):
-                    yield from walk(item.body, power)
+                    yield from walk(item.body, And((power, *self.turns(item))))
                 elif instruction_writes_tag(item, tag):
                     yield item, power
 
@@ -564,8 +586,6 @@ class Coordinator:
 
         Each item is the need on its sources, whether the rung must have power, and a cost.
         """
-        from pyrung.core.analysis.pdg import resolve_rung
-
         claim = forward(instr, need.tag, context)
         if isinstance(claim, Literal):
             meets = _eval_expr_from_state(need, {need.tag: claim.value}) is True
