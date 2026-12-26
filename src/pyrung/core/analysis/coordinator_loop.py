@@ -94,14 +94,16 @@ class Loop:
         names = {t for t, _v, _p in targets} | {
             p.operand for *_, p in targets if p and p.operand_is_tag
         }
-        cone = upstream_through_plant(pdg, work._harness, names) | names
-        clocked = {
-            owner.profile.accumulator.name
-            for owner in self.asks.owners.owners.values()
-            if owner.profile.accumulator is not None
-        }
+        cone = set(upstream_through_plant(pdg, work._harness, names) | names)
+        clocked = set()
+        for owner in self.asks.owners.owners.values():
+            channels = {tag.name for tag in owner.profile.channels}
+            cone |= channels if channels & cone else set()
+            if owner.profile.accumulator is not None:
+                clocked.add(owner.profile.accumulator.name)
         self.cone = sorted(cone - clocked)
         self.work = 0
+        self.missed: dict[str, str] = {}  # the waits that ended without what they waited for
 
     # ------------------------------------------------------------------ one move
 
@@ -211,7 +213,12 @@ class Loop:
                 return Node(plc, moves), nearest, ""
             if not plc._running:
                 continue
-            if not better(plc) and not found:
+            nearer = better(plc)
+            for need, _ in () if nearer or move.sets else move.waits:
+                if not self.asks.holds(need) and need != self.goal:
+                    off = " and ".join(self.asks.missing(need)) or "nothing that a tool can name"
+                    self.missed[render(need)] = off
+            if not found:
                 continue
             left = found[0].cost
             child = Node(plc, moves, left, 0 if left < node.left else node.stale + 1)
@@ -225,7 +232,7 @@ class Loop:
         return None, nearest, ""
 
     def note(self, node: Node) -> None:
-        self.open, self.unread = dict(self.asks.dead), dict(self.asks.unread)
+        self.open, self.unread = {**self.asks.dead, **self.asks.circular}, dict(self.asks.unread)
 
     def trim(self, node: Node) -> Node:
         """Leave out each input that the goal does not need, and run the rest again."""
@@ -295,6 +302,8 @@ class Loop:
             parts += [
                 "no tool can read " + ", ".join(f"{v} ({k})" for k, v in [*self.unread.items()][:3])
             ]
+        for need, off in [*self.missed.items()][:3]:
+            parts.append(f"a wait for {need} ended without it, because it needs {off}")
         waiting = ", ".join(f"{need} ({rung})" for need, rung in [*self.open.items()][:3])
         return ". ".join(parts) + (f"; still waiting on {waiting}" if waiting else "")
 

@@ -50,7 +50,7 @@ def _formula(
         from pyrung.core.analysis.sp_values import _expr_tag_names, _SnapshotView
         from pyrung.core.instruction.conversions import calc_store_transform
 
-        dest = ctx.tags_by_name.get(tag) or instr.dest.tag
+        dest = ctx.tags_by_name.get(tag, instr.dest.tag)
         names, store = _expr_tag_names(instr.expression), calc_store_transform(dest.type)
         if names and store is not None:
             snapshot = dict(ctx.snapshot)
@@ -79,10 +79,10 @@ def _boundary(good: Callable[[Any], bool], start: Any, low: Any, high: Any, whol
                     bad, x = (bad, middle) if good(middle) else (middle, x)
                 if not whole:
                     x = next((r for d in range(7) if good(r := round(x, d))), x)
-                found.append((abs(x - start), sign, x))
+                found.append((x < 0, abs(x - start), sign, x))  # a level or a side is not negative
                 break
             bad, step = x, step * 2
-    return min(found)[1:] if found else None
+    return min(found)[2:] if found else None
 
 
 def propose_by_trial(
@@ -132,7 +132,11 @@ def propose_by_trial(
         side = value(name, now) >= bound
         for test in (operator.ge, operator.gt):
             edge = _boundary(
-                lambda x, n=name, t=test: t(value(n, x), bound) != side, now, low, high, whole
+                lambda x, n=name, t=test, s=side: t(value(n, x), bound) != s,
+                now,
+                low,
+                high,
+                whole,
             )
             near = () if edge is None else (edge[1], edge[1] - 1, edge[1] + 1)
             hit = next((x for x in near if value(name, x) == bound), None)

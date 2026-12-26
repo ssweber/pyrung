@@ -66,6 +66,7 @@ INPUT, SET_POINT, WAIT, GUESS = 1.0, 4.0, 0.5, 2.0
 MAX_WAYS = 8
 MAX_ASKED = 4000
 MAX_DEPTH = 120
+MAX_TABLE = 2000
 
 
 @dataclass(frozen=True)
@@ -177,11 +178,33 @@ class Coordinator:
         self.asked, self.cut = 0, 10**9
         self.unread: dict[str, str] = {}  # what no tool could read, by rung or tag
         self.dead: dict[str, str] = {}  # the needs with no answer
+        self.circular: dict[str, str] = {}  # the needs with no answer that does not need itself
         self.goal = goal
         return self.ways(goal)
 
     def holds(self, expr: Expr) -> bool:
         return _eval_expr_from_state(expr, self.now) is True
+
+    def missing(self, waited: Atom) -> list[str]:
+        """Return the contacts that are off now and that had to stay on for *waited* to come."""
+        off: list[str] = []
+
+        def walk(expr: Expr) -> None:
+            if isinstance(expr, And):
+                for term in expr.terms:
+                    walk(term)
+            elif not self.holds(expr):
+                off.append(render(expr))
+
+        for answer in self.by_progress(waited):
+            walk(answer.needs)
+        return off
+
+    def fixed(self, need: Atom) -> list[Atom]:
+        """Return *need* against a plain value, when its tag is an input."""
+        if need.tag not in self.inputs or need.form in ("rise", "fall"):
+            return []
+        return [a.needs for a in self.by_operand(need)][-1:] if self.bound(need) else [need]
 
     # ------------------------------------------------------------------ the coordinator
 
@@ -200,7 +223,7 @@ class Coordinator:
                     break
             return joined
         if self.holds(expr):
-            return [Way(keep=frozenset((expr,)) if expr.tag in self.inputs else frozenset())]
+            return [Way(keep=frozenset(self.fixed(expr)))]
         if expr in self.memo:
             return self.memo[expr]
         depth = len(self.stack)
@@ -215,8 +238,9 @@ class Coordinator:
         # An answer that left out a need above it is only right below that need.
         if self.cut >= depth:
             self.memo[expr] = found
-            if not found:
-                self.dead.setdefault(render(expr), self.writers_text(expr.tag))
+        if not found:
+            kind = self.dead if self.cut >= depth else self.circular
+            kind.setdefault(render(expr), self.writers_text(expr.tag))
         self.cut = min(outer, self.cut if self.cut < depth else 10**9)
         return found
 
@@ -230,7 +254,9 @@ class Coordinator:
                 # The wait starts only once the needs hold.
                 if not way.now and not way.waits:
                     way = replace(way, waits=frozenset((answer.wait,)))
-                way = replace(way, cost=way.cost + WAIT, later=True)
+                # An operator would rather do something than wait for long.
+                seconds = answer.wait[1] * (self.plc._dt or 0)
+                way = replace(way, cost=way.cost + WAIT + min(seconds / 10, 3), later=True)
             elif not way.now and not way.waits:
                 # Nothing is left to do, yet the need does not hold.  The next scan decides.
                 way = replace(way, waits=frozenset(((self.goal, 2),)), cost=way.cost + WAIT)
@@ -243,7 +269,8 @@ class Coordinator:
         than one scan goes first, and the inputs of the other wait for their turn.  Setting
         them all at once is the second choice.
         """
-        cost = a.cost + b.cost - sum(INPUT for x in a.now & b.now)
+        # A first step that both need counts once.
+        cost = a.cost + b.cost - (INPUT if a.now & b.now or a.waits & b.waits else 0)
         both = Way(cost, a.now | b.now, a.keep | b.keep, a.waits | b.waits, a.later or b.later)
         together = self.agree(both.now | both.keep)
         if not (a.now or a.waits) or not (b.now or b.waits) or not (a.later or b.later):
@@ -394,25 +421,27 @@ class Coordinator:
         if step is None:
             self.unread[f"{need.tag}"] = f"how to get {render(need)} from its instruction"
             return
-        demands = [
-            _condition_to_expr(d.condition) if d.value else negate(_condition_to_expr(d.condition))
-            for d in (*step.holds, *([step.pulse] if step.pulse else ()))
-        ]
+
+        def demand(d: Any) -> Expr:
+            expr = _condition_to_expr(d.condition)
+            return expr if d.value else negate(expr)
+
+        held = tuple(demand(d) for d in step.holds if d.condition is not None)
         until = self.need_of(step.until)
         if not isinstance(until, Atom) or self.holds(until):
             until = need
         linear = profile.linear
         if step.pulse is None:
             scans = linear and linear.estimate_scans(wanted, self.now, self.plc._dt)
-            yield Answer(And(tuple(demands)), wait=(until, scans or 0))
+            yield Answer(And(held), wait=(until, scans or 0))
             return
         # A counter counts the edges of its rung, so its rung goes off between two counts.
         left = max(1, (linear and linear.distance(wanted, self.now)) or 1)
-        if self.holds(demands[0]):
-            yield Answer(negate(demands[0]), cost=2 * left - 1, later=True)
-            yield Answer(cost=2 * left - 1, wait=(negate(demands[0]), 0), later=True)
+        pulse = demand(step.pulse)
+        if self.holds(pulse):
+            yield Answer(And((*held, negate(pulse))), cost=2 * left - 1, later=True)
         else:
-            yield Answer(demands[0], cost=2 * (left - 1), later=True)
+            yield Answer(And((*held, pulse)), cost=2 * (left - 1), later=True)
 
     def by_clock(self, need: Atom) -> Iterator[Answer]:
         """A clock bit or another system tag: it moves by itself."""
@@ -513,7 +542,13 @@ class Coordinator:
         rung = resolve_rung(self.program, self.pdg.rung_nodes[node])
         table = table_operand_from_copy(rung, need.tag, self.now, self.pdg, self.program)
         if table is not None:
-            for index in index_values(table.index_tag, self.now, self.pdg, self.program):
+            # An index that comes from outside can select any element of the block.
+            pointer, block = self.tags.get(table.index_tag), table.block
+            low = getattr(pointer, "min", None)
+            high = getattr(pointer, "max", None)
+            anywhere = range(0 if low is None else low, (block.end if high is None else high) + 1)
+            known = index_values(table.index_tag, self.now, self.pdg, self.program)
+            for index in dict.fromkeys((*known, *anywhere[:MAX_TABLE])):
                 value = _read_table(table, index, self.now)
                 if value is not None and _eval_expr_from_state(need, {need.tag: value}):
                     yield atom(table.index_tag, "==", index), True, 0
