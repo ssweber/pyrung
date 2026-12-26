@@ -45,7 +45,8 @@ Groups (this is the brief for the tool, written after two branches regressed how
                before its enable was ever on, and a counter whose reset is latched on
     needs      what a timer or counter needs, asked for with one input and with two: its
                enable, a step before it, a reset off, an early return above it, and a restart
-               from 0.  No plan should use the last resort or a restart
+               from 0.  Also timers that need themselves or each other, and inputs that move
+               two needs.  No plan should use the last resort or a restart
     enums      a copy and a fill of an IntEnum member, and a copy of sqrt() of a tag: the
                value each one stores, a value that no copy stores, and an IntEnum request
                that the ladder clears
@@ -2051,20 +2052,24 @@ def _inputs(name, count):
 
 
 def _needs_row(program, count, *, start=(), scans=2):
-    """Build a row from *program*, which writes its rungs and returns the goal.
+    """Build a row from *program*, which writes its rungs and returns the goal or a tuple of goals.
 
     The inputs named in *start* are on at entry.
     """
 
     def build():
         with Program(strict=False) as prog:
-            target = program(count)
+            goals = program(count)
+        targets = goals if isinstance(goals, tuple) else (goals,)
+        checks = [_auto_goal(target) for target in targets]
         plc = PLC(prog, dt=0.01)
         if start:
             plc.patch({f"{name}{i}": True for name in start for i in range(count)})
         for _ in range(scans):
             plc.step()
-        return dict(plc=plc, targets=(target,), goal=_auto_goal(target))
+        return dict(
+            plc=plc, targets=targets, goal=lambda tags: all(check(tags) for check in checks)
+        )
 
     return build
 
@@ -2140,6 +2145,46 @@ def _needs_a_fresh_start(count):
     return timer.Acc == 50
 
 
+def _needs_itself(count):
+    timer = Timer("NdT")
+    with rung(Or(timer.Acc >= 1, And(*_inputs("Start", count)))):
+        on_delay(timer, 1000)
+    return timer.Acc >= 500
+
+
+def _needs_each_other(count):
+    first, second = Timer("NdT"), Timer("NdU")
+    with rung(Or(second.Acc > 0, And(*_inputs("Start", count)))):
+        on_delay(first, 1000)
+    with rung(first.Acc >= 500):
+        on_delay(second, 1000)
+    return second.Done
+
+
+def _needs_auto_or_hand_off(count):
+    timer, hit, auto = Timer("NdT"), Bool("NdHit"), Bool("Auto", external=True)
+    with rung(Or(And(auto, *_inputs("AutoRun", count)), And(~auto, *_inputs("HandRun", count)))):
+        on_delay(timer, 50)
+    with rung(~timer.Done, Bool("Go", external=True)):
+        latch(hit)
+    return hit
+
+
+def _needs_one_input_twice(count):
+    timer, counter = Timer("NdT"), Counter("NdC")
+    pulse, zeros = Bool("Pulse", external=True), _inputs("Zero", count)
+    both, late = Bool("NdBoth"), Bool("NdLate")
+    with rung(timer.Acc >= 50, pulse):
+        out(late)
+    with rung(pulse):
+        count_up(counter, 3).reset(And(*zeros))
+    with rung(pulse, *zeros):
+        latch(both)
+    with rung(counter.Acc >= 1):
+        on_delay(timer, 100)
+    return both, late
+
+
 for _count, _word in ((1, "one input"), (2, "two inputs")):
     for _name, _program, _options in (
         ("Acc behind an enable", _needs_enable, {}),
@@ -2150,6 +2195,14 @@ for _count, _word in ((1, "one input"), (2, "two inputs")):
         ("retentive timer held in reset", _needs_retentive_reset, {"start": ("Rst",)}),
         ("timer below an early return", _needs_no_early_return, {"start": ("Skip",)}),
         ("timer already past the value", _needs_a_fresh_start, {"start": ("Run",), "scans": 12}),
+        ("timer sealed in by its own Acc", _needs_itself, {}),
+        ("two timers that enable each other", _needs_each_other, {}),
+        (
+            "auto or hand enable turned off",
+            _needs_auto_or_hand_off,
+            {"start": ("AutoRun", "HandRun"), "scans": 20},
+        ),
+        ("two bits from one input", _needs_one_input_twice, {}),
     ):
         _add("needs", f"needs/{_name}, {_word}", _needs_row(_program, _count, **_options))
 
