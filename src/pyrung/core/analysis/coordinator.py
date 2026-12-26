@@ -6,7 +6,8 @@ Every answer has the same shape: the smaller needs that must hold together, and 
 move on an input or a wait for something that comes by itself.  The coordinator asks the same
 question about each smaller need.  So a tool never knows which tool comes next.
 
-:meth:`Coordinator.join` is the only place that decides about needs that must hold together.
+:meth:`Coordinator.join` is the only place that decides about needs that must hold on one scan.
+The loop keeps a need over many scans.  It asks :meth:`Coordinator.threats` what ended the need.
 """
 
 from __future__ import annotations
@@ -209,7 +210,7 @@ class Coordinator:
         """Return the ways to *goal* from the state of *plc*, the cheapest first."""
         self.plc = plc
         state = plc.state
-        self.now: Mapping[str, Any] = {name: tag.default for name, tag in self.tags.items()}
+        self.now: dict[str, Any] = {name: tag.default for name, tag in self.tags.items()}
         self.now.update(state.tags)
         for name in READ_ONLY_SYSTEM_TAG_NAMES & self.tags.keys():
             self.now[name] = plc._system_runtime.resolve(name, state)[1]
@@ -234,14 +235,14 @@ class Coordinator:
         return [] if edge or self.holds(expr) else [expr]
 
     def threats(
-        self, lost: Atom, before: Mapping[str, Any], asked: tuple[str, ...] = ()
+        self, lost: Expr, before: Mapping[str, Any], asked: tuple[str, ...] = ()
     ) -> list[Expr]:
         """Return what would have kept each rung from ending *lost*, which held on *before*.
 
         A contact that a running time turned on would have needed that time to start again.  A
         contact that was still right before is asked about in turn.
         """
-        if render(lost) in asked:
+        if render(lost) in asked or not isinstance(lost, Atom):
             return []
         after, out = self.now, []
         self.now = {**after, lost.tag: before[lost.tag]}
@@ -258,7 +259,7 @@ class Coordinator:
             for _instr, power in self.instructions(node, lost.tag):
                 for cause in causes(power) if self.holds(power) else ():
                     owner = self.owners.resolve(cause.tag)
-                    clock = owner and owner.profile.accumulator
+                    clock = owner.profile.accumulator if owner is not None else None
                     out.append(atom(clock.name, "==", 0) if clock is not None else negate(cause))
         deeper = [t for t in out if isinstance(t, Atom) and _eval_expr_from_state(t, before)]
         for threat in deeper:
@@ -271,7 +272,9 @@ class Coordinator:
         """Return *need* against a plain value, when its tag is an input."""
         if need.tag not in self.inputs or need.form in ("rise", "fall"):
             return []
-        return [a.needs for a in self.by_operand(need)][-1:] if self.bound(need) else [need]
+        if not self.bound(need):
+            return [need]
+        return [a.needs for a in self.by_operand(need) if isinstance(a.needs, Atom)][-1:]
 
     # ------------------------------------------------------------------ the coordinator
 
@@ -472,6 +475,11 @@ class Coordinator:
             else:
                 yield Answer(before, cost=INPUT, later=True)
 
+    def owned(self, tag: str, instr: Any) -> bool:
+        """Return whether *instr* moves *tag* over time, so ``by_progress`` answers for it."""
+        owner = self.owners.resolve(tag)
+        return owner is not None and owner.instruction is instr
+
     def bound(self, need: Atom) -> bool:
         """Return whether *need* compares with something that is not a plain value."""
         return need.operand_is_tag or isinstance(need.operand, Expression)
@@ -480,11 +488,12 @@ class Coordinator:
         """A comparison with a tag or a formula: with its value now, or move the other side."""
         if not self.bound(need) or need.tag not in self.now:
             return
+        value: Any
         if isinstance(need.operand, Expression):
             value = _expression_value(need.operand, self.now)
         else:
-            value = self.now.get(need.operand)
-            value = value if need.operand_scale == 1 else need.operand_scale * value
+            side: Any = self.now.get(need.operand)
+            value: Any = side if need.operand_scale == 1 else need.operand_scale * side
             value = value if need.operand_offset == 0 else value + need.operand_offset
             if need.operand_scale == 1 and not isinstance(value, str | bool):
                 other = self.now[need.tag] - need.operand_offset
@@ -554,9 +563,9 @@ class Coordinator:
         until = self.need_of(step.until)
         if not isinstance(until, Atom) or self.holds(until):
             until = need
-        linear = profile.linear
+        linear: Any = profile.linear
         if step.pulse is None:
-            scans = linear and linear.estimate_scans(wanted, self.now, self.plc._dt)
+            scans = linear.estimate_scans(wanted, self.now, self.plc._dt) if linear else 0
             if not scans and owner.instruction is None:
                 # A simulated sensor says itself how long it still takes.
                 harness: Any = self.plc._harness
@@ -565,7 +574,7 @@ class Coordinator:
             yield Answer(And(tuple(held)), wait=until, scans=scans or 0)
             return
         # A counter counts the edges of its rung, so its rung goes off between two counts.
-        left = max(1, (linear and linear.distance(wanted, self.now)) or 1)
+        left = max(1, (linear.distance(wanted, self.now) if linear else 1) or 1)
         pulse = demand(step.pulse)
         if self.holds(pulse):
             yield Answer(And((*held, negate(pulse))), cost=2 * left - 1, later=True)
@@ -586,10 +595,7 @@ class Coordinator:
         context = CrossingContext(snapshot=self.now, tags_by_name=self.tags)
         for node in sorted(self.pdg.writers_of.get(need.tag, ())):
             for instr, power in self.instructions(node, need.tag):
-                if (
-                    self.owners.resolve(need.tag)
-                    and instr is self.owners.resolve(need.tag).instruction
-                ):
+                if self.owned(need.tag, instr):
                     continue
                 known = False
                 for value, powered, cost in self.stored(node, instr, need, wanted, context):
@@ -732,10 +738,7 @@ class Coordinator:
             if self.order[other] <= self.order[node]:
                 continue
             for instr, power in self.instructions(other, need.tag):
-                if (
-                    self.owners.resolve(need.tag)
-                    and instr is self.owners.resolve(need.tag).instruction
-                ):
+                if self.owned(need.tag, instr):
                     continue
                 if isinstance(instr, OutInstruction):
                     yield power if need.form == "xic" else negate(power)

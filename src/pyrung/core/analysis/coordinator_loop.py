@@ -85,16 +85,16 @@ class Loop:
         carry(work)
         inputs = set(compute_steerable(pdg, work.tags, plc._program))
         inputs |= {n for n in modbus_levers(plc._program) or () if pdg.readers_of.get(n)}
-        self.facts = static_proofs.facts_for(
-            SimpleNamespace(
-                work=work,
-                overrides=overrides,
-                steerable=frozenset(inputs - feedback),
-                pdg=pdg,
-                diag_snapshot=dict(work.state.tags),
-                program=plc._program,
-            )
+        # The proofs read only these fields of PILOT's setup.
+        setup: Any = SimpleNamespace(
+            work=work,
+            overrides=overrides,
+            steerable=frozenset(inputs - feedback),
+            pdg=pdg,
+            diag_snapshot=dict(work.state.tags),
+            program=plc._program,
         )
+        self.facts = static_proofs.facts_for(setup)
         inputs -= feedback | overrides.forces.keys()
         self.root = work
         self.asks = Coordinator(work, pdg, frozenset(inputs), avoid)
