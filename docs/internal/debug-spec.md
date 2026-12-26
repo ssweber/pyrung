@@ -358,7 +358,7 @@ A patch skips each target in `unreached` and applies the rest. It is refused, an
 
 ### Why and cause answers as data
 
-`why` and `cause` answers have the same keys, and `mode` tells them apart. Their text comes from `heading` and the `lines` of each entry in `rungs`.
+`why` and `cause` answers share most of their keys, and `mode` tells them apart. Their text comes from `heading` and the `lines` of each entry in `rungs`.
 
 `crumbs` names the scan to ask `cause` about next, for each tag that the rung read. Each entry in `effects` has the `crumb` of a tag that the user asked about.
 
@@ -374,6 +374,20 @@ A patch skips each target in `unreached` and applies the rest. It is refused, an
 - `null` means that no scan can be named. The tag can be a clock, or the count of a timer or a counter that no rung names as an input. A rung can have replaced the value before the scan ended. After a long run, scans without a record can lie in between, and one `cause` without a scan records them.
 
 If a rung stores a value in a tag and then reads it again, that second read has a crumb of its own. It is in the `crumbs` of the contact or in the `crumb` of the entry in `reads`.
+
+Each entry in the `rungs` of a `why` answer has `reasons`, a list that is never empty. The `lines` do not hold them. A reason has these keys:
+
+- `use` says why the rung is in the answer:
+    - `asked`: the rung writes a tag that the user asked about.
+    - `contact`, `pin` or `read`: the rung writes a tag that another rung reads. That rung has the tag in a contact, in a contact of a pin or in an operand of an instruction.
+    - `call`: the rung calls the subroutine that holds the other rung.
+    - `return`: the rung has an early return that can skip the other rung.
+- `rung` is the place of the other rung in `rungs`, from 0. It is `null` for `asked`. It can be the place of the rung itself, as in `math(X + 1, X)`.
+- `tag` is the tag that connects the two. It is `null` for `call` and `return`.
+- `subroutine` is the subroutine of a `call` or a `return`. It is `null` for the main program.
+- `pin` is the name of the pin, such as `reset`.
+- `on` says whether the contact passes power. It is `null` when a tag dump does not show it, and for every use other than `contact` and `pin`.
+- `loop` is `true` if the rung does not write the tag, make the call or return early itself. It is then the For, or a break or a continue, of a loop in the program rung that does.
 
 Each entry in the `rungs` of a `cause` answer has these keys too:
 

@@ -16,11 +16,15 @@
 
 ## Unreleased
 
+### Added
+
+- `why()` now says why each rung is in the answer, so you can go from a contact to the rung that writes its tag and back. A line ends with `[writes Motor]` or `[for Ready in r3]`. A `*`, as in `[for *Ready in r3]`, marks a contact that passes no power in rung 3. In `to_dict()`, each rung has its `reasons`. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
+
 ## v0.28.0 (2026-12-26)
 
 This release makes it easier to find out why a tag is on or off. `why()` shows the whole rungs that write the tag, with live values, and `cause()` shows what changed in the scan that switched it. Both name the scans to look at next. A PLC that starts from a CLICK data dump now gets the zeros in the dump, and its clocks run.
 
-Read Breaking changes before you upgrade. A tag with a default is no longer retentive, and a misspelled tag name in `patch()` or `force()` is now an error. Upgrade the VS Code extension together with pyrung. If you use ClickNick, wait for a version that uses 0.28.0.
+Read Breaking changes before you upgrade. A tag with a default is no longer retentive, and a misspelled tag name in `patch()` or `force()` is now an error. Upgrade the VS Code extension together with pyrung. If you use ClickNick, upgrade it to 0.32.0.
 
 ### Breaking changes
 

@@ -11,6 +11,10 @@ from typing import Any
 _MOST_RUNGS = 15
 #: The text of a longer list than this shows the first few and counts the others.
 _MOST_ITEMS = 8
+#: The text names at most this many reasons for a rung, and as many tags and rungs in each.
+_MOST_REASONS = 2
+#: What stands before a contact that passes power, passes none, or cannot be told.
+_MARKS = {True: "", False: "*", None: "?"}
 
 
 @dataclass(frozen=True)
@@ -170,6 +174,51 @@ class LiveRung:
         }
 
 
+@dataclass(frozen=True)
+class LiveReason:
+    """One reason why a rung is in the answer of ``why()``.
+
+    The rung writes an asked tag, or another rung of the answer led to it.
+    """
+
+    #: ``asked`` for an asked tag.  Otherwise it says how the other rung uses this one:
+    #: ``contact``, ``pin`` or ``read`` for a tag that this rung writes, ``call`` if this rung
+    #: calls the subroutine of the other rung, or ``return`` if its early return can skip the
+    #: other rung.
+    use: str
+    #: The place of the other rung in the answer.  None for an asked tag.
+    rung: int | None = None
+    #: The tag that connects the two.  None for a call and an early return.
+    tag: str | None = None
+    #: The tag as the other rung names it.
+    text: str = ""
+    #: The subroutine of a call or an early return.  None for the main program.
+    subroutine: str | None = None
+    #: The pin that has the contact, such as ``reset``.
+    pin: str | None = None
+    #: Whether the contact of the other rung or of its pin passes power.  None when a tag dump
+    #: does not show it.
+    on: bool | None = None
+    #: True when the rung does not write the tag, make the call or return early itself.  It is
+    #: then the For, or a break or a continue, of a loop in the program rung that does.
+    loop: bool = False
+
+    @property
+    def is_contact(self) -> bool:
+        return self.use in ("contact", "pin")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "use": self.use,
+            "rung": self.rung,
+            "tag": self.tag,
+            "subroutine": self.subroutine,
+            "pin": self.pin,
+            "on": self.on,
+            "loop": self.loop,
+        }
+
+
 @dataclass(kw_only=True)
 class RungCrumbs:
     """The crumbs of a rung.  Each names the scan in which a tag got the value that the rung read."""
@@ -221,6 +270,8 @@ class LiveRungs:
     names_scan: bool = False
     #: The crumbs of each rung, in the same order.
     crumbs: Sequence[RungCrumbs] = ()
+    #: Why each rung is here, in the same order.  Empty in the answer of ``cause()``.
+    reasons: Sequence[Sequence[LiveReason]] = ()
     #: The crumbs of the asked tags.
     asked_crumbs: RungCrumbs = field(default_factory=RungCrumbs)
     #: The asked tags that the system computes, such as a clock.  ``cause()`` has no answer for them.
@@ -251,6 +302,10 @@ class LiveRungs:
         A rung of a subroutine that ran twice can have two entries, which
         differ in ``run``.
 
+        The ``reasons`` of a rung say why it is in the answer.  :class:`LiveReason` describes
+        their keys.  The ``rung`` of a reason is a place in ``rungs``.  It is the place of the
+        rung itself if the rung reads a tag that it writes.
+
         Each rung has ``crumbs``, with a ``kind`` and a ``scan`` for each tag that it read.  The
         kind is ``changed`` if the tag got the value in this scan, and otherwise ``same``.  The
         scan is 0 when the tag got the value before the oldest scan of the history, and None when
@@ -274,6 +329,8 @@ class LiveRungs:
         crumbs = self.crumbs or [RungCrumbs()] * len(rungs)
         for found, entry, rung in zip(crumbs, rungs, self.rungs, strict=True):
             found.add_to(entry, rung)
+        for reasons, entry in zip(self.reasons, rungs, strict=False):
+            entry["reasons"] = [each.to_dict() for each in reasons]
         return {
             "mode": "why",
             "effect": effects[0],
@@ -292,13 +349,65 @@ class LiveRungs:
         shown = self.rungs
         if len(shown) > _MOST_RUNGS:
             shown = shown[: _MOST_RUNGS - 1]
-        lines = [*self._heading(shown), *(self._rung(each) for each in shown)]
+        lines = self._heading(shown)
+        for at, each in enumerate(shown):
+            lines.append(self._rung(each) + (f"    [{self._reason(at)}]" if self.reasons else ""))
         if rest := self.rungs[len(shown) :]:
             lines.append(
                 f"  and {len(rest)} more rungs for {_few([n for each in rest for n in each.leads_to])}:"
                 f" {_few([each.label for each in rest])}"
             )
         return "\n".join([*lines, *self._trail(shown)])
+
+    def _reason(self, at: int) -> str:
+        """Return why a rung is here, in a few words.
+
+        The asked tags come first, then a use that passes no power, then one that cannot be
+        told.  A rung that writes an asked tag names no other use of that tag, and no rung names
+        itself.
+        """
+        found = self.reasons[at]
+        asked = {each.tag for each in found if each.use == "asked"}
+
+        def rank(each: LiveReason) -> int:
+            if each.use == "asked":
+                return 0
+            blocks = each.on is False if each.is_contact else not self.rungs[each.rung or 0].ran
+            return 1 if blocks else 2 if each.is_contact and each.on is None else 3
+
+        # The rungs that use a tag, by what they do with it and by the tag with its mark.
+        uses: dict[tuple[str, str], list[str]] = {}
+        seen = set()
+        for each in sorted(found, key=rank):
+            loop = "loop " if each.loop else ""
+            if each.rung is None:
+                # A pointer that stored in another tag can still write this one.
+                does = "writes" if each.tag in self.rungs[at].writes else "can write"
+                uses.setdefault(("loop for" if loop else does, ""), []).append(each.text)
+                continue
+            label = self.rungs[each.rung].label
+            key = each.use if each.tag is None else each.tag, label, each.loop
+            if each.rung == at or each.tag in asked or key in seen:
+                continue
+            seen.add(key)
+            if each.tag is None:
+                does = "calls" if each.use == "call" else "can skip"
+                uses.setdefault((f"{loop}that {does}" if loop else does, ""), []).append(label)
+            else:
+                mark = _MARKS[each.on] if each.is_contact else ""
+                uses.setdefault((f"{loop}for", mark + each.text), []).append(label)
+        # Tags that the same rungs use share one entry.
+        shared: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+        for (does, tag), labels in uses.items():
+            shared.setdefault((does, tuple(labels)), []).append(tag)
+        parts = [
+            f"{does} {_few(tags, _MOST_REASONS)} in {_few(labels, _MOST_REASONS)}"
+            if tags[0]
+            else f"{does} {_few(labels, _MOST_REASONS)}"
+            for (does, labels), tags in shared.items()
+        ]
+        more = len(parts) - _MOST_REASONS
+        return "; ".join(parts if more <= 0 else [*parts[:_MOST_REASONS], f"and {more} more"])
 
     def _trail(self, shown: Sequence[LiveRung]) -> list[str]:
         """Return the line that names the scans to ask ``cause()`` about.
@@ -358,10 +467,12 @@ class LiveRungs:
             lines.append(f"  {name} is forced {self._label(name, value)} from the next scan")
         return lines
 
-    @staticmethod
-    def _marks(shown: Sequence[LiveRung]) -> list[str]:
+    def _marks(self, shown: Sequence[LiveRung]) -> list[str]:
         """Return the line that explains the marks which *shown* need."""
         states = {each.on for rung in shown for each in rung.contacts()}
+        # A reason can name a rung that a long answer leaves out.
+        reasons = [each for found in self.reasons[: len(shown)] for each in found]
+        states |= {each.on for each in reasons if each.is_contact}
         marks = ["* = passes no power"] * (False in states) + ["? = cannot tell"] * (None in states)
         return [f"  ({', '.join(marks)})"] if marks else []
 
@@ -433,8 +544,7 @@ class LiveRungs:
 
     def _contact(self, contact: LiveContact) -> str:
         text, rest = self._with_values(contact.text, contact.values)
-        mark = {True: "", False: "*", None: "?"}[contact.on]
-        return mark + text + (f" with {', '.join(rest)}" if rest else "")
+        return _MARKS[contact.on] + text + (f" with {', '.join(rest)}" if rest else "")
 
     def _with_values(self, text: str, values: Sequence[LiveValue]) -> tuple[str, list[str]]:
         """Add each value to *text* behind its tag, and return those of tags that it lacks."""

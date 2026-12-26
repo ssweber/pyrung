@@ -79,8 +79,8 @@ def test_why_shows_where_a_pointer_stored() -> None:
     plc = _write_once(prog)
     for answer in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _lines(answer) == [
-            "  on  r2: out(High) -- Big5(100) > 50",
-            "  off r1: copy(Source(100), Big[At(5)]) to Big5 -- *Write(False)",
+            "  on  r2: out(High) -- Big5(100) > 50    [writes High]",
+            "  off r1: copy(Source(100), Big[At(5)]) to Big5 -- *Write(False)    [for Big5 in r2]",
         ]
 
     # The program may aim the write at Big5, but it stores in Big6 now.
@@ -103,16 +103,16 @@ def test_why_shows_a_write_that_only_a_force_aims_at_the_tag() -> None:
     plc = PLC(prog, dt=0.01)
     plc.patch({"Source": 100, "Write": True})
     plc.step()
-    assert _lines(plc.why(HIGH)) == ["  off r3: out(High) -- *Big5(0) > 50"]
+    assert _lines(plc.why(HIGH)) == ["  off r3: out(High) -- *Big5(0) > 50    [writes High]"]
 
     plc.force("Ptr", 5)
     plc.step()
     for answer in (plc.why(HIGH), _snapshot_why(plc, HIGH)):
         assert _lines(answer) == [
             "  Ptr is forced 5: the scan discards every rung write to it",
-            "  on  r3: out(High) -- Big5(100) > 50",
-            "  on  r2: copy(Source(100), Big[Ptr(5)]) to Big5 -- Write(True)",
-            "  on  r1: copy(1500, Ptr) -- no condition",
+            "  on  r3: out(High) -- Big5(100) > 50    [writes High]",
+            "  on  r2: copy(Source(100), Big[Ptr(5)]) to Big5 -- Write(True)    [for Big5 in r3]",
+            "  on  r1: copy(1500, Ptr) -- no condition    [for Ptr in r2]",
         ]
 
 

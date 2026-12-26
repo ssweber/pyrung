@@ -60,15 +60,17 @@ print(plc.why(ConveyorMotor))
 ```
 ConveyorMotor = False  [why]
   (* = passes no power)
-  off r4: out(ConveyorMotor) -- *Running(False), *EstopOK(False)
-  on  r3: reset(Running) -- ~EstopOK(False)
-  off r1: latch(Running) -- *StartBtn(False), Auto(True)
-  off r2: reset(Running) -- *~StopBtn(True)
+  off r4: out(ConveyorMotor) -- *Running(False), *EstopOK(False)    [writes ConveyorMotor]
+  on  r3: reset(Running) -- ~EstopOK(False)    [for *Running in r4]
+  off r1: latch(Running) -- *StartBtn(False), Auto(True)    [for *Running in r4]
+  off r2: reset(Running) -- *~StopBtn(True)    [for *Running in r4]
 ```
 
 `EstopOK` is off. It opens rung 4, and it turns on the reset in rung 3.
 
 Each line starts with the state of the rung. `on` and `off` say whether it had power, and `not run` marks a rung that the scan did not reach. The instructions come next, then the contacts with their values. `*` marks a contact that passes no power, so `*~StopBtn(True)` is a normally closed contact that is open.
+
+The brackets at the end say why the rung is in the answer. `for *Running in r4` means that rung 4 has a contact on `Running` that passes no power. To find what holds rung 4 off, read the rungs with that `*` first.
 
 `why()` does not judge which rung matters. Read the rungs as you would read them on the CLICK screen.
 
@@ -108,8 +110,8 @@ print(plc.why(C))
 ```
 C = 6  [why]
   (* = passes no power)
-  off r2: math((B(7) + 1), C) -- *Go(False)
-  on  r1: copy(A(7), B) -- no condition
+  off r2: math((B(7) + 1), C) -- *Go(False)    [writes C]
+  on  r1: copy(A(7), B) -- no condition    [for B in r2]
   to trace back: C (since scan 2), Go (since scan 3), A (since scan 3)
 ```
 
@@ -139,7 +141,7 @@ A `?` marks a rung that `why()` cannot judge, because it reads a clock or a date
 ```
 Beacon = False, depends on a value not in the dump  [why]
   (? = cannot tell)
-  ?   r1: out(Beacon) -- Go(True), ?sys.clock_1s(not in the dump)
+  ?   r1: out(Beacon) -- Go(True), ?sys.clock_1s(not in the dump)    [writes Beacon]
 ```
 
 To get an answer, add `sys.clock_1s` to the dump, or call `set_rtc()` for the date and time. Load a CLICK dump with `load_snapshot(..., skip_default=False)`, because it leaves out a clock that is off otherwise.
@@ -158,10 +160,10 @@ print(plc.why(ConveyorMotor))
 ConveyorMotor = False  [why]
   EstopOK is forced True
   (* = passes no power)
-  off r4: out(ConveyorMotor) -- *Running(False), EstopOK(True)
-  off r1: latch(Running) -- *StartBtn(False), Auto(True)
-  off r2: reset(Running) -- *~StopBtn(True)
-  off r3: reset(Running) -- *~EstopOK(True)
+  off r4: out(ConveyorMotor) -- *Running(False), EstopOK(True)    [writes ConveyorMotor]
+  off r1: latch(Running) -- *StartBtn(False), Auto(True)    [for *Running in r4]
+  off r2: reset(Running) -- *~StopBtn(True)    [for *Running in r4]
+  off r3: reset(Running) -- *~EstopOK(True)    [for *Running in r4]
   to trace back: EstopOK (since scan 1)
 ```
 
