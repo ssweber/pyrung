@@ -378,16 +378,17 @@ If a rung stores a value in a tag and then reads it again, that second read has 
 Each entry in the `rungs` of a `why` answer has `reasons`, a list that is never empty. The `lines` do not hold them. A reason has these keys:
 
 - `use` says why the rung is in the answer:
-    - `asked`: the rung writes a tag that the user asked about.
-    - `contact`, `pin` or `read`: the rung writes a tag that another rung reads. That rung has the tag in a contact, in a contact of a pin or in an operand of an instruction.
-    - `call`: the rung calls the subroutine that holds the other rung.
-    - `return`: the rung has an early return that can skip the other rung.
-- `rung` is the place of the other rung in `rungs`, from 0. It is `null` for `asked`. It can be the place of the rung itself, as in `math(X + 1, X)`.
-- `tag` is the tag that connects the two. It is `null` for `call` and `return`.
+    - `asked`: the rung can write a tag that the user asked about.
+    - `contact`, `pin` or `read`: the rung can write a tag that other rungs read. They have the tag in a contact, in a contact of a pin or in an operand of an instruction.
+    - `call`: the rung calls the subroutine that holds the other rungs.
+    - `return`: the rung has an early return that can skip the other rungs.
+- `rungs` lists the places of the other rungs in the `rungs` of the answer, from 0. It is `[]` for `asked`. It can hold the place of the rung itself, as in `math(X + 1, X)`.
+- `tag` is the tag that connects them. It is `null` for `call` and `return`.
 - `subroutine` is the subroutine of a `call` or a `return`. It is `null` for the main program.
 - `pin` is the name of the pin, such as `reset`.
 - `on` says whether the contact passes power. It is `null` when a tag dump does not show it, and for every use other than `contact` and `pin`.
-- `loop` is `true` if the rung does not write the tag, make the call or return early itself. It is then the For, or a break or a continue, of a loop in the program rung that does.
+- `loop` is `true` for a For, a break or a continue that is here only because of its loop. Another instruction in that loop writes the tag, makes the call or returns early.
+- `aims_elsewhere` is `true` when only a pointer can write the tag, and it does not aim at the tag in this scan. An example is `copy(A, Fifo[Head])` with `Head` at 7, for the tag `Fifo2`.
 
 Each entry in the `rungs` of a `cause` answer has these keys too:
 

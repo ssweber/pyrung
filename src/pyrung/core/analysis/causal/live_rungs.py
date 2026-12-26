@@ -101,6 +101,8 @@ class LiveInstruction:
     reads: tuple[LiveValue, ...]
     #: The tags that it writes and that lead to the answer, or ``a call`` or ``a return``.
     leads_to: tuple[str, ...]
+    #: The tags at which its pointers aim.
+    aims: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -178,30 +180,29 @@ class LiveRung:
 class LiveReason:
     """One reason why a rung is in the answer of ``why()``.
 
-    The rung writes an asked tag, or another rung of the answer led to it.
+    The rung can write an asked tag, or other rungs of the answer led to it.
     """
 
-    #: ``asked`` for an asked tag.  Otherwise it says how the other rung uses this one:
-    #: ``contact``, ``pin`` or ``read`` for a tag that this rung writes, ``call`` if this rung
-    #: calls the subroutine of the other rung, or ``return`` if its early return can skip the
-    #: other rung.
+    #: ``asked`` for an asked tag.  Otherwise it says how the other rungs use this one:
+    #: ``contact``, ``pin`` or ``read`` for a tag that this rung can write, ``call`` if this rung
+    #: calls their subroutine, or ``return`` if its early return can skip them.
     use: str
-    #: The place of the other rung in the answer.  None for an asked tag.
-    rung: int | None = None
-    #: The tag that connects the two.  None for a call and an early return.
+    #: The places of the other rungs in the answer.  Empty for an asked tag.
+    rungs: tuple[int, ...] = ()
+    #: The tag that connects them.  None for a call and an early return.
     tag: str | None = None
-    #: The tag as the other rung names it.
-    text: str = ""
     #: The subroutine of a call or an early return.  None for the main program.
     subroutine: str | None = None
     #: The pin that has the contact, such as ``reset``.
     pin: str | None = None
-    #: Whether the contact of the other rung or of its pin passes power.  None when a tag dump
+    #: Whether the contact of the other rungs or of their pin passes power.  None when a tag dump
     #: does not show it.
     on: bool | None = None
-    #: True when the rung does not write the tag, make the call or return early itself.  It is
-    #: then the For, or a break or a continue, of a loop in the program rung that does.
+    #: True for a For, a break or a continue that is here only because of its loop.  Another
+    #: instruction in that loop writes the tag, makes the call or returns early.
     loop: bool = False
+    #: True when only a pointer can write the tag, and it does not aim at the tag in this scan.
+    aims_elsewhere: bool = False
 
     @property
     def is_contact(self) -> bool:
@@ -210,12 +211,13 @@ class LiveReason:
     def to_dict(self) -> dict[str, Any]:
         return {
             "use": self.use,
-            "rung": self.rung,
+            "rungs": list(self.rungs),
             "tag": self.tag,
             "subroutine": self.subroutine,
             "pin": self.pin,
             "on": self.on,
             "loop": self.loop,
+            "aims_elsewhere": self.aims_elsewhere,
         }
 
 
@@ -303,8 +305,8 @@ class LiveRungs:
         differ in ``run``.
 
         The ``reasons`` of a rung say why it is in the answer.  :class:`LiveReason` describes
-        their keys.  The ``rung`` of a reason is a place in ``rungs``.  It is the place of the
-        rung itself if the rung reads a tag that it writes.
+        their keys.  The ``rungs`` of a reason are places in the ``rungs`` of the answer.  They
+        hold the place of the rung itself if it reads a tag that it writes.
 
         Each rung has ``crumbs``, with a ``kind`` and a ``scan`` for each tag that it read.  The
         kind is ``changed`` if the tag got the value in this scan, and otherwise ``same``.  The
@@ -366,48 +368,74 @@ class LiveRungs:
         told.  A rung that writes an asked tag names no other use of that tag, and no rung names
         itself.
         """
-        found = self.reasons[at]
-        asked = {each.tag for each in found if each.use == "asked"}
+        asked = {each.tag for each in self.reasons[at] if each.use == "asked"}
+        # Each use with the place of its rung, or with None for an asked tag.
+        pairs = [(each, by) for each in self.reasons[at] for by in each.rungs or (None,)]
 
-        def rank(each: LiveReason) -> int:
-            if each.use == "asked":
+        def rank(pair: tuple[LiveReason, int | None]) -> int:
+            each, by = pair
+            if by is None:
                 return 0
-            blocks = each.on is False if each.is_contact else not self.rungs[each.rung or 0].ran
+            blocks = each.on is False if each.is_contact else not self.rungs[by].ran
             return 1 if blocks else 2 if each.is_contact and each.on is None else 3
 
-        # The rungs that use a tag, by what they do with it and by the tag with its mark.
-        uses: dict[tuple[str, str], list[str]] = {}
+        # The rungs that a reason names, by its verb and by what stands behind the verb.
+        named: dict[tuple[str, str], list[str]] = {}
         seen = set()
-        for each in sorted(found, key=rank):
-            loop = "loop " if each.loop else ""
-            if each.rung is None:
-                # A pointer that stored in another tag can still write this one.
-                does = "writes" if each.tag in self.rungs[at].writes else "can write"
-                uses.setdefault(("loop for" if loop else does, ""), []).append(each.text)
+        for each, by in sorted(pairs, key=rank):
+            if by is not None and (by == at or each.tag in asked):
                 continue
-            label = self.rungs[each.rung].label
-            key = each.use if each.tag is None else each.tag, label, each.loop
-            if each.rung == at or each.tag in asked or key in seen:
-                continue
-            seen.add(key)
+            where = [] if by is None else [self._other(by, at)]
+            verb, what = "can write" if each.aims_elsewhere else "writes", each.tag or ""
             if each.tag is None:
-                does = "calls" if each.use == "call" else "can skip"
-                uses.setdefault((f"{loop}that {does}" if loop else does, ""), []).append(label)
-            else:
-                mark = _MARKS[each.on] if each.is_contact else ""
-                uses.setdefault((f"{loop}for", mark + each.text), []).append(label)
-        # Tags that the same rungs use share one entry.
+                call = each.use == "call"
+                verb, what = ("calls", each.subroutine or "") if call else ("can skip", where[0])
+            if each.loop or each.tag is None or by is None:
+                named.setdefault((f"in the loop that {verb}" if each.loop else verb, what), [])
+            elif (what, *where) not in seen:
+                # One rung can use a tag twice.  The use that comes first says the most.
+                seen.add((what, *where))
+                if not each.aims_elsewhere:
+                    verb, what = "for", self._used(each, self.rungs[by])
+                named.setdefault((verb, what), []).extend(where)
+        # What the same rungs use shares one entry.
         shared: dict[tuple[str, tuple[str, ...]], list[str]] = {}
-        for (does, tag), labels in uses.items():
-            shared.setdefault((does, tuple(labels)), []).append(tag)
-        parts = [
-            f"{does} {_few(tags, _MOST_REASONS)} in {_few(labels, _MOST_REASONS)}"
-            if tags[0]
-            else f"{does} {_few(labels, _MOST_REASONS)}"
-            for (does, labels), tags in shared.items()
-        ]
+        for (verb, what), where in named.items():
+            shared.setdefault((verb, tuple(dict.fromkeys(where))), []).append(what)
+        parts = []
+        for (verb, where), whats in shared.items():
+            text = f"{verb} {_few(whats, _MOST_REASONS)}"
+            joint = "in" if verb == "for" else "for"
+            parts.append(f"{text} {joint} {_few(where, _MOST_REASONS)}" if where else text)
         more = len(parts) - _MOST_REASONS
         return "; ".join(parts if more <= 0 else [*parts[:_MOST_REASONS], f"and {more} more"])
+
+    def _other(self, by: int, at: int) -> str:
+        """Return the name of a rung in the reason of the rung at *at*, whose label can be the same."""
+        rung, own = self.rungs[by], self.rungs[at]
+        if rung.label != own.label:
+            return rung.label
+        return "another call" if rung.run != own.run and rung.ran and own.ran else "this rung"
+
+    @staticmethod
+    def _used(reason: LiveReason, rung: LiveRung) -> str:
+        """Return the contact or the operand of a rung that a reason is about."""
+        if not reason.is_contact:
+            return next(each.text for each in rung.reads if each.tag_name == reason.tag)
+        contacts = rung.conditions.contacts(passing=rung.powered is True)
+        if reason.pin is not None:
+            contacts = rung.pins[reason.pin].contacts()
+        contact, name = next(
+            (contact, value.text)
+            for contact in contacts
+            if contact.on is reason.on
+            for value in contact.values
+            if value.tag_name == reason.tag
+        )
+        # A contact on an element that a pointer picks does not name the element.
+        return _MARKS[contact.on] + (
+            contact.text if re.search(_place(name), contact.text) else name
+        )
 
     def _trail(self, shown: Sequence[LiveRung]) -> list[str]:
         """Return the line that names the scans to ask ``cause()`` about.
@@ -550,11 +578,15 @@ class LiveRungs:
         """Add each value to *text* behind its tag, and return those of tags that it lacks."""
         left = {each.text: f"{each.text}({self._value(each)})" for each in values}
         # One pass, because a choice label in a value can be the name of another tag.
-        names = "|".join(re.escape(name) for name in sorted(left, key=len, reverse=True))
-        if names:
-            place = rf"(?<![\w.\]])(?:{names})(?![\w.\[(])"
-            text = re.sub(place, lambda match: left.pop(match[0], match[0]), text)
+        if left:
+            text = re.sub(_place(*left), lambda match: left.pop(match[0], match[0]), text)
         return text, list(left.values())
+
+
+def _place(*names: str) -> str:
+    """Return the pattern of a whole name in the text of a contact or an instruction."""
+    every = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    return rf"(?<![\w.\]])(?:{every})(?![\w.\[(])"
 
 
 def _few(names: Sequence[str], most: int = _MOST_ITEMS) -> str:

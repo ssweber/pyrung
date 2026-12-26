@@ -24,7 +24,11 @@ from pyrung.core.analysis.pdg import (
     resolve_rung,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, conditions_to_sp
-from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_written_tags
+from pyrung.core.analysis.write_sites import (
+    instruction_fault_writes,
+    instruction_write_targets,
+    instruction_written_tags,
+)
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.executor import InstructionRun, LoopIterationRun
 from pyrung.core.instruction.control import (
@@ -118,8 +122,8 @@ class _Row:
 
     index: int
     rung: Rung
-    #: The outermost loop that the row belongs to.
-    loop: ForLoopInstruction | None = None
+    #: The loops that hold the row, the outermost one first.  A For is in its own loop.
+    loops: tuple[ForLoopInstruction, ...] = ()
     #: The For or the instruction directly in a loop, which has no rung of its own in the program.
     alone: Any = None
     instructions: list[Any] = field(default_factory=list)
@@ -127,6 +131,11 @@ class _Row:
     chosen: dict[int, list[str]] = field(default_factory=dict)
     #: The goals of the rung, the first one that led here first.
     leads_to: list[str] = field(default_factory=list)
+
+    @property
+    def loop(self) -> ForLoopInstruction | None:
+        """The outermost loop that the row belongs to."""
+        return self.loops[0] if self.loops else None
 
 
 class _Walk:
@@ -209,23 +218,59 @@ class _Walk:
     def reasons(self, tags: Sequence[str]) -> list[list[LiveReason]]:
         """Return why each rung of the answer is in it, in the order of the rungs."""
         places: dict[_Row, list[int]] = {}
+        #: How the rungs use each goal, with the places of the rungs that use it so.
+        uses: dict[_Goal, dict[LiveReason, list[int]]] = {
+            ("tag", name, 0): {LiveReason("asked", tag=name): []} for name in tags
+        }
         for at, rung in enumerate(self.rungs):
             places.setdefault(self._row_of[id(rung)], []).append(at)
-        # A dict, because two contacts of a rung can say the same.
-        found: list[dict[LiveReason, None]] = [{} for _rung in self.rungs]
-
-        def add(goal: _Goal, reason: LiveReason) -> None:
-            # No rung writes an input, so that goal has no rows.
-            for row, loop in self._led_to.get(goal, {}).items():
-                for at in places[row]:
-                    found[at].setdefault(replace(reason, loop=loop))
-
-        for name in tags:
-            add(("tag", name, 0), LiveReason("asked", tag=name, text=name))
-        for at, rung in enumerate(self.rungs):
             for goal, use in self._leads_back(rung):
-                add(goal, replace(use, rung=at))
-        return [list(each) for each in found]
+                # A dict, because two contacts of a rung can say the same.
+                by = uses.setdefault(goal, {}).setdefault(use, [])
+                if at not in by[-1:]:
+                    by.append(at)
+        found: list[dict[LiveReason, list[int]]] = [{} for _rung in self.rungs]
+        for goal, by_use in uses.items():
+            # No rung writes an input, so that goal has no rows.
+            led_to = self._led_to.get(goal, {})
+            for row, loop in led_to.items():
+                # The rungs in the loop that write the tag speak for its For and its break.
+                inside = [
+                    at
+                    for each in (led_to if loop else ())
+                    if not led_to[each] and any(row.loops[-1] is one for one in each.loops)
+                    for at in places[each]
+                ]
+                for at in places[row]:
+                    writers = [self.rungs[each] for each in inside or [at]]
+                    elsewhere = goal[0] == "tag" and all(
+                        self._aims_elsewhere(each, goal[1]) for each in writers
+                    )
+                    for use, by in by_use.items():
+                        reason = replace(use, loop=loop, aims_elsewhere=elsewhere)
+                        found[at].setdefault(reason, []).extend(by)
+        return [
+            [replace(each, rungs=tuple(sorted(by))) for each, by in reasons.items()]
+            for reasons in found
+        ]
+
+    def _aims_elsewhere(self, rung: LiveRung, name: str | None) -> bool:
+        """Return whether only pointers of a rung can write a tag, and none aims at it."""
+        row = self._row_of[id(rung)]
+        for box, at in zip(rung.instructions, sorted(row.chosen), strict=True):
+            instr = row.instructions[at]
+            if name not in row.chosen[at] or isinstance(instr, _LEAVES_A_PASS):
+                continue
+            fixed = {tag.name for tag in instruction_written_tags(instr)}
+            fixed.update(instruction_fault_writes(instr))
+            if not _pointers(instr) or name in fixed.union(box.aims):
+                return False
+            # In a loop, the pointer can have aimed at the tag in an earlier pass.
+            runs = [r for r in self._runs_of(row.rung) if self._call_of[id(r)] == rung.run]
+            writes = [w for run in runs for w in self._scan.journal.writes_for_run(run)]
+            if any(w.transition.tag_name == name and instruction_of(w) is instr for w in writes):
+                return False
+        return True
 
     def _leading_to(self, kind: str, name: str | None, before: int) -> list[int]:
         """Return the rungs that reach a goal."""
@@ -258,7 +303,7 @@ class _Walk:
             used += [(LiveReason("pin", pin=name, on=c.on), c.values) for c in pin.contacts()]
         for use, values in (*used, (LiveReason("read"), rung.reads)):
             for value in values:
-                yield ("tag", value.tag_name, 0), replace(use, tag=value.tag_name, text=value.text)
+                yield ("tag", value.tag_name, 0), replace(use, tag=value.tag_name)
 
     def _rung(self, index: int) -> Rung:
         node = self._pdg.rung_nodes[index]
@@ -283,7 +328,9 @@ class _Walk:
         kind, name, _before = goal
         every = [(row, at) for row in self._rows[index] for at in range(len(row.instructions))]
         found = [
-            (row, at) for row, at in every if self._leads(row.instructions[at], index, kind, name)
+            (row, at)
+            for row, at in every
+            if self._leads(row.instructions[at], index, kind, name, row.loops[-1:])
         ]
         label = name if kind == "tag" and name else "a call" if kind == "call" else "a return"
         fresh: dict[_Row, list[int]] = {}
@@ -357,10 +404,13 @@ class _Walk:
             self._written[id(instr)] = written | (stored - faults), faults, pointers
         return self._written[id(instr)]
 
-    def _leads(self, instr: Any, index: int, kind: str, name: str | None) -> bool:
+    def _leads(
+        self, instr: Any, index: int, kind: str, name: str | None, loops: Sequence[Any] = ()
+    ) -> bool:
+        """Return whether an instruction leads to a goal.  *loops* holds the loop around it."""
         if isinstance(instr, _LEAVES_A_PASS):
-            # It can skip the rung in the loop that leads to the goal.
-            return True
+            # It can skip only what is in its own loop.
+            return any(self._leads(loop, index, kind, name) for loop in loops)
         if isinstance(instr, ForLoopInstruction) and any(
             self._leads(each, index, kind, name) for each in instr.instructions
         ):
@@ -415,7 +465,7 @@ class _Walk:
                 pairs = zip(reads, stored, strict=True)
                 reads = [read for read, _name in sorted(pairs, key=lambda p: p[1] not in names)]
             text = self._text(instr, names, aims)
-            boxes.append(LiveInstruction(text, tuple(reads), tuple(row.chosen[at])))
+            boxes.append(LiveInstruction(text, tuple(reads), tuple(row.chosen[at]), tuple(aims)))
         tree = row.rung.sp_tree() if run is None else run.sp_tree()
         view_of = (lambda _: view) if run is None else run.condition_view
         conditions = self._group(tree, view_of)
@@ -589,22 +639,22 @@ def _rows_of(index: int, rung: Rung) -> list[_Row]:
     """Return the rungs that CLICK draws for a rung of the program, in their order."""
     rows: list[_Row] = []
 
-    def add(holder: Rung, items: Iterable[Any], loop: Any, directly: bool) -> None:
-        own = _Row(index, holder, loop)
+    def add(holder: Rung, items: Iterable[Any], loops: tuple[Any, ...], directly: bool) -> None:
+        own = _Row(index, holder, loops)
         for item in items:
             if isinstance(item, Rung):
-                add(item, item._execution_items, loop, False)
+                add(item, item._execution_items, loops, False)
             elif isinstance(item, ForLoopInstruction):
-                rows.append(_Row(index, holder, loop or item, item, [item]))
-                add(holder, item.body, loop or item, True)
+                rows.append(_Row(index, holder, (*loops, item), item, [item]))
+                add(holder, item.body, (*loops, item), True)
             elif directly:
-                rows.append(_Row(index, holder, loop, item, [item]))
+                rows.append(_Row(index, holder, loops, item, [item]))
             else:
                 if not own.instructions:
                     rows.append(own)
                 own.instructions.append(item)
 
-    add(rung, rung._instructions, None, False)
+    add(rung, rung._instructions, (), False)
     return rows
 
 

@@ -15,6 +15,7 @@ import pytest
 from pyrung import (
     Block,
     Bool,
+    Int,
     Or,
     TagType,
     branch,
@@ -30,6 +31,7 @@ from pyrung import (
     out,
     reset,
     return_early,
+    rise,
     rung,
     subroutine,
 )
@@ -66,10 +68,7 @@ def reasons(answer: LiveRungs) -> list[tuple[str, list[dict[str, Any]]]]:
     return [
         (
             each["label"],
-            [
-                {k: v for k, v in r.items() if k == "on" or v is not None and v is not False}
-                for r in each["reasons"]
-            ],
+            [{k: v for k, v in r.items() if k == "on" or v} for r in each["reasons"]],
         )
         for each in data["rungs"]
     ]
@@ -87,7 +86,7 @@ def asked(tag: str) -> dict[str, Any]:
 
 def contact(at: int, tag: str, on: bool | None) -> dict[str, Any]:
     use = {"use": "contact", "tag": tag, "on": on}
-    return use | {"rung": at}
+    return use | {"rungs": [at]}
 
 
 def _motor() -> None:
@@ -140,12 +139,12 @@ def test_a_pin_and_a_value() -> None:
             count_up(COUNTER, X).reset(READY)
 
     answer = run(build, {}).why(COUNTER.Done)
-    pin = {"use": "pin", "rung": 0, "tag": "Ready", "pin": "reset", "on": False}
+    pin = {"use": "pin", "rungs": [0], "tag": "Ready", "pin": "reset", "on": False}
     assert reasons(answer) == [
         # The counter reads its own count.
-        ("r3", [asked("Ct_Done"), {"use": "read", "rung": 0, "tag": "Ct_Acc", "on": None}]),
+        ("r3", [asked("Ct_Done"), {"use": "read", "rungs": [0], "tag": "Ct_Acc", "on": None}]),
         ("r1", [pin]),
-        ("r2", [{"use": "read", "rung": 0, "tag": "X", "on": None}]),
+        ("r2", [{"use": "read", "rungs": [0], "tag": "X", "on": None}]),
     ]
     assert told(answer)[1:] == ["r1 [for *Ready in r3]", "r2 [for X in r3]"]
 
@@ -166,16 +165,15 @@ def test_a_call_and_an_early_return_in_a_subroutine_that_two_rungs_call() -> Non
     answer = run(_two_calls, {"Go": True, "PE": True}).why(LAMP)
     labels = [label for label, _reasons in reasons(answer)]
     assert labels == ["Sub r2", "r1", "r2", "Sub r1"]
-    called = [{"use": "call", "rung": at, "subroutine": "Sub", "on": None} for at in (0, 3)]
-    returns = {"use": "return", "rung": 0, "subroutine": "Sub", "on": None}
+    called = [{"use": "call", "rungs": [0, 3], "subroutine": "Sub", "on": None}]
+    returns = {"use": "return", "rungs": [0], "subroutine": "Sub", "on": None}
     assert [found for _label, found in reasons(answer)] == [
         [asked("Lamp")],
         called,
         called,
         [returns],
     ]
-    calls = "[calls Sub r2, Sub r1]"
-    assert told(answer)[1:3] == [f"r1 {calls}", f"r2 {calls}"]
+    assert told(answer)[1:3] == ["r1 [calls Sub]", "r2 [calls Sub]"]
     assert str(answer).count("    [can skip Sub r2]") == 1
 
 
@@ -195,13 +193,13 @@ def test_a_reason_names_each_call_of_a_rung() -> None:
 
     answer = run(build, {}).why(LAMP)
     found = dict(reasons(answer))["r1"]
-    assert [(each["use"], each["rung"]) for each in found] == [
-        ("call", 0),
-        ("contact", 0),
-        ("call", 1),
-        ("contact", 1),
+    # The contact is on in the first call and off in the second one.
+    assert [(each["use"], each["on"], each["rungs"]) for each in found] == [
+        ("call", None, [0, 1]),
+        ("contact", True, [0]),
+        ("contact", False, [1]),
     ]
-    assert told(answer)[-1].endswith("[for *X in Sub r1; calls Sub r1]")
+    assert told(answer)[-1].endswith("[for *X == 1 in Sub r1; calls Sub]")
 
 
 def test_the_end_of_a_scan() -> None:
@@ -212,7 +210,7 @@ def test_the_end_of_a_scan() -> None:
             out(LAMP)
 
     answer = run(build, {"Go": True, "Jam": True}).why(LAMP)
-    assert reasons(answer)[1] == ("r1", [{"use": "return", "rung": 0, "on": None}])
+    assert reasons(answer)[1] == ("r1", [{"use": "return", "rungs": [0], "on": None}])
     assert told(answer)[1] == "r1 [can skip r2]"
 
 
@@ -257,7 +255,7 @@ def test_a_loop_says_that_it_only_holds_the_writer() -> None:
         ('call("Sub")', {("call", False)}),
         ("copy(0, Step)", {("contact", False)}),
     ]
-    assert told(answer)[1] == "r1 [loop that calls Sub r1; loop for X in r2]"
+    assert told(answer)[1] == "r1 [in the loop that calls Sub; in the loop that writes X]"
 
 
 def test_a_pointer() -> None:
@@ -275,20 +273,188 @@ def test_a_pointer() -> None:
         ("r3", [asked("Lamp")]),
         ("r2", [contact(0, "Q2", True)]),
         # The copy reads the pointer to know where to store.
-        ("r1", [{"use": "read", "rung": 1, "tag": "Ptr", "on": None}]),
+        ("r1", [{"use": "read", "rungs": [1], "tag": "Ptr", "on": None}]),
     ]
 
 
-def test_a_pointer_that_moved_on_can_still_write_the_tag() -> None:
+@pytest.mark.parametrize("size", [10, 256, 2000])
+@pytest.mark.parametrize("on", [True, False])
+def test_a_pointer_that_aims_elsewhere_can_write_the_tag(size: int, on: bool) -> None:
+    table = Block("Q", TagType.INT, 1, size)
+
+    def build() -> None:
+        with rung(GO):
+            copy(A, table[PTR])
+        with rung(table[2] > 3):
+            out(LAMP)
+
+    plc = run(build, {"A": 1, "Ptr": 2, "Go": True}, {"Go": on})
+    assert told(plc.why("Q2")) == ["r1 [writes Q2]"]
+    assert told(plc.why(LAMP))[1] == "r1 [for *Q2 > 3 in r2]"
+    plc.patch({"Ptr": 7})
+    plc.step()
+    for each in (plc, dump(plc)):
+        asked_tag, lamp = each.why("Q2"), each.why(LAMP)
+        assert reasons(asked_tag) == [("r1", [{**asked("Q2"), "aims_elsewhere": True}])]
+        assert reasons(lamp)[1] == ("r1", [{**contact(0, "Q2", False), "aims_elsewhere": True}])
+        assert told(asked_tag) == ["r1 [can write Q2]"]
+        assert told(lamp)[1] == "r1 [can write Q2 for r2]"
+
+
+def test_a_pointer_beside_an_instruction_that_writes_the_tag() -> None:
+    table = Block("Q", TagType.INT, 1, 5)
+
     def build() -> None:
         with rung():
-            copy(A, Block("Big", TagType.INT, 1, 2000)[PTR])
+            copy(A, table[PTR])
+            copy(1, table[2])
 
-    plc = run(build, {"A": 5, "Ptr": 2})
-    assert told(plc.why("Big2")) == ["r1 [writes Big2]"]
-    plc.patch({"Ptr": 9})
-    plc.step()
-    assert told(plc.why("Big2")) == ["r1 [can write Big2]"]
+    assert told(run(build, {"Ptr": 4}).why("Q2")) == ["r1 [writes Q2]"]
+
+
+def test_a_pointer_in_a_loop_wrote_the_tag_in_an_earlier_pass() -> None:
+    table = Block("Q", TagType.INT, 1, 9)
+
+    def build() -> None:
+        with rung(), forloop(3) as each:
+            copy(A, table[each.idx + 1])
+
+    plc = run(build, {})
+    assert told(plc.why("Q1"))[1] == "r1 [writes Q1]"
+    # No pass stored in Q9, and the For says so too.
+    never = told(plc.why("Q9"))
+    assert never[0].startswith("r1 [in the loop that can write Q9; ")
+    assert never[1] == "r1 [can write Q9]"
+
+
+def test_a_contact_is_named_as_the_other_rung_has_it() -> None:
+    def build() -> None:
+        with rung(GO):
+            latch(READY)
+        with rung(~READY, rise(READY), X == 0):
+            out(LAMP)
+        with rung(JAM):
+            copy(1, X)
+        with rung(PE):
+            count_up(COUNTER, 3).reset(~READY)
+
+    answer = run(build, {"Go": True}).why(LAMP, COUNTER.Done)
+    found = dict(each.split(" ", 1) for each in told(answer))
+    assert found["r1"] == "[for *~Ready in r2, r4]"
+    assert found["r3"] == "[for X == 0 in r2]"
+
+
+def _loops_side_by_side() -> None:
+    with rung(GO):
+        with forloop(2):
+            copy(A, X)
+        with forloop(2):
+            with rung(JAM):
+                break_loop()
+            copy(A, STEP)
+    with rung(X > 3):
+        out(LAMP)
+
+
+def _a_loop_beside_the_writer() -> None:
+    with rung(GO), forloop(2):
+        with forloop(2):
+            with rung(JAM):
+                break_loop()
+            copy(A, STEP)
+        copy(A, X)
+    with rung(X > 3):
+        out(LAMP)
+
+
+def _a_loop_around_the_writer() -> None:
+    with rung(GO), forloop(2):
+        with rung(JAM):
+            break_loop()
+        with forloop(2):
+            copy(A, X)
+    with rung(X > 3):
+        out(LAMP)
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [
+        (_loops_side_by_side, ["forloop(2)", "copy(A, X)"]),
+        (_a_loop_beside_the_writer, ["forloop(2)", "copy(A, X)"]),
+        (_a_loop_around_the_writer, ["forloop(2)", "break_loop()", "forloop(2)", "copy(A, X)"]),
+    ],
+)
+def test_a_loop_is_here_only_if_it_holds_the_writer(
+    build: Callable[[], None], expected: list[str]
+) -> None:
+    plc = run(build, {}, {"Go": True, "A": 5})
+    answer = plc.why(LAMP)
+    check_reasons(answer)
+    assert [each.instructions[0].text for each in answer.rungs[1:]] == expected
+    cause = plc.cause(LAMP)
+    assert cause is not None
+    names = {each.instructions[0].text for each in cause.rungs}
+    assert names <= {"out(Lamp)", *expected}
+
+
+def test_another_rung_with_the_same_label() -> None:
+    def build() -> None:
+        with rung(), forloop(2):
+            copy(A, X)
+            copy(X, STEP)
+        for _ in range(2):
+            with rung():
+                call("Sub")
+        with rung(STEP > 3):
+            out(LAMP)
+        with subroutine("Sub"):
+            with rung():
+                math(TOTAL + 1, TOTAL)
+
+    plc = run(build, {})
+    looped = [each.split(" ", 1)[1] for each in told(plc.why(LAMP))]
+    assert looped[1:] == [
+        "[in the loop that writes Step, X]",
+        "[for X in this rung]",
+        "[for *Step > 3 in r4]",
+    ]
+    plc = run(build_two_calls, {})
+    assert [each for each in told(plc.why(LAMP)) if "another call" in each] == [
+        "r1 [for *Total > 9 in r3; for Total in another call]"
+    ] * 2
+
+
+TOTAL = Int("Total")
+
+
+def build_two_calls() -> None:
+    for _ in range(2):
+        with rung():
+            call("Sub")
+    with rung(TOTAL > 9):
+        out(LAMP)
+    with subroutine("Sub"), rung():
+        math(TOTAL + 1, TOTAL)
+
+
+def test_a_sequencer_has_a_short_list_of_reasons() -> None:
+    lamps = [Bool(f"L{at}") for at in range(60)]
+
+    def build() -> None:
+        for at in range(30):
+            with rung(TOTAL == at, Bool(f"In{at}", external=True)):
+                copy(at + 1, TOTAL)
+        for at, lamp in enumerate(lamps):
+            with rung(TOTAL == at % 30):
+                out(lamp)
+        with rung(Or(*lamps)):
+            out(LAMP)
+
+    answer = run(build, {}).why(LAMP)
+    # Each step has one reason for the contacts that pass power and one for the others.
+    assert max(len(each) for _label, each in reasons(answer)) == 2
+    check_reasons(answer)
 
 
 def test_two_rungs_can_lead_to_each_other() -> None:
@@ -315,9 +481,9 @@ def test_a_rung_can_lead_to_itself() -> None:
             out(LAMP)
 
     answer = run(build, {}).why(LAMP)
-    own = {"use": "read", "rung": 1, "tag": "X", "on": None}
+    own = {"use": "read", "rungs": [1], "tag": "X", "on": None}
     assert reasons(answer)[1] == ("r1", [contact(0, "X", False), own])
-    assert told(answer)[1] == "r1 [for *X in r2]"
+    assert told(answer)[1] == "r1 [for *X > 3 in r2]"
 
 
 def test_the_text_puts_what_blocks_first_and_stays_short() -> None:
@@ -338,7 +504,7 @@ def test_the_text_puts_what_blocks_first_and_stays_short() -> None:
     answer = run(build, {"Go": True}).why(LAMP)
     # Ready passes power in two rungs, and comes after the five that it keeps off.
     first = next(each for each in told(answer) if each.startswith("r1 "))
-    assert first == "r1 [for *Ready in r3, r4, and 3 more; for Ready in r2, r8; and 1 more]"
+    assert first == "r1 [for *~Ready in r3, r4, and 3 more; for Ready in r2, r8; and 1 more]"
 
 
 def test_the_marks_are_explained_when_a_long_answer_hides_their_rung() -> None:
@@ -354,7 +520,7 @@ def test_the_marks_are_explained_when_a_long_answer_hides_their_rung() -> None:
 
     text = str(run(build, {}).why(LAMP))
     assert "  (* = passes no power)" in text
-    assert "[writes Lamp; for *Ready in r18; and 1 more]" in text
+    assert "[writes Lamp; for *~Ready in r18; and 1 more]" in text
 
 
 def test_the_reasons_are_not_among_the_drawn_lines() -> None:

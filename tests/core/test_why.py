@@ -80,10 +80,9 @@ def dump(plc: PLC, **tags: Any) -> PLC:
 
 
 def lines(answer: LiveRungs) -> list[str]:
-    """Return the lines about the rungs.
+    """Return the lines about the rungs, without their reasons.
 
-    They leave out the reasons, the line that explains the star and the one that names
-    earlier scans.  A PLC
+    They leave out the line that explains the star and the one that names earlier scans.  A PLC
     that starts from a tag dump has no earlier scans, and test_why_crumbs.py checks that line.
     """
     return [re.sub(r"    \[.*\]$", "", each) for each in lines_with_reasons(answer)]
@@ -276,7 +275,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = False  [why]",
             "  not run Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
-            '  off r1: call("Fill") -- *Go(False)    [calls Fill r2, Fill r1]',
+            '  off r1: call("Fill") -- *Go(False)    [calls Fill]',
             "  not run Fill r1: return_early() -- *Jam(False)    [can skip Fill r2]",
         ],
     ),
@@ -287,7 +286,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = False  [why]",
             "  not run Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
-            '  on  r1: call("Fill") -- Go(True)    [calls Fill r2, Fill r1]',
+            '  on  r1: call("Fill") -- Go(True)    [calls Fill]',
             "  on  Fill r1: return_early() -- Jam(True)    [can skip Fill r2]",
         ],
     ),
@@ -298,7 +297,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = True  [why]",
             "  on  Fill r2: latch(Lamp) -- PE(True)    [writes Lamp]",
-            '  on  r1: call("Fill") -- Go(True)    [calls Fill r2, Fill r1]',
+            '  on  r1: call("Fill") -- Go(True)    [calls Fill]',
             "  off Fill r1: return_early() -- *Jam(False)    [can skip Fill r2]",
         ],
     ),
@@ -309,7 +308,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = True  [why]",
             "  on  r2: out(Lamp) -- X(7) > A(0)    [writes Lamp]",
-            "  off r1: copy(Q[Ptr(2)], X) -- *Go(False); reads Q2(7)    [for X in r2]",
+            "  off r1: copy(Q[Ptr(2)], X) -- *Go(False); reads Q2(7)    [for X > A in r2]",
         ],
     ),
     "a value stored through a pointer": (
@@ -319,7 +318,7 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "Lamp = True  [why]",
             "  on  r2: out(Lamp) -- Q2(5) > 3    [writes Lamp]",
-            "  on  r1: copy(A(5), Q[Ptr(2)]) to Q2 -- Go(True)    [for Q2 in r2]",
+            "  on  r1: copy(A(5), Q[Ptr(2)]) to Q2 -- Go(True)    [for Q2 > 3 in r2]",
         ],
     ),
     "a loop": (
@@ -329,8 +328,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
         [
             "X = 7  [why]",
             "  on  r1: copy(0, X) -- no condition    [writes X]",
-            "  on  r2: forloop(3) -- Go(True)    [loop for X; for _forloop_idx in r2; and 1 more]",
-            "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)    [for Picked in r2]",
+            "  on  r2: forloop(3) -- Go(True)    [in the loop that writes X, Picked; for _forloop_idx in this rung]",
+            "  on  r2: copy(Q[(_forloop_idx(2) + 1)], Picked) -- Go(True); reads Q3(3)    [for Picked in this rung]",
             # The last pass added 3 to the 4 that was there.
             "  on  r2: math((X(4) + Picked(3)), X) -- Go(True)    [writes X]",
         ],
@@ -343,8 +342,8 @@ ANSWERS: dict[str, tuple[Callable[[], None], list[dict[str, Any]], str, list[str
             "Lamp = True  [why]",
             # The contact read 5, though X holds 0 when the scan ends.
             "  on  r2: out(Lamp) -- X(5) > 3    [writes Lamp]",
-            "  on  r1: copy(A(5), X) -- no condition    [for X in r2]",
-            "  on  r3: copy(0, X) -- no condition    [for X in r2]",
+            "  on  r1: copy(A(5), X) -- no condition    [for X > 3 in r2]",
+            "  on  r3: copy(0, X) -- no condition    [for X > 3 in r2]",
         ],
     ),
     "an input": (sealed_motor, [{}], "Go", ["Go = False  [why]", "  no rung writes it"]),
@@ -414,18 +413,18 @@ def _copies_beside_a_call_and_a_return() -> None:
 SEVERAL: dict[str, tuple[Callable[[], None], list[str]]] = {
     "two copies": (
         _two_copies,
-        ["  on  r1: copy(A(5), X), copy(Ptr(1), Step) -- Go(True)    [for *Step, X in r2]"],
+        ["  on  r1: copy(A(5), X), copy(Ptr(1), Step) -- Go(True)    [for *Step > 3, X > 3 in r2]"],
     ),
     "a calculation in two steps": (
         _two_calculations,
         [
-            "  on  r1: math((A(5) * 2), Step), math((Step(10) + Ptr(1)), X) -- Go(True)    [for *X in r2]"
+            "  on  r1: math((A(5) * 2), Step), math((Step(10) + Ptr(1)), X) -- Go(True)    [for *X > 100 in r2]"
         ],
     ),
     "two rungs in a loop": (
         _two_rungs_in_a_loop,
         [
-            "  on  r1: forloop(2) -- Go(True)    [loop for *Motor, *Request in r2]",
+            "  on  r1: forloop(2) -- Go(True)    [in the loop that writes Motor, Request]",
             "  off r1: latch(Motor) -- Go(True), *Jam(False)    [for *Motor in r2]",
             "  off r1: latch(Request) -- Go(True), *PE(False)    [for *Request in r2]",
         ],
@@ -433,9 +432,9 @@ SEVERAL: dict[str, tuple[Callable[[], None], list[str]]] = {
     "a call and an early return": (
         _copies_beside_a_call_and_a_return,
         [
-            '  on  r1: copy(A(5), X), call("Sub") -- Go(True)    [for *X in r2; calls Sub r2, Sub r1]',
-            "  on  Sub r2: copy(0, X) -- no condition    [for *X in r2]",
-            "  off Sub r1: copy(Ptr(1), Step), return_early() -- *Jam(False)    [for *Step in r2; can skip Sub r2]",
+            '  on  r1: copy(A(5), X), call("Sub") -- Go(True)    [for *X > 3 in r2; calls Sub]',
+            "  on  Sub r2: copy(0, X) -- no condition    [for *X > 3 in r2]",
+            "  off Sub r1: copy(Ptr(1), Step), return_early() -- *Jam(False)    [for *Step > 3 in r2; can skip Sub r2]",
         ],
     ),
 }
