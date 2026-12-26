@@ -97,6 +97,8 @@ jobs:
         if: matrix.check == 'ablate'
         run: |
           mkdir -p off
-          PARTS="none all corrections excursion intrascan continuation rebases forcing skiff survey last_resort release restart trim"
-          for p in $PARTS; do echo "$p compare"; echo "$p tumbler"; done | xargs -P 4 -L 1 bash devtools/off_one.sh
-          uv run --no-sync python devtools/off_report.py "$(echo $PARTS | tr ' ' ',')"
+          SEVEN="excursion,intrascan,continuation,rebases,forcing,survey,trim"
+          SIX="excursion,intrascan,continuation,rebases,forcing,survey"
+          for p in none $SEVEN $SIX; do echo "$p compare"; echo "$p tumbler"; done | xargs -P 3 -L 1 bash devtools/off_one.sh
+          for p in $SEVEN $SIX; do uv run --no-sync python devtools/off_report_set.py "$p"; done
+          for p in $SIX; do PYRUNG_HOW_OFF=$p timeout 2400 uv run --no-sync pytest $(ls tests/core/analysis/test_pilot*.py) -q -n 4 --dist loadfile -p no:cacheprovider 2>&1 | grep -E "^(FAILED|ERROR)|passed|failed" | cut -c1-200; done
