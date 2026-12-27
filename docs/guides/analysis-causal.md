@@ -1,8 +1,8 @@
-# Cause & Effect
+# Causes and recovery
 
-What happened, why, and what would happen if? These tools need the program and scan history (or projected mode).
+What changed, and what would have to change? These tools need the program and its scan history.
 
-See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging with `why()` and `how()`), [Test Coverage](analysis-coverage.md) (test suite surveys).
+See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging with `why()`), [Test Coverage](analysis-coverage.md) (test suite surveys).
 
 ## Recorded cause — what changed?
 
@@ -53,16 +53,6 @@ Running False->True at scan 2  [cause]
 
 `cause()` returns `None` if the tag did not change. The answer leaves out what a change prevented, such as a contact that kept another rung off. Use [`why()`](analysis-diagnosis.md#an-earlier-scan) to see every rung of a scan.
 
-## Recorded effect — what did this cause?
-
-```python
-chain = plc.effect(StartBtn, scan=2)
-```
-
-`effect()` returns a `CausalChain`. Each of its `steps` names a rung, the change that it made, its `triggers` and its `enablers`. A **trigger** is a contact that changed and flipped the rung. An **enabler** is a contact that already had the right state.
-
-`effect()` walks forward from the change of `StartBtn` at scan 2. It leaves out a rung that would have done the same without that change.
-
 ## Projected cause — what *would* cause this?
 
 Add `to=` to ask how a tag can get a value. For an `out()` that is on, the answer names the rung that has to lose power and the contacts that give it power now:
@@ -93,22 +83,12 @@ If a later rung would turn the tag on again, the answer names that rung too. `Ru
 !!! note "Reachability rules"
     An input can always change, because its value comes from outside the ladder. A contact that a rung writes counts for a reset or a latch only if the recorded history holds a change to the value it needs. The contacts of a rung with a `call()` do not need that. So "unreachable" can also mean that no test has shown that contact change yet.
 
-## Projected effect — what *would* happen if...?
-
-```python
-chain = plc.effect(StartBtn, from_=False)
-# What would happen if StartBtn went TRUE right now?
-```
-
-What-if analysis without mutating state.
-
 ## `assume={}` — scenario pinning
 
-All three projected methods accept `assume=` to pin tags to specific values during analysis:
+`cause(to=)` and `recovers()` accept `assume=` to pin tags to specific values during analysis:
 
 ```python
 plc.cause(Running, to=False, assume={"ResetReady": True})
-plc.effect(StartBtn, from_=False, assume={"Guard": True})
 plc.recovers(Fault, assume={"ResetBtn": True})
 ```
 
@@ -142,7 +122,7 @@ assert plc.recovers("Alarm_Ack", assume={"Alarm_Ack": False})
 
 `assume=` on a `readonly` tag raises `ValueError`. The tag is declared constant, so pinning it to a different value contradicts the declaration. `external` and `final` tags are fine to assume.
 
-`assume=` requires projected mode. Using it without `to=` on `cause()` or without `from_=` on `effect()` raises `ValueError`.
+`cause()` raises `ValueError` if you pass `assume=` without `to=`.
 
 ## `recovers()` — can this bit clear?
 
@@ -161,6 +141,6 @@ assert chain.mode != "unreachable", chain
 
 - [Program Structure](analysis-structure.md) — DataView and simplified forms
 - [Ladder Lints](ladder-lints.md) — static checks for ladder logic
-- [Diagnosis](analysis-diagnosis.md) — snapshot-only debugging with `why()` and `how()`
+- [Diagnosis](analysis-diagnosis.md) — snapshot-only debugging with `why()`
 - [Test Coverage](analysis-coverage.md) — cold rungs, stranded bits, pytest plugin
 - [Runner Guide](runner.md) — execution methods, history, time travel

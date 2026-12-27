@@ -2,7 +2,7 @@
 
 Is my testing complete? These tools need the program and a test suite.
 
-See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging), [Cause & Effect](analysis-causal.md) (causal chains over scan history).
+See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging), [Causes and recovery](analysis-causal.md) (`cause()` and `recovers()` over scan history).
 
 ## Cold and hot rungs
 
@@ -151,6 +151,6 @@ With one test, cold rungs and stranded bits are mostly noise. After hundreds of 
 
 - [Program Structure](analysis-structure.md) — DataView and simplified forms
 - [Ladder Lints](ladder-lints.md) — static checks for ladder logic
-- [Diagnosis](analysis-diagnosis.md) — snapshot-only debugging with `why()` and `how()`
-- [Cause & Effect](analysis-causal.md) — causal chains over scan history
+- [Diagnosis](analysis-diagnosis.md) — snapshot-only debugging with `why()`
+- [Causes and recovery](analysis-causal.md) — `cause()` and `recovers()` over scan history
 - [Testing Guide](testing.md) — forces as fixtures, forking, monitors, breakpoints

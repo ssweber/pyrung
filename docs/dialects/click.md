@@ -260,7 +260,7 @@ with rung(OvenTimer.Done):
 
 ### Input inference
 
-When a tag is mapped to an input bank (`x` or `xd`), `TagMap` automatically marks it `external=True`. This tells pyrung that the tag's value comes from outside the ladder. The ladder lints and `how()` then treat it as an input, so you don't need to declare `external=True` yourself.
+When a tag is mapped to an input bank (`x` or `xd`), `TagMap` automatically marks it `external=True`. This tells pyrung that the tag's value comes from outside the ladder. The ladder lints then treat it as an input, so you don't need to declare `external=True` yourself.
 
 ```python
 StartButton = Bool()                       # external=False initially

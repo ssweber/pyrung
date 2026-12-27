@@ -432,6 +432,6 @@ When your UDTs declare `physical=` and `link=` on feedback fields, the autoharne
 ## Next steps
 
 - [Physical Annotations and Autoharness](physical-harness.md) — annotate devices, eliminate feedback boilerplate
-- [Analysis](analysis.md) — program structure, diagnosis, cause/effect, test coverage
+- [Analysis](analysis.md) — program structure, diagnosis, causes, test coverage
 - [Runner Guide](runner.md) — time modes, execution methods, numeric behavior
 - [Quickstart](../getting-started/quickstart.md) — the traffic light example

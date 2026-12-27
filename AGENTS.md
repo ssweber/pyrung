@@ -9,18 +9,15 @@ GitHub issues track current work. Read the issue with `gh issue view N`. The pul
 - `make install` — install deps (`uv sync --locked --all-extras --dev`)
 - `make` — install, then lint, test, test-conformance, test-hypothesis and docs-check
 - `make lint` — ruff (fixes and formats files), `devtools/semantic_lint.py`, ty, and a syntax check and the tests of the extension's JS
-- `make test` — pytest without the integration, hypothesis, fuzz, tumbler and conformance markers (run the whole suite through make, never a bare `uv run pytest`). It, `make test-pilot` and `make test-fold` run on `PYTEST_WORKERS` xdist workers (default 6; `PYTEST_WORKERS=0` for one process, a file stays on one worker)
-- `make test-prove` — the static fact tests (`analysis/prove/`) that how() and validation read, and `tests/facts`, which checks those facts against real runs
-- `make test-pilot` — pilot (`how()` planner) tests
-- `make test-tumbler` — generated-program PILOT fixtures; run after `make test-pilot`
+- `make test` — pytest without the integration, hypothesis, fuzz and conformance markers (run the whole suite through make, never a bare `uv run pytest`). It and `make test-fold` run on `PYTEST_WORKERS` xdist workers (default 6; `PYTEST_WORKERS=0` for one process, a file stays on one worker)
 - `make test-hypothesis` — property-based tests
 - `make test-fuzz` — fuzzer suite
-- `make test-fold` — the suite again, with every long run checked scan by scan against plain stepping (`--fold-check`, `tests/fold_check.py`). `make test-fold` skips the slowest cases of `test_pilot_long_wait.py`. Long runs go through the jit, the guarded loop over the compiled kernel. Run it only after a change to the jit or to how timers, counters or clocks compute. The jit is `core/scan_trace.py`, `coast_run.py`, `cycle_jump.py`, `rung_firings.py`, `compiled_run.py`, `kernel.py`, `read_trace.py` and `tests/fold_check.py`. A test program that only uses timers is no reason to run it.
+- `make test-fold` — the suite again, with every long run checked scan by scan against plain stepping (`--fold-check`, `tests/fold_check.py`). Long runs go through the jit, the guarded loop over the compiled kernel. Run it only after a change to the jit or to how timers, counters or clocks compute. The jit is `core/scan_trace.py`, `rung_firings.py`, `compiled_run.py`, `kernel.py` and `tests/fold_check.py`. A test program that only uses timers is no reason to run it.
 - `make test-fold-new` — only the test files this branch adds, under `--fold-check` (mergeq's `fold-new` stage; judges mismatches, not vacuity)
 - `make test-bytecode` — only the tests of the code that reads bytecode (`BYTECODE_TESTS` in the Makefile). CI runs the full suite on Python 3.11 and 3.14, and only these tests on 3.12 and 3.13. Add the tests of any new code that reads bytecode to that list.
 - `make test-conformance` — conformance cases over Modbus TCP against the local soft PLC (`PLC=host[:port]` for a real CLICK, `TARGET=circuitpy` for the generated P1AM-200 code run locally, `GROUP=name` for some groups); `make conformance-export OUT=dir` writes the CLICK project
 - `make test-conformance-repeat` — the suite twice on one PLC, then each group alone. It takes as long as several suite runs, so run it before a hardware round. It is not in the gate
-- `gh workflow run heavy.yml --ref <branch> -f check=<check>` — run a heavy check on GitHub. Push the branch first. `<check>` is `tumbler`, `how-compare` (compares the answers of `how()` with those on `main`), `conformance`, `conformance-p1am`, `fold`, `hypothesis`, or `all` for all six. Pull requests do not run them
+- `gh workflow run heavy.yml --ref <branch> -f check=<check>` — run a heavy check on GitHub. Push the branch first. `<check>` is `conformance`, `conformance-p1am`, `fold`, `hypothesis`, or `all` for all four. Pull requests do not run them
 - `make test-integration` — integration tests (needs hardware/network)
 - Conventional Commits (`feat(core):`, `fix(ladder):`, etc.)
 
@@ -88,7 +85,6 @@ src/pyrung/
 │   ├── kernel.py        # Compiled execution kernel
 │   ├── compiled_run.py  # run_for/run_until on the kernel: interpreted prefix, checkpoints, stops
 │   ├── scan_trace.py    # Guarded scan loop traced from the kernel source (soundness argument in its docstring)
-│   ├── cycle_jump.py    # Predicts how many cycles the guarded loop repeats, so a run can skip them (argument in its docstring)
 │   ├── condition.py     # Condition combinators (And, Or, rise, fall, comparisons)
 │   ├── expression.py    # Expression tree for conditions and math()
 │   ├── history.py       # Time travel, scan log access
@@ -105,10 +101,9 @@ src/pyrung/
 │   └── analysis/
 │       ├── dataview.py  # Chainable query API (.inputs, .upstream, .downstream)
 │       ├── query.py     # Whole-program surveys (cold_rungs, stranded_bits, coverage)
-│       ├── causal/      # cause()/effect() over scan history, projected paths
-│       ├── simplified.py # Resolved Boolean form per terminal
-│       ├── prove/       # Static facts how() and validation read: value domains, timer and counter facts (has its own AGENTS.md)
-│       └── pilot/       # PILOT — how() steering, backward-trace + forward-simulate (has its own AGENTS.md)
+│       ├── causal/      # why() and cause() over scan history, cause(to=) and recovers()
+│       ├── produced_domains.py # The values that the program can write to each tag
+│       └── simplified.py # Resolved Boolean form per terminal
 ├── click/
 │   ├── __init__.py      # Pre-built blocks (x, y, c, ds, dd, etc.), type aliases
 │   ├── tag_map/         # TagMap: semantic tags ↔ hardware addresses, nickname CSV
@@ -135,8 +130,6 @@ src/pyrung/
 
 ## Sub-AGENTS.md Files
 
-- `src/pyrung/core/analysis/prove/AGENTS.md` — Static fact internals, glossary, module map, invariants
-- `src/pyrung/core/analysis/pilot/AGENTS.md` — PILOT contracts and invariants, where to start, vocabulary
 - `editors/vscode/pyrung-debug/AGENTS.md` — VS Code extension event architecture, key files, packaging. Plain JS with no dependencies, so no `npm install`
 - `docs/AGENTS.md` — Documentation tone and style, API design decisions, technical details
 - `tests/conformance/AGENTS.md` — Conformance suite protocol, groups and manifest, register layout, wire pacing, coverage checklist
@@ -151,7 +144,7 @@ src/pyrung/
 - `docs/guides/` — Runner, testing, commissioning, analysis, conformance, architecture, DAP
 - `docs/dialects/` — Click and CircuitPython dialect details
 - `docs/internal/debug-spec.md` — Debug architecture spec
-- `docs/internal/how-ideas.md` — What each tool of `how()` did, kept for after its removal
+- `docs/internal/how-ideas.md` — What each tool of the removed `how()` did
 
 ## Gotchas
 

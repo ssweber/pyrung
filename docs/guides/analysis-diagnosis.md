@@ -1,10 +1,10 @@
 # Diagnosis
 
-My machine is down. What's wrong? And once I know, how do I get it running again?
+My machine is down. What's wrong?
 
-These tools need the program and a snapshot, which is a tag dump from the faulted machine. They need no scan history, no test suite and no workflow change. `why()` tells you what's blocking. `how()` tells you the steps to reach your target state.
+`why()` tells you what's blocking. It needs the program and a snapshot, which is a tag dump from the faulted machine. It needs no scan history, no test suite and no workflow change.
 
-See also: [Program Structure](analysis-structure.md) (static analysis), [Cause & Effect](analysis-causal.md) (richer results with scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
+See also: [Program Structure](analysis-structure.md) (static analysis), [Causes and recovery](analysis-causal.md) (richer results with scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
 
 ## Loading a snapshot
 
@@ -169,139 +169,20 @@ ConveyorMotor = False  [why]
 
 The E-stop no longer holds the conveyor, and `StartBtn` is what remains. Work in this loop: load the dump, call `why()`, force a tag, step, and call `why()` again.
 
-## `how()` — how do I reach a target state?
-
-!!! note "Experimental"
-
-    `how()` is experimental. When it finds a path, the path is a real recording you can replay. On real programs it sometimes stops without one, and it can take a minute. `Stopped` is not a proof that no path exists. See the headline meanings below.
-
-    `how()` returns a path it has checked, not necessarily the shortest. That is what lets it wait through timer dwells and navigate multi-step machines.
-
-`how()` drives the PLC to a target state the way an engineer would. It reads the program backward to find what needs to change, tests each command on a fork, verifies what moved, and adapts when the program pushes back. It waits through timer dwells, navigates multi-step state machines, and returns to the last good state after a regression. Use it after `why()` to turn a diagnosis into action, or on its own to answer "how do I even start this machine?"
-
-Given a state machine with IDLE, RUNNING, and FAULTED states:
-
-```python
-plc.how(State == RUNNING)
-```
-
-```
-Reached State=running in 2 scans (~20ms).
-
-Steps:
-
-1. Set CmdStart=True.
-   Observed: State idle -> running.
-```
-
-From a faulted state, the path is longer:
-
-```
-Reached State=running in 4 scans (~40ms).
-
-Steps:
-
-1. Set CmdReset=True, Fault=False.
-   Observed: State faulted -> idle.
-
-2. Set CmdStart=True.
-   Observed: State idle -> running.
-```
-
-The headline is deliberately specific:
-
-- `Reached` means the returned recording ends at the target.
-- `Cannot reach` means `how()` proved a conflict or physical constraint.
-- `Stopped` means it could not identify another safe action. It does not call an unknown path impossible.
-
-For a program with `send()` or `receive()`, see [how() and Modbus](../instructions/communication.md#how).
-
-### Condition syntax
-
-`how()` accepts one or more targets. Each is a Tag (Bool shorthand for `== True`) or a comparison. Several targets, or an `And(...)` of them, are an AND goal. `how()` reaches one state where they all hold at once.
-
-```python
-plc.how(State == RUNNING)                        # comparison
-plc.how(Running)                                  # Bool shorthand — target is True
-plc.how(Running, State == RUNNING)               # AND — a state where both hold
-```
-
-If the targets can't coexist, the result says `Cannot reach` and names the conflict. Examples are the same register at two values, or two states whose only writers clobber each other:
-
-```python
-plc.how(State == IDLE, State == RUNNING)         # Cannot reach: one register, two values
-```
-
-### `avoid`
-
-`avoid X` means do not take a path that depends on X. It excludes routes, operator actions, and observed scan states that satisfy the predicate. It uses the same condition syntax:
-
-```python
-plc.how(State == RUNNING, avoid=State == FAULTED)
-```
-
-`how()` treats a momentary command as an action, not just a settled state. `avoid=C_Complete` will not *press* `C_Complete`, even though the command settles back to rest a scan later. It also excludes a path that enters an avoided state for only a moment.
-
-`how()` does not check a Python callable on the repeated scans of a long wait. Use a condition when every scan must be constrained.
-
-`avoid=` rejects `rise()` and `fall()`, because they are transition predicates and not states.
-
-Pass more than one condition, as a tuple or list, for a **union of exclusions**. Each is avoided independently.
-
-```python
-plc.how(Burner, avoid=(ProdMode, MaintFault))   # avoid ProdMode OR MaintFault
-```
-
-To express a composite prohibition, write `avoid=And(A, B)`. It avoids only the combined state, not A or B on their own.
-
-When every path is excluded the returned `Plan` stops with a reason that names the violated avoid condition(s).
-
-If an `avoid=` callable raises, `how()` returns no plan and raises `AvoidCheckError` (from `pyrung`), with the callable's exception as its cause. A state may not have every tag yet, so read tags with `snapshot.get(name, default)`.
-
-### The route taken
-
-A target can have more than one route, such as two writers or an `OR` over internal coils. `how()` never asks you to choose between them. It takes a deterministic default route and tells you where it went on `Plan.route`:
-
-```python
-plan = plc.how(Burner)
-print(plan)
-# Reached Burner=True in 3 scans (~30ms).
-# Route: ProdMode
-#   For another route, pass avoid=ProdMode to how().
-#
-# Steps:
-#
-# 1. Set ProdCmd=True.
-```
-
-You already know your machine, so exclude the reported route with `avoid=` and `how()` will consider the routes that remain in the current state:
-
-```python
-plc.how(Burner, avoid=ProdMode)    # exclude production; maintenance remains
-```
-
-Any target that asks for one exact value reports its route, such as `Running == False` with two stop rungs:
-
-```python
-plc.how(Running == False, avoid=StopA)   # clear the latch via the other stop
-```
-
 ## In a debug session
 
-`why` takes space-separated tag names. Add `@12` behind a tag to see scan 12. `how` takes one or more conditions separated by commas, then optionally `avoid` and more conditions.
+`why` takes space-separated tag names. Add `@12` behind a tag to see scan 12.
 
 ```
 > why Alarm_Horn
 > why FaultAlarm MotorStall
 > why FaultAlarm@12
-> how StateCurrent == 6
-> how Running
 ```
 
 ## Next steps
 
 - [Program Structure](analysis-structure.md) — DataView and simplified forms
 - [Ladder Lints](ladder-lints.md) — static checks for ladder logic
-- [Cause & Effect](analysis-causal.md) — `cause()` and `effect()` over scan history
+- [Causes and recovery](analysis-causal.md) — `cause()` and `recovers()` over scan history
 - [Test Coverage](analysis-coverage.md) — cold rungs, stranded bits, pytest plugin
 - [Testing Guide](testing.md) — forces as fixtures, forking, monitors, breakpoints

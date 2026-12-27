@@ -38,12 +38,12 @@ with PLC(logic) as plc:
 ```
 
 - **`plc.dataview`** — chainable queries over the program's dependency graph. Filter by role, name, or upstream/downstream slice.
-- **`plc.cause()` / `plc.effect()`** — what differed in the scan that changed a tag, what a change caused downstream, and what-if projections with `assume=`.
+- **`plc.cause()`** — what differed in the scan that changed a tag. With `to=`, it says what would have to change for the tag to get a value.
 - **`plc.query`** — test coverage surveys. Cold rungs, hot rungs, stranded bits with blocker diagnostics. Merge across a test suite with the pytest plugin.
 
 [Ladder lints](ladder-lints.md) run when you call `logic.check()`. By default they cover contradictory rungs, conflicting outputs, readonly writes and suspicious comparisons. The stuck-coil checks (`COIL_STUCK_*`) and the `PHYS_*` checks are opt-in (`extend_select=`).
 
-See [Analysis](analysis.md) for the full guide — program structure, diagnosis, cause/effect, and test coverage.
+See [Analysis](analysis.md) for the full guide — program structure, diagnosis, causes and test coverage.
 
 ## Test: check every fault path
 
@@ -74,6 +74,6 @@ For hardware deployment, see [CLICK PLC](../dialects/click.md) (TagMap, validati
 ## Where to go from here
 
 - [Physical Annotations](physical-harness.md) — declare device behavior, autoharness
-- [Analysis](analysis.md) — program structure, diagnosis, cause/effect, test coverage
+- [Analysis](analysis.md) — program structure, diagnosis, causes, test coverage
 - [Testing](testing.md) — pytest patterns, forces, bounds checking
 - [VS Code Debugger](dap-vscode.md) — step through scans live

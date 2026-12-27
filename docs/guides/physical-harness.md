@@ -349,6 +349,6 @@ The test fails on a device with no fault timer, and on one whose fault timer is 
 ## Next steps
 
 - [Testing Guide](testing.md) — deterministic testing patterns, forces, monitors
-- [Analysis](analysis.md) — program structure, diagnosis, cause/effect, test coverage
+- [Analysis](analysis.md) — program structure, diagnosis, causes, test coverage
 - [VS Code Debugger](dap-vscode.md) — Data View, breakpoints, step-through debugging
 - [Harness in the debugger](console.md#autoharness) — auto-installs when annotations exist, `harness status/remove/install` console verbs, capture provenance

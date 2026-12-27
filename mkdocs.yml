@@ -56,7 +56,7 @@ nav:
         - Program Structure: guides/analysis-structure.md
         - Ladder Lints: guides/ladder-lints.md
         - Diagnosis: guides/analysis-diagnosis.md
-        - Cause & Effect: guides/analysis-causal.md
+        - Causes and recovery: guides/analysis-causal.md
         - Test Coverage: guides/analysis-coverage.md
       - Platform:
         - CLICK Quickstart: guides/click-quickstart.md
