@@ -90,6 +90,15 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Which fix do I try first?** One that's part of what really happened, then one that moved just before the trouble, then the one that touches the fewest inputs. Drop any fix that blocks what you need next. (`correction_candidates.py`)
 - **How far did my value get in the scan?** It may never be written, be written and overwritten, or be used by the next rung. If the same rung stops it twice, read that rung before you try again. (`conductivity.py`)
 
+## Would my fix have worked?
+
+- **Try the fix on the same trouble.** Go back to just before it went wrong, run the same thing again with the fix in place, and see if it holds this time. (`investigation_replay.py`)
+- **It worked, then it went back.** If your press changed a value and it didn't last, find the rung that put it back and keep that rung off. (`investigation_replay.py`)
+- **Go back to the last good point, not to the start.** Rewind just far enough to put the fix in, and keep the work that was sound. (`recovery_investigation.py`)
+- **A request that gets cleared may be finished, not lost.** If the rung that used it also set off the reset, that's how it's meant to work. (`recovery_investigation.py`)
+- **If the number wasn't enough, use the moment it failed.** Take the values from the scan where it went wrong, and work out the number again from those. (`refinement.py`)
+- **What if this had been on right here?** On a copy, change one value for one rung in the middle of the scan. If that would have worked, find a real way to have it on by then. That may mean making the press one scan earlier. (`intrascan_research.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -103,3 +112,5 @@ These parts only held the tools together.
 - Packaging the wait for the rest of the search (`wait_options.py`)
 - Building the temporary rungs and putting them on each copy of the PLC (`overlay.py`)
 - Giving each fix an identity and combining them (`correction_candidates.py`)
+- Recording what was learned and handing control back to the search (`recovery_investigation.py`)
+- A narrow check that the program carries on after a fix (`recovery_continuation.py`)
