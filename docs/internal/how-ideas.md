@@ -143,6 +143,15 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Add as little as you can to the next try.** If a press needs help, bring in what that one rung needs before anything else. (`theory_orientation.py`)
 - **It was there for a moment.** If the goal came on and went off again, you're close. Find what took it away. (`attempt_verification.py`)
 
+## When do I give up, and where am I now?
+
+- **Set a limit, and say when you hit it.** Limit the scans, the time and the memory. Waiting on a timer is cheap and trying things is not, so count them differently. If you run out, say so. It doesn't mean there's no way. (`budget.py`)
+- **Is this the same place as before?** Compare the tags, but don't compare a timer's exact count. What matters is whether it's running, whether it's done, and which limits it has passed. (`world_key.py`)
+- **Give a detour a limit.** If you can't tell whether it's a detour or a setback, carry on for a while. If nothing has come of it by then, go back, but don't call it a bad move. (`departure_state.py`)
+- **If your own press made things worse, it's a setback.** That's true even if a count went up in the same scan. (`departure_state.py`)
+- **Some values come from another device.** What a Modbus `receive()` reads isn't written by this program's logic. Treat it as an input, and tell the person that you assumed it. (`drive_setup.py`)
+- **See what the first scan does by itself.** A program can set things up, or trip something, before you touch anything. Look at that before you blame a press. (`bootstrap.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -177,3 +186,9 @@ These parts only held the tools together.
 - The rules for updating the open problem (`theory_reducer.py`)
 - Finding the exact reads and writes that a try made (`attempt_observation.py`)
 - Running one move from start to finish (`attempt_transition.py`)
+- The rest of the setup and bookkeeping for one search (`budget.py`, `world_key.py`, `departure_state.py`, `drive_setup.py`, `bootstrap.py`)
+- Checking whether any way forward is still open (`constrained_reachability.py`)
+- The record of what was lost and when (`incidents.py`)
+- The record of a fix that worked (`correction_records.py`)
+- The data structure for a saved spot (`world.py`)
+- Making a copy that passed its checks the one to carry on from (`trial_commit.py`)
