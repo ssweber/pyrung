@@ -78,6 +78,18 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Which of my holds did I really need?** Once it works, run it again without each one and keep the simpler version if it still gets there. (`trim.py`)
 - **Don't ask for what hands can't do.** Two moves less than a second apart aren't something a person can follow. (`trim.py`)
 
+## It went wrong, so what happened?
+
+- **Is this a detour or a setback?** The machine left the step you were in. Let it settle, then ask whether you lost any finished work, and whether there's still a way forward that doesn't redo it. If you can't tell, say so. (`departure.py`)
+- **Did I do that?** Follow the change back through the scans that ran, to the last input that moved. If that was your input, don't do it again there, or keep it where it was. (`causal.py`)
+- **It could be something that never moved.** If no input changed, look for one that sat in the wrong place the whole time, such as a door that was never closed. (`causal.py`)
+- **If the program writes it, it isn't yours to set.** The scans show who really wrote a tag, even when the program text left it open. (`causal.py`)
+- **What would have stopped it?** Look at the alarm that latched, or the timer that ran out, and find the input that breaks that rung. For a timer, reset it in time or stop holding what drives it. (`corrections.py`)
+- **Several alarms at once need one fix for all of them.** Clearing just one looks like it did nothing. (`corrections.py`)
+- **Hold the fix only where the trouble is.** Tie it to the step where the alarm fired, not to the whole run. (`corrections.py`)
+- **Which fix do I try first?** One that's part of what really happened, then one that moved just before the trouble, then the one that touches the fewest inputs. Drop any fix that blocks what you need next. (`correction_candidates.py`)
+- **How far did my value get in the scan?** It may never be written, be written and overwritten, or be used by the next rung. If the same rung stops it twice, read that rung before you try again. (`conductivity.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -90,3 +102,4 @@ These parts only held the tools together.
 - Picking and packaging the route for the report (`target_route.py`)
 - Packaging the wait for the rest of the search (`wait_options.py`)
 - Building the temporary rungs and putting them on each copy of the PLC (`overlay.py`)
+- Giving each fix an identity and combining them (`correction_candidates.py`)
