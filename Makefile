@@ -11,7 +11,7 @@ DOCS_ADDR ?= localhost:8000
 PYTEST_WORKERS ?= 6
 PYTEST_PARALLEL = -n $(PYTEST_WORKERS) --dist=loadfile --max-worker-restart=0
 
-.PHONY: default install lint test test-prove test-pilot test-tumbler test-fold test-fold-new test-bytecode test-conformance test-conformance-repeat conformance-export conformance-workspace render-corpus render-compare watch-pilot-burner watch-pilot-completed test-hypothesis test-integration test-fuzz test-fuzz-gate verify upgrade build clean docs-clean docs-generated-clean docs-generate docs-serve docs-build docs-check
+.PHONY: default install lint test test-fold test-fold-new test-bytecode test-conformance test-conformance-repeat conformance-export conformance-workspace render-corpus render-compare test-hypothesis test-integration test-fuzz test-fuzz-gate verify upgrade build clean docs-clean docs-generated-clean docs-generate docs-serve docs-build docs-check
 
 default: install verify
 
@@ -22,10 +22,10 @@ lint:
 	uv run devtools/lint.py
 
 test:
-	uv run pytest -m "not integration and not hypothesis and not fuzz and not tumbler and not conformance" --runner-backend=both $(PYTEST_PARALLEL)
+	uv run pytest -m "not integration and not hypothesis and not fuzz and not conformance" --runner-backend=both $(PYTEST_PARALLEL)
 
 test-fold:
-	uv run pytest -m "not integration and not hypothesis and not fuzz and not tumbler and not conformance" --fold-check -q $(PYTEST_PARALLEL)
+	uv run pytest -m "not integration and not hypothesis and not fuzz and not conformance" --fold-check -q $(PYTEST_PARALLEL)
 
 # The test files this branch adds, under --fold-check: the mergeq `fold-new` stage, so a new file
 # cannot first meet the lockstep in the full `test-fold` run.
@@ -41,17 +41,7 @@ BYTECODE_TESTS = \
   tests/core/test_structure_classes.py
 
 test-bytecode:
-	uv run pytest -m "not integration and not hypothesis and not fuzz and not tumbler and not conformance" --runner-backend=both -q $(BYTECODE_TESTS)
-
-test-prove:
-	uv run pytest tests/core/analysis/ -k "prove or packml_diagnosis" -q
-	uv run pytest tests/facts -q
-
-test-pilot:
-	uv run pytest tests/core/analysis/ -k "pilot" -q $(PYTEST_PARALLEL)
-
-test-tumbler:
-	uv run pytest tests/tumbler/ -q
+	uv run pytest -m "not integration and not hypothesis and not fuzz and not conformance" --runner-backend=both -q $(BYTECODE_TESTS)
 
 # Conformance cases over Modbus TCP against pyrung's local soft PLC.
 # Point at a real CLICK running the exported program with PLC=host[:port];
@@ -88,12 +78,6 @@ render-corpus:
 
 render-compare:
 	uv run python devtools/render_corpus.py compare $(A) $(B)
-
-watch-pilot-burner:
-	uv run python devtools/watch_pilot_decisions.py --target y_BurnerLoop --no-avoid --max-scans 20000 --wall-budget 240 --stall-budget 30 --output-budget 30 --memory-budget-mb 4096
-
-watch-pilot-completed:
-	uv run python devtools/watch_pilot_decisions.py --target Sts_State_Completed --avoid Cmd_State_Complete --max-scans 40000 --wall-budget 240 --stall-budget 30 --output-budget 30 --memory-budget-mb 4096
 
 test-hypothesis:
 	uv run pytest -m hypothesis
