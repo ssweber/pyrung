@@ -1,6 +1,6 @@
 # Causes
 
-What changed? `cause()` compares the scan that changed a tag with the scan before it. It needs the program and its scan history.
+`cause()` compares the scan that changed a tag with the scan before it. It needs the program and its scan history.
 
 See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging with `why()`), [Test Coverage](analysis-coverage.md) (test suite surveys).
 

@@ -189,14 +189,7 @@ Each entry is a scan on which a tag changed. A long `run_for()` does not record 
 
 ### Chain tab
 
-Run causal queries interactively. Type a query in the input field using the form `command:tag` or `command:tag@scan`:
-
-```
-cause:MotorOut
-cause:MotorOut@12
-why:MotorOut
-why:MotorOut@12
-```
+Ask what changed a tag, or why it has its value. Pick `cause` or `why` and type the tag. To ask about an earlier scan, add its number. Then select **Run**.
 
 The tab runs the same `plc.cause()` and `plc.why()` that a test calls.
 

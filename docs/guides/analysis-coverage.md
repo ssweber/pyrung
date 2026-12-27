@@ -90,8 +90,8 @@ Every test that uses `plc` contributes a report. At session end, the plugin merg
 
 ```json
 {
-  "cold_rungs": [22, 91],
-  "hot_rungs": [1, 3, 4]
+  "cold_rungs": ["22", "91"],
+  "hot_rungs": ["1", "3", "4"]
 }
 ```
 
@@ -123,7 +123,7 @@ Cold rungs that are not in the whitelist fail the session (exitstatus 1) and pri
 
 ```
 =============================== pyrung coverage ===============================
-New cold rungs not in whitelist: [200, 201]
+New cold rungs not in whitelist: 200, 201. To allow them, add them to [cold_rungs] allow in pyrung_whitelist.toml.
 ```
 
 With one test, cold rungs are mostly noise. After hundreds of tests, anything still in the residual has had hundreds of chances to be exercised and wasn't. That's where the whitelist becomes a short list of deliberate decisions rather than a pile of false positives.

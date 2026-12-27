@@ -901,11 +901,9 @@ def _within_limits(target: Tag, values: set[Any]) -> tuple[Any, ...] | None:
 
 
 def _expr_tag_names(expr: Any) -> set[str] | None:
-    """Distinct tag names an index ``Expression`` reads.
+    """The names of the tags that an ``Expression`` reads.
 
-    ``None`` for shapes the chase can't reason about (block sums, unknown
-    nodes) — the conservative refusal, same direction as the pre-chase
-    behavior.
+    ``None`` for a sum over a block and for an unknown node.
     """
     from pyrung.core.expression import (
         BinaryExpr,
