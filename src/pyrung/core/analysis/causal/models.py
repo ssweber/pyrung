@@ -473,7 +473,7 @@ class CausalChain:
 
 def _recorded_rung_label(step: ChainStep | BlockingCondition) -> str:
     """Render stable writer identity without exposing bracket offsets."""
-    if step.subroutine in ("plant", "PILOT"):
+    if step.subroutine == "plant":
         return f"{step.subroutine}:{step.rung_index}"
     if step.subroutine is not None:
         return f"{step.subroutine}:{step.rung_index + 1}"

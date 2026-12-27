@@ -61,8 +61,6 @@ class Program:
         self._pending_comment: str | None = None
         self._graph: ProgramGraph | None = None
         self._graph_edits = 0
-        # how()'s static facts, cached with the graph that they were built from.
-        self._cached_prover_context: Any = None
         self._site_table: SiteTable | None = None
         # The scopes that a rung has ended (``Instruction.ENDS_SCOPE``): None for main, or a
         # subroutine's name.
@@ -127,7 +125,6 @@ class Program:
 
     def _invalidate_graph_cache(self) -> None:
         self._cached_graph = None
-        self._cached_prover_context = None
 
     def _assign_state_keys(self) -> None:
         """Bind a key to every memory-keeping site (see :mod:`pyrung.core.site_memory`)."""

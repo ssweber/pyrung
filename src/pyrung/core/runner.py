@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast, overlo
 
 from pyrsistent import PMap, pmap
 
+from pyrung.core import rung_firings
 from pyrung.core._messages import NEEDS_MODBUS_CLIENT, no_such_tag
 from pyrung.core.analysis.causal.models import Transition
 from pyrung.core.bounds import BoundsViolation, TagConstraint, build_constraint_index, check_bounds
@@ -57,7 +58,6 @@ from pyrung.core.rung_firings import (
     _UNKNOWN_VALUE,
     SETTLE_SCAN_LIMIT,
     RungFiringTimelines,
-    SearchQuestionRefused,
     UnrecordedScansError,
 )
 from pyrung.core.scan_log import LifecycleEvent, LifecycleKind, ScanLog, ScanLogSnapshot
@@ -88,7 +88,6 @@ if TYPE_CHECKING:
     from pyrung.core.analysis.causal import CausalChain, LiveRungs, StepCause
     from pyrung.core.analysis.causal._scan_record import ScanRecord
     from pyrung.core.analysis.causal.crumbs import Crumbs
-    from pyrung.core.coast_run import CoastMemo
     from pyrung.core.condition import Condition
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
@@ -498,8 +497,8 @@ def _iter_tags_and_edge_names(
                 continue
             visited.add(current_id)
             if kind == _WALK_PROGRAM:
-                # A program is its rungs and subroutines. The rest is caches that how() fills,
-                # which hold no tag the rungs use and are slow to walk.
+                # A program is its rungs and subroutines. The rest is caches, which hold no
+                # tag the rungs use and are slow to walk.
                 queue.extend(current.rungs)
                 queue.extend(current.subroutines.values())
                 continue
@@ -666,165 +665,6 @@ class _DebugNamespace:
         return self._plc._system_runtime
 
 
-def _count_visible_changes(steps: list[Any], tag_defaults: dict[str, Any]) -> int:
-    total = 0
-    prev_action: dict[str, Any] = {}
-    for s in steps:
-        if not prev_action:
-            total += sum(1 for k, v in s.action.items() if v != tag_defaults.get(k))
-        else:
-            total += sum(1 for k, v in s.action.items() if prev_action.get(k) != v)
-        prev_action = s.action
-    return total
-
-
-def _render_avoid_expr(expr: Any) -> str:
-    """Compact human name for one avoid condition's compiled expression."""
-    form = getattr(expr, "form", None)
-    if form is not None:  # an Atom (tag / comparison)
-        tag = expr.tag
-        if form == "xic":
-            return str(tag)
-        if form == "xio":
-            return f"~{tag}"
-        symbols = {"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}
-        return f"{tag} {symbols.get(form, form)} {expr.operand!r}"
-    terms = getattr(expr, "terms", None)
-    if terms is not None:
-        joiner = " | " if type(expr).__name__.lower().startswith("or") else " & "
-        return "(" + joiner.join(_render_avoid_expr(t) for t in terms) + ")"
-    return type(expr).__name__
-
-
-def _avoid_expr_has_edge(expr: Any) -> bool:
-    """Whether a compiled property needs transition rather than snapshot state."""
-    if getattr(expr, "form", None) in {"rise", "fall"}:
-        return True
-    return any(_avoid_expr_has_edge(child) for child in getattr(expr, "terms", ()) or ())
-
-
-def _avoid_condition_predicate(condition: Any) -> Callable[[dict[str, Any]], bool]:
-    """Return a function that evaluates *condition* on a state, with absent tags at default."""
-
-    class _StateReads:
-        def __init__(self, state: dict[str, Any]) -> None:
-            self._state = state
-
-        def get_tag(self, name: str, default: Any = None) -> Any:
-            return self._state.get(name, default)
-
-    def _predicate(state: dict[str, Any]) -> bool:
-        return bool(condition.evaluate(_StateReads(state)))
-
-    return _predicate
-
-
-def _avoid_opaque_name(condition: Any) -> str:
-    from pyrung.core.validation.render import render_condition
-
-    return render_condition(condition)
-
-
-def _avoid_condition(spec: Any, expr: Any) -> Any | None:
-    """Return the executable condition of one condition-like avoid.
-
-    An opaque callable has no expression, so the function returns None for it.
-    """
-
-    if expr is None:
-        return None
-
-    from pyrung.core.condition import _as_condition, _normalize_and_condition
-
-    return _normalize_and_condition(
-        spec,
-        coerce=_as_condition,
-        empty_error="avoid condition cannot be empty",
-        group_empty_error="avoid condition group cannot be empty",
-    )
-
-
-def _compile_avoid_member(
-    spec: Any,
-) -> tuple[Callable[[dict[str, Any]], bool], list[str] | None, Any | None]:
-    """Compile one avoid member into ``(predicate, tag names, expression)``.
-
-    A plain callable has no expression and names no tags, so both are ``None``.
-    A condition lowers to an expression. The predicate reads an undecided expression as
-    violated. The tag names are ``None`` when the condition reads a tag that it cannot
-    name, such as a pointer element.
-    """
-    from pyrung.core.condition import Condition, _as_condition, _normalize_and_condition
-    from pyrung.core.tag import Tag
-
-    if callable(spec) and not isinstance(spec, (Tag, Condition)):
-        user_predicate = spec
-
-        def _call(state: dict[str, Any]) -> bool:
-            return bool(user_predicate(dict(state)))
-
-        return _call, None, None
-
-    from pyrung.core.analysis.prove.expr import _eval_expr_from_state, _referenced_tags
-    from pyrung.core.analysis.simplified import _condition_to_expr
-
-    normalized = _normalize_and_condition(
-        spec,
-        coerce=_as_condition,
-        empty_error="avoid condition cannot be empty",
-        group_empty_error="avoid condition group cannot be empty",
-    )
-    expr = _condition_to_expr(normalized)
-
-    def _predicate(state: dict[str, Any]) -> bool:
-        return _eval_expr_from_state(expr, state) is not False
-
-    reads = _referenced_tags(expr)
-    return _predicate, None if reads is None else sorted(reads), expr
-
-
-def _compile_avoid(spec: Any) -> Any:
-    """Compile ``avoid=`` into a :class:`_AvoidPredicate` (a **union**).
-
-    Each condition is avoided independently. ``avoid=(A, B)`` and ``avoid=[A, B]``
-    exclude a path that depends on *either* condition. ``avoid=And(A, B)`` is a single
-    member that excludes only the combined state.  Every member keeps its own printable
-    name and condition. A decline can then point at the condition it violated, and a PILOT
-    coast can say what the condition reads. An opaque callable keeps only its predicate.
-    The function rejects rise and fall transition conditions, because avoidance is
-    defined over snapshots.
-    """
-    if spec is None:
-        return None
-    from pyrung.core.analysis.pilot.types import _AvoidMember, _AvoidPredicate
-
-    conds = list(spec) if isinstance(spec, (tuple, list)) else [spec]
-    members: list[Any] = []
-    for cond in conds:
-        pred, tags, expr = _compile_avoid_member(cond)
-        if _avoid_expr_has_edge(expr):
-            raise ValueError(
-                "avoid= cannot use rise() or fall(). Use a condition on tag values, such as "
-                "a tag or a comparison, or a function of the state."
-            )
-        name = _render_avoid_expr(expr) if expr is not None else ", ".join(tags or ()) or "avoid"
-        condition = _avoid_condition(cond, expr)
-        opaque = expr is not None and tags is None
-        if opaque:
-            # The lowered form cannot read a tag it cannot name.  It would trip on every state.
-            name = _avoid_opaque_name(condition)
-            pred = _avoid_condition_predicate(condition)
-        members.append(
-            _AvoidMember(
-                name=name,
-                pred=pred,
-                tags=None if opaque else frozenset(tags or ()),
-                condition=condition,
-            )
-        )
-    return _AvoidPredicate(tuple(members))
-
-
 _EpochCacheName = Literal[
     "recent_states",
     "replay_slabs",
@@ -914,41 +754,6 @@ def _new_epoch_ref() -> EpochRef:
     return EpochRef(next(_EPOCH_REFERENCE_VALUES))
 
 
-class AvoidCheckError(Exception):
-    """Raised when an ``avoid=`` check raises on a real state.
-
-    A real state is the one where how() starts, or a scan that a trial ran. A check that
-    raised did not say the state is clear, so how() does not go through that state. The
-    check also proved nothing about the target. So how() has no plan to return, and the
-    check's own exception is the ``__cause__``.  A check that raises on a state how() is
-    only weighing, such as a hold laid over a state, does not cause this error.
-    """
-
-    def __init__(self, check: str, error: Exception) -> None:
-        super().__init__(
-            f"avoid check {check!r} raised {type(error).__name__}: {error}. "
-            "That was on the state how() starts from or on a scan a trial ran, which may be a "
-            "trial the plan would not have kept. A raise is no answer, so how() stopped without "
-            "a plan. "
-            "A callable reads a tag a state may not have yet with snapshot.get(name, default). "
-            "A condition compares what it finds, so check each tag it names is in the program "
-            "and the two sides can be compared."
-        )
-        self.check = check
-
-
-class SearchStopped(Exception):
-    """Raised when a how() world stops itself, so its next scan would restart it.
-
-    A restart starts a new recording with scan ids from 0.  A plan is scans of one
-    recording, so how() ends the search here rather than step over the restart.
-    """
-
-    def __init__(self, scan_id: int) -> None:
-        super().__init__(f"the program stopped itself at scan {scan_id}")
-        self.scan_id = scan_id
-
-
 @dataclass(frozen=True)
 class Epoch:
     """One immutable executed interval and the evidence needed to replay it."""
@@ -988,7 +793,6 @@ class Epoch:
     rtc_base: datetime
     rtc_base_sim_time: float
     keep_forces_on_run: bool
-    modbus_stubbed: bool = False
 
     @classmethod
     def seal(
@@ -1005,14 +809,7 @@ class Epoch:
         tip_state = plc._state_at(last_scan)
         from pyrung.core.synthesis import Synthesis
 
-        synthesis = (
-            None
-            if plc._synthesis is None
-            else Synthesis(
-                holds=list(plc._synthesis.holds),
-                plant=list(plc._synthesis.plant),
-            )
-        )
+        synthesis = None if plc._synthesis is None else Synthesis(plant=list(plc._synthesis.plant))
         return cls(
             reference=reference,
             first_scan=first_scan,
@@ -1060,7 +857,6 @@ class Epoch:
             rtc_base=plc._rtc_base,
             rtc_base_sim_time=plc._rtc_base_sim_time,
             keep_forces_on_run=plc._keep_forces_on_run,
-            modbus_stubbed=plc._modbus_stubbed,
         )
 
 
@@ -1076,7 +872,6 @@ class EpochQuery:
         self.epoch = epoch
         self._live_plc = live_plc
         self._query_plc: PLC | None = None
-        self.cause_memo: dict[Any, Any] = {}
 
     def _runner(self) -> PLC:
         if self._live_plc is not None:
@@ -1119,16 +914,12 @@ class EpochQuery:
         runner._unrecorded_scans = epoch.unrecorded_scans
         runner._causal_initial_tags = dict(epoch.causal_initial_tags)
         runner._causal_lineage = CausalLineage(runner)
-        runner._modbus_stubbed = epoch.modbus_stubbed
         runner._reconstructs_history = True
         runner._set_rtc_internal(epoch.rtc_base, epoch.rtc_base_sim_time)
         if epoch.synthesis is not None:
             from pyrung.core.synthesis import Synthesis
 
-            runner._synthesis = Synthesis(
-                holds=list(epoch.synthesis.holds),
-                plant=list(epoch.synthesis.plant),
-            )
+            runner._synthesis = Synthesis(plant=list(epoch.synthesis.plant))
         self._query_plc = runner
         return runner
 
@@ -1669,8 +1460,8 @@ class PLC:
         # the compiled kernel or its guarded loop.  A question that reaches one settles it.
         self._unrecorded_scans: list[tuple[int, int]] = []
         # Without ``history=``, a stepped scan records nothing once the records hold
-        # ``coast_run.MAX_RECORD_RUNS`` runs, which bounds their memory.  A question steps those
-        # scans again from a checkpoint, as it does for a compiled run.  Replays record every scan.
+        # ``MAX_RECORD_RUNS`` runs, which bounds their memory.  A question steps those scans
+        # again from a checkpoint, as it does for a compiled run.  Replays record every scan.
         self._records_bounded = True
         self._records_full = False
         self._replay_mode: bool = False
@@ -1679,27 +1470,17 @@ class PLC:
         # next scan, as a live PLC does.
         self._walks_a_recording = False
         self._compiled_replay_kernel: CompiledKernel | None | bool = None
-        # how() sets this on its forks.  Their send() and receive() do no I/O, as for a
-        # string target.  Every runner made from one, such as a fork or a replay, keeps it.
-        self._modbus_stubbed = False
         # A runner that rebuilds recorded scans for cause() or the epoch does no Modbus I/O.
-        # ScanContext.modbus_io reads both flags and ``_replay_mode``.
+        # ScanContext.modbus_io reads this flag and ``_replay_mode``.
         self._reconstructs_history = False
         # Each live send()/receive() request in flight.  A fork starts with none, so it
         # can't collect a request its parent sent.
         self._modbus_requests: dict[int, Any] = {}
-        # What coasts keep for later coasts: a search's, shared with its forks.
-        self._coast_memo: CoastMemo | None = None
-        # The interpreted scans of a wait that how()'s ledger prices as loop scans.
-        self._loop_priced_scans: set[int] = set()
-        self._search_refuses_restart = False
         self._last_replay_slab_stats: dict[str, int] = {}
-        # The synthesis-bracketed compilation unit for soft-exec replay (holds +
-        # user + plant), built lazily and cached.  ``None`` ⇒ no synthesis (use
+        # The synthesis-bracketed compilation unit for soft-exec replay (plant +
+        # user), built lazily and cached.  ``None`` ⇒ no synthesis (use
         # the bare program).  Invalidated by the harness when the overlay changes.
         self._soft_exec_program_cache: Any | None = None
-        # (soft program, what its rungs reach), so that a CompiledPLC of it walks them once.
-        self._soft_exec_reach_cache: tuple[Any, TagsRungsReach] | None = None
         # Replay slabs keyed by checkpoint anchor.  A causal backward walk reads
         # state at scans scattered across a few checkpoint intervals and revisits
         # them; keeping one slab per anchor (LRU-bounded) for the walk's duration
@@ -1767,9 +1548,9 @@ class PLC:
         self._active_tokens: list[Token[PLC | None]] = []
         self._harness: Any | None = None
         # Synthesis overlay (soft-exec only): bracketing rungs the runner scans
-        # around the user program — ``holds`` pre-scan (input steering),
-        # ``plant`` post-scan (feedback).  ``None`` ⇒ no overlay (the common
-        # case; deploy/prove never set it).  See ``core/synthesis.py``.
+        # before the user program — the harness's ``plant`` rungs (feedback).
+        # ``None`` ⇒ no overlay (the common case; deploy never sets it).  See
+        # ``core/synthesis.py``.
         self._synthesis: Any | None = None
         # ``(scan_id, plant)``: a checkpoint no replay steps across.  *plant* is the plant
         # that ran the scans up to *scan_id*, kept when a coupling change replaced it there
@@ -2019,9 +1800,7 @@ class PLC:
         if any(value is _UNKNOWN_VALUE for writes in firings.values() for value in writes.values()):
             owner = self._causal_lineage.owner_at(target)
             assert owner is not None
-            return owner._runner()._rung_firings_stepped_again(
-                target, self._search_limits(), self._refusal
-            )
+            return owner._runner()._rung_firings_stepped_again(target)
         return firings
 
     def _recorded_rung_firings(self, target: int) -> PMap:
@@ -2033,25 +1812,13 @@ class PLC:
         owner = self._causal_lineage.owner_at(target)
         return owner.rung_firing_timelines.at(target) if owner is not None else pmap()
 
-    def _refusal(self, first: int, last: int, scans: int) -> BaseException:
-        """Return the error a question gets when reading *first*..*last* would step too far."""
-        refusal = UnrecordedScansError(first, last, scans)
-        return SearchQuestionRefused(refusal) if self._search_refuses_restart else refusal
-
-    def _rung_firings_stepped_again(
-        self,
-        target: int,
-        check_limits: Callable[[], None] | None,
-        refusal: Callable[[int, int, int], BaseException],
-    ) -> PMap:
+    def _rung_firings_stepped_again(self, target: int) -> PMap:
         steps = target - self._replay_anchor_scan(target - 1)
         if steps > SETTLE_SCAN_LIMIT:
-            raise refusal(target, target, steps)
+            raise UnrecordedScansError(target, target, steps)
         anchor = self._nearest_checkpoint_at_or_before(target - 1)
         replay, log, anchor_scan_id, lifecycle_by_scan = self._build_replay_fork(anchor)
         for scan_id in range(anchor_scan_id + 1, target + 1):
-            if check_limits is not None:
-                check_limits()
             self._apply_log_entries_for_scan(replay, scan_id, log, lifecycle_by_scan)
             if scan_id == target:
                 # A fresh record keeps every value of this one scan.
@@ -2064,7 +1831,7 @@ class PLC:
 
         Returns ``PMap[RungId, PMap[str, Any]]`` keyed by
         ``RungId(namespace, rung_index)``.  User subroutine nodes and the
-        synthetic ``plant`` / ``PILOT`` namespaces live here; main rungs remain
+        synthetic ``plant`` namespace live here; main rungs remain
         exclusively in :meth:`rung_firings`.
         """
         target = self._playhead if scan_id is None else scan_id
@@ -2153,18 +1920,11 @@ class PLC:
 
     def _local_resolve_node_rung(self, rung_id: RungId, scan_id: int) -> Rung | None:
         """Resolve a node against this live epoch's executable overlay."""
-        from pyrung.core.synthesis import (
-            PILOT_RUNG_NAMESPACE,
-            PLANT_RUNG_NAMESPACE,
-        )
+        from pyrung.core.synthesis import PLANT_RUNG_NAMESPACE
 
-        if self._synthesis is not None:
-            if rung_id.subroutine == PLANT_RUNG_NAMESPACE:
-                rungs = self._synthesis.plant
-                return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
-            if rung_id.subroutine == PILOT_RUNG_NAMESPACE:
-                rungs = self._synthesis.holds
-                return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
+        if self._synthesis is not None and rung_id.subroutine == PLANT_RUNG_NAMESPACE:
+            rungs = self._synthesis.plant
+            return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
         if rung_id.subroutine is None:
             rungs = self._program.rungs if self._program is not None else self._logic
             return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
@@ -2519,9 +2279,9 @@ class PLC:
             return
         scans = self._settle_cost(asked)
         if scans > SETTLE_SCAN_LIMIT and not at_any_cost:
-            raise self._refusal(asked[0][1][0], asked[-1][1][1], scans)
+            raise UnrecordedScansError(asked[0][1][0], asked[-1][1][1], scans)
         for owner, (start, end) in asked:
-            owner._settle_window(start, end, self._search_limits())
+            owner._settle_window(start, end)
 
     @staticmethod
     def _settle_cost(asked: list[tuple[PLC, tuple[int, int]]]) -> int:
@@ -2554,14 +2314,7 @@ class PLC:
         anchor = self._nearest_checkpoint_at_or_before(scan_id)
         return anchor if anchor is not None else self._initial_scan_id
 
-    def _search_limits(self) -> Callable[[], None] | None:
-        """Return the function that a how() search polls for its limits while it waits.
-
-        Return None when this PLC has no ``_coast_memo``.
-        """
-        return None if self._coast_memo is None else self._coast_memo.check_limits
-
-    def _stepped_again(self, first: int, last: int, check_limits: Callable[[], None] | None) -> PLC:
+    def _stepped_again(self, first: int, last: int) -> PLC:
         """Return a replay of scans up to *last* from the checkpoint before *first*.
 
         The replay records those scans in its own timelines. These timelines have no cap.
@@ -2571,22 +2324,18 @@ class PLC:
         for name in _RECORDS:
             setattr(replay, name, RungFiringTimelines(capped=False))
         for scan_id in range(anchor_scan_id + 1, last + 1):
-            if check_limits is not None:
-                check_limits()
             self._apply_log_entries_for_scan(replay, scan_id, log, lifecycle_by_scan)
             replay.step()
         return replay
 
-    def _settle_window(
-        self, first: int, last: int, check_limits: Callable[[], None] | None
-    ) -> None:
+    def _settle_window(self, first: int, last: int) -> None:
         # Each scan after a plant change or an edit is stepped again from that checkpoint.
         for at, _plant in self._plant_changes:
             if first <= at < last:
-                self._settle_window(first, at, check_limits)
-                self._settle_window(at + 1, last, check_limits)
+                self._settle_window(first, at)
+                self._settle_window(at + 1, last)
                 return
-        replay = self._stepped_again(first, last, check_limits)
+        replay = self._stepped_again(first, last)
         for name in _RECORDS:
             getattr(self, name).replace_range(getattr(replay, name), first, last)
         self._causal_lineage.invalidate_current_epoch()
@@ -2787,94 +2536,6 @@ class PLC:
 
         return min(captured[_TRIAL_SCANS // 2 :], key=changes)
 
-    def how(
-        self,
-        *conditions: Any,
-        avoid: Any = None,
-        max_scans: int = 4000,
-        unlink: list[str] | None = None,
-        on_event: Any = None,
-        wall_clock_s: float | None = 300.0,
-    ) -> Any:
-        """Find an input-change sequence that reaches a target state.
-
-        For a target with more than one route — a Bool (``Running``,
-        ``Running == False``) or a word value (``State == 5``) — PILOT never
-        reports ambiguous: it picks a deterministic default route, reaches the
-        goal, and records where it went on ``Path.route``. Exclude a reported
-        route with ``avoid=`` and PILOT will look for another.
-
-        ``avoid X`` means do not take a path that depends on X.  It excludes routes,
-        operator actions, and observed scan states that satisfy the predicate.
-        Momentary commands count as actions, not just settled states. So
-        ``avoid=C_Complete`` will not *press* ``C_Complete``, even though it
-        settles back to rest.  A path is excluded if it depends on the avoided
-        condition at *any* of these three gates.  If every path is excluded,
-        the returned Path is unreachable, and its reason names the violated
-        avoid condition(s).  If a check raises on the state how() starts from, or
-        on a scan a trial runs, how() raises ``AvoidCheckError``, because the check
-        has not said that state is clear.  A check that raises on a state how() is only
-        weighing, such as a hold laid over a state, says nothing about the route and
-        denies nothing.
-
-        Args:
-            conditions: Target condition(s).  Each is a Tag (``Running``) or a
-                comparison (``State == 3``).  Pass more than one for an AND goal
-                — ``how(Running, State == 3)`` reaches a single state where every
-                target holds, or reports why they can't coexist.
-            avoid: Condition(s) to keep the path (and the chosen route) clear of.
-                One condition, or a tuple/list = **union of exclusions** (each
-                condition avoided independently).  Express a composite prohibition
-                explicitly — ``avoid=And(A, B)`` avoids only the combined state,
-                not A or B alone.
-            max_scans: Work budget for the search.  Each scan the search steps counts
-                one, and so do the first two scans and the last scan of each wait.  The
-                other scans of a wait count a hundredth each, so a long timer fits a small
-                budget.  A wait pyrung cannot run compiled counts one for every scan.  That
-                happens when the program writes a read-only system tag or when a tag is forced.
-            wall_clock_s: Seconds of real time before the search stops and says so, or
-                ``None`` for no limit.  A search this ends may have reached on a faster
-                machine.
-            unlink: Harness-feedback tag names to free for fault injection.
-                how() removes the ``link=`` coupling from the named tags. The harness
-                then stops driving them, and PILOT may steer them directly. Use this
-                to reach a fault, such as a dead sensor, that the intact physical
-                link would otherwise hold out of reach.
-
-        Returns:
-            A :class:`~pyrung.core.analysis.graph.Path`.
-        """
-        return self._how_with_pilot(
-            *conditions,
-            max_scans=max_scans,
-            avoid=avoid,
-            unlink=unlink,
-            on_event=on_event,
-            wall_clock_s=wall_clock_s,
-        )
-
-    def _how_with_pilot(
-        self,
-        *conditions: Any,
-        max_scans: int = 4000,
-        avoid: Any = None,
-        unlink: list[str] | None = None,
-        on_event: Any = None,
-        wall_clock_s: float | None = 300.0,
-    ) -> Any:
-        """PILOT engine: backward-trace + forward-simulate."""
-        from pyrung.core.analysis.pilot import pilot_how
-
-        return pilot_how(
-            self,
-            *conditions,
-            max_scans=max_scans,
-            avoid_pred=_compile_avoid(avoid),
-            unlink=unlink,
-            on_event=on_event,
-            wall_clock_s=wall_clock_s,
-        )
-
     def recovers(self, tag: Tag | str, *, assume: dict[str, Any] | None = None) -> bool:
         """True if *tag* has a reachable clear path from the current state.
 
@@ -3052,9 +2713,6 @@ class PLC:
         fork._tags_rungs_reach = self._tags_rungs_reach
         fork._names_no_rung_gave = set(self._names_no_rung_gave)
         fork._set_time_mode(self._time_mode, dt=self._dt)
-        fork._coast_memo = self._coast_memo
-        fork._search_refuses_restart = self._search_refuses_restart
-        fork._modbus_stubbed = self._modbus_stubbed
         fork._reconstructs_history = self._reconstructs_history
         timestamp = historical_state.timestamp
         if at_tip:
@@ -3452,28 +3110,6 @@ class PLC:
                 _, (_, evicted_est) = self._recent_state_cache.popitem(last=False)
                 self._recent_state_cache_bytes -= evicted_est
 
-    def _thin_checkpoints(self, keep: int) -> None:
-        """Drop every other checkpoint once more than *keep* are held.
-
-        A checkpoint only shortens a replay, because the scan log holds the rest. Dropping
-        one costs run-up time and never a value.  A checkpoint at a plant change or an
-        edit stays, because no replay crosses one.  A dropped checkpoint takes its force
-        record with it, unless the forces changed on that scan.
-        """
-        if len(self._checkpoints) <= keep:
-            return
-        plant_changes = {changed_at for changed_at, _plant in self._plant_changes}
-        # The checkpoint a trim keeps before the oldest kept scan stays too.
-        kept = sorted(c for c in self._checkpoints if c >= self._initial_scan_id)
-        dropped = {
-            scan_id
-            for position, scan_id in enumerate(kept)
-            if position % 2 == 1 and scan_id not in plant_changes
-        }
-        for scan_id in dropped:
-            del self._checkpoints[scan_id]
-        self._scan_log.drop_force_records_unchanged_at(dropped)
-
     def _bind_logic_sites(self) -> Any:
         """Return the site table of the logic this runner scans. Bind it first if unbound."""
 
@@ -3491,11 +3127,11 @@ class PLC:
     def _soft_exec_program(self) -> Any:
         """Return the compilation unit for soft-exec replay.
 
-        The unit is the user program, bracketed by the synthesis overlay (``plant`` +
-        ``holds`` + user rungs).  Synthesis is *logic*, so replay re-derives it by compiling
-        it into the replay kernel.  Bool TON and TOF compile natively.  This is the *soft*
-        root.  Deploy (Click / CircuitPython) and ``prove`` compile the **bare**
-        ``self._program`` instead, so the brackets never reach a controller or the verifier.
+        The unit is the synthesis overlay's ``plant`` rungs and then the user program.
+        Synthesis is *logic*, so replay re-derives it by compiling it into the replay
+        kernel.  Bool TON and TOF compile natively.  This is the *soft* root.  Deploy
+        (Click / CircuitPython) compiles the **bare** ``self._program`` instead, so the
+        plant rungs never reach a controller.
 
         The method returns the bare program when no overlay is installed.  It caches the
         result, because the bracketing is a pure function of the program and the overlay rung
@@ -3510,28 +3146,13 @@ class PLC:
         from pyrung.core.program import Program
 
         bracketed = Program.__new__(Program)
-        bracketed.rungs = [*syn.plant, *syn.holds, *self._program.rungs]
+        bracketed.rungs = [*syn.plant, *self._program.rungs]
         bracketed.subroutines = self._program.subroutines
         # A CompiledPLC numbers its randint draws from this program's own rungs, as
         # stepping does, so a bracket rung that reads a draw moves no draw.
         bracketed._bare_program = self._program
         self._soft_exec_program_cache = bracketed
         return bracketed
-
-    def _soft_exec_tags_rungs_reach(self) -> TagsRungsReach:
-        """Return what the rungs of :meth:`_soft_exec_program` reach, walking them once.
-
-        Without a bracket, the soft program is the user program, and this runner's own walk
-        answers.  So a ``CompiledPLC`` built with it knows the tags that this runner knows.
-        """
-        program = self._soft_exec_program()
-        if program is self._program:
-            return self._tags_rungs_reach
-        cached = self._soft_exec_reach_cache
-        if cached is None or cached[0] is not program:
-            cached = (program, TagsRungsReach(program.rungs, program))
-            self._soft_exec_reach_cache = cached
-        return cached[1]
 
     def _compiled_replay_supported_kernel(self) -> CompiledKernel | None:
         from pyrung.circuitpy.codegen import compile_kernel
@@ -3548,17 +3169,13 @@ class PLC:
         if _program_writes_read_only_system_tags(self._program):
             self._compiled_replay_kernel = False
             return None
-        # Compile the synthesis pre-pass (``plant`` + ``holds`` — the leading
-        # bracket rungs) as a separate step so the replay runner can drain recorded
-        # patches *between* it and the user program: the plant reads the previous
-        # commit (input-read) and holds steer inputs, both before the drain, so a
-        # patch overrides a hold (canonical ``plant < holds < patches < forces``).
-        # This matches the interpreted runner, which evals plant+holds before
-        # ``apply_pre_scan``.
+        # Compile the synthesis pre-pass (the leading ``plant`` rungs) as a separate
+        # step so the replay runner can drain recorded patches *between* it and the
+        # user program: the plant reads the previous commit (input-read), so a patch
+        # overrides it (canonical ``plant < patches < forces``).  This matches the
+        # interpreted runner, which evals the plant before ``apply_pre_scan``.
         syn = self._synthesis
-        split_after = (
-            len(syn.plant) + len(syn.holds) if (syn is not None and not syn.is_empty()) else None
-        )
+        split_after = len(syn.plant) if syn is not None and not syn.is_empty() else None
         timings: dict[str, float] | None = {} if jit_stats.ACTIVE else None
         started = time.perf_counter()
         try:
@@ -3583,7 +3200,7 @@ class PLC:
                 jit_stats.add_cost("compile", time.perf_counter() - started)
                 for step, seconds in (timings or {}).items():
                     jit_stats.add_cost(f"compile: {step}", seconds)
-        if kernel.has_io_gaps and not self._modbus_stubbed:
+        if kernel.has_io_gaps:
             self._compiled_replay_kernel = False
             return None
         self._compiled_replay_kernel = kernel
@@ -3592,20 +3209,12 @@ class PLC:
     def _copy_current_synthesis_onto(self, target: PLC) -> None:
         """Give *target* this runner's current soft-execution overlay.
 
-        Internal replay reconstructs one current executable World, so its
-        interpreted and compiled paths must see the same plant and PILOT hold
-        rungs. Public :meth:`fork` deliberately keeps its existing semantics;
-        callers that own PILOT rung records rebuild them explicitly.
+        A replay's interpreted and compiled paths must see the same plant rungs.
         """
         from pyrung.core.synthesis import Synthesis
 
         target._synthesis = (
-            None
-            if self._synthesis is None
-            else Synthesis(
-                holds=list(self._synthesis.holds),
-                plant=list(self._synthesis.plant),
-            )
+            None if self._synthesis is None else Synthesis(plant=list(self._synthesis.plant))
         )
         target._compiled_replay_kernel = None
         target._soft_exec_program_cache = None
@@ -3655,11 +3264,10 @@ class PLC:
         fork._pdg_edits = self._pdg_edits
         fork._input_overrides.replace_forces(forces)
         # Historical at-fire replay must execute the same current soft program
-        # as its source. PILOT holds and Harness plant rungs live outside the
-        # user Program, so copy both brackets explicitly.
+        # as its source. Harness plant rungs live outside the user Program, so
+        # copy them explicitly.
         self._copy_current_synthesis_onto(fork)
         self._run_on_the_plant_of_the_scan_after(state.scan_id, fork)
-        fork._modbus_stubbed = self._modbus_stubbed
         fork._reconstructs_history = True
         fork._replay_mode = replay_mode
         fork._walks_a_recording = replay_mode
@@ -3723,8 +3331,6 @@ class PLC:
             forces=forces,
             replay_mode=True,
         )
-        replay._coast_memo = self._coast_memo
-        replay._search_refuses_restart = self._search_refuses_restart
         # A replay answers a question about scans it steps again, so it trims no history and
         # records every scan.  A trim or a full record would drop scans the question reads.
         replay._history_retention_scans = None
@@ -4759,8 +4365,6 @@ class PLC:
         self._initial_scan_id = self._state.scan_id
         self._initial_state = self._state
         self._causal_lineage = CausalLineage(self)
-        # Scan ids start again, so an old priced id would price a new scan.
-        self._loop_priced_scans.clear()
         self._history._reset_labels()
         self._playhead = self._state.scan_id
 
@@ -4800,8 +4404,6 @@ class PLC:
 
     def _ensure_running(self) -> None:
         if not self._running and not self._walks_a_recording:
-            if self._search_refuses_restart:
-                raise SearchStopped(self._state.scan_id)
             self._stop_to_run_transition()
 
     def _sync_runtime_flags_from_state(self) -> None:
@@ -5227,7 +4829,7 @@ class PLC:
         if self._synthesis is not None:
             # ``plant`` (pre / input-read): read the PREVIOUS commit's settled
             # command and synthesize feedback as *this* scan's input image —
-            # before patches drain and holds steer, so even a directly-patched
+            # before patches drain, so even a directly-patched
             # command lags one scan.  Feedback is an input, read here at the top;
             # the scan boundary is the plant latency.  dt is already in ctx, so
             # the TON/TOF timers ride the native dt knob.
@@ -5237,16 +4839,8 @@ class PLC:
                 namespace="plant",
                 observer=synthesis_observer,
             )
-            # ``holds`` (pre / input-steer): PILOT pins inputs after the plant lays
-            # down feedback but *before* the drain — canonical precedence
-            # ``plant < holds < patches < forces``.  A patch overrides a hold.  A force
-            # overrides them all, and the scan drops every later write to a forced tag.
-            self._evaluate_synthesis(
-                ctx,
-                self._synthesis.holds,
-                namespace="PILOT",
-                observer=synthesis_observer,
-            )
+            # The precedence is ``plant < patches < forces``.  A force overrides both, and
+            # the scan drops every later write to a forced tag.
         ctx._read_sink = None
         taken = ctx._taken_patches = self._input_overrides.apply_pre_scan(ctx)
         sites = self._randint_site_list()
@@ -5405,10 +4999,8 @@ class PLC:
         if is_checkpoint:
             self._apply_history_retention(new_scan_id)
             if self._records_bounded and self._history_retention_scans is None:
-                from pyrung.core import coast_run
-
                 held = sum(getattr(self, name).run_count() for name in _RECORDS)
-                self._records_full = held >= coast_run.MAX_RECORD_RUNS
+                self._records_full = held >= rung_firings.MAX_RECORD_RUNS
 
         # Keep playhead following newest state unless manually moved.
         if self._playhead == previous_tip_scan_id:

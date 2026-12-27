@@ -35,7 +35,7 @@ class JitStats:
     """What the jit did while this collector was on."""
 
     def __init__(self) -> None:
-        # Calls of run_for()/run_until() and coast_until(), by kind.
+        # Calls of run_for()/run_until(), by kind.
         self.calls: Counter[str] = Counter()
         # Scans by where they ran. "self check" counts the compiled scans that check a new
         # trace. Those are work and not committed scans. "undone" counts the scans that a
@@ -45,8 +45,6 @@ class JitStats:
         self.declines: Counter[str] = Counter()
         # What ended each stretch, as a guard's kernel source line or a reason.
         self.left_by: Counter[str] = Counter()
-        # Guards that ended one path's loop in a coast, which then went on in another path.
-        self.handed_over_by: Counter[str] = Counter()
         # Keyed by the bit length of the scans a stretch could have run: [stretches, scans run,
         # scans they could have run].
         self.by_length: dict[int, list[int]] = {}
@@ -80,7 +78,6 @@ class JitStats:
             "scans": dict(self.scans),
             "declines": dict(self.declines),
             "left_by": dict(self.left_by),
-            "handed_over_by": dict(self.handed_over_by),
             "stretches": self.stretches,
             "stretched_scans": self.stretched_scans,
             "could_have_run": self.could_have_run,
@@ -123,10 +120,6 @@ class JitStats:
                 span = str(low) if low == high else f"{low}..{high}"
                 lines.append(f"    {span:>15} {count:>10} {used:>10} {could:>11}")
         lines += _counted("  stretches ended by:", self.left_by)
-        lines += _counted(
-            "  guards that ended one loop path while the run went on in another:",
-            self.handed_over_by,
-        )
         lines += _counted("  declines:", self.declines)
         if self.costs:
             lines.append("  costs:")
@@ -173,11 +166,6 @@ def add_decline(reason: str, n: int = 1) -> None:
 def add_event(name: str, n: int = 1) -> None:
     for stats in ACTIVE:
         stats.events[name] += n
-
-
-def add_handover(guard: str) -> None:
-    for stats in ACTIVE:
-        stats.handed_over_by[guard] += 1
 
 
 def add_cost(name: str, seconds: float) -> None:

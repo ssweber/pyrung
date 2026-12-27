@@ -63,14 +63,6 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_wall_clock_in_how(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stop how() from reading the wall clock, so answers do not depend on machine load."""
-    from pyrung.core.analysis.pilot import budget
-
-    monkeypatch.setattr(budget, "WALL_CLOCK_ENABLED", False)
-
-
-@pytest.fixture(autouse=True)
 def _memory_cap_tracker(request: pytest.FixtureRequest) -> Iterator[None]:
     global _current_test
     _current_test = request.node.nodeid
@@ -146,7 +138,6 @@ _EXPENSIVE_MARKERS = frozenset(
         "hypothesis",
         "integration",
         "fuzz",
-        "tumbler",
         "conformance",
     }
 )

@@ -2,8 +2,6 @@
 
 pyrung adds tags of its own to a running program:
 
-- ``__on{n}__{dest}``, ``__off{n}__{dest}``, ``__set{n}__{dest}``: the bit
-  of one rule of a synthesis bracket (``pyrung.core.synthesis``).
 - ``__cpl_ond__``, ``__cpl_on__``, ``__cpl_offd__``, ``__cpl_off__``,
   ``__cpl_armed__`` ``{feedback}``: the debounce timers of a harness coupling,
   and a ramp's arm bit (``pyrung.core.harness``).
@@ -24,21 +22,18 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import TypeVar
 
-from pyrung.core.synthesis import RULE_BIT_PREFIX
-
 _V = TypeVar("_V")
 
 _INTERNAL_TAG_PREFIX = re.compile(
-    rf"(?:{RULE_BIT_PREFIX}"
-    r"|__(?:cpl_(?:ond|offd|armed|(?:on|off)(?:_T[smhd])?)"
+    r"__(?:cpl_(?:ond|offd|armed|(?:on|off)(?:_T[smhd])?)"
     r"|pls_(?:ond|offd|(?:on|off)(?:_T[smhd])?)"
-    r"|tmd_(?:ond|on(?:_T[smhd])?))__)(?=.)",
+    r"|tmd_(?:ond|on(?:_T[smhd])?))__(?=.)",
     re.DOTALL,
 )
 
 
 def is_internal_tag_name(name: str) -> bool:
-    """Return True for a tag pyrung adds itself (a bracket's rule bit, a harness timer)."""
+    """Return True for a tag pyrung adds itself, such as a harness timer."""
     return _INTERNAL_TAG_PREFIX.match(name) is not None
 
 

@@ -14,7 +14,6 @@ from pyrung.core import (
     PLC,
     UDT,
     And,
-    AvoidCheckError,
     Block,
     Bool,
     BoolBlock,
@@ -128,7 +127,6 @@ from pyrung.core import (
 __all__ = [
     "PLC",
     "SystemState",
-    "AvoidCheckError",
     "UnrecordedScansError",
     "DataView",
     "Physical",

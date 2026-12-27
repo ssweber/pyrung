@@ -7,6 +7,8 @@ from itertools import islice, pairwise, product
 from math import ceil, floor, inf, isfinite
 from typing import TYPE_CHECKING, Any, cast
 
+from pyrsistent import pmap
+
 from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.reverse_semantics import normalize_reverse_result
 from pyrung.core.analysis.sp_tree import (
@@ -401,7 +403,8 @@ def _simulate_scan(
                 break
 
     state_after = ctx.commit(dt=0.0)
-    return SimulatedScan(state_after=state_after, rung_writes=ctx.rung_firings)
+    writes = pmap({rung: pmap(written) for rung, written in ctx._rung_firings.items()})
+    return SimulatedScan(state_after=state_after, rung_writes=writes)
 
 
 def _rung_produces_value(

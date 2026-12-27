@@ -1447,10 +1447,7 @@ def _recorded_writers_from_firings(
 
     # 1. Node writers — precise subroutine nodes plus synthesis namespaces.
     if node_firings_fn is not None:
-        from pyrung.core.synthesis import (
-            PILOT_RUNG_NAMESPACE,
-            PLANT_RUNG_NAMESPACE,
-        )
+        from pyrung.core.synthesis import PLANT_RUNG_NAMESPACE
 
         node_firings = node_firings_fn(scan_id)
         synthetic_matches: list[RungId] = []
@@ -1460,10 +1457,7 @@ def _recorded_writers_from_firings(
             writes = node_firings[rung_id]
             if tag_name not in writes or value_changed(writes[tag_name], to_value):
                 continue
-            if rung_id.subroutine in (
-                PLANT_RUNG_NAMESPACE,
-                PILOT_RUNG_NAMESPACE,
-            ):
+            if rung_id.subroutine == PLANT_RUNG_NAMESPACE:
                 synthetic_matches.append(rung_id)
                 continue
             rung = (
@@ -1483,8 +1477,7 @@ def _recorded_writers_from_firings(
         # rung wrote the final value can a synthesis node be the final writer.
         # Holds follow plant, and higher indices execute later within a bracket.
         if not main_matching and synthetic_matches:
-            holds = [r for r in synthetic_matches if r.subroutine == PILOT_RUNG_NAMESPACE]
-            winner = max(holds or synthetic_matches, key=lambda r: r.rung_index)
+            winner = max(synthetic_matches, key=lambda r: r.rung_index)
             rung = node_rung_fn(winner, scan_id) if node_rung_fn is not None else None
             if rung is not None:
                 key = (winner.subroutine, winner.rung_index)

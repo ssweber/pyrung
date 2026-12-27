@@ -272,10 +272,6 @@ class ConditionView:
     def original_state(self) -> SystemState:
         return self._state
 
-    @property
-    def scope_token(self) -> object:
-        return self._scope_token
-
 
 class ScanContext:
     """Batched write context for a single scan cycle.
@@ -762,7 +758,7 @@ class ScanContext:
     def capturing_rung(self, rung_index: int) -> Iterator[None]:
         """Attribute all tag writes made inside this block to ``rung_index``.
 
-        Produces the input data for :attr:`rung_firings` from a write
+        Records what each rung wrote (``_rung_firings``) from a write
         journal: setters record each name's pre-write pending value
         while a scope is open, so the exit diff costs O(writes in this
         rung) instead of one full ``_tags_pending`` copy per rung.
@@ -838,15 +834,6 @@ class ScanContext:
         return retained, varied & retained.keys()
 
     @property
-    def rung_firings(self) -> PMap:
-        """Per-rung tag writes captured via :meth:`capturing_rung`.
-
-        ``PMap[int, PMap[str, Any]]`` — rung index to ``{tag: value_written}``.
-        Empty if no rung scopes were opened during the scan.
-        """
-        return pmap({i: pmap(w) for i, w in self._rung_firings.items()})
-
-    @property
     def node_firings(self) -> PMap:
         """Per-subroutine-rung write slices captured via :meth:`capturing_node`.
 
@@ -869,15 +856,15 @@ class ScanContext:
     def modbus_io(self) -> Literal["replay", "live"] | None:
         """Return what a send() or receive() does on this scan.  This decides it for every runner.
 
-        Only a real forward scan talks to the device.  A replay, a cause() rebuild, how()
-        or a context with no runner would send requests that the session never made.
+        Only a real forward scan talks to the device.  A replay, a cause() rebuild or a
+        context with no runner would send requests that the session never made.
         """
         if self._is_replay_io:
             return "replay"
         runner = self._runner
         if runner is None or runner._replay_mode or runner._reconstructs_history:
             return None
-        return None if runner._modbus_stubbed else "live"
+        return "live"
 
     @property
     def modbus_requests(self) -> dict[int, Any]:

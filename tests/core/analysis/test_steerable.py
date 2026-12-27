@@ -2,7 +2,7 @@
 
 Pins the predicate's own terms (never-written input, ack-cleared command,
 external nudge, program-authored) so a reader can see what steerable means
-without reading pilot.
+without reading any other analysis.
 """
 
 from __future__ import annotations

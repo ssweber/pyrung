@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from ._scan_record import ScanRecord
     from .models import Transition
 
-#: The rungs that the physical harness and how() add to a scan.  They are not in the program.
-ADDED_RUNGS = ("plant", "PILOT")
+#: The rungs that the physical harness adds to a scan.  They are not in the program.
+ADDED_RUNGS = ("plant",)
 
 
 class Crumbs:

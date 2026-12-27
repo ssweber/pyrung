@@ -200,7 +200,7 @@ def send_command(
     """Connect, send *command*, return ``(ok, text)``.
 
     If *on_progress* is provided it is called with each progress line
-    (str) the server emits during long-running commands like ``how``.
+    (str) the server emits while the command runs.
     """
     address = _resolve_address(session_name)
     conn = Client(address, family="AF_INET")

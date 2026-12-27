@@ -1,8 +1,8 @@
 """A column turns Unknown on the same scan however its scans went in.
 
 Without a history window, stepping turns a column Unknown on its ``_ENTRY_LIMIT``-th change.  A
-jump, a bulk record and a settle must each turn it Unknown on that scan too.  So how() ranks the
-same candidate scans whether the jit ran or not.
+settle must turn it Unknown on that scan too.  So a question gets the same candidate scans
+whether the jit ran or not.
 """
 
 from __future__ import annotations
@@ -19,16 +19,14 @@ from pyrung.core import (
     Int,
     Program,
     SystemState,
-    coast_run,
     copy,
     math,
     out,
     rung,
     rung_firings,
 )
-from pyrung.core.coast_run import coast_until
-from pyrung.core.rung_firings import _ENTRY_LIMIT, _UNKNOWN_VALUE, RungFiringTimelines, _expanded
-from tests.fold_check import compare_records, seed_records
+from pyrung.core.rung_firings import _ENTRY_LIMIT, _UNKNOWN_VALUE, RungFiringTimelines
+from tests.core.rung_records import value_at
 
 KEY = (0, "a")
 ONE = frozenset((0,))
@@ -60,7 +58,7 @@ def _stepped(writes: Callable[[int], Any], last: int = LAST) -> RungFiringTimeli
 
 def _assert_same(ours: RungFiringTimelines, stepped: RungFiringTimelines, last: int) -> None:
     for scan_id in range(last + 2):
-        mine, theirs = ours.value_at(0, "a", scan_id), stepped.value_at(0, "a", scan_id)
+        mine, theirs = value_at(ours, 0, "a", scan_id), value_at(stepped, 0, "a", scan_id)
         assert mine is theirs or (_UNKNOWN_VALUE not in (mine, theirs) and mine == theirs), scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
@@ -74,47 +72,9 @@ def _assert_same(ours: RungFiringTimelines, stepped: RungFiringTimelines, last: 
 def test_stepping_turns_a_column_unknown_after_its_last_entry(writes, period) -> None:
     stepped = _stepped(writes)
     assert stepped._unknown_keys == {KEY: CROSSING}
-    assert stepped.value_at(0, "a", CROSSING) == writes(CROSSING)
-    assert stepped.value_at(0, "a", CROSSING + 1) is _UNKNOWN_VALUE
+    assert value_at(stepped, 0, "a", CROSSING) == writes(CROSSING)
+    assert value_at(stepped, 0, "a", CROSSING + 1) is _UNKNOWN_VALUE
     assert len(stepped._value_timelines[KEY]) < _ENTRY_LIMIT + 2 * (LAST - CROSSING) // period
-
-
-@pytest.mark.parametrize(("writes", "period"), SHAPES)
-def test_a_jump_turns_the_column_unknown_on_steppings_scan(writes, period) -> None:
-    # Each plan goes as far as it may, as the loop's plans do.  The next cycle goes in scan by scan.
-    ours: RungFiringTimelines = RungFiringTimelines()
-    scan_id, jumped = 1, 0
-    while scan_id <= LAST:
-        ours.append(0, scan_id, {"a": writes(scan_id)})
-        if scan_id >= 3 * period and scan_id % period == 0:
-            plan = ours.plan_repeat(scan_id, period)
-            cycles = 0 if plan is None else min(plan.limit, (LAST - scan_id) // period)
-            if plan is not None and cycles > 0:
-                plan.apply(cycles)
-                scan_id += cycles * period
-                jumped += cycles
-        scan_id += 1
-    assert jumped > (LAST // period) * 0.9
-    _assert_same(ours, _stepped(writes), LAST)
-
-
-@pytest.mark.parametrize(("writes", "period"), SHAPES)
-@pytest.mark.parametrize("whole", [True, False], ids=["a rung at once", "tag by tag"])
-def test_a_bulk_record_turns_the_column_unknown_on_steppings_scan(writes, period, whole) -> None:
-    # Each run of one value goes in as one call, as a long run records a held value.
-    ours: RungFiringTimelines = RungFiringTimelines()
-    first = 1
-    while first <= LAST:
-        last = first
-        while last < LAST and writes(last + 1) == writes(first):
-            last += 1
-        if whole:
-            ours.append_repeated(0, first, last - first + 1, {"a": writes(first)})
-        else:
-            ours.append_fired_run(0, first, last)
-            ours.append_tag_run(0, "a", first, last, writes(first))
-        first = last + 1
-    _assert_same(ours, _stepped(writes), LAST)
 
 
 @pytest.mark.parametrize(("writes", "period"), SHAPES)
@@ -137,50 +97,6 @@ def test_a_settle_turns_the_column_unknown_on_steppings_scan(writes, period) -> 
                 _assert_same(ours, stepped, LAST)
 
 
-@pytest.mark.parametrize(("writes", "period"), SHAPES)
-def test_a_settle_after_a_jump_past_the_crossing_turns_it_unknown_there(writes, period) -> None:
-    # Ours missed sixty scans, so its plan ran past stepping's crossing.  The settle turns
-    # the column Unknown from that scan, and its repeat stays one entry.
-    gap = (CROSSING - 100, CROSSING - 41)
-    ours: RungFiringTimelines = RungFiringTimelines()
-    ours.note_gap(*gap)
-    scan_id = 1
-    while scan_id <= LAST:
-        if gap[0] <= scan_id <= gap[1]:
-            scan_id += 1
-            continue
-        ours.append(0, scan_id, {"a": writes(scan_id)})
-        if scan_id > gap[1] + 3 * period and (scan_id - gap[1]) % period == 0:
-            plan = ours.plan_repeat(scan_id, period)
-            cycles = 0 if plan is None else min(plan.limit, (LAST - scan_id) // period)
-            if plan is not None and cycles > 0:
-                plan.apply(cycles)
-                scan_id += cycles * period
-        scan_id += 1
-    assert KEY not in ours._unknown_keys or ours._unknown_keys[KEY] > CROSSING
-    replay = RungFiringTimelines(capped=False)
-    for replayed in range(gap[0] - 5, gap[1] + 1):
-        replay.append(0, replayed, {"a": writes(replayed)})
-    ours.replace_range(replay, *gap)
-    _assert_same(ours, _stepped(writes), LAST)
-    assert ours.run_count() < _ENTRY_LIMIT + 50
-
-
-def test_a_column_turned_unknown_takes_a_plan_once_it_settles() -> None:
-    # Stepping keeps a value written every other scan as a flip between Unknown and no write.
-    ours: RungFiringTimelines = RungFiringTimelines()
-    scan_id = 1
-    for value in range(_ENTRY_LIMIT + 10):
-        ours.append(0, scan_id, {"a": value})
-        ours.append(0, scan_id + 1, {})
-        scan_id += 2
-    assert KEY in ours._unknown_keys
-    plan = ours.plan_repeat(scan_id - 1, 2)
-    assert plan is not None
-    plan.apply(1_000_000)
-    assert ours.run_count() < _ENTRY_LIMIT + 20
-
-
 # Shapes the last review found wrong.  Each gives the writes up to the settle, the gap, the
 # checkpoint the replay starts from, and the writes after the settle.
 _Shape = tuple[list[Any], int, int, int, list[Any]]
@@ -193,13 +109,6 @@ def _wrong() -> _Shape:
 
 def _held_pairs(base: int, count: int) -> list[Any]:
     return [base + k for k in range(count) for _ in (0, 1)]
-
-
-def _unknown_before_the_gap() -> _Shape:
-    """The loop wrote Unknown just before the gap, and the column reaches the limit after it."""
-    head = _held_pairs(1000, 60)
-    writes = [*head, _UNKNOWN_VALUE, *_held_pairs(2000, 10), *_held_pairs(3000, 40)]
-    return writes, len(head) + 2, len(head) + 21, len(head) - 10, []
 
 
 def _limit_before_the_gap() -> _Shape:
@@ -235,7 +144,6 @@ def _replay_reaches_it_first(goes_on: bool) -> _Shape:
     "shape",
     [
         _wrong,
-        _unknown_before_the_gap,
         _limit_before_the_gap,
         lambda: _short_prefix(False),
         lambda: _short_prefix(True),
@@ -243,7 +151,7 @@ def _replay_reaches_it_first(goes_on: bool) -> _Shape:
         lambda: _replay_reaches_it_first(False),
         lambda: _replay_reaches_it_first(True),
     ],
-    ids=["wrong", "P1", "P2", "P3", "P3 late anchor", "P5", "P6", "P6 goes on"],
+    ids=["wrong", "P2", "P3", "P3 late anchor", "P5", "P6", "P6 goes on"],
 )
 def test_the_shapes_the_last_review_found_settle_as_stepping_does(
     shape: Callable[[], _Shape], monkeypatch: pytest.MonkeyPatch
@@ -270,7 +178,7 @@ def test_the_shapes_the_last_review_found_settle_as_stepping_does(
         if scan_id == count - len(extra):
             ours.replace_range(replay, first, last)
     for scan_id in range(count + 2):
-        mine, theirs = ours.value_at(0, "a", scan_id), stepped.value_at(0, "a", scan_id)
+        mine, theirs = value_at(ours, 0, "a", scan_id), value_at(stepped, 0, "a", scan_id)
         assert mine is theirs or mine == theirs, scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
@@ -351,18 +259,24 @@ def _gap_fuzz(seed: int) -> tuple[RungFiringTimelines, RungFiringTimelines, int]
             if scan_id == first:
                 ours.note_gap(first, last)
         for rung_index, writes in scan.items():
-            stepped.append(rung_index, scan_id, writes)
+            varied = _varied(rung_index, scan_id, writes)
+            stepped.append(rung_index, scan_id, writes, varied)
             if not any(start <= scan_id <= end for start, end in gaps):
-                ours.append(rung_index, scan_id, writes)
+                ours.append(rung_index, scan_id, writes, varied)
     rng.shuffle(gaps)
     for first, last in gaps:
         anchor = rng.randrange(0, first)
         replay = RungFiringTimelines(capped=False)
         for scan_id in range(anchor + 1, last + 1):
             for rung_index, writes in scans[scan_id - 1].items():
-                replay.append(rung_index, scan_id, writes)
+                replay.append(rung_index, scan_id, writes, _varied(rung_index, scan_id, writes))
         ours.replace_range(replay, first, last)
     return ours, stepped, count
+
+
+def _varied(rung_index: int, scan_id: int, writes: dict[str, Any]) -> set[str]:
+    """Return the tags that the rung wrote more than one value to on this scan."""
+    return set(writes) if (7 * scan_id + rung_index) % 5 == 0 else set()
 
 
 def _assert_alike(seed: int) -> None:
@@ -372,8 +286,8 @@ def _assert_alike(seed: int) -> None:
         for tag in ("a", "b"):
             for scan_id in range(count + 2):
                 mine, theirs = (
-                    ours.value_at(rung_index, tag, scan_id),
-                    stepped.value_at(rung_index, tag, scan_id),
+                    value_at(ours, rung_index, tag, scan_id),
+                    value_at(stepped, rung_index, tag, scan_id),
                 )
                 where = (rung_index, tag, scan_id)
                 assert mine is theirs or (
@@ -383,6 +297,8 @@ def _assert_alike(seed: int) -> None:
                 assert ours.tag_transition_candidate_scans_before(
                     one, tag, before
                 ) == stepped.tag_transition_candidate_scans_before(one, tag, before)
+    assert ours._fired_ranges == stepped._fired_ranges
+    assert ours._varied_ranges == stepped._varied_ranges
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
 
@@ -440,32 +356,7 @@ def _review_put(records: RungFiringTimelines, scan_id: int, event: tuple[str, An
         records.append(0, scan_id, {} if kind == "m" else {"a": value})
 
 
-def _review_jump(
-    ours: RungFiringTimelines, events: list, scan_id: int, end: int, since: int
-) -> int:
-    """Scans a plan records from *scan_id*, once three cycles after the last gap are alike."""
-    for period in range(1, 7):
-        if scan_id - since < 3 * period or not all(
-            events[scan_id - 1 - j]
-            == events[scan_id - 1 - j - period]
-            == events[scan_id - 1 - j - 2 * period]
-            for j in range(period)
-        ):
-            continue
-        cycles = 0
-        while scan_id + (cycles + 1) * period <= end and all(
-            events[scan_id + cycles * period + j] == events[scan_id - period + j]
-            for j in range(period)
-        ):
-            cycles += 1
-        plan = ours.plan_repeat(scan_id, period) if cycles else None
-        if plan is not None and min(plan.limit, cycles) >= 1:
-            plan.apply(min(plan.limit, cycles))
-            return min(plan.limit, cycles) * period
-    return 0
-
-
-def _review_trial(seed: int, mode: str, jumps: str, trims: str) -> tuple[Any, ...]:
+def _review_trial(seed: int, mode: str, trims: str) -> tuple[Any, ...]:
     """Ours with its gaps settled, stepping, the events, the last scan and the trim's floor."""
     rng = random.Random(seed)
     count = rng.randint(80, 900)
@@ -480,7 +371,6 @@ def _review_trial(seed: int, mode: str, jumps: str, trims: str) -> tuple[Any, ..
             last = min(count, first + rng.randrange(0, 80))
             if all(last < start - 1 or first > end + 1 for start, end in gaps):
                 gaps.append((first, last))
-    jumped = rng.random() < 0.5 if jumps == "r" else jumps == "1"
     if trims == "r":
         trim_at = rng.choice([None, rng.randint(10, count)])
     else:
@@ -506,10 +396,6 @@ def _review_trial(seed: int, mode: str, jumps: str, trims: str) -> tuple[Any, ..
         if trim_at is not None and not trimmed and scan_id >= trim_at:
             ours.trim_before(floor)
             trimmed = True
-        if jumped and rng.random() < 0.3:
-            end = min([first for first, _last in gaps if first > scan_id] + [count + 1])
-            since = max([last for _first, last in gaps if last < scan_id] + [0])
-            scan_id += _review_jump(ours, events, scan_id, end - 1, since)
         scan_id += 1
     if not trimmed:
         ours.trim_before(floor)  # The run ended in a gap, and the trim comes after it.
@@ -525,27 +411,26 @@ def _review_trial(seed: int, mode: str, jumps: str, trims: str) -> tuple[Any, ..
 
 
 @pytest.mark.parametrize(
-    ("seed", "limit", "mode", "jumps", "trims"),
+    ("seed", "limit", "mode", "trims"),
     [
-        pytest.param(44, 1000, "tail", "0", "1", id="44 the trim's floor meets the gap"),
-        pytest.param(231, 1000, "tail", "0", "1", id="231 the trim's floor meets the gap"),
-        pytest.param(952, 40, "random", "0", "1", id="952 the trim's floor meets the gap"),
-        pytest.param(45, 40, "random", "1", "1", id="45 a settle reads the trim's count"),
-        pytest.param(202, 40, "random", "r", "r", id="202 a settle reads the trim's count"),
+        pytest.param(44, 1000, "tail", "1", id="44 the trim's floor meets the gap"),
+        pytest.param(231, 1000, "tail", "1", id="231 the trim's floor meets the gap"),
+        pytest.param(952, 40, "random", "1", id="952 the trim's floor meets the gap"),
+        pytest.param(45, 40, "random", "1", id="45 a settle reads the trim's count"),
+        pytest.param(202, 40, "random", "r", id="202 a settle reads the trim's count"),
     ],
 )
 def test_a_trimmed_column_settles_as_stepping_left_it(
-    seed: int, limit: int, mode: str, jumps: str, trims: str, monkeypatch: pytest.MonkeyPatch
+    seed: int, limit: int, mode: str, trims: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A settle once joined the cut range at the trim's floor to the scans of the gap.
     monkeypatch.setattr(rung_firings, "_ENTRY_LIMIT", limit)
-    ours, stepped, count, floor = _review_trial(seed, mode, jumps, trims)
+    ours, stepped, count, floor = _review_trial(seed, mode, trims)
     if floor:
         for key, ranges in stepped._value_timelines.items():
-            mine = ours._value_timelines.get(key, [])
-            assert list(_expanded(mine, None, None)) == list(_expanded(ranges, None, None)), key
+            assert ours._value_timelines.get(key, []) == ranges, key
     for scan_id in range(floor + 1, count + 2):
-        mine, theirs = ours.value_at(0, "a", scan_id), stepped.value_at(0, "a", scan_id)
+        mine, theirs = value_at(ours, 0, "a", scan_id), value_at(stepped, 0, "a", scan_id)
         assert mine is theirs or (_UNKNOWN_VALUE not in (mine, theirs) and mine == theirs), scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
@@ -609,20 +494,17 @@ def _held_count_program() -> Program:
 @pytest.mark.parametrize("build", [_flasher_program, _held_count_program])
 def test_a_long_run_turns_a_column_unknown_on_steppings_scan(build) -> None:
     plc = PLC(build(), dt=0.01)
-    plc.step()
-    twin = plc.fork()
-    seed_records(twin, plc)
-    start = plc.current_state.scan_id
-    stats: dict[str, int] = {}
-    coast_until(plc, lambda _s: False, budget=4000, predicate_reads=frozenset(), stats=stats)
+    twin = PLC(build(), dt=0.01)
+    plc.run_for(40)
     while twin.current_state.scan_id < plc.current_state.scan_id:
         twin.step()
-    assert stats["stretched_scans"] > 2000
-    stepped = twin._rung_firing_timelines._unknown_keys
-    assert stepped
-    assert plc._rung_firing_timelines._unknown_keys == stepped
-    assert coast_run.MAX_RECORD_RUNS > plc._rung_firing_timelines.run_count()
-    compare_records("entry limit", plc, twin, start)
+    plc._settle_compiled_ranges(None, None, at_any_cost=True)
+    ours, stepped = plc._rung_firing_timelines, twin._rung_firing_timelines
+    assert stepped._unknown_keys
+    assert ours._unknown_keys == stepped._unknown_keys
+    assert rung_firings.MAX_RECORD_RUNS > ours.run_count()
+    assert ours._value_timelines == stepped._value_timelines
+    assert ours._fired_ranges == stepped._fired_ranges
 
 
 Enable = Bool("EntryEnable")
@@ -657,8 +539,8 @@ def test_runs_with_gaps_settle_to_the_records_stepping_keeps() -> None:
         for rung_id, tag in ours._value_timelines.keys() | stepped._value_timelines.keys():
             for scan_id in range(1, last + 1):
                 mine, theirs = (
-                    ours.value_at(rung_id, tag, scan_id),
-                    stepped.value_at(rung_id, tag, scan_id),
+                    value_at(ours, rung_id, tag, scan_id),
+                    value_at(stepped, rung_id, tag, scan_id),
                 )
                 where = (name, rung_id, tag, scan_id)
                 assert mine is theirs or (
@@ -734,7 +616,7 @@ def test_a_trim_during_a_run_leaves_the_oldest_kept_scan_answering() -> None:
 def test_a_long_run_trims_history_to_steppings_floor(history: int, scans: int) -> None:
     plc = PLC(_sequencer(), dt=0.01, history=history)
     plc.step()
-    coast_until(plc, lambda _s: False, budget=scans, predicate_reads=frozenset())
+    plc.run_for(scans * 0.01)
     twin = PLC(_sequencer(), dt=0.01, history=history)
     while twin.current_state.scan_id < plc.current_state.scan_id:
         twin.step()
@@ -795,7 +677,7 @@ def test_a_settles_replay_over_the_memory_budget_keeps_every_scan_it_steps() -> 
     for _ in range(10_000):
         plc.step()
     oldest = plc.history.oldest_scan_id
-    replay = plc._stepped_again(oldest, 10_000, None)
+    replay = plc._stepped_again(oldest, 10_000)
     anchor = plc._nearest_checkpoint_at_or_before(oldest - 1)
     assert anchor is not None and replay.history.oldest_scan_id == anchor < oldest
     assert len(replay.rung_firings(oldest)) == 40

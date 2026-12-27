@@ -41,8 +41,8 @@ from pyrung.core.time_mode import dt_to_ns
 
 # Code objects by kernel source, least recently used first. A code object is immutable.
 # Each kernel runs the shared code in a namespace of its own, so kernels share no state
-# through it. Runners on one program compile the same source, and so do how() forks with
-# the same synthesis. That is why the cache is worth having.
+# through it. Runners on one program compile the same source, and so do forks with the
+# same synthesis. That is why the cache is worth having.
 MAX_CACHED_CODE = 4
 _CODE_BY_SOURCE: dict[str, CodeType] = {}
 _CODE_LOCK = threading.Lock()

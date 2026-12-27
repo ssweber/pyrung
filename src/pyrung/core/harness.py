@@ -654,9 +654,8 @@ class Harness:
         Under the dwell model there is no schedule heap; a bool coupling is
         "pending" while its feedback has not yet reached the value its
         *currently sustained* enable implies — i.e. an on/off-delay timer is
-        still counting toward a Fb flip.  PILOT's settle/coast (``run_until``
-        ``pending_count == 0``) advances scans until every bool feedback has
-        caught up to its held command, exactly as draining the old heap did.
+        still counting toward a Fb flip.  Scan until this is 0 to let every bool
+        feedback catch up to its command.
         """
         snap = self._plc.current_state.tags
         return sum(1 for c in self._bool_couplings if self._bool_mid_transition(c, snap))
@@ -673,215 +672,6 @@ class Harness:
             yield Coupling(c.en_name, c.fb_name, c.physical, c.trigger_value)
         for c in self._profile_couplings:
             yield Coupling(c.en_name, c.fb_name, c.physical, c.trigger_value)
-
-    def advance_profiles(self) -> Iterator[Any]:
-        """Yield every harness-owned :class:`AdvanceProfile`.
-
-        This is the static *reading* of "En drives Fb toward a threshold" that
-        PILOT's accumulator resolver consumes exactly like a timer's profile —
-        so ``how(Fb >= threshold)`` learns "hold En, coast N scans" without
-        running anything.
-
-        A bool coupling is a debounce coil, and the coil's own profile holds the
-        enable at the value wanted.  The coil is not in the user's
-        :class:`Program`, so a walk of the program alone cannot find it.  A
-        flasher coil has no profile and an analog coupling has no instruction to
-        give one, so their profiles are built here.  So are those of a timed or
-        toggle coil (see :meth:`_edge_profile`).
-        """
-        from pyrung.core.instruction.out_variants import TimedInstruction, ToggleInstruction
-
-        synthesis = self._plc._synthesis
-        if synthesis is not None:
-            for rung in synthesis.plant:
-                for instruction in rung._instructions:
-                    if isinstance(instruction, (TimedInstruction, ToggleInstruction)):
-                        continue
-                    profile = instruction.advance_profile()
-                    if profile is not None:
-                        yield profile
-        for c in self._profile_couplings:
-            kind = c.physical.kind
-            if kind in ("timed", "toggle"):
-                profile = self._edge_profile(c)
-            elif kind == "flasher":
-                profile = self._pulse_profile(c)
-            else:
-                profile = self._analog_profile(c)
-            if profile is not None:
-                yield profile
-
-    def _analog_rate_per_scan(
-        self, c: _ProfileCoupling
-    ) -> tuple[Callable[[float], float], int] | None:
-        """Return the ``(rate_per_scan, direction)`` of an analog coupling while it is enabled.
-
-        A ramp gives the exact declared ``ramp_on`` rate (analytic).  An approach is
-        first-order — its slope depends on the current value — so ``rate_per_scan``
-        raises and the resolver falls to the empirical (fork-and-run) tier.  ``None``
-        when there is no usable static read (a zero-rate ramp).
-        """
-        physical = c.physical
-        if physical.kind == "ramp":
-            up = physical.ramp_on or 0.0
-            if up == 0.0:
-                return None
-            per_second = abs(up)
-            direction = 1 if up > 0 else -1
-            return (lambda step_dt: per_second * step_dt), direction
-
-        if physical.kind != "approach":
-            return None  # a bool flasher has no analog accumulator profile
-
-        # Approach: nonlinear, so the analytic rate is undefined — measure it.
-        fb_now = float(self._plc.current_state.tags.get(c.fb_name, 0.0))
-        toward = physical.approach_to
-        assert toward is not None
-        target = (
-            float(self._plc.current_state.tags.get(toward, 0.0))
-            if isinstance(toward, str)
-            else float(toward)
-        )
-        direction = 1 if target >= fb_now else -1
-
-        def rate_per_scan(step_dt: float) -> float:
-            raise ValueError("first-order Approach profile; measure empirically")
-
-        return rate_per_scan, direction
-
-    def _pulse_profile(self, c: _ProfileCoupling) -> Any | None:
-        """Return the profile for the next edge of a bool pulse train.
-
-        The edge comes if you keep the enable on.  The flasher coil belongs to the plant, and
-        the program has no writer for ``Fb``.  Without this profile, a trace reads the
-        feedback as a dead end.  No scalar is exposed, because the dwells are the plant's
-        business.  A dwell of 0 keeps ``Fb`` off, so there is no plan to turn it on.
-        """
-        from pyrung.core.condition import BitCondition, CompareEq
-        from pyrung.core.crossing import Eq
-        from pyrung.core.instruction.advance import AdvanceProfile, AdvanceStep, ConditionDemand
-
-        fb_tag = self._plc._known_tags_by_name.get(c.fb_name)
-        en_tag = self._plc._known_tags_by_name.get(c.en_name)
-        if fb_tag is None or en_tag is None:
-            return None
-        demand = ConditionDemand(
-            CompareEq(en_tag, c.trigger_value)
-            if c.trigger_value is not None
-            else BitCondition(en_tag)
-        )
-
-        spec = c.physical
-        on_preset, off_preset, _unit, _ = coil_timer(
-            spec.flasher_on_ms or 0, spec.flasher_off_ms or 0
-        )
-        dark = on_preset <= 0 or off_preset <= 0
-
-        def plan(constraint: Any, snapshot: Any) -> AdvanceStep | None:
-            if not isinstance(constraint, Eq) or len(constraint.values) != 1:
-                return None
-            if dark and bool(next(iter(constraint.values))):
-                return None
-            return AdvanceStep(until=constraint, holds=(demand,), progress=demand)
-
-        return AdvanceProfile(channels=(fb_tag,), plan=plan)
-
-    def _edge_profile(self, c: _ProfileCoupling) -> Any | None:
-        """Return the profile for a timed or toggle feedback, which changes when its enable rises.
-
-        The coil's own profile always asks for a pulse.  So a rung that needs the
-        enable on beside the feedback found no plan in it.  If the enable is off, this
-        profile holds it on, which gives the rise.  The pulse-train profile holds a
-        flasher's enable on in the same way.  If the enable is on, this profile pulses
-        it, which takes a fall first.  A timed pulse ends by itself.  A
-        maintained pulse ends once the enable is held off.  An on time of a scan or
-        less gives no pulse, so there is no plan to turn it on.
-        """
-        from pyrung.core.condition import BitCondition, CompareEq
-        from pyrung.core.crossing import Eq
-        from pyrung.core.instruction.advance import (
-            AdvanceProfile,
-            AdvanceStep,
-            ConditionDemand,
-            constraint_holds,
-        )
-
-        fb_tag = self._plc._known_tags_by_name.get(c.fb_name)
-        en_tag = self._plc._known_tags_by_name.get(c.en_name)
-        if fb_tag is None or en_tag is None:
-            return None
-        trigger = c.trigger_value
-        rung = CompareEq(en_tag, trigger) if trigger is not None else BitCondition(en_tag)
-        physical = c.physical
-        timed = physical.kind == "timed"
-        maintained = bool(physical.maintained)
-        if timed:
-            preset, _unit, unit_ms = plant_timer(physical.timed_ms or 0)
-            dark = preset * unit_ms <= self._plc._dt * 1000
-        else:
-            dark = False
-
-        def plan(constraint: Any, snapshot: Any) -> AdvanceStep | None:
-            if not isinstance(constraint, Eq) or len(constraint.values) != 1:
-                return None
-            desired = next(iter(constraint.values))
-            if not isinstance(desired, bool) or constraint_holds(constraint, snapshot) is True:
-                return None
-            if timed and not desired:
-                if maintained:
-                    return AdvanceStep(until=constraint, holds=(ConditionDemand(rung, False),))
-                return AdvanceStep(until=constraint)
-            if dark:
-                return None
-            en_raw = snapshot.get(c.en_name)
-            en_on = en_raw == trigger if trigger is not None else bool(en_raw)
-            if en_on:
-                return AdvanceStep(until=constraint, pulse=ConditionDemand(rung))
-            demand = ConditionDemand(rung)
-            return AdvanceStep(until=constraint, holds=(demand,), progress=demand)
-
-        return AdvanceProfile(channels=(fb_tag,), plan=plan)
-
-    def _analog_profile(self, c: _ProfileCoupling) -> Any | None:
-        """Build the continuous :class:`AdvanceProfile` for one analog coupling.
-
-        ``accumulator`` is the Fb register itself (the consumer reads
-        ``Fb <cmp> threshold``, matched via the accumulator).  A ramp yields an
-        exact analytic ``rate_per_scan``.  An approach yields a raising rate, so
-        ``scans_until`` returns ``None`` and the resolver measures empirically.
-        """
-        from pyrung.core.condition import BitCondition, CompareEq
-        from pyrung.core.instruction.advance import (
-            ConditionDemand,
-            monotone_profile,
-        )
-
-        fb_tag = self._plc._known_tags_by_name.get(c.fb_name)
-        en_tag = self._plc._known_tags_by_name.get(c.en_name)
-        if fb_tag is None or en_tag is None:
-            return None
-
-        reader = self._analog_rate_per_scan(c)
-        if reader is None:
-            return None
-        rate_per_scan, direction = reader
-
-        advance = (
-            CompareEq(en_tag, c.trigger_value)
-            if c.trigger_value is not None
-            else BitCondition(en_tag)
-        )
-        demand = ConditionDemand(advance)
-        return monotone_profile(
-            channels=(fb_tag,),
-            accumulator=fb_tag,
-            done=None,
-            progress=demand,
-            preset=0,
-            direction=direction,
-            rate_per_scan=rate_per_scan,
-            advance=demand,
-        )
 
     def _discover_couplings(self) -> None:
         seen_runtimes: set[int] = set()
@@ -987,8 +777,7 @@ class Harness:
 
         Idempotent — used at install, on each fork (fresh instructions reading the
         fork's tags; accumulator *state* rides the inherited committed state), and
-        after overrides change (``set_overrides`` / ``unlink``).  Preserves any ``holds`` PILOT has
-        installed on the same overlay.
+        after overrides change (``set_overrides`` / ``unlink``).
         """
         from pyrung.core.condition import BitCondition, CompareEq, CompareNe
         from pyrung.core.site_memory import (

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
-from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -488,47 +486,18 @@ class TakenPatches(NamedTuple):
     seqs: dict[str, int]
 
 
-@dataclass(frozen=True)
-class SessionOverrides:
-    """A copy of a PLC's forces and pending patches, taken at one moment.
-
-    A force or patch made on the PLC after the copy does not change it.
-    """
-
-    forces: Mapping[str, bool | int | float | str]
-    patches: Mapping[str, bool | int | float | str]
-
-    @cached_property
-    def names(self) -> frozenset[str]:
-        """The tags that a force or a pending patch sets."""
-        return frozenset((*self.forces, *self.patches))
-
-    @cached_property
-    def inputs(self) -> Mapping[str, bool | int | float | str]:
-        """The value that the next scan writes to each of those tags before its rungs run.
-
-        A force on a tag replaces a patch on the same tag.
-        """
-        return MappingProxyType({**self.patches, **self.forces})
-
-    def meet_rung_writes(self, graph: ProgramGraph) -> bool:
-        """Return True if a rung may write a forced tag.  See :func:`forces_meet_rung_writes`."""
-        return forces_meet_rung_writes(self.forces, graph)
-
-
 def forces_meet_rung_writes(names: Iterable[str], graph: ProgramGraph) -> bool:
     """Return True if a rung of the program that *graph* maps may write a tag in *names*.
 
     The compiled kernel cannot stop a rung from writing a forced tag.  It runs a scan
     under a force only when this returns False.  Pass the graph of the user's own rungs.
-    Plant and hold rungs run before the forces are applied, and their writes do not count.
+    Plant rungs run before the forces are applied, and their writes do not count.
     A write through a pointer counts for every tag in its block, whatever bounds the
     pointer declares.  A patch can put any value in the pointer, and a rung can move it
     out of its bounds and back within one scan.
 
-    A system tag also counts.  ``force()`` refuses one, but PILOT's probe can still hold
-    it.  The runtime writes system tags during the scan, and the kernel cannot drop those
-    writes either.
+    A system tag also counts.  The runtime writes system tags during the scan, and the
+    kernel cannot drop those writes either.
     """
     return any(name in SYSTEM_TAGS_BY_NAME or graph.may_write_in_any_scan(name) for name in names)
 
@@ -665,22 +634,6 @@ class InputOverrideManager:
         values = dict(forces)
         self._forces.clear()
         self._forces.update(values)
-
-    def copy_onto(self, other: InputOverrideManager, *, patches: bool = True) -> None:
-        """Add these forces to *other*, and these pending patches too if *patches* is true.
-
-        The copied patches get their sequence numbers when *other*'s next scan takes them.
-        """
-        other._forces.update(self._forces)
-        if patches:
-            other._pending_patches.update(self._pending_patches)
-
-    def snapshot(self) -> SessionOverrides:
-        """Return a copy of the forces and pending patches as they are now."""
-        return SessionOverrides(
-            forces=MappingProxyType(dict(self._forces)),
-            patches=MappingProxyType(dict(self._pending_patches)),
-        )
 
     @contextmanager
     def force(

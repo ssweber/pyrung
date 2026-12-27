@@ -153,7 +153,7 @@ def test_pdg_filter_mixed_rung_keeps_bool_drops_int() -> None:
 
     # The retained Bool column remains exact; filtered Counter churn cannot
     # degrade an unrelated value column.
-    assert runner._rung_firing_timelines.value_is_known(0, "Flag")
+    assert (0, "Flag") not in runner._rung_firing_timelines._unknown_keys
     assert (0, "Counter") not in runner._rung_firing_timelines._value_timelines
 
 

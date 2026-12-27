@@ -1,7 +1,6 @@
 """Cooperative cancellation for long-running console commands.
 
 A console command that can run for a long time polls a :class:`CancelToken`.
-``how`` polls it from its progress callback and raises :class:`ConsoleCancelled`.
 The ``run`` loops poll it after each scan and end early, keeping the scans they ran.
 
 A ``stop`` sets the token from outside the adapter's ``_state_lock``, because the command
@@ -42,10 +41,6 @@ def is_stop_request(request: Any) -> bool:
     return isinstance(expression, str) and is_stop_line(expression)
 
 
-class ConsoleCancelled(Exception):
-    """Raised inside a console handler when a stop has been requested."""
-
-
 class CancelToken:
     """A stop flag shared by the console channels, and the command that a stop ends.
 
@@ -73,11 +68,6 @@ class CancelToken:
     def reset(self) -> None:
         """Clear the flag."""
         self._event.clear()
-
-    def check(self, what: str = "command") -> None:
-        """Raise :class:`ConsoleCancelled` if a stop has been requested."""
-        if self._event.is_set():
-            raise ConsoleCancelled(f"{what} cancelled")
 
     @contextmanager
     def running(self, command: str) -> Iterator[None]:

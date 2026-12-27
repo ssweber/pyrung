@@ -13,6 +13,7 @@ from __future__ import annotations
 from pyrsistent import PMap, pmap
 
 from pyrung.core import PLC, Bool, Int, Program, copy, latch, out, reset, rung
+from tests.core.rung_records import varied_on
 
 
 def test_simple_rung_fires_and_records_write() -> None:
@@ -252,7 +253,7 @@ def test_scope_records_unequal_attempts_separately_from_its_final_value() -> Non
     runner.step()
 
     assert runner.rung_firings()[0][value.name] == 2
-    assert runner._rung_firing_timelines.varied_on(0, value.name, 1)
+    assert varied_on(runner._rung_firing_timelines, 0, value.name, 1)
 
 
 def test_reasserting_one_attempted_value_is_not_varied() -> None:
@@ -269,4 +270,4 @@ def test_reasserting_one_attempted_value_is_not_varied() -> None:
     runner.step()
 
     assert runner.rung_firings()[0][value.name] == 2
-    assert not runner._rung_firing_timelines.varied_on(0, value.name, 1)
+    assert not varied_on(runner._rung_firing_timelines, 0, value.name, 1)

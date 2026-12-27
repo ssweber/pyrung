@@ -542,8 +542,8 @@ def _generate_launch_json() -> str:
 def _generate_run_file() -> str:
     """Generate run.py: the session a debugger attaches to, at scan 0, and a one-scan check.
 
-    The check scans a fork: a scan on ``runner`` itself would be behind every how() and every
-    first-scan rung of the debug session, and no plan can run it again.
+    The check scans a fork.  A scan on ``runner`` itself would use up the first scan before
+    the debug session starts.
     """
     return """\
 from pyrung import PLC
