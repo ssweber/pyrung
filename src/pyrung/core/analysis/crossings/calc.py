@@ -7,8 +7,8 @@ single affine inverter, also used by ``build_reverse_edge_map``): same-width
 add/subtract/negate are corrected through the destination wrap and remain exact.
 Wrapped multiplication and mismatched-width integer
 stores fall through because a single arithmetic inverse would omit modular
-aliases. Other singleton proposals also fall through until their full floating
-preimage is represented.
+aliases. Any other single value falls through too, because rounding can give
+several source values the same result.
 
 **Inequality** (``dest op bound``, ``op`` in ``< <= > >=``) reverses the affine
 forward relation onto its source(s):
@@ -208,9 +208,8 @@ class CalcCrossing(BaseCrossing):
             if corrected is not None:
                 return single(Eq(src, frozenset({corrected})), exact=True)
 
-        # Any remaining singleton is only a try-and-verify proposal: wrapped
-        # integers admit modular aliases and floating arithmetic may admit
-        # rounding aliases. The sound reverse contract falls through.
+        # Any other single value may not be the whole answer. Wrapping or
+        # rounding can give several source values the same result.
         return REVERSE_FALLTHROUGH
 
     def _reverse_cmp(self, instr: Any, target: Cmp, ctx: CrossingContext) -> ReverseResult:

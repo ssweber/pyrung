@@ -372,9 +372,8 @@ class CopyCrossing(BaseCrossing):
             return None
 
         if dest_type is TagType.REAL:
-            # Floating storage can alias multiple raw/source values through
-            # rounding. A singleton belongs to the proposal path, not the sound
-            # reverse preimage contract.
+            # Rounding can give several source values the same stored value.
+            # So one source value is not the whole answer.
             return None
 
         if not clamps_on_store(dest_type):

@@ -357,9 +357,8 @@ class TestFeedbackStaysInTheLoop:
         plc = make()
         counter = _kernel_scans(plc)
         _run_to(plc)
-        assert (
-            counter.interpreted < 50
-        )  # The cycle keeps the scans in the kernel, outside the loop.
+        # The cycle keeps the scans in the kernel, outside the loop.
+        assert counter.interpreted < 50
         _assert_exact(plc, make)
 
     def test_a_run_with_a_cycle_is_exact_beside_a_plant_at_rest(self) -> None:
@@ -371,9 +370,8 @@ class TestFeedbackStaysInTheLoop:
         plc = make()
         counter = _kernel_scans(plc)
         _run_to(plc)
-        assert (
-            counter.interpreted < 50
-        )  # The cycle keeps the scans in the kernel, outside the loop.
+        # The cycle keeps the scans in the kernel, outside the loop.
+        assert counter.interpreted < 50
         _assert_exact(plc, make)
 
     def test_a_run_with_a_cycle_is_exact_over_a_plant_that_repeats_with_it(self) -> None:
@@ -386,9 +384,8 @@ class TestFeedbackStaysInTheLoop:
         plc = make()
         counter = _kernel_scans(plc)
         _run_to(plc)
-        assert (
-            counter.interpreted < 50
-        )  # The cycle keeps the scans in the kernel, outside the loop.
+        # The cycle keeps the scans in the kernel, outside the loop.
+        assert counter.interpreted < 50
         _assert_exact(plc, make)
 
 
@@ -893,9 +890,8 @@ class TestPointerReadsStayInTheLoop:
         plc = make()
         counter = _kernel_scans(plc)
         _run_to(plc)
-        assert (
-            counter.interpreted < 50
-        )  # The cycle keeps the scans in the kernel, outside the loop.
+        # The cycle keeps the scans in the kernel, outside the loop.
+        assert counter.interpreted < 50
         _assert_exact(plc, make)
 
 
