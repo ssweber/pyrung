@@ -45,7 +45,7 @@ class UnrecordedScansError(ValueError):
             f"are full. Getting their records means stepping {scans} scans again from the nearest "
             f"checkpoint. A question may step at most {SETTLE_SCAN_LIMIT} scans. "
             "A question keeps the records of the scans it steps. So ask first about a scan nearer "
-            "the start of that range for cause, or nearer its end for effect. Then ask again. "
+            "the start of that range. Then ask again. "
             "A run with jit=False and history= records every scan in its history= window."
         )
         self.first = first
@@ -414,25 +414,6 @@ class RungFiringTimelines(Generic[K]):
                 best = candidate
         return best
 
-    def latest_value_transition_scan_at_or_before(
-        self,
-        rung_indices: frozenset[K],
-        tag_name: str,
-        value: Any,
-        scan_id: int,
-        *,
-        missing_is_unknown: bool = True,
-    ) -> int | None:
-        best: int | None = None
-        for rung_index in rung_indices:
-            timeline = self._value_timelines.get((rung_index, tag_name), [])
-            candidate = _latest_value_transition(timeline, value, scan_id)
-            if candidate is None and missing_is_unknown and not timeline:
-                candidate = _latest_range_start(self._fired_ranges.get(rung_index, []), scan_id)
-            if candidate is not None and (best is None or candidate > best):
-                best = candidate
-        return best
-
     def ever_fired(self) -> set[K]:
         return {rung for rung, ranges in self._fired_ranges.items() if ranges}
 
@@ -711,43 +692,6 @@ def _find_value_range(ranges: Sequence[ValueRange], scan_id: int) -> ValueRange 
 def _latest_scan(ranges: list[ScanRange], scan_id: int) -> int | None:
     for range_ in _backward_from(ranges, scan_id):
         return min(scan_id, range_.end_scan_id)
-    return None
-
-
-def _latest_range_start(ranges: list[ScanRange], scan_id: int) -> int | None:
-    for range_ in _backward_from(ranges, scan_id):
-        return range_.start_scan_id
-    return None
-
-
-def _latest_value_transition(timeline: list[ValueRange], value: Any, scan_id: int) -> int | None:
-    for range_ in _backward_from(timeline, scan_id):
-        end = min(scan_id, range_.end_scan_id)
-        payload = range_.payload
-        if isinstance(payload, Constant):
-            if payload.value is not _MISSING_WRITE and _equal(payload.value, value):
-                return range_.start_scan_id
-        elif isinstance(payload, Alternating):
-            for candidate in (end, end - 1):
-                if candidate < range_.start_scan_id:
-                    continue
-                candidate_value = _value_at(range_, candidate)
-                if candidate_value is _UNKNOWN_VALUE or (
-                    candidate_value is not _MISSING_WRITE and _equal(candidate_value, value)
-                ):
-                    return candidate
-        elif isinstance(payload, Arithmetic):
-            try:
-                offset = (value - payload.base) // payload.delta
-            except (TypeError, ValueError, ZeroDivisionError):
-                continue
-            candidate = range_.start_scan_id + offset
-            if range_.start_scan_id <= candidate <= end and _equal(
-                _value_at(range_, candidate), value
-            ):
-                return candidate
-        else:
-            return range_.start_scan_id
     return None
 
 

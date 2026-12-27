@@ -13,22 +13,14 @@ class Transition:
     scan_id: int
     from_value: Any
     to_value: Any
-    # Replayed rung-write identity within ``scan_id`` when compact capture is
-    # unambiguous. ``None`` denotes boundary/projected evidence or a recorder
-    # shape that cannot identify one retained rung write. Kept optional for
-    # projected and legacy callers.
-    occurrence_ordinal: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        result = {
+        return {
             "tag": self.tag_name,
             "scan": self.scan_id,
             "from": self.from_value,
             "to": self.to_value,
         }
-        if self.occurrence_ordinal is not None:
-            result["occurrence"] = self.occurrence_ordinal
-        return result
 
 
 @dataclass(frozen=True)
@@ -45,55 +37,6 @@ class EnablingCondition:
             "value": self.value,
             "held_since_scan": self.held_since_scan,
         }
-
-
-RootKind = Literal["external", "never_written", "system", "unattributed"]
-
-
-@dataclass(frozen=True)
-class RootCause:
-    """A terminal of the deep backward walk — the lever end of a chain.
-
-    Produced when the walk (including held-enabler recursion) reaches a
-    tag the program cannot explain further:
-
-    - ``external`` — declared ``external=True`` (physical/operator input).
-    - ``never_written`` — no rung writes it (initial value / patch only).
-    - ``system`` — a ``sys.*`` runtime tag (clock, first-scan); a true
-      support but not a field lever, so renderers demote it.
-    - ``unattributed`` — transitioned with no attributable writer
-      (e.g. a live patch on a program-written tag).
-
-    ``held_since_scan`` is the scan of the root's last transition, or
-    ``None`` when it never moved in retained history (held since cold —
-    an *absence* cause).  ``via`` is the hop provenance from the effect
-    back to this root.
-    """
-
-    tag_name: str
-    value: Any
-    kind: RootKind
-    scan_id: int | None
-    held_since_scan: int | None
-    via: tuple[str, ...] = ()
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "tag": self.tag_name,
-            "value": self.value,
-            "kind": self.kind,
-            "scan": self.scan_id,
-            "held_since_scan": self.held_since_scan,
-            "via": list(self.via),
-        }
-
-    def __str__(self) -> str:
-        held = (
-            "held since cold"
-            if self.held_since_scan is None
-            else f"last moved at scan {self.held_since_scan}"
-        )
-        return f"{self.tag_name} = {self.value!r}  [{self.kind}, {held}]"
 
 
 class BlockerReason(Enum):
@@ -179,55 +122,29 @@ class BlockingCondition:
 
 @dataclass(frozen=True)
 class ChainStep:
-    """One causal link: a rung fired and wrote a tag.
+    """One step of a path: a rung that has to write a tag.
 
-    ``transition`` is the tag change produced by this rung.
-    ``triggers`` are inputs that transitioned (what flipped the rung).
-    ``enablers`` are inputs that held steady (required but didn't change).
-    ``fidelity`` is ``"full"`` for recorded or state-backed projected
-    attribution and ``"structural"`` for snapshot-only structural steps.
-    ``"timeline"`` is retained for serialized compatibility with older
-    timeline-only chains; current recorded walks reconstruct historical state
-    instead of changing fidelity on a cache miss.
-    ``kind`` is ``"held"`` for a tag that never transitioned: the rung shown is why
-    the tag *holds* its value, and ``enablers`` are its stable supports (the absence
-    hop).  ``"reset_blocked"`` marks a reset that did not fire while the tag held.
-    ``"loses_power"`` marks a projected step in which the rung has to lose power, and
-    ``enablers`` are the contacts that give it power now.  ``"calls"`` marks a projected step
-    in which the rung has to call the subroutine ``calls``.
+    ``transition`` is the tag change that the rung makes.
+    ``triggers`` are the inputs that have to change.
+    ``enablers`` are the inputs that have to stay as they are.
+    ``fidelity`` is ``"full"`` for a step tried on the current state, and ``"structural"``
+    for a step read only from the program.
+    ``kind`` is ``"loses_power"`` when the rung has to lose power, and ``enablers`` are then
+    the contacts that give it power now.  It is ``"calls"`` when the rung has to call the
+    subroutine ``calls``.
     """
 
     transition: Transition
     rung_index: int
     triggers: tuple[Transition, ...]
     enablers: tuple[EnablingCondition, ...]
-    fidelity: Literal["full", "timeline", "structural"] = "full"
-    kind: Literal["held", "reset_blocked", "loses_power", "calls"] | None = None
+    fidelity: Literal["full", "structural"] = "full"
+    kind: Literal["loses_power", "calls"] | None = None
     subroutine: str | None = None
     calls: str | None = None
-    caller_rung_index: int | None = None
-    # Fidelity of the crossing-derived predecessor conclusion attached to this
-    # causal step. ``None`` means the step came from ordinary SP-tree/timeline
-    # attribution rather than a ReverseResult adapter.
+    # Whether the step back through an instruction is exact. None means that the step did not
+    # go back through an instruction.
     crossing_exact: bool | None = None
-
-    def with_caller(
-        self,
-        caller_rung_index: int,
-        enablers: tuple[EnablingCondition, ...] | None = None,
-    ) -> ChainStep:
-        """Return a copy carrying the call-site caller-gate lever.
-
-        For a subroutine writer, the caller rung's gate enables the whole
-        subtree; ``enablers`` (when given) folds the caller-gate contacts
-        in alongside the writer's own enablers so ``cause()``/walk can
-        reverse the caller to disable the subtree.
-        """
-        from dataclasses import replace
-
-        if enablers is None:
-            return replace(self, caller_rung_index=caller_rung_index)
-        return replace(self, caller_rung_index=caller_rung_index, enablers=enablers)
 
     @property
     def proximate_causes(self) -> tuple[Transition, ...]:
@@ -252,8 +169,6 @@ class ChainStep:
             d["subroutine"] = self.subroutine
         if self.calls is not None:
             d["calls"] = self.calls
-        if self.caller_rung_index is not None:
-            d["caller_rung_index"] = self.caller_rung_index
         if self.crossing_exact is not None:
             d["crossing_exact"] = self.crossing_exact
         return d
@@ -261,29 +176,24 @@ class ChainStep:
 
 @dataclass
 class CausalChain:
-    """Result of causal chain analysis.
+    """A path that drives a tag to a value, or what blocks it.
 
-    ``effect`` is the transition being explained (or projected/shown unreachable).
-    ``mode`` is ``'recorded'``, ``'projected'``, or ``'unreachable'``.
-    ``steps`` are ordered from effect backward toward root causes.
-    ``conjunctive_roots`` are root inputs that fired together (AND — joint causation).
-    ``ambiguous_roots`` are root inputs we can't disambiguate (OR — genuine uncertainty).
-    ``roots`` are the classified terminals of the deep walk (recorded mode) —
-    every lever the chain bottoms out at, including held/never-moved causes
-    the transition lists cannot represent.
-    ``blockers`` are populated when ``mode == 'unreachable'`` — the contacts
-    that would need to transition but can't be reached.
-    ``confidence`` is 1.0 when unambiguous; ``1 / len(ambiguous_roots)`` otherwise.
+    ``effect`` is the change that was asked for.
+    ``mode`` is ``'projected'`` for a path that works, and ``'unreachable'`` otherwise.
+    ``steps`` go from the effect back to the inputs.
+    ``conjunctive_roots`` are the inputs that all have to change.
+    ``ambiguous_roots`` stays empty, because a path names every change it needs.
+    ``blockers`` are filled when ``mode == 'unreachable'``.  They are the contacts that would
+    have to change but cannot.
+    ``confidence`` is 1.0 when ``ambiguous_roots`` is empty, and 1 / its length otherwise.
     """
 
     effect: Transition
-    mode: Literal["recorded", "projected", "unreachable"]
+    mode: Literal["projected", "unreachable"]
     steps: list[ChainStep] = field(default_factory=list)
     conjunctive_roots: list[Transition] = field(default_factory=list)
     ambiguous_roots: list[Transition] = field(default_factory=list)
-    roots: list[RootCause] = field(default_factory=list)
     blockers: list[BlockingCondition] = field(default_factory=list)
-    effects: list[Transition] = field(default_factory=list)
 
     @property
     def confidence(self) -> float:
@@ -321,8 +231,6 @@ class CausalChain:
             _add(t.tag_name)
         for t in self.ambiguous_roots:
             _add(t.tag_name)
-        for r in self.roots:
-            _add(r.tag_name)
         return result
 
     def rungs(self) -> list[int]:
@@ -346,12 +254,8 @@ class CausalChain:
             "confidence": self.confidence,
             "duration_scans": self.duration_scans,
         }
-        if self.roots:
-            d["roots"] = [r.to_dict() for r in self.roots]
         if self.blockers:
             d["blockers"] = [b.to_dict() for b in self.blockers]
-        if self.effects:
-            d["effects"] = [t.to_dict() for t in self.effects]
         return d
 
     def to_config(self) -> dict[str, Any]:
@@ -385,7 +289,7 @@ class CausalChain:
                 if b.rung_index < 0:
                     lines.append("  Found no path to this value from the current state")
                     continue
-                label = _recorded_rung_label(b)
+                label = _rung_label(b)
                 if b.reason is BlockerReason.OVERWRITTEN:
                     lines.append(f"  Rung {label} would then store another value")
                     continue
@@ -402,41 +306,20 @@ class CausalChain:
                 lines.append(f"    reason: {b.reason.value}")
             return "\n".join(lines)
 
-        mode_label = self.mode
-        if self.mode == "projected":
-            lines.append(f"{e.tag_name} -> {e.to_value!r}  [{mode_label}]")
-            for extra in self.effects:
-                lines.append(f"{extra.tag_name} -> {extra.to_value!r}")
-        else:
-            lines.append(
-                f"{e.tag_name} {e.from_value!r}->{e.to_value!r} at scan {e.scan_id}  [{mode_label}]"
-            )
-
+        lines.append(f"{e.tag_name} -> {e.to_value!r}  [{self.mode}]")
         for step in self.steps:
             t = step.transition
-            if step.kind in ("held", "reset_blocked") and self.mode == "recorded":
-                verb = "holds" if step.kind == "held" else "not countered while"
-                lines.append(
-                    f"  Rung {_recorded_rung_label(step)}: {t.tag_name} {verb} {t.to_value!r}"
-                )
-                for ec in step.enablers:
-                    lines.append(f"    support:  {ec.tag_name} = {ec.value!r}")
-                continue
             if step.kind == "loses_power":
-                label = _recorded_rung_label(step)
+                label = _rung_label(step)
                 lines.append(f"  Rung {label} loses power: {t.tag_name} -> {t.to_value!r}")
                 for ec in step.enablers:
                     lines.append(f"    power from:  {ec.tag_name} = {ec.value!r}")
                 continue
-            fidelity_note = ""
-            if step.fidelity == "timeline":
-                fidelity_note = "  (partial; re-run with scan_id for full fidelity)"
-            elif step.fidelity == "structural":
-                fidelity_note = "  (structural)"
+            fidelity_note = "  (structural)" if step.fidelity == "structural" else ""
             what = f": {t.tag_name} -> {t.to_value!r}"
             if step.kind == "calls":
                 what = f" has to call {step.calls}"
-            lines.append(f"  Rung {_recorded_rung_label(step)}{what}{fidelity_note}")
+            lines.append(f"  Rung {_rung_label(step)}{what}{fidelity_note}")
             for pc in step.triggers:
                 if step.fidelity == "structural":
                     lines.append(f"    trigger:  {pc.tag_name} = {pc.to_value!r}")
@@ -446,40 +329,13 @@ class CausalChain:
                 for ec in step.enablers:
                     lines.append(f"    enabler:  {ec.tag_name} = {ec.value!r}")
 
-        if self.roots:
-            lines.append("  roots:")
-            for r in self.ranked_roots():
-                lines.append(f"    {r}")
-
         return "\n".join(lines)
 
-    _ROOT_KIND_RANK = {"external": 0, "never_written": 1, "unattributed": 2, "system": 3}
 
-    def ranked_roots(self) -> list[RootCause]:
-        """Roots ordered for presentation: field levers first, system tags last.
-
-        Within a kind, causes held since cold (absences) outrank ones that
-        moved — the never-moved input is the story an engineer needs first.
-        """
-        return sorted(
-            self.roots,
-            key=lambda r: (
-                self._ROOT_KIND_RANK.get(r.kind, 9),
-                r.held_since_scan is not None,
-                r.tag_name,
-            ),
-        )
-
-
-def _recorded_rung_label(step: ChainStep | BlockingCondition) -> str:
+def _rung_label(step: ChainStep | BlockingCondition) -> str:
     """Render stable writer identity without exposing bracket offsets."""
     if step.subroutine == "plant":
         return f"{step.subroutine}:{step.rung_index}"
     if step.subroutine is not None:
         return f"{step.subroutine}:{step.rung_index + 1}"
     return str(step.rung_index + 1)
-
-
-# ---------------------------------------------------------------------------
-# SP tree leaf collection (for projected walks)
-# ---------------------------------------------------------------------------

@@ -24,7 +24,7 @@ from itertools import count
 
 logger = logging.getLogger(__name__)
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, overload
 
 from pyrsistent import PMap, pmap
 
@@ -39,7 +39,6 @@ from pyrung.core.debug_trace import RungTrace, RungTraceEvent, TraceEvent
 from pyrung.core.debugger import PLCDebugger
 from pyrung.core.executor import (
     ConditionViewCapture,
-    RungRun,
     evaluate_main_rung,
     execute_observed_rung,
     execute_program,
@@ -651,10 +650,6 @@ class _DebugNamespace:
         """
         return self._plc._inspect(rung_id)
 
-    def rung_firings(self, scan_id: int | None = None) -> PMap:
-        """Return rung firings for the given scan (default: playhead)."""
-        return self._plc.rung_firings(scan_id)
-
     def last_event(self) -> tuple[int, int, RungTraceEvent] | None:
         """Return the latest debug-trace event."""
         return self._plc._inspect_event()
@@ -943,48 +938,14 @@ class EpochQuery:
     def state_at(self, scan_id: int) -> SystemState:
         return self._runner()._state_at(scan_id)
 
-    def state_in_cache(self, scan_id: int) -> bool:
-        return self._runner()._state_in_cache(scan_id)
-
     def history_range(self, start_scan_id: int, end_scan_id: int) -> list[SystemState]:
         return self._runner()._local_history_range(start_scan_id, end_scan_id)
 
     def latest_firing(self, rung_ids: frozenset[RungId], scan_id: int) -> int | None:
         return self._runner()._local_node_latest_firing_at_or_before(rung_ids, scan_id)
 
-    def latest_value_transition(
-        self,
-        rung_ids: frozenset[RungId],
-        tag_name: str,
-        value: Any,
-        scan_id: int,
-    ) -> int | None:
-        return self._runner()._local_node_latest_value_transition_at_or_before(
-            rung_ids,
-            tag_name,
-            value,
-            scan_id,
-        )
-
-    def resolve_node_rung(self, rung_id: RungId, scan_id: int) -> Rung | None:
-        return self._runner()._local_resolve_node_rung(rung_id, scan_id)
-
     def replay_capture_at(self, scan_id: int) -> ConditionViewCapture | None:
         return self._runner()._replay_capture_at(scan_id)
-
-    def replay_capture_uncached_at(self, scan_id: int) -> ConditionViewCapture | None:
-        """Reconstruct one disposable capture without retaining it in the raw LRU."""
-        return self._runner()._build_replay_capture_at(scan_id)
-
-    def rung_write_projection_at(self, scan_id: int) -> Any:
-        """Replay the exact tag-only read/write projection for this epoch."""
-
-        return self._runner()._replay_rung_write_projection_at(scan_id)
-
-    def pilot_rung_write_projection_at(self, scan_id: int) -> Any:
-        """Replay Pilot's exact tag-and-memory access projection for this epoch."""
-
-        return self._runner()._replay_pilot_rung_write_projection_at(scan_id)
 
     def rtc_at(self, state: SystemState) -> datetime:
         runner = self._runner()
@@ -995,17 +956,6 @@ class EpochQuery:
         live = self._live_plc
         log = live._scan_log if live is not None else self.epoch.scan_log
         return log.forces_at(scan_id)
-
-    def deep_cause(
-        self,
-        lineage: CausalLineage,
-        tag: Tag | str,
-        *,
-        scan: int,
-        since: int | None = None,
-    ) -> CausalChain | None:
-        """Explain *scan* through the caller's complete epoch lineage."""
-        return lineage.deep_cause(tag, scan=scan, since=since)
 
 
 class CausalLineage:
@@ -1090,16 +1040,6 @@ class CausalLineage:
         query = EpochQuery(epoch)
         self._detached_epoch_queries.append((epoch, query))
         return query
-
-    def deep_cause(
-        self,
-        tag: Tag | str,
-        *,
-        scan: int,
-        since: int | None = None,
-    ) -> CausalChain | None:
-        """Run a recorded query against this lineage's complete history."""
-        return self._plc._deep_cause(tag, scan=scan, since=since)
 
     def owner_at(self, scan_id: int) -> EpochQuery | None:
         """Return the epoch that executed *scan_id*, if it is retained."""
@@ -1491,7 +1431,7 @@ class PLC:
         # PDG-filtered rung-firing capture.  When the filter is active
         # (``record_all_tags=False``), ``capturing_rung`` drops writes to
         # tags that no rung reads — the firing log is consumed only by
-        # ``cause``/``effect``/``query`` which never ask about an unread
+        # ``cause``/``query`` which never ask about an unread
         # tag.  Populated lazily alongside ``_pdg_cache`` the first time
         # a scan captures; rebuilt atomically whenever the PDG is
         # invalidated.
@@ -1506,11 +1446,8 @@ class PLC:
         # on any reset that invalidates the log (reboot, stop→run).
         self._cached_replay_trace: tuple[int, dict[int, RungTrace]] | None = None
         # Bounded epoch-local cache for on-demand interpreted replays
-        # (``_replay_capture_at``) — the at-fire-time ConditionView per rung plus
-        # each rung's data-read footprint for a historical scan, used by recorded
-        # ``cause()`` to classify subroutine-writer contacts and to cross opaque
-        # data-writers (Crossings Tier 2).  Same lifecycle as
-        # ``_cached_replay_trace``.
+        # (``_replay_capture_at``), which ``cause()`` and ``why()`` read.  Same
+        # lifecycle as ``_cached_replay_trace``.
         self._cached_replay_captures: OrderedDict[int, ConditionViewCapture] = OrderedDict()
         # Immutable executed epochs behind this live runner. The current epoch
         # remains live until a fork seals its executed prefix.
@@ -1686,10 +1623,6 @@ class PLC:
             timestamp += plc._dt if dts is None else dts[scan - base]
         return timestamp
 
-    def _causal_state_in_cache(self, scan_id: int) -> bool:
-        owner = self._causal_lineage.owner_at(scan_id)
-        return owner.state_in_cache(scan_id) if owner is not None else False
-
     def _causal_raw_committed_transition_before(
         self,
         tag_name: str,
@@ -1826,19 +1759,6 @@ class PLC:
             replay.step()
         return replay._rung_firing_timelines.at(target)
 
-    def _node_firings_at(self, scan_id: int | None = None) -> PMap:
-        """Return node-level subroutine/synthesis firings for the given scan.
-
-        Returns ``PMap[RungId, PMap[str, Any]]`` keyed by
-        ``RungId(namespace, rung_index)``.  User subroutine nodes and the
-        synthetic ``plant`` namespace live here; main rungs remain
-        exclusively in :meth:`rung_firings`.
-        """
-        target = self._playhead if scan_id is None else scan_id
-        self._settle_compiled_ranges(target, target)
-        owner = self._causal_lineage.owner_at(target)
-        return owner.node_firing_timelines.at(target) if owner is not None else pmap()
-
     def _node_latest_firing_at_or_before(
         self,
         rung_ids: frozenset[RungId],
@@ -1866,74 +1786,6 @@ class PLC:
             self._node_firing_timelines.latest_firing_scan_at_or_before(nested, scan_id),
         ]
         return max((candidate for candidate in candidates if candidate is not None), default=None)
-
-    def _node_latest_value_transition_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        tag_name: str,
-        value: Any,
-        scan_id: int,
-    ) -> int | None:
-        """Latest retained selected-node range that may establish a value."""
-        return self._causal_lineage.newest(
-            lambda epoch, at_or_before: self._causal_lineage._query_for(
-                epoch
-            ).latest_value_transition(rung_ids, tag_name, value, at_or_before),
-            scan_id,
-            scan_of=int,
-        )
-
-    def _local_node_latest_value_transition_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        tag_name: str,
-        value: Any,
-        scan_id: int,
-    ) -> int | None:
-        """Latest selected-node value candidate in this epoch's indexes."""
-        main = frozenset(rung.rung_index for rung in rung_ids if rung.subroutine is None)
-        nested = frozenset(rung for rung in rung_ids if rung.subroutine is not None)
-        retained = self._consumed_tags_for_capture()
-        missing_is_unknown = retained is not None and tag_name not in retained
-        candidates = [
-            self._rung_firing_timelines.latest_value_transition_scan_at_or_before(
-                main,
-                tag_name,
-                value,
-                scan_id,
-                missing_is_unknown=missing_is_unknown,
-            ),
-            self._node_firing_timelines.latest_value_transition_scan_at_or_before(
-                nested,
-                tag_name,
-                value,
-                scan_id,
-                missing_is_unknown=missing_is_unknown,
-            ),
-        ]
-        return max((candidate for candidate in candidates if candidate is not None), default=None)
-
-    def _resolve_node_rung(self, rung_id: RungId, scan_id: int) -> Rung | None:
-        """Resolve a recorded node against the world that executed *scan_id*."""
-        owner = self._causal_lineage.owner_at(scan_id)
-        return owner.resolve_node_rung(rung_id, scan_id) if owner is not None else None
-
-    def _local_resolve_node_rung(self, rung_id: RungId, scan_id: int) -> Rung | None:
-        """Resolve a node against this live epoch's executable overlay."""
-        from pyrung.core.synthesis import PLANT_RUNG_NAMESPACE
-
-        if self._synthesis is not None and rung_id.subroutine == PLANT_RUNG_NAMESPACE:
-            rungs = self._synthesis.plant
-            return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
-        if rung_id.subroutine is None:
-            rungs = self._program.rungs if self._program is not None else self._logic
-            return rungs[rung_id.rung_index] if rung_id.rung_index < len(rungs) else None
-        if self._program is None:
-            return None
-        rungs = self._program.subroutines.get(rung_id.subroutine)
-        if rungs is None or rung_id.rung_index >= len(rungs):
-            return None
-        return rungs[rung_id.rung_index]
 
     def diff(self, scan_a: int, scan_b: int) -> dict[str, tuple[Any, Any]]:
         """Return changed tag values between two retained historical scans."""
@@ -2124,144 +1976,6 @@ class PLC:
         program = Program.__new__(Program)
         program.rungs, program.subroutines = list(self._logic), {}
         return program
-
-    def _deep_cause(
-        self,
-        tag: Tag | str,
-        scan: int | None = None,
-        *,
-        deep: bool = True,
-        since: int | None = None,
-    ) -> CausalChain | None:
-        """Walk back from a change of a tag to what set it off, for how() only.
-
-        With *deep*, the walk also explains each value that a fired rung only held, and lists
-        where it ended in :attr:`~pyrung.core.analysis.causal.CausalChain.roots`.
-
-        *since* is the earliest scan whose changes the walk may explain. The state right before
-        that scan is taken as given. Without it, the walk reads the whole history.
-
-        Return None if the tag did not change.
-        """
-        if since is not None and not isinstance(since, int):
-            raise TypeError("since must be an int or None")
-        if since is not None and scan is not None and since > scan:
-            return None
-
-        self._settle_compiled_ranges(since, scan)
-        from pyrung.core.analysis.causal import recorded_cause
-
-        cause_history = (
-            self._history._causal_window(since, scan) if since is not None else self._history
-        )
-
-        return recorded_cause(
-            logic=self._logic,
-            history=cast(History, cause_history),
-            rung_firings_fn=self._recorded_rung_firings,
-            tag=tag,
-            scan_id=scan,
-            pdg=self._ensure_pdg() if self._logic else None,
-            timelines=self._causal_rung_firing_timelines,
-            state_in_cache_fn=self._causal_state_in_cache,
-            program=self._program,
-            scan_log=self._scan_log,
-            # A bounded incident accepts its entrance snapshot as established
-            # context.  Seeding input attribution from the lineage's cold
-            # origin would both violate that contract and rematerialize an
-            # unrelated ancient slab before the local walk even begins.
-            initial_tags=cause_history.at(cause_history.oldest_scan_id).tags,
-            node_firings_fn=self._node_firings_at,
-            node_previous_firing_fn=self._node_latest_value_transition_at_or_before,
-            node_rung_fn=self._resolve_node_rung,
-            node_views_fn=self._replay_node_views_at,
-            node_runs_fn=self._replay_rung_runs_at,
-            rung_write_projection_fn=self._replay_rung_write_projection_at,
-            node_reads_fn=self._replay_node_reads_at,
-            deep=deep,
-        )
-
-    def effect(
-        self,
-        tag: Tag | str,
-        scan: int | None = None,
-        *,
-        from_: Any = _SENTINEL,
-        to_value: Any = _SENTINEL,
-        assume: dict[str, Any] | None = None,
-        steady_state_k: int = 3,
-        max_scans: int = 1000,
-    ) -> CausalChain | None:
-        """Trace the downstream effects of a tag transition.
-
-        **Recorded** (default, ``from_`` omitted): walks recorded
-        history forward from an actual transition.  Returns ``None`` if
-        no transition was found.
-
-        **Projected** (``from_=value``): what-if analysis — if the tag
-        transitioned from *value* right now, what downstream effects would
-        follow?  Returns ``mode='projected'`` (possibly empty steps for
-        dead-end) or ``mode='unreachable'`` if the trigger can't fire.
-        Never returns ``None`` in projected mode.
-
-        Args:
-            tag: Tag object or tag name string.
-            scan: Specific scan of the transition (recorded mode only).
-            from_: Current value for projected what-if analysis.  For
-                Bool tags the TO value is inferred as ``not from_``.
-            assume: Tag-to-value overrides for projected mode.  Pins
-                the given tags to specified values during analysis.
-                Raises ``ValueError`` if used without ``from_=`` or if
-                any key is a ``readonly`` tag.
-            steady_state_k: Stop after this many consecutive scans with no
-                new effects (recorded mode only, default 3).
-            max_scans: Hard cap on forward scans (recorded mode only,
-                default 1000).
-
-        Returns:
-            A :class:`~pyrung.core.analysis.causal.CausalChain`, or ``None``
-            (recorded mode only, when no transition was found).
-        """
-        if assume and from_ is _SENTINEL:
-            raise ValueError("assume= requires projected mode (provide from_=)")
-
-        if from_ is not _SENTINEL:
-            if assume:
-                _validate_assume(self._logic, assume)
-            from pyrung.core.analysis.causal import projected_effect
-
-            kwargs: dict[str, Any] = {}
-            if to_value is not _SENTINEL:
-                kwargs["to_value"] = to_value
-
-            self._settle_compiled_ranges()  # as in cause(to=)
-            return projected_effect(
-                logic=self._logic,
-                history=self._history,
-                tag=tag,
-                from_value=from_,
-                pdg=self._ensure_pdg(),
-                assume=assume,
-                program=self._shown_program(),
-                **kwargs,
-            )
-
-        self._settle_compiled_ranges(scan, None)
-        from pyrung.core.analysis.causal import recorded_effect
-
-        return recorded_effect(
-            logic=self._logic,
-            history=self._history,
-            rung_firings_fn=self._recorded_rung_firings,
-            tag=tag,
-            scan_id=scan,
-            steady_state_k=steady_state_k,
-            max_scans=max_scans,
-            pdg=self._ensure_pdg() if self._logic else None,
-            timelines=self._causal_rung_firing_timelines,
-            program=self._program,
-            node_runs_fn=self._replay_rung_runs_at,
-        )
 
     def _settle_compiled_ranges(
         self, first: int | None = None, last: int | None = None, *, at_any_cost: bool = False
@@ -3056,10 +2770,6 @@ class PLC:
         tags, _edge_names = _iter_tags_and_edge_names(synthesis.plant)
         return {tag.name: tag.default for tag in tags if tag.name not in SYSTEM_TAGS_BY_NAME}
 
-    def _state_in_cache(self, scan_id: int) -> bool:
-        """True if *scan_id* is in the recent-state cache."""
-        return scan_id in self._recent_state_cache
-
     def _cache_oldest_scan_id(self) -> int | None:
         """Scan_id of the oldest cached entry, or None if empty."""
         if not self._recent_state_cache:
@@ -3623,11 +3333,8 @@ class PLC:
         populated capture (``.views`` + ``.reads``), or ``None`` (never
         raises) when there is nothing to replay: no Program (logic-list PLCs
         have no subroutines), the scan predates the first executed scan, or
-        the scan is beyond the tip.  A bounded epoch-local LRU is shared by
-        :meth:`_replay_node_views_at`, :meth:`_replay_rung_runs_at`, and
-        :meth:`_replay_node_reads_at`.  The epoch boundary is the correctness
-        boundary: sibling worlds may reuse an immutable prefix scan, but never
-        a scan executed under a different synthesis overlay.
+        the scan is beyond the tip.  A small cache holds the last captures.  It belongs
+        to one epoch, because a scan under another synthesis overlay runs other rungs.
         """
         if self._program is None:
             return None
@@ -3640,25 +3347,6 @@ class PLC:
         if cached is not None:
             self._cached_replay_captures.move_to_end(target_scan_id)
             return cached
-
-        capture = self._build_replay_capture_at(target_scan_id)
-        if capture is None:
-            return None
-
-        self._cached_replay_captures[target_scan_id] = capture
-        self._cached_replay_captures.move_to_end(target_scan_id)
-        while len(self._cached_replay_captures) > _REPLAY_CAPTURE_CACHE_SCANS:
-            self._cached_replay_captures.popitem(last=False)
-        return capture
-
-    def _build_replay_capture_at(self, target_scan_id: int) -> ConditionViewCapture | None:
-        """Build one exact historical capture without retaining it."""
-        if self._program is None:
-            return None
-        if target_scan_id <= self._initial_scan_id or target_scan_id > self._state.scan_id:
-            return None
-        if target_scan_id < self._scan_log.base_scan:
-            return None
 
         log = self._scan_log.snapshot()
         lifecycle_by_scan: dict[int, list[LifecycleEvent]] = {}
@@ -3690,30 +3378,10 @@ class PLC:
         # while timelines/history/monitors stay untouched.
         replay._system_runtime.on_scan_end(ctx)
         capture.exit_tags = ctx.commit(dt=_dt).tags
+        self._cached_replay_captures[target_scan_id] = capture
+        while len(self._cached_replay_captures) > _REPLAY_CAPTURE_CACHE_SCANS:
+            self._cached_replay_captures.popitem(last=False)
         return capture
-
-    def _replay_node_views_at(self, target_scan_id: int) -> dict[RungId, ConditionView]:
-        """At-fire-time ``ConditionView`` per rung for a historical scan.
-
-        Recorded ``cause()`` uses these to classify subroutine-writer contacts
-        at the moment the rung fired rather than at end-of-scan.  Thin accessor
-        over :meth:`_replay_capture_at`; returns ``{}`` when there is nothing to
-        replay.
-        """
-        owner = self._causal_lineage.owner_at(target_scan_id)
-        capture = owner.replay_capture_at(target_scan_id) if owner is not None else None
-        return capture.views if capture is not None else {}
-
-    def _replay_rung_runs_at(self, target_scan_id: int) -> tuple[RungRun, ...]:
-        """Every rung occurrence from one historical scan, in execution order.
-
-        Unlike the compact node timelines and ``_replay_node_views_at`` map,
-        this preserves repeated calls of the same subroutine rung separately.
-        It is reconstructed on demand and never retained per scan.
-        """
-        owner = self._causal_lineage.owner_at(target_scan_id)
-        capture = owner.replay_capture_at(target_scan_id) if owner is not None else None
-        return capture.runs if capture is not None else ()
 
     def _replay_rung_write_projection_at(self, target_scan_id: int) -> Any:
         """Exact read/write projection cached with its immutable scan journal."""
@@ -3721,62 +3389,13 @@ class PLC:
         capture = owner.replay_capture_at(target_scan_id) if owner is not None else None
         return self._projection_from_capture(target_scan_id, capture)
 
-    def _replay_pilot_rung_write_projection_at(self, target_scan_id: int) -> Any:
-        """Pilot guard projection including exact tag and memory reads.
-
-        The public causal projection remains tag-only. Pilot's retained compact
-        stream includes memory-backed guard reads, so its all-or-nothing
-        historical fallback must reconstruct the same broader surface.
-        """
-
-        owner = self._causal_lineage.owner_at(target_scan_id)
-        capture = owner.replay_capture_uncached_at(target_scan_id) if owner is not None else None
-        try:
-            projection = self._projection_from_capture(
-                target_scan_id,
-                capture,
-                include_memory_reads=True,
-            )
-            if projection is None:
-                return None
-
-            from pyrung.core.analysis.causal._rung_writes import (
-                compact_projection_condition_views,
-            )
-
-            compact_projection_condition_views(projection)
-        except ValueError:
-            # A projection that cannot be compacted is unavailable evidence.
-            # Pilot fails closed to UNKNOWN; unexpected implementation faults
-            # remain visible to callers.
-            return None
-        return projection
-
     def _projection_from_capture(
         self,
         target_scan_id: int,
         capture: ConditionViewCapture | None,
-        *,
-        include_memory_reads: bool = False,
     ) -> Any:
         if capture is None:
             return None
-        if include_memory_reads:
-            from pyrung.core.analysis.causal._rung_writes import (
-                build_scan_rung_write_projection,
-            )
-
-            # Pilot's transition-local compact views also need exact memory
-            # guard reads. Keep that broader surface out of the capture's
-            # generic tag-only causal cache.
-            return build_scan_rung_write_projection(
-                self.history,
-                target_scan_id,
-                capture.runs,
-                entry_tags=capture.entry_tags,
-                exit_tags=capture.exit_tags,
-                include_memory_reads=True,
-            )
         projection = capture._causal_projection
         if projection is None:
             from pyrung.core.analysis.causal._rung_writes import (
@@ -3792,20 +3411,6 @@ class PLC:
             )
             capture._causal_projection = projection
         return projection
-
-    def _replay_node_reads_at(self, target_scan_id: int) -> dict[RungId, set[str]]:
-        """Per-node data-read footprint for a historical scan (Crossings Tier 2).
-
-        The set of operand tags each rung actually read during ``target_scan_id``
-        — resolved indirect addresses, and only the branch that fired — captured
-        in the same interpreted replay as :meth:`_replay_node_views_at`.  Recorded
-        ``cause()`` prefers these over the static (union) PDG footprint when
-        crossing an opaque data-writer.  Returns ``{}`` when there is nothing to
-        replay.
-        """
-        owner = self._causal_lineage.owner_at(target_scan_id)
-        capture = owner.replay_capture_at(target_scan_id) if owner is not None else None
-        return capture.reads if capture is not None else {}
 
     def _replay_range_interpreted(self, start_scan_id: int, end_scan_id: int) -> list[SystemState]:
         """Reconstruct ``SystemState`` for every scan in ``[start, end]``.

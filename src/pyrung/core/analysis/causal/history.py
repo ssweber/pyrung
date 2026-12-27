@@ -84,91 +84,6 @@ def _scan_log_transition_before(
         cursor = scan_id
 
 
-def _find_transition(
-    history: History,
-    tag_name: str,
-    scan_id: int | None = None,
-    *,
-    timelines: RungFiringTimelines | None = None,
-    pdg: ProgramGraph | None = None,
-    scan_log: ScanLog | None = None,
-    initial_tags: Mapping[str, Any] | None = None,
-) -> Transition | None:
-    """Find a transition of *tag_name* in addressable history.
-
-    If *scan_id* is given, check whether the tag changed at that exact scan.
-    Otherwise find the most recent transition.
-
-    When *timelines* and *pdg* are provided, the compressed firing timeline
-    proposes candidate scans.  Adjacent committed states validate each
-    candidate and supply its endpoints.
-    """
-    ids = history.scan_ids()
-
-    if scan_id is not None:
-        return _find_transition_at_scan(
-            history,
-            tag_name,
-            scan_id,
-            timelines=timelines,
-            pdg=pdg,
-            scan_log=scan_log,
-            initial_tags=initial_tags,
-        )
-
-    indexed_latest = getattr(history, "_last_committed_transition_before", None)
-    if indexed_latest is not None:
-        return indexed_latest(tag_name, ids[-1] + 1 if ids else 0)
-
-    # Walk backward to find most recent transition.
-    writers = _writer_indices(pdg, tag_name) if pdg is not None else None
-    n = len(ids)
-
-    # Statically writerless: an external input recorded in the ScanLog
-    # and/or a runtime-resolved (indirect) writer the PDG can't see.  The
-    # observed-writer index recovers the latter so they take the timeline
-    # branch instead of the state walk.
-    if writers is not None and not writers:
-        scan_log_t = _scan_log_transition_before(
-            history,
-            scan_log,
-            tag_name,
-            ids[-1] + 1 if ids else 0,
-            initial_tags,
-            ids,
-        )
-        observed = timelines.observed_writers_of(tag_name) if timelines is not None else frozenset()
-        if observed and timelines is not None:
-            timeline_t = _find_transition_via_timeline(history, timelines, observed, tag_name, ids)
-            # Contract: most recent transition wins when a tag carries both
-            # a recorded input change and an observed rung write.
-            later = _later_transition(scan_log_t, timeline_t)
-            if later is not None:
-                return later
-            # Neither source found one — fall through to the guarded state
-            # walk (uncovered mutation sources).
-        elif scan_log_t is not None:
-            return scan_log_t
-
-    if timelines is not None and writers is not None and writers:
-        transition = _find_transition_via_timeline(history, timelines, writers, tag_name, ids)
-        if transition is not None:
-            return transition
-        # A PDG-known writer can be absent from the consumed-tag firing
-        # payload. Preserve the guarded state walk for that filtered case.
-
-    # State-based fallback: external inputs (no writers), PDG-filtered
-    # writes, or no timeline available.
-    for i in range(n - 1, 0, -1):
-        cur_state = history.at(ids[i])
-        prev_state = history.at(ids[i - 1])
-        cur_val = cur_state.tags.get(tag_name)
-        prev_val = prev_state.tags.get(tag_name)
-        if value_changed(prev_val, cur_val):
-            return Transition(tag_name, ids[i], prev_val, cur_val)
-    return None
-
-
 def _find_transition_at_scan(
     history: History,
     tag_name: str,
@@ -331,49 +246,6 @@ def _timeline_candidate_scans_before(
         cursor = candidate
 
 
-def _find_transition_via_timeline(
-    history: History,
-    timelines: RungFiringTimelines,
-    writers: frozenset[int],
-    tag_name: str,
-    ids: Sequence[int],
-) -> Transition | None:
-    """Most recent transition of *tag_name* attributable to *writers*.
-
-    The Transition-returning companion to
-    :func:`_last_transition_scan_via_timeline`.  It replaces
-    :func:`_find_transition`'s per-scan backward loop with the compressed
-    candidate enumeration, jumping straight to the range boundaries where
-    the value can change instead of probing every committed scan.  Adjacent
-    committed states validate each candidate and supply the endpoints, so
-    per-rung projections never stand in for the end-of-scan value.
-    """
-    if not ids:
-        return None
-    before_scan_id = ids[-1] + 1
-    for candidate_scan in _timeline_candidate_scans_before(
-        timelines, writers, tag_name, before_scan_id
-    ):
-        if candidate_scan <= ids[0]:
-            return None
-        idx = _scan_index(ids, candidate_scan)
-        if idx is None or idx <= 0:
-            continue
-        transition = _boundary_transition_at_scan(history, tag_name, candidate_scan, ids)
-        if transition is not None:
-            return transition
-    return None
-
-
-def _later_transition(a: Transition | None, b: Transition | None) -> Transition | None:
-    """Return whichever transition happened later, or the non-None one."""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return a if a.scan_id >= b.scan_id else b
-
-
 def _writer_indices(pdg: ProgramGraph, tag_name: str) -> frozenset[int]:
     """Return the set of main-rung indices whose capture scope writes *tag_name*.
 
@@ -381,8 +253,3 @@ def _writer_indices(pdg: ProgramGraph, tag_name: str) -> frozenset[int]:
     call-site main-rung indices — matching the keys in ``RungFiringTimelines``.
     """
     return pdg.timeline_writers_of(tag_name)
-
-
-# ---------------------------------------------------------------------------
-# Recorded backward walk
-# ---------------------------------------------------------------------------

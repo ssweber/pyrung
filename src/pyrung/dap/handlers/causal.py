@@ -1,16 +1,13 @@
 """Causal-chain request handling for the DAP adapter.
 
 Owns the ``pyrungCausal`` custom request.  Accepts a single query string
-and dispatches to ``runner.cause`` / ``runner.effect`` / ``runner.recovers``
-/ ``runner.why``.
+and dispatches to ``runner.cause`` / ``runner.recovers`` / ``runner.why``.
 
 Query grammar:
 
 - ``cause:Tag``           — what differed in the last scan that changed the tag
 - ``cause:Tag@N``         — what differed in scan N
 - ``cause:Tag:value``     — projected ("how could this reach value")
-- ``effect:Tag@N``        — recorded forward walk from scan N
-- ``effect:Tag:value``    — projected what-if
 - ``recovers:Tag``        — bool + witness/blockers chain
 - ``why:Tag``             — the rungs that lead to the tag, with live values
 - ``why:Tag1,Tag2``       — multi-tag why (comma-separated)
@@ -21,9 +18,9 @@ Response envelope::
 
     {
         "query": "<echoed query>",
-        "command": "cause"|"effect"|"recovers"|"why",
+        "command": "cause"|"recovers"|"why",
         "ok":   <bool — chain found / path reachable>,
-        "chain": <CausalChain.to_dict() or null>,  (effect/recovers, cause:Tag:value)
+        "chain": <CausalChain.to_dict() or null>,  (recovers, cause:Tag:value)
         "chain": <StepCause.to_dict() or null>,    (cause:Tag, cause:Tag@N)
         "chain": <LiveRungs.to_dict()>,             (why)
         "reason": <str — why cause has no chain>,
@@ -37,7 +34,7 @@ from typing import Any
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
-_COMMANDS = ("cause", "effect", "recovers", "why")
+_COMMANDS = ("cause", "recovers", "why")
 
 
 @dataclass(frozen=True)
@@ -72,7 +69,7 @@ def _parse_value(raw: str) -> Any:
 
 @dataclass(frozen=True)
 class _ParsedQuery:
-    command: str  # "cause" | "effect" | "recovers"
+    command: str  # "cause" | "recovers" | "why"
     tag: str
     scan: int | None
     has_value: bool
@@ -84,12 +81,12 @@ def _parse_query(query: str) -> _ParsedQuery:
     if ":" not in q:
         raise ValueError(
             f"The query {query!r} has no ':'. Write a command, a colon and a tag, such as "
-            "cause:Tag, effect:Tag, recovers:Tag or why:Tag."
+            "cause:Tag, recovers:Tag or why:Tag."
         )
     cmd, _, rest = q.partition(":")
     cmd_lower = cmd.lower().strip()
     if cmd_lower not in _COMMANDS:
-        raise ValueError(f"Unknown query command {cmd!r}. Use cause, effect, recovers or why.")
+        raise ValueError(f"Unknown query command {cmd!r}. Use cause, recovers or why.")
     rest = rest.strip()
     if not rest:
         raise ValueError(f"The query {query!r} has no tag name. Write the tag after the colon.")
@@ -165,11 +162,6 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
                 chain = runner.cause(pq.tag, to=pq.value)
             else:
                 chain = runner.cause(pq.tag, scan=pq.scan)
-        elif pq.command == "effect":
-            if pq.has_value:
-                chain = runner.effect(pq.tag, from_=pq.value)
-            else:
-                chain = runner.effect(pq.tag, scan=pq.scan)
         else:  # recovers
             ok = runner.recovers(pq.tag)
             # Attach the witness/blockers chain so the UI can render either case.

@@ -23,8 +23,6 @@ if TYPE_CHECKING:
     from pyrung.core.condition import Condition
     from pyrung.core.tag import Tag
 
-PLANT_RUNG_NAMESPACE = "plant"
-
 
 @dataclass
 class Synthesis:

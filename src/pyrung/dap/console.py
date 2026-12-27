@@ -85,7 +85,6 @@ _GROUP_LAYOUT: dict[str, list[str | None]] = {
         "structures",
         None,
         "cause",
-        "effect",
         "recovers",
         "why",
         None,
@@ -949,22 +948,6 @@ def _cause_question(name: str, scan: int | None) -> str:
     if word == name and ("@" in name or ":" in name):
         word = f'"{name}"'
     return f"cause {word}" if scan is None else f"cause {word}@{scan}"
-
-
-@register("effect", usage="effect <tag>[@scan|:value]", group="analysis")
-def _cmd_effect(adapter: Any, expression: str) -> ConsoleResult:
-    tag, scan, has_value, value = _parse_tag_spec(_one_word(adapter, expression))
-    runner = adapter._require_runner_locked()
-    try:
-        if has_value:
-            chain = runner.effect(tag, from_=value)
-        else:
-            chain = runner.effect(tag, scan=scan)
-    except ValueError as exc:  # e.g. too many unrecorded scans to settle
-        raise adapter.DAPAdapterError(str(exc)) from exc
-    if chain is None:
-        return ConsoleResult(f"No effect chain found for {tag}")
-    return ConsoleResult(str(chain))
 
 
 @register("recovers", usage="recovers <tag>", group="analysis")

@@ -9,8 +9,7 @@ that aggregate dynamic history across retained scans:
 - ``wait_edges_without_escape()`` — wait-shaped steps that can hang forever
   (static survey; the only read-side survey here, needs no history)
 
-These are compositions over the causal chain primitives (``cause``/``effect``)
-and the per-scan ``rung_firings`` data.
+These read ``cause(to=)`` answers and the ``rung_firings`` data of each scan.
 
 Limitations
 -----------
