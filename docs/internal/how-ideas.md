@@ -132,6 +132,17 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Press them together if the rung needs them together.** (`candidate_admission.py`)
 - **It may be right when the rung reads it.** A bit that's off at the end of the scan can still have been on when your rung looked. (`candidate_admission.py`)
 
+## How do I stick with a problem?
+
+- **When was the missing thing needed?** That tells you what to do next. (`attempt_interpretation.py`)
+  - Before you pressed: set it up first, then press.
+  - In the same scan: do both together.
+  - Later on: your press worked, so hold what the later step needs and go again.
+- **Work one problem until it's solved.** Keep what you've learned about it, even when you go back and try again. But only trust it in the place where you learned it. (`working_theory.py`)
+- **Finish what you started before trying another way in.** If your last move got something going that you still need, carry on with that. (`theory_orientation.py`)
+- **Add as little as you can to the next try.** If a press needs help, bring in what that one rung needs before anything else. (`theory_orientation.py`)
+- **It was there for a moment.** If the goal came on and went off again, you're close. Find what took it away. (`attempt_verification.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -159,3 +170,10 @@ These parts only held the tools together.
 - Collecting the possible moves from every tool (`options.py`)
 - Setting up one look at the machine for the tools (`orientation_reading.py`)
 - The data structures for possible moves (`candidate_read.py`)
+- The rest of the bookkeeping for one open problem (`attempt_interpretation.py`, `working_theory.py`, `theory_orientation.py`, `attempt_verification.py`)
+- Going back to the right spot and setting up the next try (`theory_drive.py`)
+- Turning a try into facts for the open problem (`theory_evidence.py`)
+- Writing those facts down (`theory_recording.py`)
+- The rules for updating the open problem (`theory_reducer.py`)
+- Finding the exact reads and writes that a try made (`attempt_observation.py`)
+- Running one move from start to finish (`attempt_transition.py`)
