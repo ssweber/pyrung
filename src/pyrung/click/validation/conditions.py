@@ -15,7 +15,7 @@ the leaf that holds each of the walker's operand facts.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -127,19 +127,12 @@ def shown(condition: Condition) -> str:
     return render_condition(condition)
 
 
-# A renderer of a condition: shown or render_condition.
-_Render = Callable[[Condition], str]
-
-
-def leaf_call(
-    leaf: Condition, text: str | None = None, start: int = 0, render: _Render = shown
-) -> Call:
+def leaf_call(leaf: Condition, text: str | None = None, start: int = 0) -> Call:
     """Return the call that marks the parts of *leaf*, which starts at *start* in *text*.
 
-    *render* gives the text of *leaf* in *text*. With no *text*, the call is the leaf alone,
-    such as ``DS1 > 5``.
+    With no *text*, the call is the leaf alone, such as ``DS1 > 5``.
     """
-    own = render(leaf)
+    own = shown(leaf)
     line = own if text is None else text
     return Call(
         line,
@@ -174,39 +167,36 @@ def shown_value(value: Any) -> str:
     return str(value) if isinstance(value, bool) else operand_name(value)
 
 
-def _leaves(
-    condition: Condition, path: str, start: int, render: _Render = shown
-) -> Iterator[tuple[Condition, str, int]]:
+def _leaves(condition: Condition, path: str, start: int) -> Iterator[tuple[Condition, str, int]]:
     """Yield each leaf of *condition* with its path and its start in the line.
 
-    *start* is the column where *condition* starts in the line. *render* gives the text of
-    *condition* in the line. pyrung stores a text compare as an ``And`` of one compare per
-    character. This walk reads it back as one leaf, because the export writes it as one
-    cell. Its path is the path of that ``And``.
+    *start* is the column where *condition* starts in the line. pyrung stores a text compare
+    as an ``And`` of one compare per character. This walk reads it back as one leaf, because
+    the export writes it as one cell. Its path is the path of that ``And``.
     """
     written = text_window_of(condition)
     if isinstance(written, (AllCondition, AnyCondition)):
         at = start + len("And(" if isinstance(written, AllCondition) else "Or(")
         for index, child in enumerate(written.conditions):
-            yield from _leaves(child, f"{path}.conditions[{index}]", at, render)
-            at += len(render(child)) + len(", ")
+            yield from _leaves(child, f"{path}.conditions[{index}]", at)
+            at += len(shown(child)) + len(", ")
         return
     yield written, path, start
 
 
 def _series(
-    conditions: list[tuple[Condition, str]], prefix: str, suffix: str, render: _Render = shown
+    conditions: list[tuple[Condition, str]], prefix: str, suffix: str
 ) -> Iterator[tuple[Condition, str, Call]]:
     """Yield each leaf of *conditions*, joined by commas between *prefix* and *suffix*.
 
     Each condition comes with its path. Each leaf comes with its path and its line.
     """
-    text = prefix + ", ".join(render(c) for c, _path in conditions) + suffix
+    text = prefix + ", ".join(shown(c) for c, _path in conditions) + suffix
     at = len(prefix)
     for condition, path in conditions:
-        for leaf, leaf_path, start in _leaves(condition, path, at, render):
-            yield leaf, leaf_path, leaf_call(leaf, text, start, render)
-        at += len(render(condition)) + len(", ")
+        for leaf, leaf_path, start in _leaves(condition, path, at):
+            yield leaf, leaf_path, leaf_call(leaf, text, start)
+        at += len(shown(condition)) + len(", ")
 
 
 def _pin_leaves(

@@ -168,7 +168,6 @@ def _number_text(value: Any, source_tag: Tag | None, converter: CopyConverter) -
         value,
         source_tag=source_tag,
         suppress_zero=converter.suppress_zero,
-        pad=None,
         exponential=converter.exponential,
         as_word=bool(converter.hex),
     )
@@ -634,7 +633,7 @@ class CopyInstruction(OneShotMixin, Instruction):
     ) -> None:
         mode = converter.mode
         if mode in {"value", "ascii"}:
-            self._copy_text_to_numeric(ctx, resolved_target, converter, mode=mode)
+            self._copy_text_to_numeric(ctx, resolved_target, mode=mode)
             return
         if mode == "text":
             self._copy_numeric_to_text(ctx, resolved_target, converter)
@@ -644,14 +643,7 @@ class CopyInstruction(OneShotMixin, Instruction):
             return
         _set_fault_out_of_range(ctx)
 
-    def _copy_text_to_numeric(
-        self,
-        ctx: ScanContext,
-        resolved_target: Tag,
-        converter: CopyConverter,
-        *,
-        mode: str,
-    ) -> None:
+    def _copy_text_to_numeric(self, ctx: ScanContext, resolved_target: Tag, *, mode: str) -> None:
         try:
             source_value = _read(self.source, ctx)
         except IndexError:

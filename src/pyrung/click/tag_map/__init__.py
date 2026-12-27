@@ -14,7 +14,6 @@ from ._migrations import (
     CommentMigration,
     comment_needs_upgrade,
     old_form_tokens,
-    pending_migrations,
     upgrade_comment,
 )
 from ._parsers import QUIET_FLAGS, TagMeta, format_tag_meta, parse_tag_meta
@@ -37,6 +36,5 @@ __all__ = [
     "CommentMigration",
     "comment_needs_upgrade",
     "old_form_tokens",
-    "pending_migrations",
     "upgrade_comment",
 ]

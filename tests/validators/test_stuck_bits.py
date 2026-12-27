@@ -432,7 +432,6 @@ class TestGrouping:
         assert g.kind == "low"
         assert g.missing_side == "latch"
         assert len(g.findings) == 5
-        assert g.common_prefix == "C"
         assert "5 coils are reset here, latched nowhere" in g.message
         assert "C1, C2, C3, C4, C5" in g.message
 

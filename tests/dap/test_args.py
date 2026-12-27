@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from pyrung.dap.args import coerce_int, parse_args, parse_args_list
+from pyrung.dap.args import parse_args
 
 
 class _ParseError(ValueError):
@@ -39,26 +39,6 @@ def test_parse_args_rejects_invalid_type() -> None:
         parse_args(_LaunchArgs, {"program": 123}, error=_ParseError)
 
 
-def test_parse_args_applies_field_coercer() -> None:
-    parsed = parse_args(
-        _VariablesArgs,
-        {"variablesReference": "4"},
-        error=_ParseError,
-        coercers={"variablesReference": coerce_int},
-    )
-    assert parsed.variablesReference == 4
-
-
-def test_parse_args_rejects_failed_coercion() -> None:
-    with pytest.raises(_ParseError, match="Field variablesReference cannot take the value 'nope'"):
-        parse_args(
-            _VariablesArgs,
-            {"variablesReference": "nope"},
-            error=_ParseError,
-            coercers={"variablesReference": coerce_int},
-        )
-
-
 def test_parse_args_accepts_none_for_optional_field() -> None:
     parsed = parse_args(
         _VariablesArgs,
@@ -66,20 +46,6 @@ def test_parse_args_accepts_none_for_optional_field() -> None:
         error=_ParseError,
     )
     assert parsed.optionalName is None
-
-
-def test_parse_args_list_parses_each_object() -> None:
-    parsed = parse_args_list(
-        _LaunchArgs,
-        [{"program": "a.py"}, {"program": "b.py"}],
-        error=_ParseError,
-    )
-    assert [entry.program for entry in parsed] == ["a.py", "b.py"]
-
-
-def test_parse_args_list_rejects_non_object_entries() -> None:
-    with pytest.raises(_ParseError, match="Breakpoint entry must be an object"):
-        parse_args_list(_LaunchArgs, [{"program": "a.py"}, 1], error=_ParseError)
 
 
 def test_parse_args_requires_mapping_inputs() -> None:

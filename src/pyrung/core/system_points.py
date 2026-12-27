@@ -298,8 +298,6 @@ _SD_ERROR_KEY = "_sys.storage.sd.error"
 _SD_ERROR_CODE_KEY = "_sys.storage.sd.error_code"
 
 _SD_ERROR_NONE = 0
-_SD_ERROR_MOUNT_FAILURE = 1
-_SD_ERROR_LOAD_FAILURE = 2
 _SD_ERROR_SAVE_FAILURE = 3
 
 # The fault flags carry from scan to scan, as on a CLICK, and only an instruction

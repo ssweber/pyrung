@@ -198,21 +198,13 @@ def _redundant_display(
     )
 
 
-def _implies(left: Condition, right: Condition, domains: DomainMap) -> bool:
+def _implies(left: Condition, right: Condition) -> bool:
     left_parts = _comparison_parts(left)
     right_parts = _comparison_parts(right)
     if left_parts is not None and right_parts is not None and left_parts[0] == right_parts[0]:
-        name = left_parts[0]
-        if name in domains:
-            satisfying_left = [
-                value for value in domains[name] if _comparison_holds(left_parts, value)
-            ]
-            return bool(satisfying_left) and all(
-                _comparison_holds(right_parts, value) for value in satisfying_left
-            )
         return _open_domain_comparison_implies(left_parts, right_parts)
     negated = negate_leaf(right)
-    return negated is not None and not _conjunction_satisfiable((left, negated), domains)
+    return negated is not None and not _conjunction_satisfiable((left, negated))
 
 
 _COMPARE_OPERATOR: dict[type[Any], str] = {
@@ -304,10 +296,10 @@ def _redundant_terms(
                 continue
             # Declarations and inferred producers do not make defensive guards
             # unnecessary. Only remove terms implied by the condition itself.
-            left_implies_right = _implies(left, right, {})
+            left_implies_right = _implies(left, right)
             if not left_implies_right:
                 continue
-            right_implies_left = _implies(right, left, {})
+            right_implies_left = _implies(right, left)
             if right_implies_left:
                 redundant.add(max(left_index, right_index))
             elif conjunction:

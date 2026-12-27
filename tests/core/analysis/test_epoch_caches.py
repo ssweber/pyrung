@@ -49,7 +49,6 @@ def _warm_cache_names(plc: PLC) -> set[str]:
         ),
         ("on_recording_reset", {"replay_slabs"}),
         ("on_replay_anchor_replaced", {"recent_states"}),
-        ("on_replay_evidence_discarded", {"replay_trace", "replay_captures"}),
     ],
 )
 def test_epoch_cache_invalidation_matrix(event: str, cleared: set[str]) -> None:

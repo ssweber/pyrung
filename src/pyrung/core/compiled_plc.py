@@ -176,9 +176,6 @@ class _KernelRuntimeContext:
     def set_memory(self, key: str, value: Any) -> None:
         self._memory[key] = value
 
-    def set_memory_bulk(self, updates: dict[str, Any]) -> None:
-        self._memory.update(updates)
-
     def _get_tag_internal(self, name: str, default: Any = None) -> Any:
         return self._read(name, default)
 
@@ -200,10 +197,6 @@ class _KernelRuntimeContext:
     @property
     def timestamp(self) -> float:
         return self._timestamp
-
-    @property
-    def is_replay_io(self) -> bool:
-        return False
 
     def record_io_submit(self, key: str, record: object) -> None:
         pass
@@ -562,7 +555,6 @@ class CompiledPLC:
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=self._battery_present)
         self._reset_runtime_scope(
             tag_values=tag_values,
-            mode_run=True,
             preserve_rtc_continuity=self._battery_present,
         )
         self._input_overrides.clear_patches()
@@ -597,12 +589,8 @@ class CompiledPLC:
 
         The flush writes those cells back to ``tags`` and records the tags as live.
 
-        A full ``flush_block_to_tags`` moved all ~N block cells every scan, but a
-        scan writes only a handful.  The unwritten cells round-trip their own
-        value (``load`` copied ``tags``→array at bracket entry, nothing touched
-        them since), so re-flushing them is a no-op — and ``_commit_tags`` gates
-        committed block tags on ``_live_block_tags``, which only ever grows by the
-        written indices anyway.  So the flush is O(changed) and output-equivalent.
+        A scan writes only a few cells of a block, and the others still hold what the
+        load copied from ``tags``.  So the flush skips them.
         """
         tags = self._kernel.tags
         live = self._live_block_tags
@@ -905,21 +893,11 @@ class CompiledPLC:
     def _should_seed_tag(self, name: str) -> bool:
         return name not in self._block_element_names or name in self._materialized_block_tag_names
 
-    def _committed_tags(self) -> dict[str, Any]:
-        return {
-            name: value
-            for name, value in self._kernel.tags.items()
-            if name not in _DERIVED_TAG_NAMES
-            and (name not in self._block_element_names or name in self._live_block_tags)
-        }
-
     def _commit_tags(self):  # noqa: ANN202
         """Commit the scan's tags by *updating* the previous PMap, not rebuilding it.
 
-        The kernel mutates a plain ``tags`` dict for speed, so the old commit
-        path did ``pmap(self._committed_tags())`` every scan — re-hashing all
-        ~N tags to build a PMap ~identical to the prior one.  A PLC scan changes
-        a handful of tags, so we instead seed an evolver from the previous
+        The kernel mutates a plain ``tags`` dict for speed.  A PLC scan changes
+        a handful of tags, so we seed an evolver from the previous
         commit (``self._state.tags``) and set only the tags whose stored value
         differs (``same_stored_value``) from ``self._prev_committed_tags`` (a
         plain-dict mirror kept for fast ``get``).  Structural sharing makes this
@@ -999,9 +977,7 @@ class CompiledPLC:
             return
         kept_forces = dict(self._forces) if self._keep_forces_on_run else {}
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=True)
-        self._reset_runtime_scope(
-            tag_values=tag_values, mode_run=True, preserve_rtc_continuity=True
-        )
+        self._reset_runtime_scope(tag_values=tag_values, preserve_rtc_continuity=True)
         self._input_overrides.replace_forces(kept_forces)
         self._running = True
 
@@ -1027,7 +1003,6 @@ class CompiledPLC:
         self,
         *,
         tag_values: Mapping[str, Any],
-        mode_run: bool,
         preserve_rtc_continuity: bool,
     ) -> None:
         rtc_after_reset = (
@@ -1040,7 +1015,7 @@ class CompiledPLC:
             .with_tags(dict(tag_values))
             .with_memory(
                 {
-                    _MODE_RUN_KEY: bool(mode_run),
+                    _MODE_RUN_KEY: True,
                     _BATTERY_PRESENT_KEY: bool(self._battery_present),
                 }
             )

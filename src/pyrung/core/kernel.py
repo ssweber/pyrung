@@ -67,11 +67,6 @@ class ReplayKernel:
         self.scan_id: int = 0
         self.timestamp: float = 0.0
 
-    def snapshot_tags(self) -> dict[str, bool | int | float | str]:
-        """Return a shallow copy of the merged tag dict (scalars + block elements)."""
-        merged: dict[str, bool | int | float | str] = dict(self.tags)
-        return merged
-
     def load_block_from_tags(self, spec: BlockSpec) -> None:
         """Populate a block array from the corresponding tag values."""
         arr = self.blocks[spec.symbol]

@@ -911,12 +911,12 @@ class TestChanges:
 class TestTranscript:
     def test_stop_writes_the_scans_between_commands(self):
         buffer = CaptureBuffer()
-        buffer.start("act", scan_id=0, timestamp=0.0, scans=10)
-        buffer.append("patch A 1", 0, 0.0, scans=10)
-        buffer.append("step 5", 5, 0.0, scans=15, scans_at=10)
-        buffer.append("patch A 0", 20, 0.0, scans=30)
-        buffer.append("patch B 1", 1, 0.0, provenance="modbus", scans=31, scans_at=32)
-        transcript, _entries = buffer.stop(40)
+        buffer.start("act", scans=10)
+        buffer.append("patch A 1", scans=10)
+        buffer.append("step 5", scans=15, scans_at=10)
+        buffer.append("patch A 0", scans=30)
+        buffer.append("patch B 1", provenance="modbus", scans=31, scans_at=32)
+        transcript = buffer.stop(40)
         assert _lines(transcript) == [
             "patch A 1",
             "step 5",
@@ -929,12 +929,12 @@ class TestTranscript:
 
     def test_a_restarted_scan_takes_the_writes_that_waited_for_it(self):
         buffer = CaptureBuffer()
-        buffer.start("act", scan_id=0, timestamp=0.0, scans=0)
-        buffer.append("patch A 1", 0, 0.0, provenance="modbus", scans=4, scans_at=5)
-        buffer.append("get A", 0, 0.0, scans=4)
+        buffer.start("act", scans=0)
+        buffer.append("patch A 1", provenance="modbus", scans=4, scans_at=5)
+        buffer.append("get A", scans=4)
         buffer.scan_restarted(4)
-        transcript, entries = buffer.stop(6)
-        assert entries[0].scans_at == 4
+        assert buffer.entries[0].scans_at == 4
+        transcript = buffer.stop(6)
         assert _lines(transcript) == ["run 4", "modbus: patch A 1", "get A", "run 2"]
 
     @pytest.mark.parametrize(

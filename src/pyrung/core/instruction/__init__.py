@@ -4,7 +4,7 @@ Instructions execute within a ScanContext, writing to batched evolvers.
 All state modifications are collected and committed at scan end.
 """
 
-from .advance import AdvanceProfile, AdvanceStep, ConditionDemand, LinearProgress
+from .advance import AdvanceProfile
 from .advanced import SearchInstruction, ShiftInstruction
 from .base import (
     DebugInstructionSubStep,
@@ -43,8 +43,6 @@ from .packing import (
 from .resolvers import (
     resolve_block_range_ctx,
     resolve_block_range_tags_ctx,
-    resolve_tag_ctx,
-    resolve_tag_name_ctx,
     resolve_tag_or_value_ctx,
 )
 from .timers import OffDelayInstruction, OnDelayInstruction
@@ -52,11 +50,8 @@ from .timers import OffDelayInstruction, OnDelayInstruction
 __all__ = [
     # Base
     "AdvanceProfile",
-    "AdvanceStep",
-    "ConditionDemand",
     "DebugInstructionSubStep",
     "Instruction",
-    "LinearProgress",
     "LoopBreakSignal",
     "LoopContinueSignal",
     "OneShotMixin",
@@ -64,8 +59,6 @@ __all__ = [
     # Resolvers
     "resolve_block_range_ctx",
     "resolve_block_range_tags_ctx",
-    "resolve_tag_ctx",
-    "resolve_tag_name_ctx",
     "resolve_tag_or_value_ctx",
     # Instructions
     "BlockCopyInstruction",

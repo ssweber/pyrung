@@ -51,6 +51,7 @@ This page says what happened, and records what each tool did in the words of a t
 
 - **What would have to change from here?** Take the rungs that can write the value, and name the contacts that keep each one off. Try the change on a copy before you say it works. This was `cause(to=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
 - **Work backward.** Find the rungs that write the tag, pick one, and ask what its contacts need. Repeat until you reach something an operator can set. (`trace.py`)
+- **Say what you need in one common way.** "This tag equals 3" or "this tag is at least 50". Most instructions can take a need like that and answer with what it needs from their own inputs, and the rest say that they can't tell. So you can go backward through a copy, a calculation and a timer with the same question. (`src/pyrung/core/crossing.py`)
 - **Count by pressing and releasing.** Holding a counter's input counts once. Also check that its reset or down input doesn't undo the count. (`trace.py`)
 - **Hold and wait.** A timer moves by itself, so keep its input on and wait. (`trace.py`)
 - **Keep what you've got.** For a latched bit or a stored value, find the rungs that would overwrite it and keep them off. (`trace.py`)
@@ -116,6 +117,7 @@ This page says what happened, and records what each tool did in the words of a t
 - **Wait for something to happen, not for a time.** Know what you're waiting for and stop on the exact scan it comes. Also stop if the machine leaves the step you're in, if nothing is moving any more, or if you hit something you were told to avoid. (`coast.py`)
 - **Let it settle before you judge.** One press can run through several steps, and a sensor may answer late. Look at where it lands, not at the first change. (`coast.py`)
 - **What moves this value, and how long will it take?** Find the one timer, counter, drum or analog ramp that drives it, and work out the time from there. If two of them drive the same value, don't guess. (`advance.py`)
+- **Ask the instruction itself.** Each timer, counter and drum can say how to move it one step: what to keep on, what to press, what tells you that step is done, and what shows it's still moving. A drum answers "keep the auto input on, pulse this event, until the step number changes". Then no tool has to know how each instruction works. This was `AdvanceStep` in an `AdvanceProfile`. (`src/pyrung/core/instruction/advance.py`)
 - **What must stay true while I wait?** Look at the rung for the next step again. Some of its contacts you have to hold, and the rest is what you're waiting for. (`wait_options.py`)
 - **A step can come and go within one scan.** If you don't see it at the end of the scan, look for the rung that used it. (`wait_options.py`)
 - **Hold an input with a temporary rung, not a force.** The rung says when to hold and when to let go, so nothing stays on by accident. If two of them hold the same input, the last one wins, as in any ladder. (`overlay.py`)

@@ -52,7 +52,7 @@ class TestWaitWithoutEscape:
         assert f.step_value == 1
         # only FB: the program drives Tmr.Acc itself, so it is not waited on
         assert f.wait_inputs == ("FB",)
-        assert "FB" in f.message
+        assert f.message == "main step 1 (Step) waits on FB with no escape: R3 guards Step == 3"
 
     def test_covering_error_escape_is_not_flagged(self) -> None:
         """``Step >= 1, ~FB`` covers the wait step and fires when FB never

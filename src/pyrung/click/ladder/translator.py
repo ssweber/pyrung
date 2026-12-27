@@ -1001,18 +1001,6 @@ class _TranslatorMixin:
             )
         return f"{bank}[{pointer}]"
 
-    def _require_compact_range(
-        self,
-        compact: str | None,
-        *,
-        path: str,
-        source: Any,
-        message: str,
-    ) -> str:
-        if not isinstance(compact, str):
-            self._raise_issue(path=path, message=message, source=source)
-        return compact
-
     def _require_tag(self, value: Any, *, path: str, source: Any, message: str) -> Tag:
         if not isinstance(value, Tag):
             self._raise_issue(path=path, message=message, source=source)

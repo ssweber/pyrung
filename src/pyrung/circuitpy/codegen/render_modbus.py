@@ -176,26 +176,6 @@ def _df_words(value: str) -> str:
     )
 
 
-_BANK_DESCRIPTIONS: dict[str, str] = {
-    "X": "digital inputs",
-    "Y": "digital outputs",
-    "C": "bit memory",
-    "T": "timer done bits",
-    "CT": "counter done bits",
-    "SC": "system control bits",
-    "DS": "int memory",
-    "DD": "double-int memory",
-    "DH": "hex/word memory",
-    "DF": "float memory",
-    "TXT": "text memory",
-    "TD": "timer accumulators",
-    "CTD": "counter accumulators",
-    "XD": "input words",
-    "YD": "output words",
-    "SD": "system data",
-}
-
-
 @dataclass(frozen=True)
 class _ModbusBackedSlot:
     bank: str

@@ -89,7 +89,6 @@ def view_locked(adapter: Any) -> ProgramView:
 class Located:
     """Where a force target lands: its address, its tag, and whether a rung reaches it."""
 
-    typed: str
     #: The address, or the tag name when the program gives the tag no address.
     key: str
     #: The tag name, or None for an address that names no tag.
@@ -183,14 +182,14 @@ def locate(view: ProgramView, typed: str) -> Located:
     runner = view.runner
     if _names_a_tag(runner, typed):
         address = view.address_of(typed)
-        return Located(typed, address or typed, typed, address, is_reached(runner, typed))
+        return Located(address or typed, typed, address, is_reached(runner, typed))
     try:
         bank, index = parse_address(typed)
     except ValueError:
         address = view.address_of(typed)
         if address is None:
             raise unknown(typed) from None
-        return Located(typed, address, typed, address, is_reached(runner, typed))
+        return Located(address, typed, address, is_reached(runner, typed))
     display = format_address_display(bank, index)
     if bank in _WORD_IMAGE_BANKS:
         raise DAPAdapterError(
@@ -209,7 +208,7 @@ def locate(view: ProgramView, typed: str) -> Located:
     if name is None and bank in _SYSTEM_BANKS:
         # No reload can bring a rung to a system point that pyrung does not model.
         raise unknown(typed, f"Unknown tag '{typed}' (address {display} is not mapped to a tag)")
-    return Located(typed, display, name, display, name is not None and is_reached(runner, name))
+    return Located(display, name, display, name is not None and is_reached(runner, name))
 
 
 def held_value(view: ProgramView, located: Located, value: Value) -> Value:

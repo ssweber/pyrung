@@ -23,16 +23,6 @@ INSTRUCTION_ROLE_COMPATIBILITY: dict[InstructionRole, frozenset[str]] = {
     "timer_done_bit": frozenset({"T"}),
 }
 
-_HEX_COMPARE_BANKS: frozenset[str] = frozenset({"XD", "YD", "DH"})
-_NUMERIC_COMPARE_BANKS: frozenset[str] = frozenset({"TD", "CTD", "DS", "DD", "DF", "SD"})
-_TEXT_COMPARE_BANKS: frozenset[str] = frozenset({"TXT"})
-
-COMPARE_COMPATIBILITY: frozenset[tuple[str, str]] = frozenset(
-    [(left, right) for left in _HEX_COMPARE_BANKS for right in _HEX_COMPARE_BANKS]
-    + [(left, right) for left in _NUMERIC_COMPARE_BANKS for right in _NUMERIC_COMPARE_BANKS]
-    + [("TXT", "TXT")]
-)
-
 
 def _constant_kinds(*kinds: CompareConstantKind) -> frozenset[CompareConstantKind]:
     return frozenset(kinds)
@@ -89,23 +79,6 @@ class ClickHardwareProfile:
             raise KeyError(f"Unknown instruction role: {role!r}")
         return memory_type in allowed
 
-    def compare_compatible(self, left_bank: str, right_bank: str) -> bool:
-        if left_bank not in BANKS:
-            raise KeyError(f"Unknown left bank: {left_bank!r}")
-        if right_bank not in BANKS:
-            raise KeyError(f"Unknown right bank: {right_bank!r}")
-        return (left_bank, right_bank) in COMPARE_COMPATIBILITY
-
-    def compare_constant_compatible(self, bank: str, const_kind: CompareConstantKind) -> bool:
-        if bank not in BANKS:
-            raise KeyError(f"Unknown bank: {bank!r}")
-        compatibility = COMPARE_CONSTANT_COMPATIBILITY.get(bank)
-        if compatibility is None:
-            return False
-        if const_kind not in {"int1", "int2", "float", "hex", "text"}:
-            raise KeyError(f"Unknown constant kind: {const_kind!r}")
-        return const_kind in compatibility
-
 
 CLICK_HARDWARE_PROFILE = ClickHardwareProfile()
 
@@ -113,7 +86,6 @@ __all__ = [
     "InstructionRole",
     "CompareConstantKind",
     "INSTRUCTION_ROLE_COMPATIBILITY",
-    "COMPARE_COMPATIBILITY",
     "COMPARE_CONSTANT_COMPATIBILITY",
     "HEX_CONSTANT_BANKS",
     "ClickHardwareProfile",

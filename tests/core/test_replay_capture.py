@@ -55,7 +55,6 @@ def test_execution_capture_is_opt_in_and_preserves_zero_net_reassertion() -> Non
     captures = {}
     plc._run_single_scan(
         consume_pause_request=True,
-        capture_execution=True,
         capture_sink=captures.__setitem__,
     )
     capture = captures[plc.state.scan_id]
@@ -87,12 +86,11 @@ def test_execution_capture_is_not_retained_by_a_sealed_epoch() -> None:
     captures = {}
     parent._run_single_scan(
         consume_pause_request=True,
-        capture_execution=True,
         capture_sink=captures.__setitem__,
     )
     scan_id = parent.state.scan_id
     retained = captures[scan_id]
-    child = parent.fork(inherit_log=True)
+    child = parent.fork()
 
     parent.reboot()
 
@@ -121,7 +119,6 @@ def test_capture_sink_runs_before_monitor_callback() -> None:
     plc.patch({signal.name: True})
     plc._run_single_scan(
         consume_pause_request=True,
-        capture_execution=True,
         capture_sink=captures.__setitem__,
     )
 
@@ -439,7 +436,6 @@ def test_replay_capture_preserves_repeated_subroutine_occurrences() -> None:
     runs = [run for run in _runs(plc, plc.state.scan_id) if run.rung_id == RungId("Shared", 0)]
 
     assert len(runs) == 2
-    assert [run.caller_rung for run in runs] == [0, 0]
     assert [run.view.get_tag(source.name) for run in runs] == [1, 2]
     assert [dict(run.writes)[result.name] for run in runs] == [1, 2]
 
@@ -653,7 +649,6 @@ def test_replay_capture_nests_parent_child_parent_in_source_order() -> None:
         if write.name == state.name
     ] == [(0, 1), (2, 3)]
     assert parent.writes == ((state.name, 3),)
-    assert parent.direct_writes == ((state.name, 3),)
 
 
 def test_replay_capture_preserves_repeated_writes_inside_one_instruction() -> None:

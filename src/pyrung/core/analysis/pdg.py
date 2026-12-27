@@ -91,7 +91,6 @@ class CallSite:
     """One call edge anchored to the PDG rung node that contains it."""
 
     node_index: int
-    call_index: int
     caller: str | None
     callee: str
 
@@ -118,9 +117,7 @@ class ProgramGraph:
     def_use_chains: dict[str, tuple[TagVersion, ...]]
     readers_of: dict[str, frozenset[int]]  # tag → node indices (rung_nodes position)
     all_readers_of: dict[str, frozenset[int]]  # includes exclusive_reads
-    writers_of: dict[
-        str, frozenset[int]
-    ]  # node indices — use timeline_writers_of() for timeline keys
+    writers_of: dict[str, frozenset[int]]  # tag → node indices
     tags: dict[str, Tag]
     block_ranges: dict[str, list[str]]  # range label → member tag names
     # The writes through a pointer that list no targets, by block.  Each is a writer node
@@ -146,9 +143,7 @@ class ProgramGraph:
     # (``RungNode.implicit_writes``) count as writes here.  A fault write nothing
     # reads is dead, so it stays out of ``writers_of`` and the cones.
     fault_writes: frozenset[str] = frozenset()
-    unread_fault_writes: frozenset[str] = frozenset()
     _main_node_index: dict[int, int] | None = field(default=None, init=False, repr=False)
-    _call_site_cache: dict[str, frozenset[int]] | None = field(default=None, init=False, repr=False)
     _call_sites_cache: tuple[CallSite, ...] | None = field(default=None, init=False, repr=False)
     _rung_node_location_cache: (
         dict[tuple[GraphScope, str | None, int, tuple[int, ...]], RungNode] | None
@@ -181,41 +176,22 @@ class ProgramGraph:
             }
         return self._main_node_index
 
-    def call_site_rung_indices(self) -> dict[str, frozenset[int]]:
-        """Map subroutine name → main-rung indices of all call sites.
-
-        Cached; used by :meth:`timeline_writers_of` to resolve
-        subroutine writers to the main-rung indices the
-        executor's ``capturing_rung`` rolls them up under.  Includes
-        branch call sites — branches execute under the same capturing
-        scope as their parent rung.
-        """
-        if self._call_site_cache is not None:
-            return self._call_site_cache
-        sites: dict[str, set[int]] = {}
-        for node in self.rung_nodes:
-            if node.scope == "main" and node.calls:
-                for sub_name in node.calls:
-                    sites.setdefault(sub_name, set()).add(node.rung_index)
-        self._call_site_cache = {name: frozenset(idxs) for name, idxs in sites.items()}
-        return self._call_site_cache
-
     def call_sites(self) -> tuple[CallSite, ...]:
         """Return every structural call edge with its containing rung node.
 
         Calls nested in loop instructions are already represented by
-        :attr:`RungNode.calls`; this method preserves node and per-node call order.
+        :attr:`RungNode.calls`.  The calls come in the order of the nodes, and within a
+        node in the order of its calls.
         """
         if self._call_sites_cache is None:
             self._call_sites_cache = tuple(
                 CallSite(
                     node_index=node_index,
-                    call_index=call_index,
                     caller=node.subroutine,
                     callee=callee,
                 )
                 for node_index, node in enumerate(self.rung_nodes)
-                for call_index, callee in enumerate(node.calls)
+                for callee in node.calls
             )
         return self._call_sites_cache
 
@@ -258,27 +234,6 @@ class ProgramGraph:
                 name: tuple(indices) for name, indices in callers.items()
             }
         return self._subroutine_caller_cache
-
-    def timeline_writers_of(self, tag_name: str) -> frozenset[int]:
-        """Main-rung indices whose ``capturing_rung`` scope captures writes to *tag_name*.
-
-        For main-scope writers, returns ``node.rung_index`` directly.
-        For subroutine writers, returns the call-site main-rung indices —
-        the executor runs subroutines inside the caller's capture scope,
-        so the timeline keys are call-site indices, not PDG node indices.
-        """
-        node_indices = self.writers_of.get(tag_name, frozenset())
-        if not node_indices:
-            return frozenset()
-        main_indices: set[int] = set()
-        call_sites = self.call_site_rung_indices()
-        for ni in node_indices:
-            node = self.rung_nodes[ni]
-            if node.subroutine is None:
-                main_indices.add(node.rung_index)
-            else:
-                main_indices.update(call_sites.get(node.subroutine, frozenset()))
-        return frozenset(main_indices)
 
     def is_physical_input(self, tag_name: str) -> bool:
         """Return whether ``tag_name`` resolves to a physical input tag."""
@@ -1822,9 +1777,7 @@ def _program_value_sets(
         instructions,
         graph.tags,
         (),
-        None,
         follow_indirect_reads=follow_indirect_reads,
-        declared_inputs=True,
         declared_if_unwritten=True,
         written_first=frozenset(
             name for name in graph.writers_of if graph.unconditional_write_before_read(name)
@@ -1936,7 +1889,6 @@ def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> Pr
         block_ranges=range_acc,
         pointer_written_blocks=pointer_written_blocks,
         fault_writes=fault_writes,
-        unread_fault_writes=frozenset(implicit) - fault_writes,
     )
     if unlisted_writes:
         graph.unlisted_writes = _UnlistedReach(program, graph).narrow(unlisted_writes)

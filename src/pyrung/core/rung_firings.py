@@ -195,7 +195,7 @@ class RungFiringTimelines(Generic[K]):
         # A scan that only lengthens a range goes on as the scans before it did.
         if not _append_value(timeline, scan_id, value) or self._limit is None:
             return
-        if _continues(value, *(self._seen(key, timeline, scan_id - k) for k in (1, 2, 3))):
+        if _continues(value, *(self._seen(timeline, scan_id - k) for k in (1, 2, 3))):
             return
         count = self._counts.get(key, 0) + 1
         if count >= self._limit:
@@ -212,7 +212,6 @@ class RungFiringTimelines(Generic[K]):
 
     def _seen(
         self,
-        key: tuple[K, str],
         ranges: Sequence[Any],
         scan_id: int,
         gaps: list[tuple[int, int]] | None = None,
@@ -232,7 +231,6 @@ class RungFiringTimelines(Generic[K]):
 
     def _changes(
         self,
-        key: tuple[K, str],
         ranges: Sequence[Any],
         first: int,
         last: int | None,
@@ -248,7 +246,7 @@ class RungFiringTimelines(Generic[K]):
             )
             for scan_id in range(low, high + 1):
                 value = _value_at(range_, scan_id)
-                lookback = (self._seen(key, ranges, scan_id - k, gaps) for k in (1, 2, 3))
+                lookback = (self._seen(ranges, scan_id - k, gaps) for k in (1, 2, 3))
                 if not _continues(value, *lookback):
                     found.append(scan_id)
         return found
@@ -301,8 +299,8 @@ class RungFiringTimelines(Generic[K]):
                 continue
             if not begun:
                 middle = _trim_value_ranges(middle, column_from, None)
-            # Readers that rank candidate scans see where each range starts.  So the ranges
-            # at each join go in again as stepping appends them.
+            # The ranges at each join go in again as stepping appends them, so a settled
+            # column has the same ranges as a stepped one.
             timeline = _as_of(prefix, mine, first - 1)
             missing = _missing_writes(
                 fired,
@@ -344,8 +342,8 @@ class RungFiringTimelines(Generic[K]):
         start = first  # A column Unknown before the window reads Unknown in it too.
         if gone is None or gone >= first:
             held = self._limit if gone is not None else self._counts.get(key, 0)
-            before = held - len(self._changes(key, old, first, gone))
-            changes = self._changes(key, timeline, first, None, gaps)
+            before = held - len(self._changes(old, first, gone))
+            changes = self._changes(timeline, first, None, gaps)
             if before + len(changes) < self._limit:
                 self._unknown_keys.pop(key, None)
                 self._hold(key, before + len(changes))
@@ -414,9 +412,6 @@ class RungFiringTimelines(Generic[K]):
                 best = candidate
         return best
 
-    def ever_fired(self) -> set[K]:
-        return {rung for rung, ranges in self._fired_ranges.items() if ranges}
-
     def rung_writes_at(self, rung_index: K, scan_id: int) -> PMap | None:
         if _find_scan_range(self._fired_ranges.get(rung_index, []), scan_id) is None:
             return None
@@ -448,21 +443,6 @@ class RungFiringTimelines(Generic[K]):
                     return False
         return True
 
-    def observed_writers_of(self, tag_name: str) -> frozenset[K]:
-        return frozenset(self._writers_by_tag.get(tag_name, ()))
-
-    def observed_writers_of_between(
-        self, tag_name: str, first_scan: int, last_scan: int
-    ) -> frozenset[K]:
-        writers = self._writers_by_tag.get(tag_name, ())
-        return frozenset(
-            rung
-            for rung in writers
-            if _ranges_have_write(
-                self._value_timelines.get((rung, tag_name), ()), first_scan, last_scan
-            )
-        )
-
     def last_tag_write_before(
         self, writer_indices: frozenset[K], tag_name: str, before_scan_id: int
     ) -> tuple[int, Any] | None:
@@ -474,26 +454,6 @@ class RungFiringTimelines(Generic[K]):
             if result is not None and (best is None or result[0] > best[0]):
                 best = result
         return best
-
-    def tag_transition_candidate_scans_before(
-        self, writer_indices: frozenset[K], tag_name: str, before_scan_id: int
-    ) -> tuple[int, ...]:
-        candidates: set[int] = set()
-        for rung_index in writer_indices:
-            timeline = self._value_timelines.get((rung_index, tag_name), ())
-            for range_ in _within(timeline, None, before_scan_id - 1):
-                end = min(range_.end_scan_id, before_scan_id - 1)
-                payload = range_.payload
-                if isinstance(payload, Constant):
-                    if payload.value is not _MISSING_WRITE:
-                        candidates.add(range_.start_scan_id)
-                elif isinstance(payload, Alternating):
-                    candidate = _latest_write_in_range(range_, end)
-                    if candidate is not None:
-                        candidates.add(candidate)
-                elif isinstance(payload, (Arithmetic, Unknown)):
-                    candidates.add(end)
-        return tuple(sorted(candidates, reverse=True))
 
     def reset(self) -> None:
         self._fired_ranges.clear()
@@ -509,9 +469,6 @@ class RungFiringTimelines(Generic[K]):
     def trim_before(self, min_scan_id: int) -> None:
         assert self._limit is None, "a record with a limit keeps every scan"
         self._trim(min_scan_id=min_scan_id)
-
-    def trim_after(self, max_scan_id: int) -> None:
-        self._trim(max_scan_id=max_scan_id)
 
     def _trim(self, *, min_scan_id: int | None = None, max_scan_id: int | None = None) -> None:
         assert min_scan_id is None or max_scan_id is None, "trim one end at a time"
@@ -539,7 +496,7 @@ class RungFiringTimelines(Generic[K]):
                     # Remove the changes after the cut.  The column reached the limit after the
                     # cut, if at all.
                     held = self._limit if gone is not None else self._counts.get(key, 0)
-                    held -= len(self._changes(key, ranges, max_scan_id + 1, gone))
+                    held -= len(self._changes(ranges, max_scan_id + 1, gone))
                     self._unknown_keys.pop(key, None)
                     self._hold(key, held)
             if kept:

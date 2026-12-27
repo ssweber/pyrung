@@ -25,7 +25,6 @@ if TYPE_CHECKING:
         RungRun,
         WriteOccurrence,
     )
-    from pyrung.core.history import History
 
 
 @dataclass(frozen=True)
@@ -126,32 +125,15 @@ class ScanRungWriteProjection:
 
 
 def build_scan_rung_write_projection(
-    history: History,
     scan_id: int,
     runs: tuple[RungRun, ...],
     *,
-    entry_tags: Mapping[str, Any] | None = None,
-    exit_tags: Mapping[str, Any] | None = None,
-) -> ScanRungWriteProjection | None:
+    entry_tags: Mapping[str, Any],
+    exit_tags: Mapping[str, Any],
+) -> ScanRungWriteProjection:
     """Index exact replay occurrences against committed scan boundaries."""
     from pyrung.core.executor import ReadOccurrence
 
-    if entry_tags is None or exit_tags is None:
-        ids = history.scan_ids()
-        try:
-            scan_index = ids.index(scan_id)
-        except ValueError:
-            return None
-        if scan_index == 0:
-            return None
-        entry = history.at(ids[scan_index - 1]).tags
-        exit_boundary = history.at(scan_id).tags
-    else:
-        # Captured boundaries are immutable persistent maps. Retain their
-        # structurally shared values instead of copying a full program-sized
-        # dictionary for every selected scan.
-        entry = entry_tags
-        exit_boundary = exit_tags
     writes: list[RungWrite] = []
     reads: list[RungRead] = []
     for run_order, run in enumerate(runs):
@@ -188,8 +170,8 @@ def build_scan_rung_write_projection(
 
     return ScanRungWriteProjection(
         scan_id=scan_id,
-        entry_tags=entry,
-        exit_tags=exit_boundary,
+        entry_tags=entry_tags,
+        exit_tags=exit_tags,
         runs=runs,
         writes=tuple(writes),
         reads=tuple(reads),
@@ -199,11 +181,8 @@ def build_scan_rung_write_projection(
 def _dynamic_call_invocations(runs: tuple[RungRun, ...]) -> dict[int, int | None]:
     """Map each dynamic rung run to its nearest exact CallInstruction run.
 
-    ``caller_rung`` and ``call_stack`` identify a static call site and nested
-    route, but one caller instruction body may call the same subroutine twice.
-    The immutable recursive execution journal retains those as distinct
-    ``InstructionRun`` objects; numbering them in execution order gives this
-    projection an exact detached invocation identity.
+    One rung may call the same subroutine twice.  The journal holds each call as an
+    ``InstructionRun`` of its own, and this numbers them in the order they ran.
     """
 
     from pyrung.core.executor import InstructionRun, LoopIterationRun, RungRun

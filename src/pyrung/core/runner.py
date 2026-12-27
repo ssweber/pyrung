@@ -10,7 +10,6 @@ reducing object allocation from O(instructions) to O(1) per scan.
 
 from __future__ import annotations
 
-import logging
 import math
 import time
 import warnings
@@ -21,8 +20,6 @@ from contextvars import Token
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import count
-
-logger = logging.getLogger(__name__)
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar
 
@@ -664,7 +661,6 @@ _EpochCacheEvent = Literal[
     "runtime_scope_reset",
     "recording_reset",
     "replay_anchor_replaced",
-    "replay_evidence_discarded",
 ]
 
 
@@ -689,7 +685,6 @@ class EpochCaches:
             ),
             "recording_reset": ("replay_slabs",),
             "replay_anchor_replaced": ("recent_states",),
-            "replay_evidence_discarded": ("replay_trace", "replay_captures"),
         }
     )
 
@@ -725,9 +720,6 @@ class EpochCaches:
 
     def on_replay_anchor_replaced(self) -> None:
         self._invalidate("replay_anchor_replaced")
-
-    def on_replay_evidence_discarded(self) -> None:
-        self._invalidate("replay_evidence_discarded")
 
 
 @dataclass(frozen=True, order=True)
@@ -918,23 +910,11 @@ class EpochQuery:
     def committed_tag_timelines(self) -> RungFiringTimelines[str]:
         return self.epoch.committed_tag_timelines
 
-    @property
-    def node_firing_timelines(self) -> RungFiringTimelines[RungId]:
-        return self.epoch.node_firing_timelines
-
-    @property
-    def firing_retained_tags(self) -> frozenset[str] | None:
-        """Exact recording-time firing retention policy for this epoch."""
-        return self.epoch.firing_retained_tags
-
     def state_at(self, scan_id: int) -> SystemState:
         return self._runner()._state_at(scan_id)
 
     def history_range(self, start_scan_id: int, end_scan_id: int) -> list[SystemState]:
         return self._runner()._local_history_range(start_scan_id, end_scan_id)
-
-    def latest_firing(self, rung_ids: frozenset[RungId], scan_id: int) -> int | None:
-        return self._runner()._local_node_latest_firing_at_or_before(rung_ids, scan_id)
 
     def replay_capture_at(self, scan_id: int) -> ConditionViewCapture | None:
         return self._runner()._replay_capture_at(scan_id)
@@ -1114,61 +1094,11 @@ class CausalLineage:
         self._detached_epoch_queries = retained
 
 
-class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
-    """Compressed firing lookup across immutable overlay epochs."""
+class _CausalRungFiringTimelines:
+    """Answers what the rungs wrote, from the records of every epoch of a PLC."""
 
     def __init__(self, plc: PLC) -> None:
         self._plc = plc
-
-    def observed_writers_of(self, tag_name: str) -> frozenset[Any]:
-        writers: set[Any] = set()
-        lineage = self._plc._causal_lineage
-        for epoch, first_scan, last_scan in lineage.epochs_covering(
-            lineage.oldest_scan_id,
-            self._plc._state.scan_id,
-        ):
-            timelines = epoch.rung_firing_timelines
-            writers.update(timelines.observed_writers_of_between(tag_name, first_scan, last_scan))
-        return frozenset(writers)
-
-    def tag_transition_candidate_scans_before(
-        self,
-        writer_indices: frozenset[Any],
-        tag_name: str,
-        before_scan_id: int,
-    ) -> tuple[int, ...]:
-        candidates: set[int] = set()
-        lineage = self._plc._causal_lineage
-        for epoch, first_scan, last_scan in lineage.epochs_covering(
-            lineage.oldest_scan_id,
-            before_scan_id - 1,
-        ):
-            candidates.update(
-                scan_id
-                for scan_id in epoch.rung_firing_timelines.tag_transition_candidate_scans_before(
-                    writer_indices,
-                    tag_name,
-                    last_scan + 1,
-                )
-                if first_scan <= scan_id <= last_scan
-            )
-        return tuple(sorted(candidates, reverse=True))
-
-    def last_tag_write_before(
-        self,
-        writer_indices: frozenset[Any],
-        tag_name: str,
-        before_scan_id: int,
-    ) -> tuple[int, Any] | None:
-        return self._plc._causal_lineage.newest(
-            lambda epoch, at_or_before: epoch.rung_firing_timelines.last_tag_write_before(
-                writer_indices,
-                tag_name,
-                at_or_before + 1,
-            ),
-            before_scan_id - 1,
-            scan_of=lambda candidate: candidate[0],
-        )
 
     def recorded(self, first: int, last: int) -> bool:
         """Return whether every scan of a range ran with records."""
@@ -1183,14 +1113,6 @@ class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
             # The record leaves out the writes to a tag that no rung names as an input.
             and not (written and tag_name not in (epoch.firing_retained_tags or (tag_name,)))
             for epoch, low, high in self._plc._causal_lineage.epochs_covering(first, last)
-        )
-
-    def rung_writes_at(self, rung_index: Any, scan_id: int) -> PMap | None:
-        owner = self._plc._causal_lineage.owner_at(scan_id)
-        return (
-            owner.rung_firing_timelines.rung_writes_at(rung_index, scan_id)
-            if owner is not None
-            else None
         )
 
 
@@ -1365,7 +1287,6 @@ class PLC:
             capped=capped
         )
         self._inflight_scan_id: int | None = None
-        self._inflight_rung_events: dict[int, list[RungTraceEvent]] = {}
         self._latest_inflight_trace_event: tuple[int, int, RungTraceEvent] | None = None
         self._latest_committed_trace_event: tuple[int, int, RungTraceEvent] | None = None
         self._playhead = self._state.scan_id
@@ -1377,9 +1298,6 @@ class PLC:
         else:
             self._time_mode = TimeMode.FIXED_STEP
         self._scan_log = ScanLog(time_mode=self._time_mode)
-        # True while the log holds every scan of this runner's history, its parents' scans
-        # included.  A fork made with inherit_log=False starts a log of its own scans only.
-        self._log_holds_lineage = True
         self._checkpoint_interval = checkpoint_interval
         self._checkpoints: dict[int, SystemState] = {}
         self._forces_last_recorded: dict[str, bool | int | float | str] = {}
@@ -1565,19 +1483,6 @@ class PLC:
         """Oldest scan retained anywhere in this runner's causal ancestry."""
         return self._causal_lineage.oldest_scan_id
 
-    def _causal_epoch_intervals(self) -> tuple[tuple[Epoch, int, int], ...]:
-        """Compatibility view of executed intervals in the causal lineage."""
-        return tuple(
-            self._causal_lineage.epochs_covering(
-                self._causal_lineage.oldest_scan_id,
-                self._state.scan_id,
-            )
-        )
-
-    def _causal_owner_at(self, scan_id: int) -> EpochQuery | None:
-        """Compatibility facade for the centralized lineage owner lookup."""
-        return self._causal_lineage.owner_at(scan_id)
-
     def _causal_state_at(self, scan_id: int) -> SystemState:
         """Read a state from the overlay epoch that executed its scan."""
         owner = self._causal_lineage.owner_at(scan_id)
@@ -1750,34 +1655,6 @@ class PLC:
                 replay._rung_firing_timelines = RungFiringTimelines(capped=False)
             replay.step()
         return replay._rung_firing_timelines.at(target)
-
-    def _node_latest_firing_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        scan_id: int,
-    ) -> int | None:
-        """Latest retained execution of any selected node at/before a scan."""
-        return self._causal_lineage.newest(
-            lambda epoch, at_or_before: self._causal_lineage._query_for(epoch).latest_firing(
-                rung_ids, at_or_before
-            ),
-            scan_id,
-            scan_of=int,
-        )
-
-    def _local_node_latest_firing_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        scan_id: int,
-    ) -> int | None:
-        """Latest selected-node execution in this epoch's local indexes."""
-        main = frozenset(rung.rung_index for rung in rung_ids if rung.subroutine is None)
-        nested = frozenset(rung for rung in rung_ids if rung.subroutine is not None)
-        candidates = [
-            self._rung_firing_timelines.latest_firing_scan_at_or_before(main, scan_id),
-            self._node_firing_timelines.latest_firing_scan_at_or_before(nested, scan_id),
-        ]
-        return max((candidate for candidate in candidates if candidate is not None), default=None)
 
     def diff(self, scan_a: int, scan_b: int) -> dict[str, tuple[Any, Any]]:
         """Return changed tag values between two retained historical scans."""
@@ -2185,7 +2062,6 @@ class PLC:
             try:
                 trial._run_single_scan(
                     consume_pause_request=False,
-                    capture_execution=True,
                     capture_sink=lambda _scan_id, capture: captured.append(capture),
                 )
             except Exception:
@@ -2278,7 +2154,6 @@ class PLC:
         scan_id: int | None = None,
         *,
         history_budget: int | float | None = None,
-        inherit_log: bool = True,
     ) -> PLC:
         """Create an independent runner from retained historical state.
 
@@ -2339,27 +2214,19 @@ class PLC:
         if at_tip:
             # A set_rtc() made after the last scan is only in the live clock.
             rtc_base = (self._rtc_base, self._rtc_base_sim_time)
-        elif target_scan_id >= self._initial_scan_id or self._log_holds_lineage:
+        else:
             # This runner's log gives the clock in effect at each scan.  At a fork's first scan,
             # that is the clock the fork was made with, and the parent's epoch does not hold it.
             rtc_base = (self._replay_rtc_at_state(historical_state, self._scan_log), timestamp)
-        else:
-            rtc_base = (historical_owner.rtc_at(historical_state), timestamp)
         fork._set_rtc_internal(*rtc_base)
-        if inherit_log:
-            # Continue the parent's recording instead of starting a fresh log, so
-            # a chain of execution forks accumulates the whole history —
-            # the returned fork is a continuous recording from the anchor, not just
-            # its final segment.
-            fork._take_scan_log(self._scan_log.clone(up_to=target_scan_id), target_scan_id)
-            fork._causal_lineage = CausalLineage(
-                fork,
-                self._causal_lineage.seal_through(target_scan_id),
-            )
-            fork._causal_initial_tags = dict(self._causal_initial_tags)
-            fork._log_holds_lineage = self._log_holds_lineage
-        else:
-            fork._log_holds_lineage = False
+        # The fork continues the recording of its parent, so a chain of forks holds the whole
+        # history and not only the scans since the last fork.
+        fork._take_scan_log(self._scan_log.clone(up_to=target_scan_id), target_scan_id)
+        fork._causal_lineage = CausalLineage(
+            fork,
+            self._causal_lineage.seal_through(target_scan_id),
+        )
+        fork._causal_initial_tags = dict(self._causal_initial_tags)
         if at_tip and fork._replay_rtc_at_state(seeded, fork._scan_log) != fork._rtc_at_sim_time(
             timestamp
         ):
@@ -3183,8 +3050,7 @@ class PLC:
         A one-slot cache (``_cached_replay_trace``) hits when the same
         ``target_scan_id`` is requested back-to-back.  It is cleared on
         any tip advance (``_run_single_scan``) and on reset paths that
-        reset the log (reboot, stop→run, via
-        ``_clear_retained_debug_trace_caches``).
+        reset the log (reboot, stop→run).
 
         Traces only exist for scans that actually executed — the fork
         anchor / initial scan was never stepped in debug mode — so
@@ -3279,7 +3145,7 @@ class PLC:
         self._apply_log_entries_for_scan(replay, target_scan_id, log, lifecycle_by_scan)
         capture = ConditionViewCapture()
         ctx, _dt = replay._prepare_scan(synthesis_observer=capture)
-        execute_program(replay._program, ctx, capture_rungs=True, observer=capture)
+        execute_program(replay._program, ctx, observer=capture)
         # Finish observable scan phases without committing the disposable
         # replay. Scan-end runtime writes remain part of the same root journal,
         # while timelines/history/monitors stay untouched.
@@ -3309,8 +3175,8 @@ class PLC:
                 build_scan_rung_write_projection,
             )
 
+            assert capture.entry_tags is not None and capture.exit_tags is not None
             projection = build_scan_rung_write_projection(
-                self.history,
                 target_scan_id,
                 capture.runs,
                 entry_tags=capture.entry_tags,
@@ -3591,7 +3457,6 @@ class PLC:
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=self._battery_present)
         self._reset_runtime_scope(
             tag_values=tag_values,
-            mode_run=True,
             preserve_rtc_continuity=self._battery_present,
         )
         self._input_overrides.clear_patches()
@@ -3797,10 +3662,6 @@ class PLC:
         self._clear_inflight_debug_scan()
         self._latest_committed_trace_event = None
 
-    def _clear_retained_debug_trace_caches(self) -> None:
-        self._clear_retained_debug_trace_state()
-        self._epoch_caches.on_replay_evidence_discarded()
-
     def _normalize_rtc_datetime(self, value: datetime) -> datetime:
         if value.tzinfo is None:
             return value
@@ -3843,7 +3704,6 @@ class PLC:
     def _record_lifecycle(self, kind: LifecycleKind, value: bool | None = None) -> None:
         self._scan_log.record_lifecycle(
             LifecycleEvent(
-                at_sim_time=float(self._state.timestamp),
                 at_scan_id=self._state.scan_id + 1,
                 kind=kind,
                 value=value,
@@ -3857,8 +3717,7 @@ class PLC:
         self,
         *,
         tag_values: Mapping[str, Any],
-        mode_run: bool,
-        preserve_rtc_continuity: bool = True,
+        preserve_rtc_continuity: bool,
     ) -> None:
         self._epoch_caches.on_runtime_scope_reset()
         rtc_after_reset = (
@@ -3869,7 +3728,7 @@ class PLC:
         next_state = SystemState().with_tags(dict(tag_values))
         self._state = self._apply_runtime_memory_flags(
             next_state,
-            mode_run=mode_run,
+            mode_run=True,
             battery_present=self._battery_present,
         )
         self._set_rtc_internal(rtc_after_reset, self._state.timestamp)
@@ -3903,11 +3762,7 @@ class PLC:
             return
         kept_forces = dict(self._forces) if self._keep_forces_on_run else {}
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=True)
-        self._reset_runtime_scope(
-            tag_values=tag_values,
-            mode_run=True,
-            preserve_rtc_continuity=True,
-        )
+        self._reset_runtime_scope(tag_values=tag_values, preserve_rtc_continuity=True)
         self._reset_recording()
         self._input_overrides.replace_forces(kept_forces)
         self._running = True
@@ -4345,12 +4200,7 @@ class PLC:
             # command lags one scan.  Feedback is an input, read here at the top;
             # the scan boundary is the plant latency.  dt is already in ctx, so
             # the TON/TOF timers ride the native dt knob.
-            self._evaluate_synthesis(
-                ctx,
-                self._synthesis.plant,
-                namespace="plant",
-                observer=synthesis_observer,
-            )
+            self._evaluate_synthesis(ctx, self._synthesis.plant, observer=synthesis_observer)
             # The precedence is ``plant < patches < forces``.  A force overrides both, and
             # the scan drops every later write to a forced tag.
         ctx._read_sink = None
@@ -4374,8 +4224,7 @@ class PLC:
         ctx: ScanContext,
         rungs: list[Rung],
         *,
-        namespace: str,
-        observer: ConditionViewCapture | None = None,
+        observer: ConditionViewCapture | None,
     ) -> None:
         """Evaluate synthesis bracket rungs like a subroutine body.
 
@@ -4384,17 +4233,9 @@ class PLC:
         integer main-rung timeline stays unchanged.
         """
         for rung_index, rung in enumerate(rungs):
-            rung_id = RungId(namespace, rung_index)
-            with ctx.capturing_node(rung_id, retain_all_writes=True):
-                if observer is not None and self._program is not None:
-                    execute_observed_rung(
-                        self._program,
-                        ctx,
-                        rung_index,
-                        rung,
-                        observer=observer,
-                        namespace=namespace,
-                    )
+            with ctx.capturing_node(RungId("plant", rung_index)):
+                if observer is not None:
+                    execute_observed_rung(ctx, rung_index, rung, observer=observer)
                 else:
                     rung.evaluate(ctx)
 
@@ -4639,7 +4480,7 @@ class PLC:
         self._ensure_running()
         pending_scan_id = self._state.scan_id + 1
         events_by_rung: dict[int, list[RungTraceEvent]] = {}
-        self._start_inflight_debug_scan(scan_id=pending_scan_id, events_by_rung=events_by_rung)
+        self._start_inflight_debug_scan(scan_id=pending_scan_id)
 
         try:
             for step in self._debugger.scan_steps_debug(self._debug_ns):
@@ -4660,19 +4501,12 @@ class PLC:
         finally:
             self._clear_inflight_debug_scan()
 
-    def _start_inflight_debug_scan(
-        self,
-        *,
-        scan_id: int,
-        events_by_rung: dict[int, list[RungTraceEvent]],
-    ) -> None:
+    def _start_inflight_debug_scan(self, *, scan_id: int) -> None:
         self._inflight_scan_id = scan_id
-        self._inflight_rung_events = events_by_rung
         self._latest_inflight_trace_event = None
 
     def _clear_inflight_debug_scan(self) -> None:
         self._inflight_scan_id = None
-        self._inflight_rung_events = {}
         self._latest_inflight_trace_event = None
 
     def _rung_trace_event_from_step(self, step: ScanStep) -> RungTraceEvent:
@@ -4719,27 +4553,18 @@ class PLC:
         self,
         *,
         consume_pause_request: bool,
-        capture_execution: bool = False,
         capture_sink: Callable[[int, ConditionViewCapture], None] | None = None,
     ) -> SystemState:
         self._epoch_caches.on_tip_advanced()
         capture = None
-        if capture_execution and self._program is not None:
+        if capture_sink is not None and self._program is not None:
             capture = ConditionViewCapture()
         ctx, dt = self._prepare_scan(
             fast_reads=True,
             synthesis_observer=capture,
         )
         if self._program is not None:
-            if capture is None:
-                execute_program(self._program, ctx, capture_rungs=True)
-            else:
-                execute_program(
-                    self._program,
-                    ctx,
-                    capture_rungs=True,
-                    observer=capture,
-                )
+            execute_program(self._program, ctx, observer=capture)
         else:
             for i, rung in enumerate(self._logic):
                 journal = ctx._begin_capture()
@@ -4756,15 +4581,9 @@ class PLC:
             self._state_tags_read_cache = ctx._state_tags_read = dict(ctx._state_tags_read)
 
         def _retain_capture_before_callbacks() -> None:
-            assert capture is not None
+            assert capture is not None and capture_sink is not None
             capture.exit_tags = self._state.tags
-            if capture_sink is not None:
-                capture_sink(self._state.scan_id, capture)
-            else:
-                self._cached_replay_captures[self._state.scan_id] = capture
-                self._cached_replay_captures.move_to_end(self._state.scan_id)
-                while len(self._cached_replay_captures) > _REPLAY_CAPTURE_CACHE_SCANS:
-                    self._cached_replay_captures.popitem(last=False)
+            capture_sink(self._state.scan_id, capture)
 
         self._commit_scan(
             ctx,

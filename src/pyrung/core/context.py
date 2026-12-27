@@ -266,10 +266,6 @@ class ConditionView:
     def timestamp(self) -> float:
         return self._state.timestamp
 
-    @property
-    def original_state(self) -> SystemState:
-        return self._state
-
 
 class ScanContext:
     """Batched write context for a single scan cycle.
@@ -302,7 +298,6 @@ class ScanContext:
         "_pinned",
         "_guarded",
         "_forces_applied",
-        "_condition_snapshot",
         "_rung_firings",
         "_rung_firing_varied",
         "_node_firings",
@@ -383,7 +378,6 @@ class ScanContext:
         self._guarded: frozenset[str] = read_only_tags
         # The force map that :meth:`_pin_forces` applied, or None if the scan had no force.
         self._forces_applied: dict[str, Any] | None = None
-        self._condition_snapshot: ConditionView | None = None
         self._rung_firings: dict[int, dict[str, Any]] = {}
         self._rung_firing_varied: dict[int, frozenset[str]] = {}
         self._node_firings: dict[RungId, dict[str, Any]] = {}
@@ -599,20 +593,6 @@ class ScanContext:
                 self._memory_write_sources[key] = source
         self._memory_pending[key] = value
 
-    def set_memory_bulk(self, updates: dict[str, Any]) -> None:
-        """Set multiple memory values (batched, committed at end of scan).
-
-        Args:
-            updates: Dict of memory keys to values.
-        """
-        sink = self._write_sink
-        if sink is not None:
-            for key, value in updates.items():
-                source = sink("memory", key, self._get_memory_internal(key), value)
-                if self._memory_write_sources is not None:
-                    self._memory_write_sources[key] = source
-        self._memory_pending.update(updates)
-
     def _get_tag_internal(self, name: str, default: Any = None) -> Any:
         """Read tag value without resolver fallback."""
         pending = self._tags_pending
@@ -693,21 +673,6 @@ class ScanContext:
             if varied:
                 self._rung_firing_varied[rung_index] = frozenset(varied)
 
-    def _finish_observed_capture(self, journal: dict[str, list[Any]]) -> dict[str, Any]:
-        """Close an observer journal and retain every attempted tag write.
-
-        Ordinary firing capture stores the final attempted value per scope. An
-        observed scan additionally preserves every rung occurrence, its entry
-        view, and its read footprint. The journal keys are the exact write
-        footprint, so reading their final pending values retains the attempted
-        values for that occurrence.
-        """
-        popped = self._capture_stack.pop()
-        if popped is not journal:
-            raise RuntimeError("observer capture scopes closed out of order")
-        pending = self._tags_pending
-        return {name: pending[name] for name in journal}
-
     def _begin_node_capture(self, rung_id: RungId) -> tuple[dict[str, list[Any]], RungId | None]:
         """Open a hot-path subroutine journal and publish its node identity."""
         journal = self._begin_capture()
@@ -759,9 +724,9 @@ class ScanContext:
         rung) instead of one full ``_tags_pending`` copy per rung.
         Wrap each top-level rung evaluation in this context manager; both
         the non-debug and debug scan paths rely on it to populate the
-        firing log used by causal-chain analysis.
+        firing log that ``why()``, ``cause()`` and ``plc.query`` read.
 
-        Scopes nest via a stack: :meth:`capturing_node` opens inner scopes
+        Scopes nest via a stack: :meth:`_begin_node_capture` opens inner scopes
         for subroutine rungs while this outer scope stays open, so a write
         is attributed to every open scope (the outer top-level rung still
         sees the whole subtree — the main-rung firing is unchanged — while
@@ -776,22 +741,12 @@ class ScanContext:
             self._finish_rung_capture(rung_index, journal)
 
     @contextmanager
-    def capturing_node(self, rung_id: RungId, *, retain_all_writes: bool = False) -> Iterator[None]:
-        """Attribute writes made inside this block to ``rung_id`` (a subroutine rung).
+    def capturing_node(self, rung_id: RungId) -> Iterator[None]:
+        """Attribute writes made inside this block to ``rung_id``, a rung outside the program.
 
-        Opens an inner scope stacked under the enclosing
-        :meth:`capturing_rung`, recording the subroutine rung's own write
-        slice for the node-level firing timeline (``cold_rungs`` /
-        ``hot_rungs`` for subroutine rungs).  Multiple calls of the same
-        subroutine in one scan reuse the same ``rung_id`` key — writes
-        are merged (dict union) so all calls' tags are visible to
-        ``cause()`` and ``cold_rungs``.  If per-call-site attribution is
-        needed in the future, add a ``call_site`` field to ``RungId``
-        keyed by the main rung that triggered the ``call()``.
-
-        While the scope is open, :attr:`_current_node_id` names this rung so
-        observers can key it by the same ``RungId`` (nested calls save and
-        restore the enclosing id).
+        The physical harness adds such rungs.  Every write is recorded, also one to a tag
+        that no rung reads.  While the scope is open, :attr:`_current_node_id` names the rung,
+        so observers can key it by the same ``RungId``.
         """
         journal, previous_node_id = self._begin_node_capture(rung_id)
         try:
@@ -801,7 +756,7 @@ class ScanContext:
                 rung_id,
                 journal,
                 previous_node_id,
-                retain_all_writes=retain_all_writes,
+                retain_all_writes=True,
             )
 
     def _finalize_capture(
@@ -830,22 +785,16 @@ class ScanContext:
 
     @property
     def node_firings(self) -> PMap:
-        """Per-subroutine-rung write slices captured via :meth:`capturing_node`.
+        """What each subroutine rung and each harness rung wrote in this scan.
 
-        ``PMap[RungId, PMap[str, Any]]`` — keyed by
-        ``RungId(subroutine, rung_index)``.  Feeds the node-level firing
-        timeline that makes ``cold_rungs`` / ``hot_rungs`` see subroutine
-        rungs.  Empty when no subroutine ran during the scan.
+        The keys are :class:`RungId`.  A rung that wrote nothing is left out, and so are the
+        main rungs.
         """
         return pmap({k: pmap(w) for k, w in self._node_firings.items()})
 
     # =========================================================================
     # I/O replay recording and lookup
     # =========================================================================
-
-    @property
-    def is_replay_io(self) -> bool:
-        return self._is_replay_io
 
     @property
     def modbus_io(self) -> Literal["replay", "live"] | None:

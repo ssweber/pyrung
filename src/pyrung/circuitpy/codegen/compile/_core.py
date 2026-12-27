@@ -104,7 +104,7 @@ from ._primitives import (
     _compile_guarded_instruction,
     _compile_set_out_of_range_fault_body,
     _compile_value,
-    _snapshot_tag_symbol,
+    _tag_value_expr,
 )
 
 
@@ -130,7 +130,7 @@ def _compile_edge_row(row: Any, ctx: CodegenContext, indent: int) -> list[str]:
     lines: list[str] = []
     for key, edge in sites:
         now, was = _edge_locals(key)
-        tag_expr = _snapshot_tag_symbol(edge.tag, ctx)
+        tag_expr = _tag_value_expr(edge.tag, ctx)
         lines.append(f"{sp}{now} = {emit_truth(tag_expr)}")
         lines.append(f"{sp}{was} = {emit_prev(key, cast=False)}")
         # Store the bit only when it changes. An unwritten memory reads off, as it does in
@@ -251,11 +251,11 @@ def compile_condition(cond: Condition, ctx: CodegenContext) -> str:
     """
 
     if isinstance(cond, BitCondition):
-        return emit_truth(_snapshot_tag_symbol(cond.tag, ctx))
+        return emit_truth(_tag_value_expr(cond.tag, ctx))
     if isinstance(cond, NormallyClosedCondition):
-        return emit_truth(_snapshot_tag_symbol(cond.tag, ctx), negate=True)
+        return emit_truth(_tag_value_expr(cond.tag, ctx), negate=True)
     if isinstance(cond, IntTruthyCondition):
-        return emit_truth(_snapshot_tag_symbol(cond.tag, ctx), as_int=True)
+        return emit_truth(_tag_value_expr(cond.tag, ctx), as_int=True)
     for direct, indirect, op in _COMPARES:
         if isinstance(cond, direct | indirect):
             left = cond.tag if isinstance(cond, direct) else cond.indirect_ref

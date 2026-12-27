@@ -759,7 +759,7 @@ Creates an independent runner with:
 - same time-mode configuration
 - initial state from the selected snapshot
 - clean debug runtime state (no forces, breakpoints, monitors, labels, or pending patches)
-- history containing only the fork snapshot initially
+- history up to the selected snapshot
 
 ---
 

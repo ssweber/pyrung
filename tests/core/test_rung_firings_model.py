@@ -8,7 +8,7 @@ change, it checks the record against the model.
 
 * Every value the record knows is the value written.
 * With no gap open, a column holds stepping's ranges and count.  It turns Unknown on
-  stepping's scan, and offers stepping's candidate scans.
+  stepping's scan.
 * While a gap is open the count may be lower, so the column turns Unknown no sooner.
 * A record with a trim has no limit.
 """
@@ -36,7 +36,6 @@ from pyrung.core.rung_firings import (
 from tests.core.rung_records import value_at
 
 TAGS = ("a", "b")
-ONE = frozenset((0,))
 U, M = _UNKNOWN_VALUE, _MISSING_WRITE
 _ABSENT = object()
 
@@ -259,13 +258,6 @@ class Records(RuleBasedStateMachine):
 
     @precondition(lambda self: self.model.tip > self.model.floor)
     @rule(data=st.data())
-    def back_cut(self, data: Any) -> None:
-        cut = data.draw(st.integers(self.model.floor, self.model.tip - 1))
-        self.ours.trim_after(cut)
-        self._cut(cut)
-
-    @precondition(lambda self: self.model.tip > self.model.floor)
-    @rule(data=st.data())
     def fork(self, data: Any) -> None:
         cut = data.draw(st.integers(self.model.floor, self.model.tip - 1))
         self.ours = self.ours.snapshot(up_to=cut)
@@ -315,16 +307,6 @@ class Records(RuleBasedStateMachine):
         assert theirs is not None or held == count
         expected = model.ranges(tag)
         assert _shape(ours._value_timelines.get(key, [])) == _shape(expected)
-        stepped: RungFiringTimelines = RungFiringTimelines()
-        stepped._value_timelines[key] = expected
-        asked = {model.floor, model.tip + 1}
-        for r in expected:
-            asked.update(range(r.start_scan_id - 1, r.start_scan_id + 2))
-            asked.update(range(r.end_scan_id, r.end_scan_id + 2))
-        for before in sorted(asked):
-            assert ours.tag_transition_candidate_scans_before(
-                ONE, tag, before
-            ) == stepped.tag_transition_candidate_scans_before(ONE, tag, before), before
 
 
 def _totals_hold(timelines: RungFiringTimelines) -> None:

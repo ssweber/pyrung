@@ -88,6 +88,12 @@ def _raw_rung(rung: Rung, *, typed_quotes: bool) -> _RawRung:
 
 
 def _raw_rungs(rungs: Iterable[Rung], *, typed_quotes: bool = True) -> list[_RawRung]:
+    """Return the raw rung of each of *rungs*.
+
+    With *typed_quotes*, each text of a Copy, a Search or a compare that holds a quote is
+    rewritten with each inner quote written twice, which is how the rest of the importer
+    reads it. Pass False to keep each cell as laddercodec writes it.
+    """
     return [_raw_rung(rung, typed_quotes=typed_quotes) for rung in rungs]
 
 
@@ -219,16 +225,9 @@ def _read_rows(all_rows: Iterable[Iterable[str]], *, program: str = MAIN_PROGRAM
         )
 
 
-def _parse_rows(
-    all_rows: Iterable[Iterable[str]], *, typed_quotes: bool = True, program: str = MAIN_PROGRAM
-) -> list[_RawRung]:
-    """Read the rows of one ladder CSV, header first, into raw rungs.
-
-    With *typed_quotes*, each text of a Copy, a Search or a compare that holds a quote is
-    rewritten with each inner quote written twice, which is how the rest of the importer
-    reads it. Pass False to keep each cell as laddercodec writes it.
-    """
-    return _raw_rungs(_read_rows(all_rows, program=program), typed_quotes=typed_quotes)
+def _parse_rows(all_rows: Iterable[Iterable[str]]) -> list[_RawRung]:
+    """Read the rows of one ladder CSV, header first, into raw rungs."""
+    return _raw_rungs(_read_rows(all_rows))
 
 
 def _parse_bundle_rows(

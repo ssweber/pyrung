@@ -71,7 +71,8 @@ def test_scan_commit_publishes_final_changed_values() -> None:
 
     ctx.set_tags({"A": 1, "B": 2})
     ctx.set_tag("A", 3)
-    ctx.set_memory_bulk({"slot": "changed", "new": 4})
+    ctx.set_memory("slot", "changed")
+    ctx.set_memory("new", 4)
     committed = ctx.commit(dt=0.01)
 
     assert committed.tags == pmap({"A": 3, "B": 2})

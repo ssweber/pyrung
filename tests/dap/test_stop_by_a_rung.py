@@ -741,14 +741,14 @@ class TestRecordings:
 
 def test_the_transcript_splits_the_scans_at_each_stop():
     buffer = CaptureBuffer()
-    buffer.start("act", scan_id=0, timestamp=0.0, scans=10)
+    buffer.start("act", scans=10)
     for scans in (15, 22, 30):
         buffer.plc_stopped(scans)
         buffer.plc_restarted(scans)
-    buffer.append("patch A 1", 0, 0.0, scans=30)
-    buffer.append("patch A 2", 0, 0.0, scans=30)
-    buffer.append("patch A 3", 0, 0.0, scans=31)
-    transcript, _entries = buffer.stop(33)
+    buffer.append("patch A 1", scans=30)
+    buffer.append("patch A 2", scans=30)
+    buffer.append("patch A 3", scans=31)
+    transcript = buffer.stop(33)
     assert _lines(transcript) == [
         "run 5",
         "run 7",

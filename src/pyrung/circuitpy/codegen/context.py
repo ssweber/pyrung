@@ -65,7 +65,6 @@ class BlockBinding:
     slot_number: int | None
     part_number: str | None
     direction: str | None
-    channel_count: int | None
 
 
 @dataclass(frozen=True)
@@ -236,14 +235,12 @@ class CodegenContext:
                 slot_number=slot_number,
                 part_number=spec.part_number,
                 direction="input",
-                channel_count=spec.input_group.count if spec.input_group is not None else None,
             )
             out_id = self._ensure_block_binding(
                 output_block,
                 slot_number=slot_number,
                 part_number=spec.part_number,
                 direction="output",
-                channel_count=spec.output_group.count if spec.output_group is not None else None,
             )
 
             self.slot_bindings.append(
@@ -655,7 +652,6 @@ class CodegenContext:
         slot_number: int | None = None,
         part_number: str | None = None,
         direction: str | None = None,
-        channel_count: int | None = None,
     ) -> int | None:
         if block is None:
             return None
@@ -677,7 +673,6 @@ class CodegenContext:
             slot_number=slot_number,
             part_number=part_number,
             direction=direction,
-            channel_count=channel_count,
         )
         self.block_bindings[block_id] = binding
         return block_id

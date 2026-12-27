@@ -71,20 +71,6 @@ class JitStats:
         entry[1] += used
         entry[2] += could
 
-    def as_dict(self) -> dict[str, Any]:
-        """Return the counts in plain types, to compare or to store."""
-        return {
-            "calls": dict(self.calls),
-            "scans": dict(self.scans),
-            "declines": dict(self.declines),
-            "left_by": dict(self.left_by),
-            "stretches": self.stretches,
-            "stretched_scans": self.stretched_scans,
-            "could_have_run": self.could_have_run,
-            "costs": {name: (int(count), seconds) for name, (count, seconds) in self.costs.items()},
-            "events": dict(self.events),
-        }
-
     def report(self) -> str:
         """Return the counts as text.
 

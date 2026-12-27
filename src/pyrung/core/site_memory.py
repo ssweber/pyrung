@@ -154,10 +154,6 @@ class SiteTable:
         """Return the edge sites whose contact reads *tag_name*."""
         return tuple(s for s in self.edge_sites if s.tag == tag_name)
 
-    def memory_defaults(self) -> dict[str, Any]:
-        """Return every memory key the sites own, with the value an unwritten key reads as."""
-        return {name: default for s in self.sites for name, default in s.memory}
-
 
 def namespaced(namespace: str, local_key: str) -> str:
     return f"{namespace}:{local_key}" if namespace else local_key
@@ -1331,28 +1327,6 @@ def migrate_legacy_edge_memory(state: Any, table: SiteTable | None) -> Any:
                 if key not in memory:
                     updated[key] = bool(value)
     return state.set(memory=updated.persistent())
-
-
-def program_memory_defaults(program: Any) -> dict[str, Any]:
-    """Return every site-memory key of *program* with its unwritten default.
-
-    This function reads the program's :class:`SiteTable`.  If the program was never bound
-    because it was assembled by hand, the function walks it directly and uses the keys
-    that its instructions carry.
-    """
-    table = site_table_of(program)
-    if table is not None:
-        return table.memory_defaults()
-    from pyrung.core.validation._common import walk_instructions
-
-    out: dict[str, Any] = {}
-    for instr in walk_instructions(program):
-        key = instr._state_key
-        if key is None:
-            continue
-        for prefix, default in instruction_memory(instr):
-            out[f"{prefix}:{key}"] = default
-    return out
 
 
 # -- edge frames: which edge sites a row scans ------------------------------

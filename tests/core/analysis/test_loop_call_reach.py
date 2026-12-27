@@ -690,7 +690,7 @@ def test_a_small_dint_count_reports_a_stuck_coil_as_an_int_does() -> None:
 def test_count_condition_follows_zero_count_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     import pyrung.core.instruction.control as control
 
-    loop = ForLoopInstruction(count=C, idx_tag=N, instructions=[])
+    loop = ForLoopInstruction(count=C, idx_tag=N)
     conditions, exact = _loop_count_conditions(loop) or ((), False)
     assert exact and len(conditions) == 1
     monkeypatch.setattr(control, "FOR_ZERO_COUNT_ITERATIONS", 65536)

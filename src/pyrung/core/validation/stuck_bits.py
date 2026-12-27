@@ -580,24 +580,6 @@ class StuckBitGroup:
         return tuple(f.target_name for f in self.findings)
 
     @property
-    def common_prefix(self) -> str:
-        """Longest shared name prefix across members ('' if none).
-
-        A display label only — e.g. ``A_Alm`` for a bank of alarm coils.  Not
-        used for grouping (that keys on the shared write site, not the name).
-        """
-        names = self.target_names
-        if not names:
-            return ""
-        prefix = names[0]
-        for name in names[1:]:
-            while prefix and not name.startswith(prefix):
-                prefix = prefix[:-1]
-            if not prefix:
-                return ""
-        return prefix
-
-    @property
     def display(self) -> FindingDisplay:
         """Presentation view: the lone member's own display, or a merged one."""
         if len(self.findings) == 1:

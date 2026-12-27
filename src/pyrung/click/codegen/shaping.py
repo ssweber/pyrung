@@ -56,7 +56,7 @@ def series_tree(*parts: SPNode | None) -> SPNode | None:
     return make_compound(present, Series)
 
 
-def keeps_nop(rung: _AnalyzedRung, instr: _InstructionInfo) -> bool:
+def keeps_nop(instr: _InstructionInfo) -> bool:
     """Return whether *instr* is a NOP that the import writes as ``nop()`` in a branch.
 
     A NOP with a contact of its own is a leg that CLICK keeps.  Its Syntax Check reports
@@ -79,7 +79,7 @@ def rung_blocks(rung: _AnalyzedRung) -> tuple[SPNode | None, list[_BlockItem]]:
     The other direction also changes.  A CLICK pin that is teed off the box's input wire
     comes back with the shared contacts in its condition, and it re-exports from the rail.
     """
-    real = [instr for instr in rung.instructions if instr.af_token != NOP or keeps_nop(rung, instr)]
+    real = [instr for instr in rung.instructions if instr.af_token != NOP or keeps_nop(instr)]
     condition = rung.condition_tree
     if len(real) == 1 and real[0].branch_tree is not None:
         return series_tree(condition, real[0].branch_tree), [replace(real[0], branch_tree=None)]
@@ -226,7 +226,7 @@ def _rung_outputs(rung: _AnalyzedRung, *, nops: bool = False) -> list[_OutputKey
         _walk_blocks(items, condition, out, nops=True)
         # A NOP that is written as a bare ``pass`` rung keeps the rung's condition.
         for instr in rung.instructions:
-            if instr.af_token == NOP and not keeps_nop(rung, instr) and rung.condition_tree:
+            if instr.af_token == NOP and not keeps_nop(instr) and rung.condition_tree:
                 out.append(_output_key(NOP, rung.condition_tree, ()))
         return out
     if rung.role is RungRole.FORLOOP_START:

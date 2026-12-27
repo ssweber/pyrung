@@ -6,20 +6,9 @@ from abc import abstractmethod
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
-from pyrung.core.constraint import Cmp, Constraint, Eq
 from pyrung.core.tag import Tag, TagType
 from pyrung.core.time_mode import TimeUnit, _parse_time_unit
 
-from .advance import (
-    AdvanceProfile,
-    AdvanceStep,
-    ConditionDemand,
-    Snapshot,
-    constraint_holds,
-    eq,
-    scalar_boundary,
-)
 from .base import Instruction
 from .operands import ConstArg, Preset, TagArg
 from .utils import elapsed_units, instruction_condition_view, to_condition
@@ -138,98 +127,6 @@ def _resolve_preset_value(preset: Preset, ctx: ScanContext) -> int:
             assert_never(preset)
 
 
-def _snapshot_preset(preset: Preset, snapshot: Snapshot) -> Any:
-    """Return *preset*'s value in *snapshot*: a tag's value there, or the constant."""
-    match preset:
-        case TagArg(tag=tag):
-            return snapshot.get(tag.name, tag.default)
-        case ConstArg(value=value):
-            return value
-        case _:
-            assert_never(preset)
-
-
-def _snapshot_int(snapshot: Snapshot, tag: Tag, fallback: int) -> int:
-    try:
-        return int(snapshot.get(tag.name, tag.default))
-    except (TypeError, ValueError):
-        return fallback
-
-
-def _condition_step(
-    until: Eq | Cmp,
-    condition: Any,
-    *,
-    holds: tuple[ConditionDemand, ...] = (),
-    reports_progress: bool = False,
-) -> AdvanceStep:
-    demand = ConditionDemand(condition)
-    if isinstance(condition, (RisingEdgeCondition, FallingEdgeCondition)):
-        return AdvanceStep(
-            until=until,
-            holds=holds,
-            pulse=demand,
-            progress=demand if reports_progress else None,
-        )
-    return AdvanceStep(
-        until=until,
-        holds=(*holds, demand),
-        progress=demand if reports_progress else None,
-    )
-
-
-def _desired_bool(constraint: Constraint) -> bool | None:
-    if not isinstance(constraint, Eq) or len(constraint.values) != 1:
-        return None
-    value = next(iter(constraint.values))
-    return value if isinstance(value, bool) else None
-
-
-def _next_step_boundary(
-    constraint: Constraint,
-    snapshot: Snapshot,
-    *,
-    current_step: Tag,
-    step_count: int,
-) -> Eq | Cmp | None:
-    """Return the next forward step, or step 1 when a restart is needed."""
-
-    current = _snapshot_int(snapshot, current_step, 1)
-    if not 1 <= current <= step_count:
-        return Cmp(current_step.name, ">=", 1)
-    if constraint_holds(constraint, snapshot) is True:
-        return None
-
-    if isinstance(constraint, Eq):
-        numeric = sorted(
-            int(value)
-            for value in constraint.values
-            if isinstance(value, int) and not isinstance(value, bool)
-        )
-        if any(value > current for value in numeric) and current < step_count:
-            return Cmp(current_step.name, ">=", current + 1)
-        if numeric:
-            return eq(current_step, 1)
-        return None
-
-    if not isinstance(constraint, Cmp):
-        return None
-    boundary = scalar_boundary(constraint, snapshot)
-    if boundary is None:
-        return None
-    if constraint.op in {">", ">=", "!=", "=="} and current < step_count:
-        return Cmp(current_step.name, ">=", current + 1)
-    return eq(current_step, 1)
-
-
-def _is_step_one_restart(boundary: Eq | Cmp, current_step: Tag) -> bool:
-    return (
-        isinstance(boundary, Eq)
-        and boundary.tag == current_step.name
-        and boundary.values == frozenset((1,))
-    )
-
-
 class _DrumBaseInstruction(Instruction):
     """One scan of a drum, CLICK's routine for every kind (see :meth:`execute`).
 
@@ -237,7 +134,6 @@ class _DrumBaseInstruction(Instruction):
     that needs: its time (:class:`_TimedDrumInstruction`) or its event memory.
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _exclusive_fields = ("current_step",)
 
@@ -448,17 +344,6 @@ class _DrumBaseInstruction(Instruction):
     def _finish_scan(self, ctx: ScanContext, condition_view: Any, step: int) -> None:
         """Record whatever the kind remembers from each scan.  *step* is where the scan ends."""
 
-    def _plan_past_flag(self, constraint: Eq | Cmp, snapshot: Snapshot) -> AdvanceStep | None:
-        """Plan past a completion flag that is on.
-
-        While the flag is on, the drum skips its own time and event logic. So a target other
-        than the flag waits for the reset that clears the flag.
-        """
-        flag = self.completion_flag.tag
-        if constraint.tag == flag.name or not snapshot.get(flag.name, flag.default):
-            return None
-        return _condition_step(eq(flag, False), self.reset_condition)
-
     def _read_pins(
         self, ctx: ScanContext, condition_view: Any
     ) -> tuple[bool, bool, bool, bool, bool, int | None]:
@@ -588,64 +473,6 @@ class EventDrumInstruction(_DrumBaseInstruction):
         ctx.set_memory(self.memory_key("_drum_event_prev"), final_event)
         ctx.set_memory(self.memory_key("_drum_last_step"), step)
 
-    def advance_profile(self) -> AdvanceProfile:
-        def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
-            if not isinstance(constraint, (Eq, Cmp)):
-                return None
-            if constraint_holds(constraint, snapshot) is True:
-                return None
-            current = _snapshot_int(snapshot, self.current_step.tag, 1)
-            if not 1 <= current <= self.step_count:
-                return _condition_step(
-                    Cmp(self.current_step.tag.name, ">=", 1),
-                    self.reset_condition,
-                )
-            past_flag = self._plan_past_flag(constraint, snapshot)
-            if past_flag is not None:
-                return past_flag
-
-            if constraint.tag == self.completion_flag.tag.name:
-                desired = _desired_bool(constraint)
-                if desired is None:
-                    return None
-                if not desired:
-                    return _condition_step(
-                        eq(self.completion_flag.tag, False),
-                        self.reset_condition,
-                    )
-                boundary = (
-                    eq(self.completion_flag.tag, True)
-                    if current == self.step_count
-                    else Cmp(self.current_step.tag.name, ">=", current + 1)
-                )
-            elif constraint.tag == self.current_step.tag.name:
-                boundary = _next_step_boundary(
-                    constraint,
-                    snapshot,
-                    current_step=self.current_step.tag,
-                    step_count=self.step_count,
-                )
-                if boundary is None:
-                    return None
-                if _is_step_one_restart(boundary, self.current_step.tag):
-                    return _condition_step(boundary, self.reset_condition)
-                current = _snapshot_int(snapshot, self.current_step.tag, 1)
-            else:
-                return None
-
-            event = self.events[current - 1]
-            return AdvanceStep(
-                until=boundary,
-                holds=(ConditionDemand(self.auto_condition),),
-                pulse=ConditionDemand(event),
-            )
-
-        return AdvanceProfile(
-            channels=(self.current_step.tag, self.completion_flag.tag),
-            plan=plan,
-            done=self.completion_flag.tag,
-        )
-
 
 class TimeDrumInstruction(_TimedDrumInstruction):
     _reads = ("presets", "jump_step", "current_step", "completion_flag")
@@ -710,82 +537,6 @@ class TimeDrumInstruction(_TimedDrumInstruction):
     ) -> bool:
         """Return whether the step's time is up, against its preset as this scan reads it."""
         return acc >= _resolve_preset_value(self.presets[step - 1], ctx)
-
-    def advance_profile(self) -> AdvanceProfile:
-        def _auto(until: Eq | Cmp) -> AdvanceStep:
-            return _condition_step(
-                until,
-                self.auto_condition,
-                reports_progress=True,
-            )
-
-        def _reset(until: Eq | Cmp) -> AdvanceStep:
-            return _condition_step(until, self.reset_condition)
-
-        def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
-            if not isinstance(constraint, (Eq, Cmp)):
-                return None
-            if constraint_holds(constraint, snapshot) is True:
-                return None
-
-            current = _snapshot_int(snapshot, self.current_step.tag, 1)
-            if not 1 <= current <= self.step_count:
-                return _reset(Cmp(self.current_step.tag.name, ">=", 1))
-            past_flag = self._plan_past_flag(constraint, snapshot)
-            if past_flag is not None:
-                return past_flag
-
-            if constraint.tag == self.current_step.tag.name:
-                boundary = _next_step_boundary(
-                    constraint,
-                    snapshot,
-                    current_step=self.current_step.tag,
-                    step_count=self.step_count,
-                )
-                if boundary is None:
-                    return None
-                return (
-                    _reset(boundary)
-                    if _is_step_one_restart(boundary, self.current_step.tag)
-                    else _auto(boundary)
-                )
-
-            if constraint.tag == self.completion_flag.tag.name:
-                desired = _desired_bool(constraint)
-                if desired is None:
-                    return None
-                if not desired:
-                    return _reset(eq(self.completion_flag.tag, False))
-                if current < self.step_count:
-                    return _auto(Cmp(self.current_step.tag.name, ">=", current + 1))
-                return _auto(eq(self.completion_flag.tag, True))
-
-            if constraint.tag != self.accumulator.tag.name:
-                return None
-            target = scalar_boundary(constraint, snapshot)
-            if target is None:
-                return None
-            acc = _snapshot_int(snapshot, self.accumulator.tag, 0)
-            preset_raw = _snapshot_preset(self.presets[current - 1], snapshot)
-            try:
-                preset = int(preset_raw)
-            except (TypeError, ValueError):
-                return None
-
-            # A non-final step clears Acc as it crosses its preset. Treat that
-            # step transition as the observable boundary, then ask again.
-            if current < self.step_count and (target >= preset or target < acc):
-                return _auto(Cmp(self.current_step.tag.name, ">=", current + 1))
-            if current == self.step_count and target < acc:
-                return _reset(eq(self.current_step.tag, 1))
-            return _auto(constraint)
-
-        return AdvanceProfile(
-            channels=(self.current_step.tag, self.accumulator.tag, self.completion_flag.tag),
-            plan=plan,
-            accumulator=self.accumulator.tag,
-            done=self.completion_flag.tag,
-        )
 
 
 class TimeEventDrumInstruction(_TimedDrumInstruction):
@@ -880,103 +631,3 @@ class TimeEventDrumInstruction(_TimedDrumInstruction):
             return False
         event = self.events[step - 1]
         return event is None or bool(event.evaluate(condition_view))
-
-    def _advance(self, until: Eq | Cmp, step: int) -> AdvanceStep:
-        """Hold the drum enabled, and *step*'s event on, until *until*.
-
-        The event is a level, so it is a hold, not a pulse: an oscillating event
-        would miss the scan the time comes up.
-        """
-        auto = ConditionDemand(self.auto_condition)
-        holds: tuple[ConditionDemand, ...] = (auto,)
-        pulse: ConditionDemand | None = None
-        event = self.events[step - 1]
-        if isinstance(event, (RisingEdgeCondition, FallingEdgeCondition)):
-            pulse = ConditionDemand(event)
-        elif event is not None:
-            holds = (auto, ConditionDemand(event))
-        return AdvanceStep(
-            until=until,
-            holds=holds,
-            pulse=pulse,
-            progress=auto if self.presets[step - 1] is not None else None,
-        )
-
-    def advance_profile(self) -> AdvanceProfile:
-        def _reset(until: Eq | Cmp) -> AdvanceStep:
-            return _condition_step(until, self.reset_condition)
-
-        def _next(current: int) -> AdvanceStep:
-            return self._advance(Cmp(self.current_step.tag.name, ">=", current + 1), current)
-
-        def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
-            if not isinstance(constraint, (Eq, Cmp)):
-                return None
-            if constraint_holds(constraint, snapshot) is True:
-                return None
-
-            current = _snapshot_int(snapshot, self.current_step.tag, 1)
-            if not 1 <= current <= self.step_count:
-                return _reset(Cmp(self.current_step.tag.name, ">=", 1))
-            past_flag = self._plan_past_flag(constraint, snapshot)
-            if past_flag is not None:
-                return past_flag
-
-            if constraint.tag == self.current_step.tag.name:
-                boundary = _next_step_boundary(
-                    constraint,
-                    snapshot,
-                    current_step=self.current_step.tag,
-                    step_count=self.step_count,
-                )
-                if boundary is None:
-                    return None
-                return (
-                    _reset(boundary)
-                    if _is_step_one_restart(boundary, self.current_step.tag)
-                    else self._advance(boundary, current)
-                )
-
-            if constraint.tag == self.completion_flag.tag.name:
-                desired = _desired_bool(constraint)
-                if desired is None:
-                    return None
-                if not desired:
-                    return _reset(eq(self.completion_flag.tag, False))
-                if current < self.step_count:
-                    return _next(current)
-                return self._advance(eq(self.completion_flag.tag, True), current)
-
-            if constraint.tag != self.accumulator.tag.name:
-                return None
-            target = scalar_boundary(constraint, snapshot)
-            if target is None:
-                return None
-            acc = _snapshot_int(snapshot, self.accumulator.tag, 0)
-            if target < acc:
-                if current == self.step_count:
-                    return _reset(eq(self.current_step.tag, 1))
-                return _next(current)
-            preset_spec = self.presets[current - 1]
-            if preset_spec is None:
-                # An event-only step: its event may end it before Acc gets there.
-                return None
-            try:
-                preset = int(_snapshot_preset(preset_spec, snapshot))
-            except (TypeError, ValueError):
-                return None
-            if target < preset:
-                # Acc counts whatever the event does.
-                return _condition_step(constraint, self.auto_condition, reports_progress=True)
-            if current < self.step_count and self.events[current - 1] is None:
-                # A time-only step clears Acc as it crosses its preset.
-                return _next(current)
-            # Past the preset the event ends the step: no plan holds it off.
-            return None
-
-        return AdvanceProfile(
-            channels=(self.current_step.tag, self.accumulator.tag, self.completion_flag.tag),
-            plan=plan,
-            accumulator=self.accumulator.tag,
-            done=self.completion_flag.tag,
-        )

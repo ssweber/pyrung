@@ -8,8 +8,15 @@ from __future__ import annotations
 import importlib
 
 from pyrung import Block, Bool, TagType
-from pyrung.core.analysis.pdg import _always_run_subroutines, build_program_graph
+from pyrung.core.analysis.pdg import ProgramGraph, _always_run_subroutines, build_program_graph
 from pyrung.core.tag import metadata_edits
+
+
+def test_from_program_builds_the_graph_of_the_program() -> None:
+    logic = importlib.import_module("tests.fixtures.tumbler").logic
+    graph = ProgramGraph.from_program(logic)
+    assert graph.writers_of
+    assert graph == build_program_graph(logic)
 
 
 def test_kept_answers_match_a_scan_of_the_nodes() -> None:

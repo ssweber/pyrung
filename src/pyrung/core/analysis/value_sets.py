@@ -143,20 +143,19 @@ def for_index_values(loop: ForLoopInstruction) -> frozenset[int] | None:
 class _ValueSets:
     """Over-approximate value sets of the tags pointers are built from.
 
-    A tag's set holds its default, its initial value, every value a static writer can
-    store, and every value that an indirect write that may reach its slot can store.  ``None``
+    A tag's set holds its default, every value a static writer can store, and every value
+    that an indirect write that may reach its slot can store.  ``None``
     means unbounded.  The sets are a least fixpoint.  So a pointer whose slot an indirect
     write may hit picks up the values that the write stores.
 
     With *follow_indirect_reads*, an indexed read on its own (``copy(DS[Idx], T)``)
     takes the union of the sets of the elements that its addresses reach.  A state machine
     that steps through a jump table (``Idx = Requested + 150``, ``Requested = T``) then
-    stays bounded.  With *declared_inputs*, an input with declared ``choices`` or
-    ``min``/``max`` holds those values and its default.
-    Without *declared_inputs* it holds any value.
+    stays bounded.
 
-    With *declared_if_unwritten* too, only an input that no instruction writes holds its
-    declared values.  A ladder write past a declared bound stores, as on a CLICK.  So an
+    An input with declared ``choices`` or ``min``/``max`` holds those values and its
+    default.  With *declared_if_unwritten*, this is true only of an input that no
+    instruction writes.  A ladder write past a declared bound stores, as on a CLICK.  So an
     input that the ladder also writes holds any value.
 
     *listed_reach* gives the addresses of some writes through a pointer, by ``id`` of
@@ -179,10 +178,8 @@ class _ValueSets:
         instructions: Iterable[Any],
         tags: Mapping[str, Tag],
         unbounded: Collection[str],
-        initial_state: Mapping[str, Any] | None,
         *,
         follow_indirect_reads: bool = False,
-        declared_inputs: bool = False,
         written_first: Collection[str] = (),
         guards: Mapping[int, Mapping[str, _Bound]] | None = None,
         declared_if_unwritten: bool = False,
@@ -197,9 +194,7 @@ class _ValueSets:
         self._ladder_written: dict[str, bool] = {}
         self._written_first = written_first
         self._follow_indirect_reads = follow_indirect_reads
-        self._declared_inputs = declared_inputs
         self._unbounded = unbounded
-        self._initial = initial_state or {}
         self._static: dict[str, list[tuple[Any, Any]]] = {}
         self._indirect: list[tuple[Any, Any]] = []
         self._slot_index: dict[int, dict[str, frozenset[int]] | None] = {}
@@ -336,7 +331,7 @@ class _ValueSets:
             if tag.name in lookup:
                 domain = lookup[tag.name]
                 if domain is not None and tag.name in self._written_first:
-                    domain = domain | self._initial_values(tag)
+                    domain = domain | {tag.default}
             elif tag_written_from_outside(tag):
                 domain = None
             elif self._written_by_ladder(tag.name):
@@ -415,14 +410,12 @@ class _ValueSets:
         if tag is None:
             return None
         if name in self._unbounded or tag_written_from_outside(tag):
-            if not self._declared_inputs:
-                return None
             if self._declared_if_unwritten and self._written_by_ladder(name):
                 return None
             return self.declared(tag)
         if name in self._written_first:
             return frozenset()
-        return self._initial_values(tag)
+        return frozenset({tag.default})
 
     def _written_by_ladder(self, name: str) -> bool:
         """Return whether an instruction may write *name*, by name or through a pointer."""
@@ -431,12 +424,6 @@ class _ValueSets:
                 self.slots(ref.block, name) != frozenset() for _instr, ref in self._indirect
             )
         return self._ladder_written[name]
-
-    def _initial_values(self, tag: Tag) -> frozenset[Any]:
-        """Return the values *tag* holds before anything writes it."""
-        if tag.name in self._initial:
-            return frozenset({tag.default, self._initial[tag.name]})
-        return frozenset({tag.default})
 
     @staticmethod
     def declared(tag: Tag) -> frozenset[Any] | None:

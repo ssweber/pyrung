@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.tag import Tag
 from pyrung.core.time_mode import _parse_time_unit
 
-from .advance import (
-    AdvanceProfile,
-    ConditionDemand,
-    monotone_profile,
-)
+from .advance import AdvanceProfile
 from .base import Instruction
 from .operands import Preset, TagArg, operand_object
 from .utils import (
@@ -68,7 +63,6 @@ class OnDelayInstruction(Instruction):
         unit: Time unit for accumulator. Default ``"ms"`` (milliseconds).
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _reads = ("preset",)
     _writes = ("done_bit", "accumulator")
@@ -166,28 +160,11 @@ class OnDelayInstruction(Instruction):
         return self.has_reset
 
     def advance_profile(self) -> AdvanceProfile:
-        restore = (
-            ConditionDemand(self.reset_condition)
-            if self.reset_condition is not None
-            else ConditionDemand(self.enable_condition, False)
-        )
-        tt_bit = None if self.tt_bit is None else self.tt_bit.tag
-        channels = tuple(
-            tag for tag in (self.accumulator.tag, self.done_bit.tag, tt_bit) if tag is not None
-        )
-        return monotone_profile(
-            channels=channels,
+        return AdvanceProfile(
             accumulator=self.accumulator.tag,
             done=self.done_bit.tag,
-            progress=(ConditionDemand(to_condition(tt_bit)) if tt_bit is not None else None),
-            preset=operand_object(self.preset),
             direction=1,
-            rate_per_scan=self.unit.dt_to_units,
-            advance=ConditionDemand(self.enable_condition),
-            restore=restore,
-            restore_is_pulse=isinstance(
-                self.reset_condition, (RisingEdgeCondition, FallingEdgeCondition)
-            ),
+            preset=operand_object(self.preset),
         )
 
 
@@ -213,7 +190,6 @@ class OffDelayInstruction(Instruction):
         unit: Time unit for accumulator. Default ``"ms"`` (milliseconds).
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _reads = ("preset",)
     _writes = ("done_bit", "accumulator")
@@ -309,19 +285,9 @@ class OffDelayInstruction(Instruction):
             )
 
     def advance_profile(self) -> AdvanceProfile:
-        tt_bit = None if self.tt_bit is None else self.tt_bit.tag
-        channels = tuple(
-            tag for tag in (self.accumulator.tag, self.done_bit.tag, tt_bit) if tag is not None
-        )
-        return monotone_profile(
-            channels=channels,
+        return AdvanceProfile(
             accumulator=self.accumulator.tag,
             done=self.done_bit.tag,
-            progress=(ConditionDemand(to_condition(tt_bit)) if tt_bit is not None else None),
-            preset=operand_object(self.preset),
             direction=1,
-            rate_per_scan=self.unit.dt_to_units,
-            advance=ConditionDemand(self.enable_condition, False),
-            done_at_boundary=False,
-            restore=ConditionDemand(self.enable_condition, True),
+            preset=None,
         )

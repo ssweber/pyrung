@@ -112,17 +112,6 @@ class TestBindSites:
         assert [(s.key, s.leg) for s in table.edge_sites] == [("e1", "rung")]
         assert logic.rungs[0]._instructions[0].down_condition is edge
 
-    def test_memory_defaults(self):
-        logic, _shared = _program()
-        table = site_table_of(logic)
-        assert table is not None
-        assert table.memory_defaults() == {
-            "_oneshot:i1": False,
-            "_cu:i3": False,
-            "_oneshot:i5": False,
-            **{f"_edge:e{n}": False for n in range(1, 6)},
-        }
-
     def test_rebinding_reproduces_keys(self):
         logic, _shared = _program()
         before = site_table_of(logic)

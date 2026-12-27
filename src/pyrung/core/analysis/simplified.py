@@ -1014,7 +1014,7 @@ def _simplify_once(expr: Expr) -> Expr:
         terms = _remove_identity(terms, Const(True))
         if any(isinstance(t, Const) and not t.value for t in terms):
             return Const(False)
-        terms = _absorb(terms, And, Or)
+        terms = _absorb(terms, Or)
         if not terms:
             return Const(True)
         if len(terms) == 1:
@@ -1027,7 +1027,7 @@ def _simplify_once(expr: Expr) -> Expr:
         terms = _remove_identity(terms, Const(False))
         if any(isinstance(t, Const) and t.value for t in terms):
             return Const(True)
-        terms = _absorb(terms, Or, And)
+        terms = _absorb(terms, And)
         if not terms:
             return Const(False)
         if len(terms) == 1:
@@ -1076,7 +1076,6 @@ def _remove_identity(terms: list[Expr], identity: Const) -> list[Expr]:
 
 def _absorb(
     terms: list[Expr],
-    outer_type: type[And] | type[Or],
     inner_type: type[Or] | type[And],
 ) -> list[Expr]:
     """Absorption: Or(a, And(a, b)) → a; And(a, Or(a, b)) → a."""

@@ -174,11 +174,7 @@ class TestServerLifecycle:
     def test_server_starts_on_launch(self, live_session: Any):
         adapter, _out, session_name = live_session
         assert adapter._live_server is not None
-        assert adapter._live_server.session_name == session_name
-
-    def test_session_name_stored(self, live_session: Any):
-        adapter, _out, session_name = live_session
-        assert adapter._session.session_name == session_name
+        assert adapter._live_server._session_name == session_name
 
     def test_session_name_defaults_to_stem(self, tmp_path: Path):
         out_stream = io.BytesIO()
@@ -192,9 +188,8 @@ class TestServerLifecycle:
             command="launch",
             arguments={"program": str(script_path)},
         )
-        assert adapter._session.session_name == "my_program"
-        if adapter._live_server is not None:
-            adapter._live_server.stop()
+        assert adapter._live_server._session_name == "my_program"
+        adapter._live_server.stop()
 
     def test_server_stops_on_disconnect(self, tmp_path: Path):
         session_name = f"test_disconnect_{id(tmp_path)}"

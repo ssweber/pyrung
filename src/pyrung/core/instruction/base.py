@@ -25,9 +25,7 @@ if TYPE_CHECKING:
 _EXECUTOR_INSTRUCTION = 0
 _EXECUTOR_CALL = 1
 _EXECUTOR_FOR_LOOP = 2
-_EXECUTOR_RETURN = 3
 _EXECUTOR_BRANCH = 4
-_EXECUTOR_LOOP_EXIT = 5
 
 
 @dataclass(frozen=True)
@@ -60,7 +58,6 @@ class Instruction(ABC):
     # ``site_memory.build_edge_frames`` stamps them. The box scans them as it reads its
     # pins (``utils.instruction_condition_view``).
     _edge_frame: tuple[tuple[str, str], ...] | None = None
-    ALWAYS_EXECUTES: bool = False
     INERT_WHEN_DISABLED: bool = True
     # True for an instruction that stops its scope each time the scan reaches it, in a rung
     # with no conditions. The main program ends the scan there, and a subroutine returns.
@@ -133,14 +130,6 @@ class Instruction(ABC):
         )
         return tuple(dict.fromkeys(fields))
 
-    def always_execute(self) -> bool:
-        """Whether this instruction should execute even when rung is false.
-
-        Override to return True for terminal instructions like counters
-        that need to check their conditions independently.
-        """
-        return self.ALWAYS_EXECUTES
-
     def is_inert_when_disabled(self) -> bool:
         """Whether this instruction is a no-op when `enabled` is False."""
         return self.INERT_WHEN_DISABLED
@@ -177,7 +166,7 @@ class Instruction(ABC):
         return self.has_pins()
 
     def advance_profile(self) -> AdvanceProfile | None:
-        """Describe the next cross-scan operation for owned result channels."""
+        """Return how a timer or a counter moves its accumulator, or None for the rest."""
         return None
 
 

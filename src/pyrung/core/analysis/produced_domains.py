@@ -28,7 +28,6 @@ from pyrung.core.instruction.operands import (
     parse_value,
 )
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
-from pyrung.core.system_points import RUNTIME_VALUES
 from pyrung.core.tag import TagType
 
 if TYPE_CHECKING:
@@ -167,32 +166,6 @@ def _declared_domain(tag: Tag) -> tuple[Any, ...] | None:
     return tuple(range(int(tag.min), int(tag.max) + 1))
 
 
-def _domain_for_source_tag(
-    tag_name: str,
-    graph: ProgramGraph,
-    known_domains: dict[str, tuple[Any, ...]],
-) -> tuple[Any, ...] | None:
-    """Resolve the best current finite domain for a source tag.
-
-    A tag a write through a pointer may store into unlisted has no known writer values.
-    """
-    if graph.unlisted_writers_of(tag_name):
-        return None
-    if tag_name in known_domains:
-        return known_domains[tag_name]
-
-    tag = graph.tags.get(tag_name)
-    if tag is None:
-        return None
-    if tag_name in RUNTIME_VALUES:
-        # The runtime writes it, so its default is not its only value.
-        return RUNTIME_VALUES[tag_name]
-    # A tag that nothing writes stays at its default.
-    if tag_name not in graph.writers_of and not graph.written_from_outside(tag_name):
-        return (tag.default,)
-    return _declared_domain(tag)
-
-
 def _domain_from_indirect_source(
     indirect: IndirectRef,
     target: Tag,
@@ -290,9 +263,7 @@ def _domain_from_copy_like_value(
             assert_never(source)
 
     if source_tag_name is not None:
-        domain = _domain_for_source_tag(source_tag_name, graph, known_domains)
-        if domain is None:
-            return None
+        domain = known_domains[source_tag_name]
         return _stored_domain(domain, copy_source_kind(source), target, calc_mode)
 
     if literal is not None:
@@ -345,21 +316,13 @@ def _stored_domain(
 
 def _interval_bounds(
     node: Any,
-    graph: ProgramGraph,
     known_domains: dict[str, tuple[Any, ...]],
 ) -> tuple[float, float] | None:
-    """Resolve min/max interval for an expression node, or None if unbounded."""
-    from pyrung.core.expression import BinaryExpr, CalcBinaryExpr, RangeAggregateExpr
+    """Resolve min/max interval for an expression node, or None if unbounded.
 
-    if isinstance(node, RangeAggregateExpr):
-        # max/min/median/mean all lie in the hull of the member intervals.
-        hull: tuple[float, float] | None = None
-        for member in node.block_range.tags():
-            bounds = _interval_bounds(member, graph, known_domains)
-            if bounds is None:
-                return None
-            hull = bounds if hull is None else (min(hull[0], bounds[0]), max(hull[1], bounds[1]))
-        return hull
+    *known_domains* holds each tag that the expression reads (``dependencies_are_known``).
+    """
+    from pyrung.core.expression import BinaryExpr, CalcBinaryExpr
 
     literal = _literal_value_from_value(node)
     if literal is not None and isinstance(literal, (int, float)):
@@ -367,25 +330,14 @@ def _interval_bounds(
 
     tag_name = _tag_name_from_value(node)
     if tag_name is not None:
-        if tag_name in known_domains:
-            vals = known_domains[tag_name]
-            if vals:
-                return (min(vals), max(vals))
-            return None
-        tag = graph.tags.get(tag_name)
-        if tag is not None and tag.choices is not None:
-            values = tuple(value for value in tag.choices.keys() if isinstance(value, (int, float)))
-            if values:
-                return (min(values), max(values))
-        if tag is not None and tag.min is not None and tag.max is not None:
-            return (tag.min, tag.max)
-        return None
+        vals = known_domains[tag_name]
+        return (min(vals), max(vals)) if vals else None
 
     if not isinstance(node, BinaryExpr):
         return None
 
-    left = _interval_bounds(node.left, graph, known_domains)
-    right = _interval_bounds(node.right, graph, known_domains)
+    left = _interval_bounds(node.left, known_domains)
+    right = _interval_bounds(node.right, known_domains)
     if left is None or right is None:
         return None
     bounds = _binary_bounds(node, left, right)
@@ -615,7 +567,7 @@ def _domain_from_calc_expression(
             # A Math's MOD truncates, so a dividend that may be negative reaches
             # -(modulus - 1).  The destination stores that value like any other (a Word
             # holds -1 as 65535).  Python's % floors into 0..modulus - 1.
-            dividend = _interval_bounds(expression.left, graph, known_domains)
+            dividend = _interval_bounds(expression.left, known_domains)
             if expression.op is operator.mod or (dividend is not None and dividend[0] >= 0):
                 values: range = range(modulus)
             else:
@@ -624,24 +576,19 @@ def _domain_from_calc_expression(
 
             return tuple(sorted({_truncate_to_tag_type(value, target, mode) for value in values}))
 
-    points = _power_point_values(expression, target, graph, known_domains, mode)
+    points = _power_point_values(expression, target, known_domains, mode)
     if points is not None:
         return points
 
-    bounds = _interval_bounds(expression, graph, known_domains)
+    bounds = _interval_bounds(expression, known_domains)
     if bounds is None:
         return None
     lo, hi = bounds
-    from pyrung.core.expression import RangeAggregateExpr
     from pyrung.core.instruction.conversions import _truncate_to_tag_type
 
     lo_t = _truncate_to_tag_type(lo, target, mode)
     hi_t = _truncate_to_tag_type(hi, target, mode)
     if not isinstance(lo_t, (int, float)) or not isinstance(hi_t, (int, float)):
-        return None
-    if isinstance(expression, RangeAggregateExpr) and (lo_t != int(lo) or hi_t != int(hi)):
-        # The destination wraps part of the member hull (e.g. a DD range into
-        # an INT), so the stored values are no longer the interval lo..hi.
         return None
     if isinstance(lo_t, int) and isinstance(hi_t, int):
         # Listing a wide interval runs out of memory.  A store that wraps part
@@ -655,7 +602,6 @@ def _domain_from_calc_expression(
 def _power_point_values(
     expression: Any,
     target: Tag,
-    graph: ProgramGraph,
     known_domains: dict[str, tuple[Any, ...]],
     mode: str,
 ) -> tuple[Any, ...] | None:
@@ -670,8 +616,8 @@ def _power_point_values(
 
     if not isinstance(expression, DoubleBinaryExpr) or expression.symbol != "**":
         return None
-    left = _interval_bounds(expression.left, graph, known_domains)
-    right = _interval_bounds(expression.right, graph, known_domains)
+    left = _interval_bounds(expression.left, known_domains)
+    right = _interval_bounds(expression.right, known_domains)
     if left is None or right is None or left[0] != left[1] or right[0] != right[1]:
         return None
     base, exponent = left[0], right[0]

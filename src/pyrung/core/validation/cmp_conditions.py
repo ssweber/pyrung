@@ -446,11 +446,11 @@ def _compares_in(
 
 
 def _acc_index(program: Program) -> dict[str, AdvanceProfile]:
-    """Map scalar advance coordinates to their instruction profiles."""
+    """Map each accumulator to the profile of its timer or counter."""
     index: dict[str, AdvanceProfile] = {}
     for instr in walk_instructions(program):
         profile = instr.advance_profile()
-        if profile is not None and profile.accumulator is not None and profile.linear is not None:
+        if profile is not None:
             index[profile.accumulator.name] = profile
     return index
 
@@ -1187,16 +1187,13 @@ def _monotone_side(
 
 
 def _done_hint(profile: AdvanceProfile) -> str:
-    if profile.done is None:
-        return ""
     return f" (or the '{operand_name(profile.done)}' done bit)"
 
 
 def _eq_display(
     cmp: _Compare, reg: _Operand, comparand: _Operand, profile: AdvanceProfile
 ) -> FindingDisplay:
-    assert profile.linear is not None
-    order = ">=" if profile.linear.direction > 0 else "<="
+    order = ">=" if profile.direction > 0 else "<="
     hint = (
         f"use < or > to say which side of {_render(comparand)} should be true"
         if cmp.op == "!="
@@ -1255,24 +1252,13 @@ def _true_at_reset_finding(
     if side is None:
         return None
     reg, comparand, profile = side
-    if profile.linear is None or profile.linear.direction <= 0:
+    if profile.direction <= 0:
         return None
     reg_is_left = cmp.left is reg
     reg_left_op = cmp.op if reg_is_left else _FLIP[cmp.op]
     if reg_left_op not in ("<", "<="):  # must read "Acc below threshold"
         return None
-    from pyrung.core.constraint import Eq
-
-    if profile.done is None:
-        return None
-    boundary_step = profile.plan(Eq(profile.done.name, frozenset((True,))), {})
-    boundary = boundary_step.until if boundary_step is not None else None
-    preset = getattr(boundary, "bound", None)
-    if getattr(boundary, "bound_is_tag", False):
-        preset_matches = comparand.kind == "tag" and comparand.name == str(preset)
-    else:
-        preset_matches = _matches_preset(comparand, preset)
-    if not preset_matches:
+    if not _matches_preset(comparand, profile.preset):
         return None
     return CmpConditionFinding(
         CMP_TRUE_AT_RESET,

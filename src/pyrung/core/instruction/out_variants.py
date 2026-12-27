@@ -21,14 +21,11 @@ It holds its target and each timer's Done and Acc as a ``TagArg``, and each pres
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.constraint import Eq
 from pyrung.core.tag import ImmediateRef, Tag
 from pyrung.core.time_mode import _parse_time_unit
 
-from .advance import AdvanceProfile, AdvanceStep, ConditionDemand, constraint_holds
 from .base import Instruction
 from .operands import CoilBitOperand, Preset, TagArg
 from .utils import elapsed_units, parse_preset, resolve_preset_ctx, to_condition
@@ -36,9 +33,7 @@ from .utils import elapsed_units, parse_preset, resolve_preset_ctx, to_condition
 if TYPE_CHECKING:
     from fractions import Fraction
 
-    from pyrung.core.constraint import Constraint
     from pyrung.core.context import ScanContext
-    from pyrung.core.instruction.advance import Snapshot
     from pyrung.core.time_mode import TimeUnit
 
 _ACC_MAX = 32767
@@ -57,24 +52,6 @@ def _tick(ctx: ScanContext, acc: Tag, unit: TimeUnit) -> tuple[int, int | Fracti
     frac = ctx.get_memory(f"_frac:{acc.name}", 0)
     int_units, rem = elapsed_units(frac, ctx.get_memory("_dt", 0.0), unit)
     return min(ctx.get_tag(acc.name, 0) + int_units, _ACC_MAX), rem
-
-
-def _target_plan(
-    target: Tag, step: Callable[[Eq, bool], AdvanceStep]
-) -> Callable[[Constraint, Snapshot], AdvanceStep | None]:
-    """A plan that answers only ``target == <bool>`` through *step*."""
-
-    def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
-        if not isinstance(constraint, Eq) or constraint.tag != target.name:
-            return None
-        if len(constraint.values) != 1:
-            return None
-        desired = next(iter(constraint.values))
-        if not isinstance(desired, bool) or constraint_holds(constraint, snapshot) is True:
-            return None
-        return step(constraint, desired)
-
-    return plan
 
 
 class ToggleInstruction(Instruction):
@@ -104,17 +81,6 @@ class ToggleInstruction(Instruction):
             name = self.target.tag.name
             ctx.set_tag(name, not ctx.get_tag(name, False))
         ctx.set_memory(key, bool(enabled))
-
-    def advance_profile(self) -> AdvanceProfile | None:
-        if self.enable_condition is None:
-            return None
-        target = self.target.tag
-        rung = self.enable_condition
-
-        def step(constraint: Eq, desired: bool) -> AdvanceStep:
-            return AdvanceStep(until=constraint, pulse=ConditionDemand(rung))
-
-        return AdvanceProfile(channels=(target,), plan=_target_plan(target, step))
 
 
 class DebounceInstruction(Instruction):
@@ -210,16 +176,6 @@ class DebounceInstruction(Instruction):
         if timed_out:
             tags[self.target.tag.name] = False
         ctx.set_tags(tags)
-
-    def advance_profile(self) -> AdvanceProfile | None:
-        if self.enable_condition is None:
-            return None
-        rung = self.enable_condition
-
-        def step(constraint: Eq, desired: bool) -> AdvanceStep:
-            return AdvanceStep(until=constraint, holds=(ConditionDemand(rung, desired),))
-
-        return AdvanceProfile(channels=(self.target.tag,), plan=_target_plan(self.target.tag, step))
 
 
 class FlasherInstruction(Instruction):
@@ -335,12 +291,6 @@ class FlasherInstruction(Instruction):
         ctx.set_memory(phase_key, phase)
         ctx.set_tags(tags)
 
-    def advance_profile(self) -> AdvanceProfile | None:
-        # No profile: the target's writer trace (hold the rung true, then let
-        # the phases run) reaches either value, and a profile's retained hold
-        # would read as an action to try instead of a wait.
-        return None
-
 
 class TimedInstruction(Instruction):
     """Timed coil: a rung edge turns the target on for a set time.
@@ -415,19 +365,3 @@ class TimedInstruction(Instruction):
         # Timed out, or never started: the accumulator holds.
         ctx.set_memory(frac_key, ctx.get_memory(frac_key, 0))
         ctx.set_tag(self.target.tag.name, self.maintained and bool(enabled))
-
-    def advance_profile(self) -> AdvanceProfile | None:
-        if self.enable_condition is None:
-            return None
-        rung = self.enable_condition
-        maintained = self.maintained
-
-        def step(constraint: Eq, desired: bool) -> AdvanceStep:
-            if desired:
-                return AdvanceStep(until=constraint, pulse=ConditionDemand(rung))
-            if maintained:
-                return AdvanceStep(until=constraint, holds=(ConditionDemand(rung, False),))
-            # It drops by itself once the on time is up.
-            return AdvanceStep(until=constraint)
-
-        return AdvanceProfile(channels=(self.target.tag,), plan=_target_plan(self.target.tag, step))

@@ -61,38 +61,6 @@ def resolve_tag_or_value_ctx(
     return source
 
 
-def resolve_tag_ctx(
-    target: Tag | IndirectRef | IndirectExprRef | ImmediateRef, ctx: ScanContext
-) -> Tag:
-    """Resolve target to a concrete Tag (handling indirect) using ScanContext.
-
-    Args:
-        target: Tag, IndirectRef, or IndirectExprRef to resolve.
-        ctx: ScanContext for resolving indirect references.
-
-    Returns:
-        The resolved Tag (with type info preserved).
-    """
-    # Import here to avoid circular imports
-    from pyrung.core.memory_block import IndirectExprRef
-    from pyrung.core.memory_block import IndirectRef as IndirectRefType
-
-    # Check for IndirectExprRef first
-    if isinstance(target, IndirectExprRef):
-        return target.resolve_ctx(ctx)
-    # Check for IndirectRef
-    if isinstance(target, IndirectRefType):
-        return target.resolve_ctx(ctx)
-    if isinstance(target, ImmediateRef):
-        if not isinstance(target.value, Tag):
-            raise TypeError(
-                f"An immediate() output target must be a Tag, got {type(target.value).__name__}."
-            )
-        return target.value
-    # Regular Tag
-    return target
-
-
 def reads_indexed_element(value: Any, seen: set[int] | None = None) -> bool:
     """Return True when *value*, a source or an expression, reads an indexed block element.
 
@@ -130,21 +98,6 @@ def resolve_source_type_tag_ctx(source: IndirectRef | IndirectExprRef, ctx: Scan
         return source.resolve_ctx(ctx)
     except PastBankError:
         return source.block._get_tag(source.block.start)
-
-
-def resolve_tag_name_ctx(
-    target: Tag | IndirectRef | IndirectExprRef | ImmediateRef, ctx: ScanContext
-) -> str:
-    """Resolve tag to its name (handling indirect) using ScanContext.
-
-    Args:
-        target: Tag, IndirectRef, or IndirectExprRef to resolve.
-        ctx: ScanContext for resolving indirect references.
-
-    Returns:
-        The tag name string.
-    """
-    return resolve_tag_ctx(target, ctx).name
 
 
 def resolve_block_range_tags_ctx(block_range: Any, ctx: ScanContext) -> list[Tag]:

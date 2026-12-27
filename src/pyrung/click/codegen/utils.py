@@ -556,7 +556,7 @@ def _sub_operand(
     # For text that is not a CLICK formula, such as an expression that names a range, replace
     # each operand in it.
     result = _CLICK_HEX_RE.sub(lambda m: f"0x{m.group(1).upper()}", _pythonize_csv_strings(text))
-    result = _RANGE_RE.sub(lambda m: _sub_range(m, collection, nicknames), result)
+    result = _RANGE_RE.sub(lambda m: _sub_range(m, collection), result)
 
     # Pointer/indirect addressing within expressions: DH[DS134] → dh[tag_var]
     def _sub_pointer(m: re.Match[str]) -> str:
@@ -776,11 +776,7 @@ def _guessed_order(first: str, second: str) -> str:
     return f"'{first if _TIER_OF[first] < _TIER_OF[second] else second}' first"
 
 
-def _sub_range(
-    match: re.Match[str],
-    collection: _OperandCollection,
-    nicknames: dict[str, str] | None,
-) -> str:
+def _sub_range(match: re.Match[str], collection: _OperandCollection) -> str:
     """Substitute a range match."""
     return _render_range_expr(match.group(1), int(match.group(2)), int(match.group(4)), collection)
 

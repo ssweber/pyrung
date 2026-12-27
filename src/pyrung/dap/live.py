@@ -57,10 +57,6 @@ class LiveServer:
         self._port: int | None = None
 
     @property
-    def session_name(self) -> str:
-        return self._session_name
-
-    @property
     def port(self) -> int | None:
         return self._port
 

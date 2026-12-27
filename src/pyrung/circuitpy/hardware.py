@@ -195,17 +195,6 @@ class P1AM:
         """Mapping of slot number → :class:`ModuleSpec` for all configured slots."""
         return {num: spec for num, (spec, _) in self._slots.items()}
 
-    def get_slot(self, number: int) -> SlotValue:
-        """Retrieve the block(s) for an already-configured slot.
-
-        Raises:
-            ValueError: If the slot has not been configured.
-        """
-        if number not in self._slots:
-            msg = f"Slot {number} is not configured."
-            raise ValueError(msg)
-        return self._slots[number][1]
-
     # ------------------------------------------------------------------
     # internals
     # ------------------------------------------------------------------

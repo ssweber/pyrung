@@ -649,7 +649,7 @@ def _cmd_run(adapter: Any, expression: str) -> ConsoleResult:
         adapter._assert_can_step_locked()
         runner = adapter._require_runner_locked()
         if cycles is not None:
-            return _run_cycles(adapter, runner, cycles)
+            return _run_cycles(adapter, cycles)
         return _run_duration(adapter, runner, seconds)
 
 
@@ -799,7 +799,7 @@ def _stop_requested(adapter: Any) -> bool:
     return cancel is not None and cancel.requested
 
 
-def _run_cycles(adapter: Any, runner: Any, cycles: int) -> ConsoleResult:
+def _run_cycles(adapter: Any, cycles: int) -> ConsoleResult:
     if cycles < 1:
         raise adapter.DAPAdapterError("The scan count must be 1 or more.")
     ran = _run_scans(adapter, lambda scans: scans < cycles)
@@ -979,16 +979,6 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         raise adapter.DAPAdapterError(str(exc)) from exc
     answer.question = _cause_question
     return ConsoleResult(str(answer), body={"why": answer.to_dict()})
-
-
-def _resolve_tags(runner: Any, names: list[str], *, verb: str) -> list[Any]:
-    tags = []
-    for name in names:
-        tag = runner._tag_known_or_reached(name)
-        if tag is None:
-            raise ValueError(f"{verb}: unknown tag '{name}'")
-        tags.append(tag)
-    return tags
 
 
 def _no_value(verb: str) -> str:

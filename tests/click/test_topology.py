@@ -53,27 +53,12 @@ class TestMakeCompound:
         assert isinstance(result, Series)
         assert len(result.children) == 3
 
-    def test_sort_key_applied(self):
-        a = Leaf("A", row=5)
-        b = Leaf("B", row=1)
-        c = Leaf("C", row=3)
-        result = make_compound([a, b, c], Parallel, sort_key=lambda t: t.row)
-        assert isinstance(result, Parallel)
-        assert result.children == [b, c, a]
-
-    def test_no_sort_key_preserves_order(self):
+    def test_keeps_the_order_of_the_children(self):
         a = Leaf("A", row=5)
         b = Leaf("B", row=1)
         result = make_compound([a, b], Parallel)
         assert isinstance(result, Parallel)
         assert result.children == [a, b]
-
-    def test_sort_key_with_series(self):
-        a = Leaf("A", row=5)
-        b = Leaf("B", row=1)
-        result = make_compound([a, b], Series, sort_key=lambda t: t.row)
-        assert isinstance(result, Series)
-        assert result.children == [b, a]
 
 
 # ---------------------------------------------------------------------------
