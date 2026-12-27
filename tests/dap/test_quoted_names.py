@@ -117,9 +117,8 @@ def test_force_reads_a_quoted_text_value_after_a_quoted_name(session: _Session):
         pytest.param('why "Motor Run"', "Motor Run", id="why"),
         pytest.param('upstream "Motor Run"', "Start PB", id="upstream"),
         pytest.param('downstream "Start PB"', "Motor Run", id="downstream"),
-        pytest.param('recovers "Motor Run"', "recovers: True", id="recovers"),
         pytest.param('simplified "Motor Run"', "Start PB", id="simplified"),
-        pytest.param('cause "Motor Run":true', "Start PB", id="cause with a value"),
+        pytest.param('cause "Motor Run"', "Motor Run did not change", id="cause"),
         pytest.param('assert "Line Speed" == 0', "assert ok: Line Speed = 0", id="assert"),
     ],
 )

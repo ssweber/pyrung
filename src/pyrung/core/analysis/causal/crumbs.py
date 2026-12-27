@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from pyrung.core.executor import RungRun
 
     from ._scan_record import ScanRecord
-    from .models import Transition
+    from .transition import Transition
 
 #: The rungs that the physical harness adds to a scan.  They are not in the program.
 ADDED_RUNGS = ("plant",)

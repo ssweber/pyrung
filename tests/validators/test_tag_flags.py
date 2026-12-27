@@ -3,13 +3,12 @@
 Covers: external, final, public fields on Tag; mutual exclusivity;
 Block/SlotView plumbing; Click comment parser; TAG_READONLY_WRITE,
 TAG_CHOICES_VIOLATION, TAG_FINAL_MULTIPLE_WRITERS validators;
-stuck-bits skipping readonly/external; recovers() external support.
+stuck-bits skipping readonly/external.
 """
 
 import pytest
 
 from pyrung.core import (
-    PLC,
     Bool,
     Int,
     Program,
@@ -446,23 +445,3 @@ class TestStuckBitsExternalSkip:
         report = validate_stuck_bits(prog)
         assert len(report.findings) == 1
         assert report.findings[0].code == COIL_STUCK_HIGH
-
-
-# ===========================================================================
-# 9. recovers() external support
-# ===========================================================================
-
-
-class TestRecoversExternal:
-    def test_external_tag_always_recovers(self):
-        HmiCmd = Bool("HmiCmd", external=True)
-        Trigger = Bool("Trigger")
-
-        with Program() as prog:
-            with rung(Trigger):
-                latch(HmiCmd)
-
-        with PLC(prog, dt=0.1) as plc:
-            plc.patch({Trigger.name: True})
-            plc.step()
-            assert plc.recovers(HmiCmd) is True

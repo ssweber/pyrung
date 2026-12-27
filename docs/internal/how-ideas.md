@@ -43,11 +43,13 @@ This page says what happened, and records what each tool did in the words of a t
 - **What values can it really hold?** Look at everything that writes it. If rungs only ever copy 1, 2 or 5 into it, don't plan for 3. (`src/pyrung/core/analysis/prove/classify.py`)
 - **Which numbers are worth trying?** Each number the program compares it with, and one on each side of it. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
 - **A number that only goes one way and gets reset is a counter.** It may be a `math(Parts + 1, Parts)` and not a counter box. (`src/pyrung/core/analysis/prove/absorb.py`)
+- **Can this latched bit ever be cleared?** Find the rungs that reset it, and check that each contact they need can really change. If none of them can run, the bit is stuck. This was `recovers()` for one tag and `stranded_bits()` for the whole program. (`src/pyrung/core/analysis/query.py`)
 - **Is it just a scratch tag?** If the program always writes it before reading it, what it held last scan doesn't matter. (`src/pyrung/core/analysis/prove/elision/slice.py`)
 - **Get the facts from the code that runs.** Don't keep a list by hand of what each instruction reads, writes and compares. A list can go wrong when the code changes. (`src/pyrung/core/relations/`)
 
 ## What would make this turn on?
 
+- **What would have to change from here?** Take the rungs that can write the value, and name the contacts that keep each one off. Try the change on a copy before you say it works. This was `cause(to=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
 - **Work backward.** Find the rungs that write the tag, pick one, and ask what its contacts need. Repeat until you reach something an operator can set. (`trace.py`)
 - **Count by pressing and releasing.** Holding a counter's input counts once. Also check that its reset or down input doesn't undo the count. (`trace.py`)
 - **Hold and wait.** A timer moves by itself, so keep its input on and wait. (`trace.py`)

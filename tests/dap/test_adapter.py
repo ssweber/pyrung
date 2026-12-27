@@ -5068,45 +5068,6 @@ def test_pyrung_causal_cause_at_scan(tmp_path: Path):
     assert response["body"]["chain"]["effect"]["scan"] == scan
 
 
-def test_pyrung_causal_projected_cause_unreachable(tmp_path: Path):
-    """Relay has no unlatch rung, so clearing it is unreachable."""
-    adapter, out_stream = _causal_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "cause:Relay:false"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["ok"] is False
-    chain = body["chain"]
-    assert chain["mode"] == "unreachable"
-
-
-def test_pyrung_causal_recovers_false(tmp_path: Path):
-    adapter, out_stream = _causal_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "recovers:Relay"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["command"] == "recovers"
-    assert body["ok"] is False
-    # Witness chain is attached so the UI can explain why.
-    assert body["chain"] is not None
-    assert body["chain"]["mode"] == "unreachable"
-
-
 def test_pyrung_causal_recorded_cause_miss_returns_null_chain(tmp_path: Path):
     """The answer says why there is no chain, and the Chain tab shows that text."""
     adapter, out_stream = _causal_adapter(tmp_path)
@@ -5140,7 +5101,7 @@ def test_pyrung_causal_empty_query_fails(tmp_path: Path):
     assert response["success"] is False
 
 
-@pytest.mark.parametrize("query", ["bogus:Relay", "effect:Relay", "how:Relay"])
+@pytest.mark.parametrize("query", ["bogus:Relay", "effect:Relay", "recovers:Relay"])
 def test_pyrung_causal_unknown_command_fails(tmp_path: Path, query: str):
     adapter, out_stream = _causal_adapter(tmp_path)
 
@@ -5153,7 +5114,7 @@ def test_pyrung_causal_unknown_command_fails(tmp_path: Path, query: str):
     )
     response = _single_response(messages)
     assert response["success"] is False
-    assert "Use cause, recovers or why." in response["message"]
+    assert "Use cause or why." in response["message"]
 
 
 def test_pyrung_causal_missing_colon_fails(tmp_path: Path):
@@ -5168,6 +5129,21 @@ def test_pyrung_causal_missing_colon_fails(tmp_path: Path):
     )
     response = _single_response(messages)
     assert response["success"] is False
+
+
+def test_pyrung_causal_cause_takes_no_value(tmp_path: Path):
+    adapter, out_stream = _causal_adapter(tmp_path)
+
+    messages = _send_request(
+        adapter,
+        out_stream,
+        seq=10,
+        command="pyrungCausal",
+        arguments={"query": "cause:Relay:false"},
+    )
+    response = _single_response(messages)
+    assert response["success"] is False
+    assert "cause:Tag does not accept a value." in response["message"]
 
 
 def test_pyrung_causal_bad_scan_fails(tmp_path: Path):

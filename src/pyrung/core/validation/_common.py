@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, assert_never, cast
 
-from pyrung.core.analysis.write_sites import static_write_target_tags
+from pyrung.core.analysis.write_sites import static_write_target_tags, writer_for_tag
 from pyrung.core.condition import (
     AllCondition,
     AnyCondition,
@@ -1190,11 +1190,10 @@ def _ote_conditions(
 ) -> tuple[Condition, ...] | None:
     """Return the conditions of the rung if it writes *tag_name* with a plain ``out()``."""
     from pyrung.core.analysis.pdg import resolve_rung
-    from pyrung.core.analysis.sp_values import _writer_for_tag
     from pyrung.core.instruction.coils import OutInstruction
 
     rung = resolve_rung(program, node)
-    instr = _writer_for_tag(rung, tag_name)
+    instr = writer_for_tag(rung, tag_name)
     if (
         rung is None
         or not isinstance(instr, OutInstruction)

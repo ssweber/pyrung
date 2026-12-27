@@ -8,8 +8,8 @@ pyrung's analysis tools answer five questions, each requiring different inputs. 
 
 3. **[Diagnosis](analysis-diagnosis.md)** — program + snapshot. `why()`. "My machine is down — what's wrong?"
 
-4. **[Causes and recovery](analysis-causal.md)** — program + scan history. `cause()`, `recovers()`, `assume=`. "What changed, and what would have to change?"
+4. **[Causes](analysis-causal.md)** — program + scan history. `cause()`. "What changed?"
 
-5. **[Test Coverage](analysis-coverage.md)** — program + test suite. Cold/hot rungs, stranded bits, pytest plugin, CI gating. "Is my testing complete?"
+5. **[Test Coverage](analysis-coverage.md)** — program + test suite. Cold/hot rungs, pytest plugin, CI gating. "Is my testing complete?"
 
 The five pages escalate by what you need to bring. They also map to the lifecycle: write → deploy → debug → verify.

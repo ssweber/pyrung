@@ -340,7 +340,7 @@ These console verbs put fields next to `result` in the `evaluate` response, so a
 | `speed` | `{speed}` |
 | `rtc` | `{rtc}`, the date and time after the line, as in a [state frame](#state-frames) |
 | `why` | `{why}`, the answer of [`plc.why()`](../guides/analysis-diagnosis.md) as [data](#why-and-cause-answers-as-data). An infinite or NaN value is the string `"inf"`, `"-inf"` or `"nan"`. |
-| `cause` | `{cause, reason?}`, the answer of [`plc.cause()`](../guides/analysis-causal.md) as [data](#why-and-cause-answers-as-data). `cause` is `null` when the tag did not change, and `reason` says why. `cause Tag:value` returns only text. |
+| `cause` | `{cause, reason?}`, the answer of [`plc.cause()`](../guides/analysis-causal.md) as [data](#why-and-cause-answers-as-data). `cause` is `null` when the tag did not change, and `reason` says why. |
 | `monitor` | `{id, tag, enabled}`. `pyrungAddMonitor` returns the same fields. |
 | `unmonitor` | `{id, removed}`. `removed` is `false`, and `id` is `null`, when the tag had no monitor. `pyrungRemoveMonitor` returns the same fields. |
 

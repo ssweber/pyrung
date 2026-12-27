@@ -28,7 +28,6 @@ from pyrung.core.site_memory import (
     PLANT_NAMESPACE,
     SITE_EDGE,
     bind_sites,
-    edge_memory_seeding,
     migrate_legacy_edge_memory,
     remap_site_memory,
     remap_site_memory_report,
@@ -1021,13 +1020,6 @@ class TestLegacyEdgeMemory:
         assert runner.current_state.tags["Q"] is True
 
 
-def test_edge_memory_seeding_covers_every_contact_on_the_tag():
-    prog = _two_contacts_on_a()
-    assert edge_memory_seeding(prog, {"A": 1}) == {"_edge:e1": True, "_edge:e2": True}
-    rungs = list(prog.rungs)
-    assert edge_memory_seeding(rungs, {"B": False}) == {"_edge:e3": False}
-
-
 class TestEdgeFrames:
     """Each trunk, branch and box is a row with an edge frame of its own,
     scanned when the solve reaches the row."""
@@ -1115,7 +1107,7 @@ class TestEdgeFrames:
         assert set(scans) == {id(row) for row in (loop_rung, loop, body_rung, body_coil, body_box)}
         assert [edge._resolved_tag.name for _k, edge in scans[id(body_box)]] == ["A"]
 
-    def test_keys_and_seeding_are_unchanged(self):
+    def test_keys_are_unchanged(self):
         logic = self._program()
         rung = logic.rungs[0]
         from pyrung.core.site_memory import edge_rows
@@ -1127,8 +1119,3 @@ class TestEdgeFrames:
             for key, _edge in row
         ]
         assert keys == ["_edge:e1", "_edge:e2", "_edge:e3", "_edge:e4"]
-        assert edge_memory_seeding(logic, {"A": True}) == {"_edge:e1": True, "_edge:e7": True}
-        assert edge_memory_seeding(list(logic.rungs), {"A": True}) == {
-            "_edge:e1": True,
-            "_edge:e7": True,
-        }

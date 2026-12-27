@@ -2,7 +2,7 @@
 
 Is my testing complete? These tools need the program and a test suite.
 
-See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging), [Causes and recovery](analysis-causal.md) (`cause()` and `recovers()` over scan history).
+See also: [Program Structure](analysis-structure.md) (static analysis), [Diagnosis](analysis-diagnosis.md) (snapshot-only debugging), [Causes](analysis-causal.md) (`cause()` over scan history).
 
 ## Cold and hot rungs
 
@@ -18,16 +18,6 @@ with PLC(logic) as plc:
 Cold rungs are dead code or untested paths. Hot rungs may indicate always-true conditions worth reviewing.
 
 Rung numbers are **1-indexed**. The first rung is `1`, matching the `Rung N` labels shown by `why()`/`cause()` and the debugger. The same 1-indexed numbers appear in the coverage report and the whitelist.
-
-## Stranded bits
-
-```python
-stranded = plc.query.stranded_bits()
-```
-
-Returns `CausalChain` objects for each latched tag with no reachable reset path. Each chain carries blocker diagnostics pointing at the specific inputs that would need to transition.
-
-The ladder lint [`COIL_STUCK_HIGH`](ladder-lints.md#rule-reference) checks structure. It asks "is there a reset rung at all?" `stranded_bits()` checks reachability. It asks "is there a reset rung *and can it actually fire*?"
 
 ## Wait edges without escape
 
@@ -76,9 +66,7 @@ def test_fault_handling(plc):
 merged = report_a.merge(report_b)
 ```
 
-Negative findings (cold rungs, stranded bits) merge by **intersection**. A rung is only cold in the merged view if *no* test fired it. Each test you add can only shrink the residuals. What remains after the full suite is what you actually need to investigate.
-
-Stranded bits merge by chain identity (tag + blocker fingerprint), so "stranded for a different reason" after a refactor is a distinct signal from "still stranded."
+Cold rungs merge by **intersection**. A rung is only cold in the merged view if *no* test fired it. Each test you add can only shrink the residuals. What remains after the full suite is what you actually need to investigate.
 
 ## Pytest plugin
 
@@ -102,9 +90,8 @@ Every test that uses `plc` contributes a report. At session end, the plugin merg
 
 ```json
 {
-  "cold_rungs": [22, 91],
-  "hot_rungs": [1, 3, 4],
-  "stranded_chains": []
+  "cold_rungs": ["22", "91"],
+  "hot_rungs": ["1", "3", "4"]
 }
 ```
 
@@ -117,16 +104,13 @@ pytest --pyrung-coverage-json=                       # disable output
 
 ## Whitelist and CI gating
 
-A TOML whitelist declares known-acceptable findings. Examples are cold rungs you've decided are dormant by design, and stranded bits that are operator-only and not testable from software:
+A TOML whitelist names the cold rungs that you accept, such as rungs that are dormant by design:
 
 ```toml
 # pyrung_whitelist.toml
 
 [cold_rungs]
 allow = [22, 91, 104]
-
-[stranded_chains]
-allow = ["Sts_SpecialFault", "Sts_ManualReset"]
 ```
 
 Pass it with `--pyrung-whitelist`:
@@ -135,22 +119,19 @@ Pass it with `--pyrung-whitelist`:
 pytest --pyrung-whitelist=pyrung_whitelist.toml
 ```
 
-New findings not in the whitelist fail the session (exitstatus 1) and print a summary:
+Cold rungs that are not in the whitelist fail the session (exitstatus 1) and print a summary:
 
 ```
 =============================== pyrung coverage ===============================
-New cold rungs not in whitelist: [200, 201]
-New stranded bits not in whitelist: ['Sts_NewFault']
+New cold rungs not in whitelist: 200, 201. To allow them, add them to [cold_rungs] allow in pyrung_whitelist.toml.
 ```
 
-The whitelist keys stranded bits by tag name only, not by blocker fingerprint. If a refactor changes *why* a bit is stranded, the whitelist still covers it. The JSON report's chain identity will differ, which surfaces the change for review.
-
-With one test, cold rungs and stranded bits are mostly noise. After hundreds of tests, anything still in the residual has had hundreds of chances to be exercised and wasn't. That's where the whitelist becomes a short list of deliberate decisions rather than a pile of false positives.
+With one test, cold rungs are mostly noise. After hundreds of tests, anything still in the residual has had hundreds of chances to be exercised and wasn't. That's where the whitelist becomes a short list of deliberate decisions rather than a pile of false positives.
 
 ## Next steps
 
 - [Program Structure](analysis-structure.md) — DataView and simplified forms
 - [Ladder Lints](ladder-lints.md) — static checks for ladder logic
 - [Diagnosis](analysis-diagnosis.md) — snapshot-only debugging with `why()`
-- [Causes and recovery](analysis-causal.md) — `cause()` and `recovers()` over scan history
+- [Causes](analysis-causal.md) — `cause()` over scan history
 - [Testing Guide](testing.md) — forces as fixtures, forking, monitors, breakpoints

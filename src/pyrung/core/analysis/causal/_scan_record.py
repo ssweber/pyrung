@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.analysis.sp_tree import evaluate_sp
+from pyrung.core.analysis.sp_tree import SPLeaf, SPNode, evaluate_sp
 from pyrung.core.analysis.write_sites import instruction_write_targets, instruction_written_tags
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import (
@@ -22,13 +22,20 @@ from pyrung.core.instruction.control import (
 )
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
 
-from .support import _collect_sp_leaves
-
 if TYPE_CHECKING:
     from pyrung.core.context import RungId
     from pyrung.core.executor import RungRun
 
     from ._rung_writes import RungRead, RungWrite, ScanRungWriteProjection
+
+
+def _leaves(node: SPNode) -> Iterator[SPLeaf]:
+    """Yield each contact of the tree, whether it has power or not."""
+    if isinstance(node, SPLeaf):
+        yield node
+        return
+    for child in node.children:
+        yield from _leaves(child)
 
 
 class ScanRecord:
@@ -149,7 +156,7 @@ class ScanRecord:
             return True
         found = {
             id(leaf.condition): self.read(leaf.condition, run.condition_view(leaf.condition))[0]
-            for leaf in _collect_sp_leaves(tree)
+            for leaf in _leaves(tree)
         }
         high = evaluate_sp(tree, lambda each: found[id(each)] is not False)
         low = evaluate_sp(tree, lambda each: found[id(each)] is True)

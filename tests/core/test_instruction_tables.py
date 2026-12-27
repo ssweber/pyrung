@@ -75,7 +75,7 @@ from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstructi
 from pyrung.core.validation.dead_write import _AMBIGUOUS_INSTRUCTIONS
 from pyrung.core.validation.owned_bit_coil import _COILS, _OWNERS
 from pyrung.core.validation.render import _VERB, render_instruction
-from tests.core.analysis.test_crossings_coverage import _concrete_instruction_classes
+from tests.core.instruction_classes import concrete_instruction_classes
 
 # One entry per concrete instruction.  Adding an instruction here is the decision
 # this file exists to force: pick the kind that says which tables must know it.
@@ -226,7 +226,7 @@ def _assigned_fields(cls: type) -> set[str]:
 
 def test_every_instruction_has_a_kind() -> None:
     known = frozenset(KIND)
-    actual = _concrete_instruction_classes()
+    actual = concrete_instruction_classes()
     assert not actual - known, (
         f"{sorted(c.__name__ for c in actual - known)} have no kind: add each to KIND in this "
         "file, which says which validator and exporter tables must know about it"

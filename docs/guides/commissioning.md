@@ -38,8 +38,8 @@ with PLC(logic) as plc:
 ```
 
 - **`plc.dataview`** — chainable queries over the program's dependency graph. Filter by role, name, or upstream/downstream slice.
-- **`plc.cause()`** — what differed in the scan that changed a tag. With `to=`, it says what would have to change for the tag to get a value.
-- **`plc.query`** — test coverage surveys. Cold rungs, hot rungs, stranded bits with blocker diagnostics. Merge across a test suite with the pytest plugin.
+- **`plc.cause()`** — what differed in the scan that changed a tag.
+- **`plc.query`** — surveys of the cold and hot rungs. Merge them across a test suite with the pytest plugin.
 
 [Ladder lints](ladder-lints.md) run when you call `logic.check()`. By default they cover contradictory rungs, conflicting outputs, readonly writes and suspicious comparisons. The stuck-coil checks (`COIL_STUCK_*`) and the `PHYS_*` checks are opt-in (`extend_select=`).
 

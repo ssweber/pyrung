@@ -85,7 +85,6 @@ _GROUP_LAYOUT: dict[str, list[str | None]] = {
         "structures",
         None,
         "cause",
-        "recovers",
         "why",
         None,
         "simplified",
@@ -373,7 +372,7 @@ def tag_arguments(expression: str) -> list[str]:
 def _one_word(adapter: Any, expression: str) -> str:
     """Return the only word after the verb of *expression*, or refuse the line.
 
-    An ignored word can ask for something else, as in ``cause Motor to=false``.
+    An ignored word can ask for something else, as in ``cause Motor 5``.
     """
     verb, *words = name_words(expression)
     if len(words) == 1:
@@ -383,9 +382,8 @@ def _one_word(adapter: Any, expression: str) -> str:
     if not words:
         raise adapter.DAPAdapterError(f"Usage: {usage}")
     hint = "Put a name that holds a space in quotes."
-    if ":value" in usage:
-        forms = f"{verb} Motor@5 or {verb} Motor:false"
-        hint = f"Write a scan or a value right after the tag, as in {forms}. {hint}"
+    if "@scan" in usage:
+        hint = f"Write a scan right after the tag, as in {verb} Motor@5. {hint}"
     raise adapter.DAPAdapterError(f"{verb} takes one tag. {hint} Usage: {usage}")
 
 
@@ -902,24 +900,19 @@ def _now_at_scan(adapter: Any) -> int:
 # ---------------------------------------------------------------------------
 
 
-@register("cause", usage="cause <tag>[@scan|:value]", group="analysis")
+@register("cause", usage="cause <tag>[@scan]", group="analysis")
 def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
-    tag, scan, has_value, value = _parse_tag_spec(_one_word(adapter, expression))
+    tag, scan = _parse_tag_spec("cause", _one_word(adapter, expression))
     runner = adapter._require_runner_locked()
     try:
-        if has_value:
-            chain = runner.cause(tag, to=value)
-        else:
-            chain = runner.cause(tag, scan=scan)
+        answer = runner.cause(tag, scan=scan)
     except ValueError as exc:  # e.g. too many unrecorded scans to settle
         raise adapter.DAPAdapterError(str(exc)) from exc
-    if chain is None:
+    if answer is None:
         reason = why_no_change(runner, tag, scan)
         return ConsoleResult(reason, body={"cause": None, "reason": reason})
-    if has_value:
-        return ConsoleResult(str(chain))
-    chain.question = _cause_question
-    return ConsoleResult(str(chain), body={"cause": chain.to_dict()})
+    answer.question = _cause_question
+    return ConsoleResult(str(answer), body={"cause": answer.to_dict()})
 
 
 def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
@@ -950,19 +943,6 @@ def _cause_question(name: str, scan: int | None) -> str:
     return f"cause {word}" if scan is None else f"cause {word}@{scan}"
 
 
-@register("recovers", usage="recovers <tag>", group="analysis")
-def _cmd_recovers(adapter: Any, expression: str) -> ConsoleResult:
-    name = unquote_name(_one_word(adapter, expression))
-    runner = adapter._require_runner_locked()
-    ok = runner.recovers(name)
-    resting = runner._resolve_resting_value(name)
-    witness = runner.cause(name, to=resting)
-    text = f"recovers: {ok}"
-    if witness is not None:
-        text += f"\n{witness}"
-    return ConsoleResult(text)
-
-
 def why_question(words: list[str]) -> tuple[list[str], int | None]:
     """Return the tags of a ``why`` question and the scan that any of its words names.
 
@@ -971,12 +951,9 @@ def why_question(words: list[str]) -> tuple[list[str], int | None]:
     tags: list[str] = []
     scans: set[int] = set()
     for word in words:
-        tag, scan, has_value, _value = _parse_tag_spec(word)
-        if has_value or (":" in tag and quoted_name(word) is None):
-            raise ValueError(
-                "why takes no value. Write the tag alone or with a scan, as in why Motor@12. "
-                "Put a name that holds a ':' in quotes."
-            )
+        tag, scan = _parse_tag_spec("why", word)
+        if ":" in tag and quoted_name(word) is None:
+            raise ValueError(_no_value("why"))
         if not tag:
             raise ValueError("Write the tag right before the '@', as in why Motor@12.")
         tags.append(tag)
@@ -1014,8 +991,15 @@ def _resolve_tags(runner: Any, names: list[str], *, verb: str) -> list[Any]:
     return tags
 
 
-def _parse_tag_spec(spec: str) -> tuple[str, int | None, bool, Any]:
-    """Parse ``Tag``, ``Tag@5``, or ``Tag:value`` into (tag, scan, has_value, value).
+def _no_value(verb: str) -> str:
+    return (
+        f"{verb} takes no value. Write the tag alone or with a scan, as in {verb} Motor@12. "
+        "Put a name that holds a ':' in quotes."
+    )
+
+
+def _parse_tag_spec(verb: str, spec: str) -> tuple[str, int | None]:
+    """Parse ``Tag`` or ``Tag@5`` into the tag and the scan.
 
     The tag may be in quotes, as in ``"Start PB"@5``.
     """
@@ -1035,30 +1019,10 @@ def _parse_tag_spec(spec: str) -> tuple[str, int | None, bool, Any]:
                 f"scan after '@' must be an integer, got '{scan_s}'. "
                 "Put a name that holds an '@' in quotes."
             ) from exc
-        return (tag, scan, False, None)
+        return tag, scan
     if rest.startswith(":"):
-        return (tag, None, True, _parse_value(rest[1:]))
-    return (tag, None, False, None)
-
-
-def _parse_value(raw: str) -> Any:
-    s = raw.strip()
-    low = s.lower()
-    if low == "true":
-        return True
-    if low == "false":
-        return False
-    if low in ("none", "null"):
-        return None
-    try:
-        return int(s)
-    except ValueError:
-        pass
-    try:
-        return float(s)
-    except ValueError:
-        pass
-    return s
+        raise ValueError(_no_value(verb))
+    return tag, None
 
 
 # ---------------------------------------------------------------------------

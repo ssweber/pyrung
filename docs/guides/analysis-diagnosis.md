@@ -4,7 +4,7 @@ My machine is down. What's wrong?
 
 `why()` tells you what's blocking. It needs the program and a snapshot, which is a tag dump from the faulted machine. It needs no scan history, no test suite and no workflow change.
 
-See also: [Program Structure](analysis-structure.md) (static analysis), [Causes and recovery](analysis-causal.md) (richer results with scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
+See also: [Program Structure](analysis-structure.md) (static analysis), [Causes](analysis-causal.md) (richer results with scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
 
 ## Loading a snapshot
 
@@ -115,7 +115,7 @@ C = 6  [why]
   to trace back: C (since scan 2), Go (since scan 3), A (since scan 3)
 ```
 
-`C` has had its 6 since scan 2, so ask [`cause()`](analysis-causal.md#recorded-cause-what-changed) what happened there:
+`C` has had its 6 since scan 2, so ask [`cause()`](analysis-causal.md#what-changed) what happened there:
 
 ```python
 print(plc.cause(C, scan=2))
@@ -183,6 +183,6 @@ The E-stop no longer holds the conveyor, and `StartBtn` is what remains. Work in
 
 - [Program Structure](analysis-structure.md) — DataView and simplified forms
 - [Ladder Lints](ladder-lints.md) — static checks for ladder logic
-- [Causes and recovery](analysis-causal.md) — `cause()` and `recovers()` over scan history
-- [Test Coverage](analysis-coverage.md) — cold rungs, stranded bits, pytest plugin
+- [Causes](analysis-causal.md) — `cause()` over scan history
+- [Test Coverage](analysis-coverage.md) — cold and hot rungs, pytest plugin
 - [Testing Guide](testing.md) — forces as fixtures, forking, monitors, breakpoints

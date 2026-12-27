@@ -10,9 +10,11 @@ import math
 import operator
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.analysis.reverse_edges import literal_value_from_value as _literal_value_from_value
-from pyrung.core.analysis.reverse_edges import tag_name_from_value as _tag_name_from_value
-from pyrung.core.analysis.reverse_edges import value_tag_name
+from pyrung.core.analysis.operand_values import (
+    literal_value_from_value as _literal_value_from_value,
+)
+from pyrung.core.analysis.operand_values import tag_name_from_value as _tag_name_from_value
+from pyrung.core.analysis.operand_values import value_tag_name
 from pyrung.core.instruction.operands import (
     ConstArg,
     ExprArg,
@@ -900,6 +902,41 @@ def _within_limits(target: Tag, values: set[Any]) -> tuple[Any, ...] | None:
     return tuple(sorted(values))
 
 
+def _expr_tag_names(expr: Any) -> set[str] | None:
+    """The names of the tags that an ``Expression`` reads.
+
+    ``None`` for a sum over a block and for an unknown node.
+    """
+    from pyrung.core.expression import (
+        BinaryExpr,
+        LiteralExpr,
+        MathFuncExpr,
+        ShiftFuncExpr,
+        TagExpr,
+        UnaryExpr,
+    )
+
+    if isinstance(expr, TagExpr):
+        return {expr.tag.name}
+    if isinstance(expr, LiteralExpr):
+        return set()
+    if isinstance(expr, BinaryExpr):
+        left = _expr_tag_names(expr.left)
+        right = _expr_tag_names(expr.right)
+        if left is None or right is None:
+            return None
+        return left | right
+    if isinstance(expr, (UnaryExpr, MathFuncExpr)):
+        return _expr_tag_names(expr.operand)
+    if isinstance(expr, ShiftFuncExpr):
+        value = _expr_tag_names(expr.value)
+        count = _expr_tag_names(expr.count)
+        if value is None or count is None:
+            return None
+        return value | count
+    return None
+
+
 def produced_value_domains(
     program: Program,
     graph: ProgramGraph,
@@ -915,7 +952,6 @@ def produced_value_domains(
     constant/finite indirect-table reads.  Unknown sources, self-fed calculations,
     and writes through a pointer that list no targets give no domain.
     """
-    from pyrung.core.analysis.sp_values import _expr_tag_names
     from pyrung.core.instruction.calc import CalcInstruction
     from pyrung.core.instruction.data_transfer import (
         BlockCopyInstruction,

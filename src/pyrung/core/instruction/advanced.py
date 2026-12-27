@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from operator import eq, ge, gt, le, lt, ne
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.crossing import Constraint, Eq
+from pyrung.core.constraint import Constraint, Eq
 from pyrung.core.tag import Tag, TagType
 
 from .advance import (

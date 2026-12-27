@@ -1340,8 +1340,7 @@ RANGE_AGGREGATE_KINDS: tuple[str, ...] = ("max", "min", "median", "mean")
 def aggregate_values(kind: str, values: list[Any] | tuple[Any, ...]) -> Numeric:
     """Compute one range aggregate over member values that are already read.
 
-    :class:`RangeAggregateExpr` and crossing forward evaluation share this function, so
-    every consumer computes the same number. The compiled backend emits the same
+    :class:`RangeAggregateExpr` uses it. The compiled backend emits the same
     operations inline (``_primitives.py``), in the same member order:
 
     - ``max`` / ``min``: Python ``max`` / ``min``.

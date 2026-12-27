@@ -516,14 +516,6 @@ class PyrungHistoryPanelProvider {
   .composer-scan {
     width: 6.5em;
   }
-  .composer-value {
-    flex: 1;
-    min-width: 0;
-  }
-  .composer-row.hidden,
-  .composer-value.hidden {
-    display: none;
-  }
   .composer-preview {
     font-family: var(--vscode-editor-font-family);
     font-size: 0.9em;
@@ -750,12 +742,6 @@ class PyrungHistoryPanelProvider {
     padding: 10px 12px;
     background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.06));
   }
-  .chain-effect-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
   .mode-badge {
     display: inline-block;
     padding: 1px 8px;
@@ -768,34 +754,6 @@ class PyrungHistoryPanelProvider {
   .mode-badge.on {
     background: var(--vscode-testing-iconPassed, #3fb950);
     color: var(--vscode-editor-background);
-  }
-  .mode-badge.projected {
-    background: var(--vscode-charts-blue, #3794ff);
-    color: var(--vscode-editor-background);
-  }
-  .mode-badge.unreachable {
-    background: var(--vscode-errorForeground, #f85149);
-    color: var(--vscode-editor-background);
-  }
-  .recovers-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-  }
-  .recovers-banner.ok {
-    background: rgba(63, 185, 80, 0.15);
-    color: var(--vscode-testing-iconPassed, #3fb950);
-  }
-  .recovers-banner.fail {
-    background: rgba(248, 81, 73, 0.15);
-    color: var(--vscode-errorForeground, #f85149);
-  }
-  .chain-meta {
-    color: var(--vscode-descriptionForeground);
-    font-size: 0.9em;
   }
   .chain-step {
     border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
@@ -828,85 +786,6 @@ class PyrungHistoryPanelProvider {
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .cause-list,
-  .enabling-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .cause-label,
-  .enabling-label {
-    font-size: 0.85em;
-    color: var(--vscode-descriptionForeground);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    margin-right: 6px;
-  }
-  .proximate-item,
-  .root-item {
-    padding: 2px 0;
-    cursor: pointer;
-  }
-  .proximate-item:hover,
-  .root-item:hover {
-    color: var(--vscode-textLink-activeForeground);
-  }
-  .enabling-item {
-    padding: 2px 0;
-    color: var(--vscode-descriptionForeground);
-    cursor: pointer;
-  }
-  .enabling-item:hover {
-    color: var(--vscode-foreground);
-  }
-  details.enabling-details > summary {
-    cursor: pointer;
-    color: var(--vscode-descriptionForeground);
-    font-size: 0.85em;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    list-style: revert;
-  }
-  .chain-roots {
-    border: 1px dashed var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
-    border-radius: 8px;
-    padding: 8px 12px;
-  }
-  .chain-roots-title {
-    font-size: 0.85em;
-    color: var(--vscode-descriptionForeground);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    margin-bottom: 6px;
-  }
-  .root-group + .root-group {
-    margin-top: 8px;
-  }
-  .blocker {
-    border: 1px solid rgba(248, 81, 73, 0.4);
-    border-radius: 6px;
-    padding: 8px 10px;
-    background: rgba(248, 81, 73, 0.06);
-  }
-  .blocker + .blocker {
-    margin-top: 6px;
-  }
-  .blocker-reason {
-    display: inline-block;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 0.75em;
-    font-family: var(--vscode-editor-font-family);
-    background: rgba(248, 81, 73, 0.2);
-    color: var(--vscode-errorForeground, #f85149);
-    margin-left: 6px;
-  }
-  .sub-blockers {
-    margin-top: 6px;
-    margin-left: 12px;
-    padding-left: 8px;
-    border-left: 2px solid rgba(248, 81, 73, 0.3);
   }
   #chain-pane { position: relative; }
   .paused-overlay {
@@ -948,15 +827,13 @@ class PyrungHistoryPanelProvider {
       <div class="composer-row">
         <select id="chain-cmd" title="Causal query command">
           <option value="cause">cause</option>
-          <option value="recovers">recovers</option>
           <option value="why">why</option>
         </select>
         <input id="chain-tag" class="composer-tag" type="text" placeholder="Tag name" autocomplete="off" />
       </div>
       <div id="chain-suggestions" class="suggestions" hidden></div>
-      <div class="composer-row" id="chain-args-row">
+      <div class="composer-row">
         <input id="chain-scan" class="composer-scan" type="number" placeholder="@scan" />
-        <input id="chain-value" class="composer-value" type="text" placeholder=":value" />
       </div>
       <div class="composer-preview" id="chain-preview"></div>
       <div class="composer-row">
@@ -980,8 +857,6 @@ class PyrungHistoryPanelProvider {
   const chainCmd = document.getElementById("chain-cmd");
   const chainTag = document.getElementById("chain-tag");
   const chainScan = document.getElementById("chain-scan");
-  const chainValue = document.getElementById("chain-value");
-  const chainArgsRow = document.getElementById("chain-args-row");
   const chainPreview = document.getElementById("chain-preview");
   const chainRun = document.getElementById("chain-run");
   const chainContent = document.getElementById("chain-content");
@@ -1096,7 +971,6 @@ class PyrungHistoryPanelProvider {
         chainCmd.value = "cause";
         chainTag.value = tag;
         chainScan.value = Number.isInteger(scanId) ? String(scanId) : "";
-        chainValue.value = "";
         renderComposer();
         vscode.postMessage({ type: "setMode", mode: "chain" });
         const query = buildCausalQuery();
@@ -1333,250 +1207,17 @@ class PyrungHistoryPanelProvider {
     const cmd = chainCmd.value;
     const tag = chainTag.value.trim();
     if (!tag) return "";
-    if (cmd === "recovers") {
-      return cmd + ":" + tag;
-    }
     const scan = chainScan.value.trim();
-    // The composer hides the value for why, so a value typed before does not count.
-    const value = cmd === "why" ? "" : chainValue.value.trim();
-    // DAP grammar accepts @scan OR :value, not both. Scan wins when both set.
     if (scan) return cmd + ":" + tag + "@" + scan;
-    if (value) return cmd + ":" + tag + ":" + value;
     return cmd + ":" + tag;
   }
 
   function renderComposer() {
-    const cmd = chainCmd.value;
-    chainArgsRow.classList.toggle("hidden", cmd === "recovers");
-    chainValue.classList.toggle("hidden", cmd === "why");
     const query = buildCausalQuery();
     chainPreview.textContent = query || "\u2014";
     chainRun.disabled = !query;
   }
 
-  function formatValue(tagName, value) {
-    const label = choiceLabel(tagName, value);
-    if (label) return esc(value) + " (" + esc(label) + ")";
-    return esc(value);
-  }
-
-  function formatTransition(t) {
-    return (
-      '<span class="change-tag">' +
-      esc(t.tag) +
-      ":</span> " +
-      formatValue(t.tag, t.from) +
-      " \u2192 " +
-      formatValue(t.tag, t.to) +
-      ' <span class="scan-id">@#' +
-      esc(t.scan) +
-      "</span>"
-    );
-  }
-
-  function forkButtons(scanId) {
-    const prev = Math.max(0, Number(scanId) - 1);
-    return (
-      '<div class="entry-actions">' +
-      '<button class="fork-btn" data-fork-scan="' +
-      esc(prev) +
-      '" title="Fork before this transition">\u21a9</button>' +
-      '<button class="fork-btn" data-fork-scan="' +
-      esc(scanId) +
-      '" title="Fork at this transition">\u21aa</button>' +
-      "</div>"
-    );
-  }
-
-  function renderEffectCard(chain, command) {
-    const e = chain.effect;
-    const modeClass = chain.mode;
-    const modeLabel = esc(chain.mode);
-    const title =
-      '<span class="change-tag">' +
-      esc(e.tag) +
-      ":</span> \u2192 " +
-      formatValue(e.tag, e.to);
-    const meta = [];
-    if (Number.isFinite(chain.duration_scans) && chain.duration_scans > 0) {
-      meta.push("span " + chain.duration_scans + " scans");
-    }
-    if (Number.isFinite(chain.confidence) && chain.confidence < 1) {
-      meta.push("confidence " + chain.confidence.toFixed(2));
-    }
-    const metaHtml = meta.length
-      ? '<div class="chain-meta">' + esc(meta.join(" \u00b7 ")) + "</div>"
-      : "";
-    const cmdLabel = '<span class="chain-meta">' + esc(command) + "</span>";
-    return (
-      '<div class="chain-effect">' +
-      '<div class="chain-effect-row">' +
-      '<span class="mode-badge ' +
-      modeClass +
-      '">' +
-      modeLabel +
-      "</span>" +
-      cmdLabel +
-      "<span>" +
-      title +
-      "</span>" +
-      "</div>" +
-      metaHtml +
-      "</div>"
-    );
-  }
-
-  // The harness adds rungs of its own, and the Console numbers those from 0.
-  function rungLabel(index, subroutine) {
-    if (subroutine === "plant") return subroutine + ":" + index;
-    return (subroutine ? subroutine + ":" : "") + (index + 1);
-  }
-
-  function renderTrigger(t) {
-    return (
-      '<li class="proximate-item" data-seek-scan="' +
-      esc(t.scan) +
-      '" title="Seek to this scan">' +
-      formatTransition(t) +
-      "</li>"
-    );
-  }
-
-  function renderEnabler(ec) {
-    const held =
-      ec.held_since_scan === null || ec.held_since_scan === undefined
-        ? ""
-        : ' <span class="scan-id">held since #' + esc(ec.held_since_scan) + "</span>";
-    const seekAttr =
-      Number.isInteger(ec.held_since_scan)
-        ? ' data-seek-scan="' + esc(ec.held_since_scan) + '"'
-        : "";
-    return (
-      '<li class="enabling-item"' +
-      seekAttr +
-      ">" +
-      '<span class="change-tag">' +
-      esc(ec.tag) +
-      ":</span> = " +
-      formatValue(ec.tag, ec.value) +
-      held +
-      "</li>"
-    );
-  }
-
-  function renderStep(step) {
-    const t = step.transition;
-    const triggers = step.triggers.map(renderTrigger).join("");
-    const triggersHtml = triggers
-      ? '<div><span class="cause-label">Triggers</span><ul class="cause-list">' +
-        triggers +
-        "</ul></div>"
-      : "";
-    const enablers = step.enablers.map(renderEnabler).join("");
-    const enablersHtml = enablers
-      ? '<details class="enabling-details" open><summary>' +
-        (step.kind === "loses_power" ? "Power from" : "Enablers") +
-        " (" +
-        step.enablers.length +
-        ')</summary><ul class="enabling-list">' +
-        enablers +
-        "</ul></details>"
-      : "";
-    return (
-      '<div class="chain-step">' +
-      '<div class="chain-step-header">' +
-      '<div class="chain-step-meta">' +
-      '<span class="rung-tag">Rung ' +
-      esc(rungLabel(step.rung_index, step.subroutine)) +
-      "</span>" +
-      "<span>" +
-      (step.kind === "calls" ? "has to call " + esc(step.calls) : formatTransition(t)) +
-      "</span>" +
-      "</div>" +
-      forkButtons(t.scan) +
-      "</div>" +
-      '<div class="chain-step-body">' +
-      triggersHtml +
-      enablersHtml +
-      "</div>" +
-      "</div>"
-    );
-  }
-
-  function renderRootGroup(label, transitions) {
-    if (!transitions || !transitions.length) return "";
-    const items = transitions
-      .map(
-        (t) =>
-          '<li class="root-item" data-seek-scan="' +
-          esc(t.scan) +
-          '" title="Seek to this scan">' +
-          formatTransition(t) +
-          "</li>"
-      )
-      .join("");
-    return (
-      '<div class="root-group">' +
-      '<div class="chain-roots-title">' +
-      esc(label) +
-      "</div>" +
-      '<ul class="cause-list">' +
-      items +
-      "</ul>" +
-      "</div>"
-    );
-  }
-
-  function renderBlocker(blocker) {
-    const subs = (blocker.sub_blockers || []).map(renderBlocker).join("");
-    const subsHtml = subs ? '<div class="sub-blockers">' + subs + "</div>" : "";
-    // An index of -1 means that pyrung found no rung for the value.
-    if (blocker.rung_index < 0) {
-      return '<div class="blocker">Found no path to this value from the current state</div>';
-    }
-    return (
-      '<div class="blocker">' +
-      '<div><span class="rung-tag">Rung ' +
-      esc(rungLabel(blocker.rung_index, blocker.subroutine)) +
-      "</span> needs " +
-      '<span class="change-tag">' +
-      esc(blocker.blocked_tag) +
-      "</span> = " +
-      formatValue(blocker.blocked_tag, blocker.needed_value) +
-      '<span class="blocker-reason">' +
-      esc(blocker.reason) +
-      "</span></div>" +
-      subsHtml +
-      "</div>"
-    );
-  }
-
-  function renderChainBody(chain) {
-    if (chain.mode === "unreachable") {
-      const blockers = (chain.blockers || []).map(renderBlocker).join("");
-      return blockers
-        ? '<div class="chain-roots"><div class="chain-roots-title">Blockers</div>' +
-            blockers +
-            "</div>"
-        : '<div class="panel-message">No blockers reported.</div>';
-    }
-    const steps = (chain.steps || []).map(renderStep).join("");
-    const conjunctive = renderRootGroup(
-      "Caused jointly by " + (chain.conjunctive_roots || []).length + " event(s)",
-      chain.conjunctive_roots
-    );
-    const ambiguous = renderRootGroup(
-      (chain.ambiguous_roots || []).length + " candidate cause(s) \u2014 ambiguous",
-      chain.ambiguous_roots
-    );
-    const footer =
-      conjunctive || ambiguous
-        ? '<div class="chain-roots">' + conjunctive + ambiguous + "</div>"
-        : "";
-    return steps + footer;
-  }
-
-  // A why() or cause() answer holds whole rungs and not the steps of a chain.
   function renderRungs(answer) {
     const rows = (lines) => lines.map((line) => "<div>" + esc(line) + "</div>").join("");
     const rungs = answer.rungs.map((rung) => {
@@ -1623,33 +1264,14 @@ class PyrungHistoryPanelProvider {
     }
 
     const result = state.chainResult;
-    const command = result.command || "cause";
-    const chain = result.chain;
-
-    if (!chain) {
-      const msg =
-        command === "recovers"
-          ? "No clear path reachable from current state."
-          : result.reason || "No chain found for this query.";
+    if (!result.chain) {
       chainContent.innerHTML =
-        '<div class="panel-message">' + esc(msg) + "</div>";
+        '<div class="panel-message">' +
+        esc(result.reason || "No answer for this query.") +
+        "</div>";
       return;
     }
-
-    let banner = "";
-    if (command === "recovers") {
-      banner = result.ok
-        ? '<div class="recovers-banner ok">\u2713 Recovers</div>'
-        : '<div class="recovers-banner fail">\u2717 Does not recover</div>';
-    }
-
-    chainContent.innerHTML =
-      '<div class="chain">' +
-      banner +
-      (chain.rungs
-        ? renderRungs(chain)
-        : renderEffectCard(chain, command) + renderChainBody(chain)) +
-      "</div>";
+    chainContent.innerHTML = '<div class="chain">' + renderRungs(result.chain) + "</div>";
   }
 
   const chainOverlay = document.getElementById("chain-paused-overlay");
@@ -1675,7 +1297,7 @@ class PyrungHistoryPanelProvider {
   });
 
   chainCmd.addEventListener("change", renderComposer);
-  [chainTag, chainScan, chainValue].forEach((input) => {
+  [chainTag, chainScan].forEach((input) => {
     input.addEventListener("input", renderComposer);
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !chainRun.disabled) {

@@ -49,12 +49,9 @@ class Rung:
         """
         self._conditions: list[Condition] = []
         self._instructions: list[Instruction] = []
-        # Analysis asks these two static questions repeatedly while walking
-        # alternate producer routes.  Keep the caches rung-local so their
-        # lifetime follows the program and invalidate them while the rung is
-        # still being assembled.
+        # These answers depend only on the rung.  They are cleared while the rung is
+        # still being built.
         self._writer_by_tag_cache: dict[str, Instruction | None] | None = None
-        self._written_value_cache: tuple[int, dict[str, object]] | None = None
         self._sp_tree_cache: SPNode | None | object = _ANALYSIS_CACHE_MISS
         self._branches: list[Rung] = []  # Nested branches (parallel paths)
         self._execution_items: list[Instruction | Rung] = []  # Source-order execution sequence
@@ -188,7 +185,6 @@ class Rung:
         """Clear facts derived from this rung while it is being assembled."""
 
         self._writer_by_tag_cache = None
-        self._written_value_cache = None
         self._sp_tree_cache = _ANALYSIS_CACHE_MISS
         self._edge_frame = None
 

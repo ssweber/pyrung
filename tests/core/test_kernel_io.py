@@ -242,11 +242,10 @@ def test_cause_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     futures = _held(monkeypatch)
     plc, _recorded = _session_after_one_answer(futures)
     plc.cause(Lamp, scan=5)
-    plc.cause(RxBusy, to=True)
+    plc.cause(RxBusy)
     idle = PLC(_live_receive_program(), dt=0.01)
     idle.step()
-    idle.cause(RxBusy, to=True)
-    idle.cause(Level, to=5)
+    idle.cause(RxBusy)
     assert len(futures) == 1
     assert plc._modbus_requests == {} and idle._modbus_requests == {}
 

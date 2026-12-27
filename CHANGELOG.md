@@ -22,6 +22,10 @@
   Use [`why()`](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this) to see what blocks a tag. Then force or patch a tag, step, and call `why()` again.
 - `effect()` is removed. So is the command `effect Motor`, in the Console and in the Chain tab.
   To see what a change does, step the PLC in a test and look. In the Console, type `patch Start true`, then `step`, then `get Motor`.
+- `cause(tag, to=...)` and `recovers(tag)` are removed, and `assume=` with them. So are the commands `cause Motor:false` and `recovers Motor`, in the Console and in the Chain tab. `cause(tag)` still shows what changed a tag.
+  To check that a tag can get a value, write a test that sets the inputs, steps the PLC and reads the tag.
+- `plc.query.stranded_bits()` is removed. The coverage report has no `stranded_chains` any more. The coverage plugin ignores the `[stranded_chains]` table of a whitelist.
+  Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. To find a bit that no rung resets, run `logic.check(extend_select={"COIL_STUCK_HIGH"})`. See the [rule reference](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference).
 
 ### Added
 
@@ -60,13 +64,13 @@ Read Breaking changes before you upgrade. A tag with a default is no longer rete
 - The CLICK check for a pointer that can run past its bank now also counts the pointer's power-on value when the copy that sets the pointer can skip its write. 0.27.1 missed that case.
   Give such a pointer a default inside the bank.
 - `cause(tag, to=...)` and `recovers(tag)` now see that an `out()` turns off when its rung loses power. 0.27.1 called such a tag unreachable, and `recovers()` returned False. In the answer, a value that a tag still has to get is now a trigger, not an enabler.
-  Correct a test that checks these answers. See [Projected cause](https://pyrung.com/pyrung/guides/analysis-causal/#projected-cause-what-would-cause-this).
+  Correct a test that checks these answers.
 
 ### Added
 
 - `why()` now shows the whole rungs that write a tag, as you would see them on the CLICK screen, and the rungs that lead to them. Each contact has its value, and a `*` marks one that passes no power. It also follows a copied or calculated value back to its source. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
 - `why(tag, scan=12)` shows the rungs as they ran in an earlier scan. In the Console, type `why Motor@12`. See [An earlier scan](https://pyrung.com/pyrung/guides/analysis-diagnosis/#an-earlier-scan).
-- `cause()` now shows what differed between the scan that changed a tag and the scan before it, with the old and the new values. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#recorded-cause-what-changed).
+- `cause()` now shows what differed between the scan that changed a tag and the scan before it, with the old and the new values. See [What changed?](https://pyrung.com/pyrung/guides/analysis-causal/#what-changed).
 - In Python and the Console, `why()` and `cause()` now name the scans to look at next, so you can go back step by step to where a value came from. See [How the value came about](https://pyrung.com/pyrung/guides/analysis-diagnosis/#how-the-value-came-about).
 - The Chain tab in VS Code can now run `why`, for the last scan or an earlier one.
 - The Console's new `rtc` shows or sets the PLC's date and time, so you can test a shift change or midnight without waiting for it. Type `rtc 17:59:50`. See [The PLC's clock](https://pyrung.com/pyrung/guides/console/#the-plcs-clock).

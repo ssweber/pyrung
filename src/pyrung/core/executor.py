@@ -258,13 +258,6 @@ class RungRun:
         """Compatibility final-per-tag summary including descendants."""
         return _summarize_tag_writes(self.write_occurrences)
 
-    @property
-    def rung_occurrences(self) -> tuple[RungRun, ...]:
-        """This rung and nested rungs in execution-entry order."""
-        result: list[RungRun] = [self]
-        _append_nested_rungs(self.body, result)
-        return tuple(result)
-
 
 ExecutionBodyItem: TypeAlias = (
     ReadOccurrence | WriteOccurrence | InstructionRun | LoopIterationRun | RungRun
@@ -332,15 +325,6 @@ def _distinct_condition(condition: Any) -> Any:
         )
         return clone
     return copy.copy(condition)
-
-
-def _append_nested_rungs(body: tuple[ExecutionBodyItem, ...], result: list[RungRun]) -> None:
-    for item in body:
-        if isinstance(item, RungRun):
-            result.append(item)
-            _append_nested_rungs(item.body, result)
-        elif isinstance(item, (InstructionRun, LoopIterationRun)):
-            _append_nested_rungs(item.body, result)
 
 
 @dataclass
@@ -618,7 +602,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         "_active_iterations",
         "_ordinal",
         "_causal_projection",
-        "idle_ends",
         "entry_tags",
         "exit_tags",
     )
@@ -637,8 +620,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         # another immutable view of this exact selected-scan journal, so it has
         # the same epoch/scan lifetime as the capture itself.
         self._causal_projection: Any = None
-        #: The early ends that have no effect in a trial scan.
-        self.idle_ends: list[Instruction] = []
         self.entry_tags: Mapping[str, Any] | None = None
         self.exit_tags: Mapping[str, Any] | None = None
 
@@ -1347,9 +1328,7 @@ def _execute_instruction(
             )
             return
 
-        if item_kind in (_EXECUTOR_RETURN, _EXECUTOR_LOOP_EXIT) and (
-            mode == "forced_on" or instruction in getattr(observer, "idle_ends", ())
-        ):
+        if item_kind in (_EXECUTOR_RETURN, _EXECUTOR_LOOP_EXIT) and mode == "forced_on":
             instruction.execute(ctx, False)
             return
 

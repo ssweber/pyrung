@@ -100,8 +100,8 @@ src/pyrung/
 │   ├── validation/      # Static validators (duplicate_out, readonly, stuck_bits, etc.)
 │   └── analysis/
 │       ├── dataview.py  # Chainable query API (.inputs, .upstream, .downstream)
-│       ├── query.py     # Whole-program surveys (cold_rungs, stranded_bits, coverage)
-│       ├── causal/      # why() and cause() over scan history, cause(to=) and recovers()
+│       ├── query.py     # Whole-program surveys (cold_rungs, hot_rungs, coverage)
+│       ├── causal/      # why() and cause() over scan history
 │       ├── produced_domains.py # The values that the program can write to each tag
 │       ├── stepping_tags.py # The tags that step through values, such as a step number
 │       └── simplified.py # Resolved Boolean form per terminal

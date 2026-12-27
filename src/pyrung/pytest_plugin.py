@@ -115,18 +115,11 @@ class Whitelist:
         [cold_rungs]
         allow = ["22", "91", "MySub:3"]
 
-        [stranded_chains]
-        # Each entry is the effect-tag name.  The blocker fingerprint is
-        # intentionally *not* part of the whitelist — if the blocker
-        # reason changes, the entry should be re-evaluated.
-        allow = ["Sts_SpecialFault"]
-
     Bare integers are also accepted for ``cold_rungs`` (coerced to strings)
     so existing integer whitelists keep working.
     """
 
     cold_rungs: frozenset[str] = field(default_factory=frozenset)
-    stranded_tags: frozenset[str] = field(default_factory=frozenset)
 
 
 def load_whitelist(path: Path) -> Whitelist:
@@ -145,16 +138,12 @@ def load_whitelist(path: Path) -> Whitelist:
     # Coerce to strings so existing integer whitelists (``allow = [22, 91]``)
     # keep working alongside the new label form (``allow = ["MySub:3"]``).
     cold = frozenset(str(x) for x in data.get("cold_rungs", {}).get("allow", []))
-    stranded = frozenset(data.get("stranded_chains", {}).get("allow", []))
-    return Whitelist(cold_rungs=cold, stranded_tags=stranded)
+    return Whitelist(cold_rungs=cold)
 
 
-def check_whitelist(report: CoverageReport, whitelist: Whitelist) -> tuple[set[str], set[str]]:
-    """Return (new_cold, new_stranded) not covered by the whitelist."""
-    new_cold = set(report.cold_rungs) - set(whitelist.cold_rungs)
-    stranded_tags = {tag for tag, _blockers in report.stranded_chains}
-    new_stranded = stranded_tags - set(whitelist.stranded_tags)
-    return new_cold, new_stranded
+def check_whitelist(report: CoverageReport, whitelist: Whitelist) -> set[str]:
+    """Return the cold rungs that the whitelist does not allow."""
+    return set(report.cold_rungs) - set(whitelist.cold_rungs)
 
 
 # ---------------------------------------------------------------------------
@@ -248,28 +237,18 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     whitelist_path = session.config.getoption("pyrung_whitelist")
     if whitelist_path:
         whitelist = load_whitelist(Path(whitelist_path))
-        new_cold, new_stranded = check_whitelist(merged, whitelist)
-        if new_cold or new_stranded:
-            parts: list[str] = []
-            if new_cold:
-                parts.append(
-                    f"New cold rungs not in whitelist: {', '.join(sorted(map(str, new_cold)))}. "
-                    f"To allow them, add them to [cold_rungs] allow in {whitelist_path}."
-                )
-            if new_stranded:
-                parts.append(
-                    "New stranded bits not in whitelist: "
-                    f"{', '.join(sorted(map(str, new_stranded)))}. To allow them, add them "
-                    f"to [stranded_chains] allow in {whitelist_path}."
-                )
+        new_cold = check_whitelist(merged, whitelist)
+        if new_cold:
             session.exitstatus = 1
-            session.config._pyrung_failures = parts  # ty: ignore[unresolved-attribute]
+            session.config._pyrung_failure = (  # ty: ignore[unresolved-attribute]
+                f"New cold rungs not in whitelist: {', '.join(sorted(new_cold))}. "
+                f"To allow them, add them to [cold_rungs] allow in {whitelist_path}."
+            )
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_terminal_summary(terminalreporter: Any, exitstatus: int, config: pytest.Config) -> None:
-    failures: list[str] | None = getattr(config, "_pyrung_failures", None)
-    if failures:
+    failure: str | None = getattr(config, "_pyrung_failure", None)
+    if failure:
         terminalreporter.section("pyrung coverage")
-        for line in failures:
-            terminalreporter.line(line, red=True)
+        terminalreporter.line(failure, red=True)

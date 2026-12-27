@@ -428,15 +428,15 @@ test("a window renders as a range, explains nothing and forks at its two ends", 
   );
 });
 
-// Return the function *wanted* from the part of the webview's script that starts at *name* and
-// ends before *next*. *names* are the globals that it uses.
-async function webviewFunction(name, next, names, wanted = name) {
+// Return the function *name* of the webview's script. *next* is the function after it, and
+// *names* are the globals that it uses.
+async function webviewFunction(name, next, names) {
   const { provider } = await stoppedPanelWith(() => ({ entries: [] }));
   const source = provider._html();
   const begin = source.indexOf("function " + name + "(");
   const end = source.indexOf("function " + next + "(");
   assert.ok(begin > 0 && end > begin);
-  return new Function(...Object.keys(names), source.slice(begin, end) + "\nreturn " + wanted + ";")(
+  return new Function(...Object.keys(names), source.slice(begin, end) + "\nreturn " + name + ";")(
     ...Object.values(names)
   );
 }
@@ -491,106 +491,19 @@ test("the Chain tab shows why cause has no answer", async () => {
   assert.match(chainContent.innerHTML, /Lamp did not change in scan 3\./);
 });
 
-test("a step lists its triggers and enablers under the Console's rung number", async () => {
-  const render = await webviewFunction("rungLabel", "renderRootGroup", {
-    esc: escapeHtml,
-    formatTransition: (t) => t.tag + " " + t.from + "->" + t.to,
-    formatValue: (_tag, value) => String(value),
-    forkButtons: () => "",
-  }, "renderStep");
-
-  // tests/dap/test_chain_tab_data.py checks that cause(to=) still gives this step.
-  const step = require("./causeToStep.json");
-  const html = render(step);
-
-  assert.match(html, />Rung Drive:1</);
-  assert.match(html, /Triggers<.*data-seek-scan="2"[^>]*>Start false->true</);
-  assert.match(html, /Enablers \(1\)<.*data-seek-scan="1".*Guard:<\/span> = true.*since #1</);
-  assert.match(render({ ...step, subroutine: undefined }), />Rung 1</);
-  assert.match(render({ ...step, subroutine: "plant" }), />Rung plant:0</);
-});
-
-test("a blocker has the Console's rung number", async () => {
-  const render = await webviewFunction("rungLabel", "renderChainBody", {
-    esc: escapeHtml,
-    formatValue: (_tag, value) => String(value),
-  }, "renderBlocker");
-
-  const blocker = {
-    rung_index: 1,
-    blocked_tag: "Ack",
-    needed_value: true,
-    reason: "NO_OBSERVED_TRANSITION",
-  };
-
-  assert.match(render(blocker), />Rung 2<.*Ack<\/span> = true/);
-  assert.match(render({ ...blocker, subroutine: "clear" }), />Rung clear:2</);
-  assert.doesNotMatch(render({ rung_index: -1, blocked_tag: "Ack", needed_value: true }), /Rung/);
-});
-
-test("a step that needs its rung to lose power says where the power comes from", async () => {
-  const render = await webviewFunction("renderStep", "renderRootGroup", {
-    esc: escapeHtml,
-    forkButtons: () => "",
-    formatTransition: () => "",
-    renderEnabler: (enabler) => enabler.tag,
-    renderTrigger: () => "",
-    rungLabel: (index) => index + 1,
-  });
-  const step = { rung_index: 0, transition: {}, triggers: [], enablers: [{ tag: "Start" }] };
-
-  assert.match(render({ ...step, kind: "loses_power" }), /Power from \(1\).*Start/);
-  assert.match(render(step), /Enablers \(1\).*Start/);
-});
-
-test("a step that needs a call names the subroutine", async () => {
-  const render = await webviewFunction("renderStep", "renderRootGroup", {
-    esc: escapeHtml,
-    forkButtons: () => "",
-    formatTransition: () => "M true->false",
-    renderEnabler: () => "",
-    renderTrigger: (trigger) => trigger.tag,
-    rungLabel: (index) => index + 1,
-  });
-  const step = { rung_index: 1, transition: {}, triggers: [{ tag: "Run" }], enablers: [] };
-
-  const html = render({ ...step, kind: "calls", calls: "clear" });
-  assert.match(html, /Rung 2<.*has to call clear<.*Triggers.*Run/);
-  assert.doesNotMatch(html, /M true->false/);
-  assert.match(render(step), /M true->false/);
-});
-
-test("the Chain tab asks why with the scan and without the value", async () => {
+test("the Chain tab writes the scan after the tag", async () => {
   const field = (value) => ({ value });
+  const chainCmd = field("why");
   const chainScan = field("5");
   const query = await webviewFunction("buildCausalQuery", "renderComposer", {
-    chainCmd: field("why"),
+    chainCmd,
     chainTag: field(" Lamp "),
     chainScan,
-    chainValue: field("true"),
   });
 
   assert.equal(query(), "why:Lamp@5");
   chainScan.value = "";
   assert.equal(query(), "why:Lamp");
-});
-
-test("the Chain tab hides the value for why and keeps the scan", async () => {
-  const hidden = {};
-  const row = (name) => ({ classList: { toggle: (_class, on) => (hidden[name] = on) } });
-  const chainCmd = { value: "why" };
-  const render = await webviewFunction("renderComposer", "formatValue", {
-    chainCmd,
-    chainArgsRow: row("row"),
-    chainValue: row("value"),
-    chainPreview: {},
-    chainRun: {},
-    buildCausalQuery: () => "",
-  });
-
-  render();
-  assert.deepEqual(hidden, { row: false, value: true });
   chainCmd.value = "cause";
-  render();
-  assert.deepEqual(hidden, { row: false, value: false });
+  assert.equal(query(), "cause:Lamp");
 });
