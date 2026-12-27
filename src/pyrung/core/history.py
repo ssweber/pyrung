@@ -140,16 +140,8 @@ class History:
     ) -> Transition | None:
         """Return the latest matching transition at or before a scan.
 
-        The query is independent of the history encoder's representation:
-        stable, alternating, and arithmetic firing ranges jump to compressed
-        candidates; input changes use the scan log; opaque ranges fall back
-        conservatively. ``to`` may be any tag value, including ``None``.
+        ``to`` may be any tag value, including ``None``.
         """
-        from pyrung.core.analysis.causal.history import (
-            _find_last_transition_scan,
-            _find_transition_at_scan,
-        )
-
         name = getattr(tag, "name", tag)
         if not isinstance(name, str):
             raise TypeError("tag must be a Tag or tag-name string")
@@ -164,36 +156,14 @@ class History:
         if cursor <= oldest:
             return None
 
-        plc = self._plc
-        plc._settle_compiled_ranges(oldest, cursor)
-        pdg = plc._ensure_pdg() if plc._logic else None
-        initial_tags = plc._causal_initial_tags
+        self._plc._settle_compiled_ranges(oldest, cursor)
         while cursor > oldest:
-            scan_id = _find_last_transition_scan(
-                self,
-                name,
-                cursor,
-                timelines=plc._causal_rung_firing_timelines,
-                pdg=pdg,
-                scan_log=plc._scan_log,
-                initial_tags=initial_tags,
-            )
-            if scan_id is None:
+            transition = self._last_committed_transition_before(name, cursor)
+            if transition is None:
                 return None
-            transition = _find_transition_at_scan(
-                self,
-                name,
-                scan_id,
-                timelines=plc._causal_rung_firing_timelines,
-                pdg=pdg,
-                scan_log=plc._scan_log,
-                initial_tags=initial_tags,
-            )
-            if transition is not None and (
-                to is _ANY_TRANSITION_VALUE or not value_changed(transition.to_value, to)
-            ):
+            if to is _ANY_TRANSITION_VALUE or not value_changed(transition.to_value, to):
                 return transition
-            cursor = scan_id
+            cursor = transition.scan_id
         return None
 
     def at_or_before_timestamp(self, timestamp: float) -> SystemState | None:

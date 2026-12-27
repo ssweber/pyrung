@@ -1019,7 +1019,7 @@ def test_instruction_graph_matrix(case: GraphCase) -> None:
     for tag_name in case.implicit_writes:
         assert tag_name not in graph.writers_of
         assert tag_name in graph.tags
-        assert tag_name in graph.unread_fault_writes
+        assert tag_name not in graph.fault_writes
 
 
 @pytest.mark.parametrize(

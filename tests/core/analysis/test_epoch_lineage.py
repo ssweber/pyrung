@@ -9,7 +9,6 @@ from pyrsistent import pmap
 
 from pyrung import PLC, Bool, Program, latch, rung
 from pyrung.core.analysis.causal import Transition
-from pyrung.core.context import RungId
 
 
 def _branching_history_program() -> tuple[Program, Bool, Bool]:
@@ -172,25 +171,6 @@ def test_fork_from_inherited_scan_discards_descendant_suffix() -> None:
     assert cause.scan_id == 1
 
 
-def test_composite_observed_writers_checks_both_owned_alternating_parities() -> None:
-    parent = PLC(logic=[])
-    parent.run(3)
-    timelines = parent._rung_firing_timelines
-    timelines.append(7, 1, pmap({"EvenWrite": True}))
-    timelines.append(7, 2, pmap({"OddWrite": True}))
-    timelines.append(7, 3, pmap({"EvenWrite": True}))
-
-    both = parent.fork(scan_id=3)
-    assert both._causal_rung_firing_timelines.observed_writers_of("EvenWrite") == {7}
-    assert both._causal_rung_firing_timelines.observed_writers_of("OddWrite") == {7}
-
-    # The stored range includes both patterns, but this historical branch owns
-    # only its first parity. The future odd write must not leak through payload.
-    clipped = parent.fork(scan_id=1)
-    assert clipped._causal_rung_firing_timelines.observed_writers_of("EvenWrite") == {7}
-    assert clipped._causal_rung_firing_timelines.observed_writers_of("OddWrite") == set()
-
-
 def test_historical_fork_uses_executing_epochs_rtc_base() -> None:
     root = PLC(logic=[])
     root.set_rtc(datetime(2024, 1, 2, 3, 4, 5))
@@ -227,13 +207,14 @@ def test_repeated_boundary_forks_do_not_create_executed_empty_epochs() -> None:
     root.step()
     child = root.fork().fork().fork()
 
-    assert [(first, last) for _owner, first, last in child._causal_epoch_intervals()] == [(0, 1)]
+    def intervals() -> list[tuple[int, int]]:
+        covering = child._causal_lineage.epochs_covering(0, child.state.scan_id)
+        return [(first, last) for _epoch, first, last in covering]
+
+    assert intervals() == [(0, 1)]
 
     child.step()
-    assert [(first, last) for _owner, first, last in child._causal_epoch_intervals()] == [
-        (0, 1),
-        (2, 2),
-    ]
+    assert intervals() == [(0, 1), (2, 2)]
 
 
 def test_causal_lineage_owns_boundary_and_preclips_covering_epochs() -> None:
@@ -268,9 +249,17 @@ def test_causal_lineage_newest_clamps_each_epoch_and_range_spans_lineage() -> No
     grandchild = child.fork()
     grandchild.step()
 
-    selected = frozenset({RungId(None, 0)})
-    assert grandchild._node_latest_firing_at_or_before(selected, 5) == 3
-    assert grandchild._node_latest_firing_at_or_before(selected, 2) == 1
+    def latest_firing(rung_index: int, scan_id: int) -> int | None:
+        return grandchild._causal_lineage.newest(
+            lambda epoch, last: epoch.rung_firing_timelines.latest_firing_scan_at_or_before(
+                frozenset({rung_index}), last
+            ),
+            scan_id,
+            scan_of=int,
+        )
+
+    assert latest_firing(0, 5) == 3
+    assert latest_firing(0, 2) == 1
     assert [state.scan_id for state in grandchild._causal_history_range(1, 6)] == [
         1,
         2,
@@ -284,10 +273,4 @@ def test_causal_lineage_newest_clamps_each_epoch_and_range_spans_lineage() -> No
     parent_epoch = grandchild._causal_lineage.sealed_epochs[0]
     parent_epoch.rung_firing_timelines.append(99, 2, pmap({"Leak": True}))
     parent_epoch.rung_firing_timelines.append(99, 3, pmap({"Leak": True}))
-    assert (
-        grandchild._node_latest_firing_at_or_before(
-            frozenset({RungId(None, 99)}),
-            5,
-        )
-        == 2
-    )
+    assert latest_firing(99, 5) == 2

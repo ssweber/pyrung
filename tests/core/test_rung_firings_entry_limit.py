@@ -29,7 +29,6 @@ from pyrung.core.rung_firings import _ENTRY_LIMIT, _UNKNOWN_VALUE, RungFiringTim
 from tests.core.rung_records import value_at
 
 KEY = (0, "a")
-ONE = frozenset((0,))
 
 
 def _flasher(scan_id: int) -> bool:
@@ -62,10 +61,7 @@ def _assert_same(ours: RungFiringTimelines, stepped: RungFiringTimelines, last: 
         assert mine is theirs or (_UNKNOWN_VALUE not in (mine, theirs) and mine == theirs), scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
-    for before in (last // 2, CROSSING, CROSSING + 1, CROSSING + 7, last + 1):
-        assert ours.tag_transition_candidate_scans_before(
-            ONE, "a", before
-        ) == stepped.tag_transition_candidate_scans_before(ONE, "a", before), before
+    assert ours._value_timelines == stepped._value_timelines
 
 
 @pytest.mark.parametrize(("writes", "period"), SHAPES)
@@ -182,10 +178,7 @@ def test_the_shapes_the_last_review_found_settle_as_stepping_does(
         assert mine is theirs or mine == theirs, scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
-    for before in range(1, count + 2, 7):
-        assert ours.tag_transition_candidate_scans_before(
-            ONE, "a", before
-        ) == stepped.tag_transition_candidate_scans_before(ONE, "a", before), before
+    assert ours._value_timelines == stepped._value_timelines
 
 
 def test_a_back_cut_takes_the_changes_after_it() -> None:
@@ -282,7 +275,6 @@ def _varied(rung_index: int, scan_id: int, writes: dict[str, Any]) -> set[str]:
 def _assert_alike(seed: int) -> None:
     ours, stepped, count = _gap_fuzz(seed)
     for rung_index in (0, 1, 2):
-        one = frozenset((rung_index,))
         for tag in ("a", "b"):
             for scan_id in range(count + 2):
                 mine, theirs = (
@@ -293,10 +285,7 @@ def _assert_alike(seed: int) -> None:
                 assert mine is theirs or (
                     _UNKNOWN_VALUE not in (mine, theirs) and mine == theirs
                 ), where
-            for before in (count // 3, count // 2, count + 1):
-                assert ours.tag_transition_candidate_scans_before(
-                    one, tag, before
-                ) == stepped.tag_transition_candidate_scans_before(one, tag, before)
+    assert ours._value_timelines == stepped._value_timelines
     assert ours._fired_ranges == stepped._fired_ranges
     assert ours._varied_ranges == stepped._varied_ranges
     assert ours._unknown_keys == stepped._unknown_keys
@@ -447,11 +436,6 @@ def test_a_trimmed_column_settles_as_stepping_left_it(
         assert mine is theirs or (_UNKNOWN_VALUE not in (mine, theirs) and mine == theirs), scan_id
     assert ours._unknown_keys == stepped._unknown_keys
     assert ours._counts == stepped._counts
-    for before in sorted({count + 1, count // 2, count // 3, count - 5}):
-        if before > floor + 1:
-            assert ours.tag_transition_candidate_scans_before(
-                ONE, "a", before
-            ) == stepped.tag_transition_candidate_scans_before(ONE, "a", before), before
 
 
 def test_settles_in_a_row_leave_the_records_stepping_leaves() -> None:

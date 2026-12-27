@@ -78,16 +78,6 @@ def test_alternating_write_and_missing_compresses_without_inventing_writes() -> 
     assert timelines.last_tag_write_before(frozenset({0}), "A", 5) == (3, True)
 
 
-def test_missing_only_interval_is_not_an_observed_writer_interval() -> None:
-    timelines: RungFiringTimelines[int] = RungFiringTimelines()
-    timelines.append(0, 1, {"A": True})
-    for scan_id in range(2, 6):
-        timelines.append(0, scan_id, {})
-
-    assert timelines.observed_writers_of_between("A", 1, 1) == frozenset({0})
-    assert timelines.observed_writers_of_between("A", 2, 5) == frozenset()
-
-
 def test_varied_is_a_sparse_sticky_true_fact_per_scope_and_tag() -> None:
     timelines: RungFiringTimelines[int] = RungFiringTimelines()
     timelines.append(0, 1, {"A": False, "B": 1}, {"A"})
@@ -127,17 +117,6 @@ def test_fragmented_low_cardinality_column_stays_exact() -> None:
     assert value_at(timelines, 0, "A", 400) is False
 
 
-def test_the_observed_writers_of_a_tag_are_columnar() -> None:
-    timelines: RungFiringTimelines[int] = RungFiringTimelines()
-    timelines.append(0, 1, {"A": True})
-    timelines.append(1, 2, {"B": True})
-    timelines.append(0, 3, {"A": False})
-
-    assert timelines.observed_writers_of("A") == frozenset({0})
-    assert timelines.observed_writers_of_between("A", 2, 3) == frozenset({0})
-    assert timelines.observed_writers_of_between("A", 2, 2) == frozenset()
-
-
 def test_transition_queries_use_scalar_ranges() -> None:
     timelines: RungFiringTimelines[int] = RungFiringTimelines()
     for scan_id, value in enumerate((10, 12, 14, 16), start=1):
@@ -145,7 +124,6 @@ def test_transition_queries_use_scalar_ranges() -> None:
 
     assert timelines.latest_firing_scan_at_or_before(frozenset({0}), 10) == 4
     assert timelines.last_tag_write_before(frozenset({0}), "A", 4) == (3, 14)
-    assert timelines.tag_transition_candidate_scans_before(frozenset({0}), "A", 5) == (4,)
 
 
 def test_trim_before_rebases_alternating_and_arithmetic_columns() -> None:
@@ -160,13 +138,12 @@ def test_trim_before_rebases_alternating_and_arithmetic_columns() -> None:
     assert timelines.rung_writes_at(0, 7) == pmap({"A": 1, "N": 14})
 
 
-def test_snapshot_and_trim_after_do_not_mutate_source() -> None:
+def test_a_snapshot_of_a_prefix_does_not_mutate_source() -> None:
     timelines: RungFiringTimelines[int] = RungFiringTimelines()
     for scan_id in range(1, 7):
         timelines.append(0, scan_id, {"A": scan_id}, {"A"} if scan_id == 4 else set())
 
-    snapshot = timelines.snapshot(up_to=4)
-    snapshot.trim_after(3)
+    snapshot = timelines.snapshot(up_to=3)
 
     assert snapshot.rung_writes_at(0, 4) is None
     assert timelines.rung_writes_at(0, 6) == pmap({"A": 6})
@@ -190,6 +167,6 @@ def test_reset_clears_all_three_fact_families() -> None:
 
     timelines.reset()
 
-    assert timelines.ever_fired() == set()
-    assert timelines.observed_writers_of("A") == frozenset()
+    assert timelines.fired_on(1) == set()
+    assert timelines._writers_by_tag == {}
     assert not varied_on(timelines, 0, "A", 1)

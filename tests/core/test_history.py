@@ -137,14 +137,6 @@ def test_previous_transition_validates_compressed_candidate_against_committed_bo
     assert runner.history.at(1).tags[ProcessStep.name] == 99
     assert runner.history.at(2).tags[ProcessStep.name] == 98
 
-    writers = runner._ensure_pdg().timeline_writers_of(ProcessStep.name)
-    candidates = runner._causal_rung_firing_timelines.tag_transition_candidate_scans_before(
-        writers,
-        ProcessStep.name,
-        3,
-    )
-    assert candidates[0] == 2
-
     boundary = runner.history.previous_transition(ProcessStep)
     assert boundary is not None
     assert boundary.scan_id == 2

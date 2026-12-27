@@ -664,7 +664,6 @@ _EpochCacheEvent = Literal[
     "runtime_scope_reset",
     "recording_reset",
     "replay_anchor_replaced",
-    "replay_evidence_discarded",
 ]
 
 
@@ -689,7 +688,6 @@ class EpochCaches:
             ),
             "recording_reset": ("replay_slabs",),
             "replay_anchor_replaced": ("recent_states",),
-            "replay_evidence_discarded": ("replay_trace", "replay_captures"),
         }
     )
 
@@ -725,9 +723,6 @@ class EpochCaches:
 
     def on_replay_anchor_replaced(self) -> None:
         self._invalidate("replay_anchor_replaced")
-
-    def on_replay_evidence_discarded(self) -> None:
-        self._invalidate("replay_evidence_discarded")
 
 
 @dataclass(frozen=True, order=True)
@@ -933,9 +928,6 @@ class EpochQuery:
     def history_range(self, start_scan_id: int, end_scan_id: int) -> list[SystemState]:
         return self._runner()._local_history_range(start_scan_id, end_scan_id)
 
-    def latest_firing(self, rung_ids: frozenset[RungId], scan_id: int) -> int | None:
-        return self._runner()._local_node_latest_firing_at_or_before(rung_ids, scan_id)
-
     def replay_capture_at(self, scan_id: int) -> ConditionViewCapture | None:
         return self._runner()._replay_capture_at(scan_id)
 
@@ -1114,61 +1106,11 @@ class CausalLineage:
         self._detached_epoch_queries = retained
 
 
-class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
-    """Compressed firing lookup across immutable overlay epochs."""
+class _CausalRungFiringTimelines:
+    """Answers what the rungs wrote, from the records of every epoch of a PLC."""
 
     def __init__(self, plc: PLC) -> None:
         self._plc = plc
-
-    def observed_writers_of(self, tag_name: str) -> frozenset[Any]:
-        writers: set[Any] = set()
-        lineage = self._plc._causal_lineage
-        for epoch, first_scan, last_scan in lineage.epochs_covering(
-            lineage.oldest_scan_id,
-            self._plc._state.scan_id,
-        ):
-            timelines = epoch.rung_firing_timelines
-            writers.update(timelines.observed_writers_of_between(tag_name, first_scan, last_scan))
-        return frozenset(writers)
-
-    def tag_transition_candidate_scans_before(
-        self,
-        writer_indices: frozenset[Any],
-        tag_name: str,
-        before_scan_id: int,
-    ) -> tuple[int, ...]:
-        candidates: set[int] = set()
-        lineage = self._plc._causal_lineage
-        for epoch, first_scan, last_scan in lineage.epochs_covering(
-            lineage.oldest_scan_id,
-            before_scan_id - 1,
-        ):
-            candidates.update(
-                scan_id
-                for scan_id in epoch.rung_firing_timelines.tag_transition_candidate_scans_before(
-                    writer_indices,
-                    tag_name,
-                    last_scan + 1,
-                )
-                if first_scan <= scan_id <= last_scan
-            )
-        return tuple(sorted(candidates, reverse=True))
-
-    def last_tag_write_before(
-        self,
-        writer_indices: frozenset[Any],
-        tag_name: str,
-        before_scan_id: int,
-    ) -> tuple[int, Any] | None:
-        return self._plc._causal_lineage.newest(
-            lambda epoch, at_or_before: epoch.rung_firing_timelines.last_tag_write_before(
-                writer_indices,
-                tag_name,
-                at_or_before + 1,
-            ),
-            before_scan_id - 1,
-            scan_of=lambda candidate: candidate[0],
-        )
 
     def recorded(self, first: int, last: int) -> bool:
         """Return whether every scan of a range ran with records."""
@@ -1183,14 +1125,6 @@ class _CausalRungFiringTimelines(RungFiringTimelines[Any]):
             # The record leaves out the writes to a tag that no rung names as an input.
             and not (written and tag_name not in (epoch.firing_retained_tags or (tag_name,)))
             for epoch, low, high in self._plc._causal_lineage.epochs_covering(first, last)
-        )
-
-    def rung_writes_at(self, rung_index: Any, scan_id: int) -> PMap | None:
-        owner = self._plc._causal_lineage.owner_at(scan_id)
-        return (
-            owner.rung_firing_timelines.rung_writes_at(rung_index, scan_id)
-            if owner is not None
-            else None
         )
 
 
@@ -1365,7 +1299,6 @@ class PLC:
             capped=capped
         )
         self._inflight_scan_id: int | None = None
-        self._inflight_rung_events: dict[int, list[RungTraceEvent]] = {}
         self._latest_inflight_trace_event: tuple[int, int, RungTraceEvent] | None = None
         self._latest_committed_trace_event: tuple[int, int, RungTraceEvent] | None = None
         self._playhead = self._state.scan_id
@@ -1565,19 +1498,6 @@ class PLC:
         """Oldest scan retained anywhere in this runner's causal ancestry."""
         return self._causal_lineage.oldest_scan_id
 
-    def _causal_epoch_intervals(self) -> tuple[tuple[Epoch, int, int], ...]:
-        """Compatibility view of executed intervals in the causal lineage."""
-        return tuple(
-            self._causal_lineage.epochs_covering(
-                self._causal_lineage.oldest_scan_id,
-                self._state.scan_id,
-            )
-        )
-
-    def _causal_owner_at(self, scan_id: int) -> EpochQuery | None:
-        """Compatibility facade for the centralized lineage owner lookup."""
-        return self._causal_lineage.owner_at(scan_id)
-
     def _causal_state_at(self, scan_id: int) -> SystemState:
         """Read a state from the overlay epoch that executed its scan."""
         owner = self._causal_lineage.owner_at(scan_id)
@@ -1750,34 +1670,6 @@ class PLC:
                 replay._rung_firing_timelines = RungFiringTimelines(capped=False)
             replay.step()
         return replay._rung_firing_timelines.at(target)
-
-    def _node_latest_firing_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        scan_id: int,
-    ) -> int | None:
-        """Latest retained execution of any selected node at/before a scan."""
-        return self._causal_lineage.newest(
-            lambda epoch, at_or_before: self._causal_lineage._query_for(epoch).latest_firing(
-                rung_ids, at_or_before
-            ),
-            scan_id,
-            scan_of=int,
-        )
-
-    def _local_node_latest_firing_at_or_before(
-        self,
-        rung_ids: frozenset[RungId],
-        scan_id: int,
-    ) -> int | None:
-        """Latest selected-node execution in this epoch's local indexes."""
-        main = frozenset(rung.rung_index for rung in rung_ids if rung.subroutine is None)
-        nested = frozenset(rung for rung in rung_ids if rung.subroutine is not None)
-        candidates = [
-            self._rung_firing_timelines.latest_firing_scan_at_or_before(main, scan_id),
-            self._node_firing_timelines.latest_firing_scan_at_or_before(nested, scan_id),
-        ]
-        return max((candidate for candidate in candidates if candidate is not None), default=None)
 
     def diff(self, scan_a: int, scan_b: int) -> dict[str, tuple[Any, Any]]:
         """Return changed tag values between two retained historical scans."""
@@ -3183,8 +3075,7 @@ class PLC:
         A one-slot cache (``_cached_replay_trace``) hits when the same
         ``target_scan_id`` is requested back-to-back.  It is cleared on
         any tip advance (``_run_single_scan``) and on reset paths that
-        reset the log (reboot, stop→run, via
-        ``_clear_retained_debug_trace_caches``).
+        reset the log (reboot, stop→run).
 
         Traces only exist for scans that actually executed — the fork
         anchor / initial scan was never stepped in debug mode — so
@@ -3797,10 +3688,6 @@ class PLC:
         self._clear_inflight_debug_scan()
         self._latest_committed_trace_event = None
 
-    def _clear_retained_debug_trace_caches(self) -> None:
-        self._clear_retained_debug_trace_state()
-        self._epoch_caches.on_replay_evidence_discarded()
-
     def _normalize_rtc_datetime(self, value: datetime) -> datetime:
         if value.tzinfo is None:
             return value
@@ -3843,7 +3730,6 @@ class PLC:
     def _record_lifecycle(self, kind: LifecycleKind, value: bool | None = None) -> None:
         self._scan_log.record_lifecycle(
             LifecycleEvent(
-                at_sim_time=float(self._state.timestamp),
                 at_scan_id=self._state.scan_id + 1,
                 kind=kind,
                 value=value,
@@ -4639,7 +4525,7 @@ class PLC:
         self._ensure_running()
         pending_scan_id = self._state.scan_id + 1
         events_by_rung: dict[int, list[RungTraceEvent]] = {}
-        self._start_inflight_debug_scan(scan_id=pending_scan_id, events_by_rung=events_by_rung)
+        self._start_inflight_debug_scan(scan_id=pending_scan_id)
 
         try:
             for step in self._debugger.scan_steps_debug(self._debug_ns):
@@ -4660,19 +4546,12 @@ class PLC:
         finally:
             self._clear_inflight_debug_scan()
 
-    def _start_inflight_debug_scan(
-        self,
-        *,
-        scan_id: int,
-        events_by_rung: dict[int, list[RungTraceEvent]],
-    ) -> None:
+    def _start_inflight_debug_scan(self, *, scan_id: int) -> None:
         self._inflight_scan_id = scan_id
-        self._inflight_rung_events = events_by_rung
         self._latest_inflight_trace_event = None
 
     def _clear_inflight_debug_scan(self) -> None:
         self._inflight_scan_id = None
-        self._inflight_rung_events = {}
         self._latest_inflight_trace_event = None
 
     def _rung_trace_event_from_step(self, step: ScanStep) -> RungTraceEvent:
