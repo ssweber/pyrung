@@ -110,6 +110,16 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Did the rung I was aiming at get my value?** Check that it read the value your press produced, before anything overwrote it. If it did, the press worked, even if the value is gone now. (`effect_observation.py`)
 - **One number has to suit every rung.** If one rung needs more than 10 and another needs less than 50, pick one that fits both, as close as you can to what it is now. (`intrascan_schedule.py`)
 
+## What did that rung need?
+
+- **Why didn't it fire?** Either a contact was off, or its one-shot was already used up, or it did fire and another rung wrote over it. Each one has a different fix. (`requirement_derivation.py`)
+- **Look at the rungs above, in the same scan.** A contact can be off only because an earlier rung just changed it. Follow it up through the scan before you look at older scans. (`requirement_sources.py`)
+- **If the program sets that contact, go back to when it last changed.** You can't press it yourself, so find the scan that changed it and what that rung needed then. (`requirement_repair.py`)
+- **Stop the timer from starting.** By the time an alarm timer is done, it's too late to fix. Go back to what started it. (`regression_requirements.py`)
+- **A preset somebody set isn't yours to change.** If a timer's preset was set by the program or by a person, work around it. Don't raise it to get what you want. (`requirements.py`)
+- **Don't undo what's already right.** Turn down a move that breaks something you need and already have. If it was wrong before you started, the move isn't to blame. (`requirement_admission.py`)
+- **Say what should happen before you press.** Name the rung that should write the value and the rung that should use it. Then you can tell whether it really worked, or something else moved. (`effects.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -127,3 +137,7 @@ These parts only held the tools together.
 - A narrow check that the program carries on after a fix (`recovery_continuation.py`)
 - Keeping the saved spots and passing the decisions on (`progress.py`)
 - Finding which scans to replay (`effect_observation.py`)
+- The rest of each file under "What did that rung need?", which stored and matched exact reads and writes
+- Turning what a scan showed into needs, and storing them (`requirement_evidence.py`)
+- Listing the ways a stored need could be met (`temporal_need.py`)
+- Looking at one scan by calling the files above (`intrascan.py`)
