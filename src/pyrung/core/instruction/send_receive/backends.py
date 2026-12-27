@@ -18,7 +18,6 @@ from .helpers import _contiguous_runs
 from .types import ModbusRtuTarget, ModbusTcpTarget, RegisterType
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pyrung-modbus")
-_DEFAULT_TIMEOUT_SECONDS = 1
 
 # ---------------------------------------------------------------------------
 # Async Modbus backend — Click path
@@ -42,6 +41,7 @@ def _submit_click_send_request(
     *,
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     addresses: tuple[int, ...],
@@ -51,6 +51,7 @@ def _submit_click_send_request(
         _run_click_send_request,
         host,
         port,
+        timeout_s,
         device_id,
         bank,
         addresses,
@@ -62,6 +63,7 @@ def _submit_click_receive_request(
     *,
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     start: int,
@@ -71,6 +73,7 @@ def _submit_click_receive_request(
         _run_click_receive_request,
         host,
         port,
+        timeout_s,
         device_id,
         bank,
         start,
@@ -81,6 +84,7 @@ def _submit_click_receive_request(
 def _run_click_send_request(
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     addresses: tuple[int, ...],
@@ -96,7 +100,8 @@ def _run_click_send_request(
             async with ClickClient(
                 host,
                 port,
-                timeout=_DEFAULT_TIMEOUT_SECONDS,
+                # The parameter is typed int, but pymodbus takes the fraction of a second.
+                timeout=timeout_s,  # ty: ignore[invalid-argument-type]
                 device_id=device_id,
             ) as plc:
                 cfg = BANKS[bank]
@@ -123,6 +128,7 @@ def _run_click_send_request(
 def _run_click_receive_request(
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     start: int,
@@ -133,7 +139,8 @@ def _run_click_receive_request(
             async with ClickClient(
                 host,
                 port,
-                timeout=_DEFAULT_TIMEOUT_SECONDS,
+                # The parameter is typed int, but pymodbus takes the fraction of a second.
+                timeout=timeout_s,  # ty: ignore[invalid-argument-type]
                 device_id=device_id,
             ) as plc:
                 start_addr = format_address_display(bank, start)

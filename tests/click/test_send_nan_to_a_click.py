@@ -75,7 +75,7 @@ def _float(bits: int) -> float:
 def test_an_inf_or_a_nan_reaches_the_peer_as_its_own_bits(peer, bits, sent):
     port, provider = peer
     values = (2.5, _float(bits), -7.25)
-    result = _run_click_send_request("127.0.0.1", port, 1, "DF", (1, 2, 3), values)
+    result = _run_click_send_request("127.0.0.1", port, 1.0, 1, "DF", (1, 2, 3), values)
     assert result.ok
     assert _bits(provider.kept["DF2"]) == sent
     assert (provider.kept["DF1"], provider.kept["DF3"]) == (2.5, -7.25)
@@ -84,6 +84,6 @@ def test_an_inf_or_a_nan_reaches_the_peer_as_its_own_bits(peer, bits, sent):
 def test_a_value_past_float32_is_refused_beside_a_nan(peer):
     port, provider = peer
     values = (float("nan"), 3.5e38)
-    result = _run_click_send_request("127.0.0.1", port, 1, "DF", (1, 2), values)
+    result = _run_click_send_request("127.0.0.1", port, 1.0, 1, "DF", (1, 2), values)
     assert not result.ok
     assert provider.kept == {}

@@ -69,6 +69,7 @@ def _submit_click_send_request(
     *,
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     addresses: tuple[int, ...],
@@ -78,6 +79,7 @@ def _submit_click_send_request(
     return _backends._submit_click_send_request(
         host=host,
         port=port,
+        timeout_s=timeout_s,
         device_id=device_id,
         bank=bank,
         addresses=addresses,
@@ -89,6 +91,7 @@ def _submit_click_receive_request(
     *,
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     start: int,
@@ -98,6 +101,7 @@ def _submit_click_receive_request(
     return _backends._submit_click_receive_request(
         host=host,
         port=port,
+        timeout_s=timeout_s,
         device_id=device_id,
         bank=bank,
         start=start,
@@ -108,6 +112,7 @@ def _submit_click_receive_request(
 def _run_click_send_request(
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     addresses: tuple[int, ...],
@@ -117,6 +122,7 @@ def _run_click_send_request(
     return _backends._run_click_send_request(
         host,
         port,
+        timeout_s,
         device_id,
         bank,
         addresses,
@@ -127,6 +133,7 @@ def _run_click_send_request(
 def _run_click_receive_request(
     host: str,
     port: int,
+    timeout_s: float,
     device_id: int,
     bank: str,
     start: int,
@@ -136,6 +143,7 @@ def _run_click_receive_request(
     return _backends._run_click_receive_request(
         host,
         port,
+        timeout_s,
         device_id,
         bank,
         start,
@@ -328,6 +336,7 @@ class ModbusSendInstruction(Instruction):
             return _submit_click_send_request(
                 host=self.host,
                 port=self.port,
+                timeout_s=self.timeout_s,
                 device_id=device_id,
                 bank=self.bank,
                 addresses=self.addresses,
@@ -492,6 +501,7 @@ class ModbusReceiveInstruction(Instruction):
             return _submit_click_receive_request(
                 host=self.host,
                 port=self.port,
+                timeout_s=self.timeout_s,
                 device_id=device_id,
                 bank=self.bank,
                 start=self.start,

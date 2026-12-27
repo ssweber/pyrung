@@ -41,6 +41,7 @@
 
 - `simplified()` no longer shows a wrong form. It now counts a subroutine's rungs where the call is, and it no longer leaves out a reset, an early return or an earlier latch. You may see no form where 0.28.0 showed one, for example for a number or for a bit that `copy()` writes. The text then says why, and `form.expr` is `None`. See [When there is no form](https://pyrung.com/pyrung/guides/analysis-structure/#when-there-is-no-form).
 - `get`, `run until`, `assert`, watches and breakpoint conditions in the debugger now take a block address that no scan has stored yet, such as `Rq2`. They also take a CLICK address, such as `DS2`, as `force` does.
+- `send()` and `receive()` to a CLICK address now wait as long as `timeout_ms` says for each try (they always waited 1000 ms).
 
 ## v0.28.0 (2026-12-26)
 
