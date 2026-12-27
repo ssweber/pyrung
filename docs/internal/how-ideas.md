@@ -4,6 +4,11 @@
 
 This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise.
 
+## How do I go about it?
+
+- **Look, make one move, look again.** Don't plan the whole way and then follow the plan blindly. After each move, start from what the machine shows now. (`pilot.py`)
+- **Try it on a copy first.** Keep the copy only if the move helped. If it didn't, throw the copy away and nothing is lost. (`steer.py`)
+
 ## What would make this turn on?
 
 - **Work backward.** Find the rungs that write the tag, pick one, and ask what its contacts need. Repeat until you reach something an operator can set. (`trace.py`)
@@ -120,6 +125,13 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Don't undo what's already right.** Turn down a move that breaks something you need and already have. If it was wrong before you started, the move isn't to blame. (`requirement_admission.py`)
 - **Say what should happen before you press.** Name the rung that should write the value and the rung that should use it. Then you can tell whether it really worked, or something else moved. (`effects.py`)
 
+## What do I try first?
+
+- **Remember what you tried, and where.** A press that did nothing in this step may work in another one. And if two presses together did nothing, that says nothing about each one alone. (`compass.py`)
+- **What do I try first?** What the program is asking for, then a wait it's already partway through, then what worked before, then inputs you worked out yourself. Let it just run only if you can see it moving. (`orientation.py`)
+- **Press them together if the rung needs them together.** (`candidate_admission.py`)
+- **It may be right when the rung reads it.** A bit that's off at the end of the scan can still have been on when your rung looked. (`candidate_admission.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -141,3 +153,9 @@ These parts only held the tools together.
 - Turning what a scan showed into needs, and storing them (`requirement_evidence.py`)
 - Listing the ways a stored need could be met (`temporal_need.py`)
 - Looking at one scan by calling the files above (`intrascan.py`)
+- The rest of the main loop, and running, saving and admitting moves (`pilot.py`, `steer.py`, `compass.py`, `orientation.py`, `candidate_admission.py`)
+- Running the "Did my move count?" checks in order (`verify.py`)
+- Sorting a result by who caused it and whether it helped (`outcome.py`)
+- Collecting the possible moves from every tool (`options.py`)
+- Setting up one look at the machine for the tools (`orientation_reading.py`)
+- The data structures for possible moves (`candidate_read.py`)
