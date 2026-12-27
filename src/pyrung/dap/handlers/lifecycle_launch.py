@@ -370,7 +370,6 @@ def on_launch(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     )
 
     session_name = parsed.session or program_path.stem
-    adapter._session.session_name = session_name
     _start_live_server(adapter, session_name)
     _try_auto_install_harness(adapter)
     if modbus_config is not None:

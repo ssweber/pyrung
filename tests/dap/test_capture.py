@@ -111,67 +111,63 @@ class TestCaptureBuffer:
 
     def test_start_sets_recording(self):
         buf = CaptureBuffer()
-        buf.start("test_action", scan_id=5, timestamp=1.0)
+        buf.start("test_action")
         assert buf.recording is True
         assert buf.action == "test_action"
-        assert buf.start_scan_id == 5
-        assert buf.start_timestamp == 1.0
 
     def test_append_ignored_when_not_recording(self):
         buf = CaptureBuffer()
-        buf.append("step 1", scan_id=1, timestamp=0.0)
+        buf.append("step 1")
         assert buf.entries == []
 
     def test_append_when_recording(self):
         buf = CaptureBuffer()
-        buf.start("act", scan_id=0, timestamp=0.0)
-        buf.append("patch X 1", scan_id=1, timestamp=0.01)
-        buf.append("step 1", scan_id=1, timestamp=0.01)
+        buf.start("act")
+        buf.append("patch X 1")
+        buf.append("step 1")
         assert len(buf.entries) == 2
-        assert buf.entries[0] == CaptureEntry("patch X 1", 1, 0.01)
+        assert buf.entries[0] == CaptureEntry("patch X 1")
 
     def test_stop_returns_transcript(self):
         buf = CaptureBuffer()
-        buf.start("start_machine", scan_id=0, timestamp=0.0)
-        buf.append("patch State 1", scan_id=1, timestamp=0.01)
-        buf.append("run 500 ms", scan_id=1, timestamp=0.01)
-        buf.append("patch State 2", scan_id=50, timestamp=0.51)
-        buf.append("step 1", scan_id=50, timestamp=0.51)
-        transcript, entries = buf.stop()
+        buf.start("start_machine")
+        buf.append("patch State 1")
+        buf.append("run 500 ms")
+        buf.append("patch State 2")
+        buf.append("step 1")
+        transcript = buf.stop()
 
         assert "# action: start_machine" in transcript
         assert "patch State 1" in transcript
         assert "run 500 ms" in transcript
         assert "patch State 2" in transcript
         assert "step 1" in transcript
-        assert len(entries) == 4
         assert buf.recording is False
 
     def test_stop_formats_provenance_as_command_lines(self):
         buf = CaptureBuffer()
-        buf.start("with_harness", scan_id=0, timestamp=0.0)
-        buf.append("patch Fb True", scan_id=2, timestamp=0.02, provenance="harness:nominal")
-        transcript, _entries = buf.stop()
+        buf.start("with_harness")
+        buf.append("patch Fb True", provenance="harness:nominal")
+        transcript = buf.stop()
 
         assert "harness:nominal: patch Fb True" in transcript
         assert "# harness:nominal" not in transcript
 
     def test_stop_clears_state(self):
         buf = CaptureBuffer()
-        buf.start("act", scan_id=0, timestamp=0.0)
-        buf.append("step 1", scan_id=1, timestamp=0.01)
+        buf.start("act")
+        buf.append("step 1")
         buf.stop()
         assert buf.action is None
         assert buf.entries == []
 
     def test_reset(self):
         buf = CaptureBuffer()
-        buf.start("act", scan_id=5, timestamp=1.0)
-        buf.append("step 1", scan_id=6, timestamp=1.01)
+        buf.start("act")
+        buf.append("step 1")
         buf.reset()
         assert buf.recording is False
         assert buf.entries == []
-        assert buf.start_scan_id is None
 
 
 # ---------------------------------------------------------------------------
@@ -265,20 +261,6 @@ class TestCaptureHook:
         _repl(adapter, out, "patch Button true", seq=12)
         assert len(adapter._capture.entries) == 1
         assert adapter._capture.entries[0].command == "patch Button true"
-
-    def test_entries_have_scan_id(self, tmp_path: Path):
-        adapter, out = _setup(tmp_path)
-        _repl(adapter, out, "record my_action", seq=10)
-        _repl(adapter, out, "patch Button true", seq=11)
-        entry = adapter._capture.entries[0]
-        assert entry.scan_id is not None
-
-    def test_entries_have_timestamp(self, tmp_path: Path):
-        adapter, out = _setup(tmp_path)
-        _repl(adapter, out, "record my_action", seq=10)
-        _repl(adapter, out, "step 3", seq=11)
-        entry = adapter._capture.entries[0]
-        assert entry.timestamp >= 0.0
 
     def test_query_verbs_captured(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

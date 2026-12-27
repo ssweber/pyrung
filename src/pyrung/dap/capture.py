@@ -1,8 +1,8 @@
 """Session capture buffer for the DAP console.
 
 Passive recording layer: every console command evaluated while a
-recording is active gets appended to the buffer with its scan_id
-and timestamp.  ``record ACTION`` / ``record stop`` bracket a
+recording is active gets appended to the buffer.
+``record ACTION`` / ``record stop`` bracket a
 named capture.  On stop the buffer yields a plain-text transcript
 that ``replay`` runs, and ``record save`` writes it to a file.
 
@@ -54,11 +54,9 @@ class CaptureEntry:
     """A single recorded console command."""
 
     command: str
-    scan_id: int | None
-    timestamp: float
     provenance: str = "console"
     #: How many scans the session had committed when the command ended.  The count goes on
-    #: through a STOP -> RUN, which restarts ``scan_id`` at 0.
+    #: through a STOP -> RUN, which restarts the PLC's scan id at 0.
     scans: int | None = None
     #: How many scans the session had committed when a replay must run the command.
     #: ``None`` means ``scans``.  A typed ``step`` or ``run`` sets it to the count when the
@@ -97,8 +95,6 @@ class CaptureBuffer:
 
     action: str | None = None
     entries: list[CaptureEntry] = field(default_factory=list)
-    start_scan_id: int | None = None
-    start_timestamp: float = 0.0
     #: How many scans the session had committed when the recording started.
     start_scans: int | None = None
     #: The time in seconds of each scan committed since the start, or ``None`` for a scan
@@ -122,8 +118,6 @@ class CaptureBuffer:
     def start(
         self,
         action: str,
-        scan_id: int | None,
-        timestamp: float,
         *,
         header: RecordingHeader | None = None,
         program_path: Path | None = None,
@@ -132,8 +126,6 @@ class CaptureBuffer:
     ) -> None:
         self.action = action
         self.entries = []
-        self.start_scan_id = scan_id
-        self.start_timestamp = timestamp
         self.start_scans = scans
         self.scan_times = []
         self.stops = []
@@ -160,8 +152,6 @@ class CaptureBuffer:
     def append(
         self,
         command: str,
-        scan_id: int | None,
-        timestamp: float,
         provenance: str = "console",
         *,
         scans: int | None = None,
@@ -173,8 +163,6 @@ class CaptureBuffer:
             self.entries.append(
                 CaptureEntry(
                     command,
-                    scan_id,
-                    timestamp,
                     provenance=provenance,
                     scans=scans,
                     scans_at=scans_at,
@@ -196,8 +184,8 @@ class CaptureBuffer:
             if entry.scans_at is not None and entry.scans_at > scans:
                 self.entries[index] = replace(entry, scans_at=scans)
 
-    def stop(self, end_scans: int | None = None) -> tuple[str, list[CaptureEntry]]:
-        """Stop recording and return ``(transcript, raw_entries)``.
+    def stop(self, end_scans: int | None = None) -> str:
+        """Stop recording and return the transcript.
 
         The transcript names the program by its file name, as a recording saved beside it does.
         It starts with the commands that set the mode, the memory, the forces and the links
@@ -249,12 +237,11 @@ class CaptureBuffer:
             commands=lines,
             notice=start.notice if start is not None else None,
         )
-        raw = list(self.entries)
         self.action = None
         self.entries = []
         self.start_state = None
         folder = self.program_path.parent if self.program_path is not None else None
-        return self.finished.text(folder), raw
+        return self.finished.text(folder)
 
     def _run_lines(self, first: int, last: int) -> list[str]:
         """Return the lines that run the scans after count *first* up to count *last*.
@@ -293,8 +280,6 @@ class CaptureBuffer:
     def reset(self) -> None:
         self.action = None
         self.entries = []
-        self.start_scan_id = None
-        self.start_timestamp = 0.0
         self.start_scans = None
         self.scan_times = []
         self.stops = []
@@ -411,13 +396,8 @@ def _append_locked(
     scans_at: int | None,
     restarts: int | None = None,
 ) -> None:
-    runner = getattr(adapter, "_runner", None)
-    timestamp = runner.current_state.timestamp if runner else 0.0
-    scan_id = runner.current_state.scan_id if runner else getattr(adapter, "_current_scan_id", None)
     capture.append(
         command,
-        scan_id,
-        timestamp,
         provenance=provenance,
         scans=scans_committed(adapter),
         scans_at=scans_at,
@@ -479,7 +459,6 @@ def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
             words += [quote_name(target), format_literal(value)]
     if not words:
         return
-    state = runner.current_state
     scans = scans_committed(adapter)
     # The scan in progress has already read the patches, so the write waits for the scan
     # after it.  ``scan_restarted`` moves it back if something restarts that scan.
@@ -489,8 +468,6 @@ def capture_modbus_write(adapter: Any, before: Mapping[str, Any]) -> None:
         scans_at = scans
     capture.append(
         "patch " + " ".join(words),
-        state.scan_id,
-        state.timestamp,
         provenance="modbus",
         scans=scans,
         scans_at=scans_at,
@@ -540,7 +517,7 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
             raise adapter.DAPAdapterError(
                 "No recording is running. Start one with 'record <action>'."
             )
-        transcript, _entries = capture.stop(scans_committed(adapter))
+        transcript = capture.stop(scans_committed(adapter))
         return ConsoleResult(
             f"Recording stopped. 'record save' writes it to {_default_file_name(capture.finished)}.\n"
             f"{transcript}"
@@ -561,7 +538,6 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
     action_name = sub
     runner = adapter._require_runner_locked()
     scan_id = runner.current_state.scan_id
-    timestamp = runner.current_state.timestamp
 
     program_text = getattr(adapter, "_program_path", None)
     program_path = Path(program_text) if program_text else None
@@ -577,8 +553,6 @@ def _cmd_record(adapter: Any, expression: str) -> ConsoleResult:
     )
     capture.start(
         action_name,
-        scan_id,
-        timestamp,
         header=header,
         program_path=program_path,
         scans=scans_committed(adapter),

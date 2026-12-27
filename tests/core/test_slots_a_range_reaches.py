@@ -39,7 +39,6 @@ from pyrung.core.harness import Harness
 from pyrung.core.physical import Physical
 from pyrung.core.tag import Tag
 from pyrung.dap.bounds_console import emit_bounds_violations
-from pyrung.dap.console import _resolve_tags
 from pyrung.dap.handlers.simulation import resolve_target_locked
 
 Go = Bool("Go", external=True)
@@ -474,14 +473,6 @@ def test_the_debugger_resolves_a_slot_a_range_reaches_before_it_is_written() -> 
     )
     assert "Rc2" not in plc.current_state.tags
     assert resolve_target_locked(adapter, "Rc2") == "Rc2"
-
-
-def test_the_console_resolves_a_slot_a_range_reaches() -> None:
-    rc, sink = _blocks()
-    plc = PLC(_through_a_range(rc, sink), dt=0.01)
-    assert [tag.name for tag in _resolve_tags(plc, ["Rc2"], verb="x")] == ["Rc2"]
-    with pytest.raises(ValueError, match="unknown tag 'Rc5'"):
-        _resolve_tags(plc, ["Rc5"], verb="x")
 
 
 def test_the_bounds_console_labels_a_slot_a_range_reaches() -> None:

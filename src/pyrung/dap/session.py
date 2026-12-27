@@ -36,7 +36,6 @@ class DebugSession:
     pending_predicate_pause: bool = False
     configuration_done: bool = False
     scan_frame_buffer: ScanFrameBuffer | None = None
-    session_name: str | None = None
     #: How many scans the session has committed.  A recording measures the time between two
     #: commands with it, because a STOP -> RUN restarts the scan id at 0.
     scans_committed: int = 0

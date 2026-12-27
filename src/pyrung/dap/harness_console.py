@@ -110,11 +110,7 @@ def commit_harness(adapter: Any, staged: StagedHarness) -> None:
     links_changed(adapter)
 
 
-def try_auto_install(
-    adapter: Any,
-    carry: Collection[CoilWiring] = (),
-    drops: list[BenchDrop] | None = None,
-) -> str | None:
+def try_auto_install(adapter: Any) -> str | None:
     """Install the harness for the program's couplings plus the bench links.
 
     The session's bench links and waiting links settle on the program first.  Returns a
@@ -127,8 +123,6 @@ def try_auto_install(
         adapter,
         view_locked(adapter),
         adapter._bench_links,
-        carry,
-        drops,
         waiting=list(adapter._waiting.links.items()),
     )
     commit_harness(adapter, staged)
@@ -160,20 +154,9 @@ def _make_patch_listener(adapter: Any) -> Any:
             from pyrung.dap.console import quote_name
 
             scans = scans_committed(adapter)
-            runner = adapter._runner
-            timestamp = runner.current_state.timestamp if runner else 0.0
-            scan_id = (
-                runner.current_state.scan_id
-                if runner
-                else getattr(adapter, "_current_scan_id", None)
-            )
             for tag, value, provenance in notifications:
                 capture.append(
-                    f"patch {quote_name(tag)} {value!r}",
-                    scan_id,
-                    timestamp,
-                    provenance=provenance,
-                    scans=scans,
+                    f"patch {quote_name(tag)} {value!r}", provenance=provenance, scans=scans
                 )
 
     return on_patches
