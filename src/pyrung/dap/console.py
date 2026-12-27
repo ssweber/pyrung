@@ -1209,6 +1209,8 @@ def _cmd_structures(adapter: Any, expression: str) -> ConsoleResult:
 
 
 def _format_simplified_form(form: Any) -> str:
+    if form.expr is None:
+        return str(form)
     permissives = ", ".join(form.permissives) or "none"
     return f"{form}\n  permissives: {permissives}"
 
@@ -1228,12 +1230,16 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
             raise adapter.DAPAdapterError(
                 f"'{tag_name}' is not a terminal tag. Only terminals have simplified forms."
             )
+        if form.expr is None:
+            return ConsoleResult(str(form))
         stats = f"  ({form.writer_count} writer(s), {form.pivot_count} pivot(s) resolved, depth {form.depth})"
         return ConsoleResult(f"{_format_simplified_form(form)}\n{stats}")
 
     if not forms:
         return ConsoleResult("No terminal tags found")
-    lines = [_format_simplified_form(form) for form in forms.values()]
+    # The tags without a form come last.
+    shown = sorted(forms.values(), key=lambda form: form.expr is None)
+    lines = [_format_simplified_form(form) for form in shown]
     return ConsoleResult(f"{len(forms)} terminal(s):\n" + "\n".join(lines))
 
 

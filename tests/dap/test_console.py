@@ -805,6 +805,17 @@ class TestSimplifiedVerb:
         assert "Light" in result
         assert "permissives: Button" in result
 
+    def test_simplified_without_a_form(self, tmp_path: Path):
+        adapter, out = _setup(tmp_path)
+        resp, _ = _repl(adapter, out, "simplified Counter")
+        assert resp["success"] is True
+        text = "Counter has no simplified form. Its type is Int, and only a Bool has a form."
+        assert resp["body"]["result"] == text
+
+        resp, _ = _repl(adapter, out, "simplified")
+        lines = resp["body"]["result"].splitlines()
+        assert lines == ["2 terminal(s):", "Light = Button", "  permissives: Button", text]
+
     def test_simplified_non_terminal(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)
         resp, _ = _repl(adapter, out, "simplified Button")

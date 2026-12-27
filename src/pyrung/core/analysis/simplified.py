@@ -1,27 +1,55 @@
 """Simplified Boolean form per terminal tag.
 
-For every terminal, resolves the SP-tree condition chain transitively
-back to inputs, simplifies the resulting Boolean expression, and renders
-it as a human-readable formula.
+For every terminal, ``simplified_forms`` runs one scan of the program from power-up on
+expressions instead of values (:class:`_Scan`).  It then simplifies the expression that the
+terminal holds and renders it as a formula.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Set
-from dataclasses import dataclass, field
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Set
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.analysis.pdg import TagRole, build_program_graph
+from pyrung.core.analysis.pdg import (
+    TagRole,
+    _extract_instruction_writes,
+    _extract_reads_from_condition,
+    _items_hold_return,
+    build_program_graph,
+)
 from pyrung.core.analysis.sp_tree import SPLeaf, SPNode, SPSeries
-from pyrung.core.analysis.write_sites import static_write_target_names
+from pyrung.core.analysis.write_sites import instruction_write_targets
+from pyrung.core.condition import AllCondition, AnyCondition
 from pyrung.core.expression import Expression
+from pyrung.core.instruction.base import Instruction
+from pyrung.core.instruction.coils import (
+    LatchInstruction,
+    OutInstruction,
+    ResetInstruction,
+    coil_tags,
+)
+from pyrung.core.instruction.control import (
+    CallInstruction,
+    ForLoopInstruction,
+    ReturnInstruction,
+)
+from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
+from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstruction
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
+from pyrung.core.rung import dsl_call
+from pyrung.core.tag import TagType
+from pyrung.core.validation._common import rung_label
+from pyrung.core.validation.render import render_condition
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
+    from pyrung.core.condition import Condition
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
+    from pyrung.core.tag import Tag
 
 
 # ---------------------------------------------------------------------------
@@ -40,7 +68,8 @@ class Atom:
     """
 
     tag: str
-    form: str  # "xic"|"xio"|"rise"|"fall"|"truthy"|"eq"|"ne"|"lt"|"le"|"gt"|"ge"
+    # "xic"|"xio"|"rise"|"not_rise"|"fall"|"not_fall"|"truthy"|"eq"|"ne"|"lt"|"le"|"gt"|"ge"
+    form: str
     operand: Any = None
     operand_is_tag: bool = False
     operand_scale: int | float = 1
@@ -164,26 +193,34 @@ class PermissiveSet(Set[str]):
 
 @dataclass(frozen=True)
 class TerminalForm:
-    """Resolved Boolean expression for one terminal tag."""
+    """The Boolean expression for one terminal tag, or the reason that there is none.
+
+    The expression agrees with the value that a scan from power-up leaves in the tag.  A tag
+    in it that some rung writes stands for the value that the reading rung sees.  When pyrung
+    can't be sure of the expression, ``expr`` is None and ``reason`` says why.
+    """
 
     tag: str
-    expr: Expr
+    expr: Expr | None
     writer_count: int
     pivot_count: int
     depth: int
+    reason: str = ""
 
     @property
     def permissives(self) -> PermissiveSet:
-        """Positive Boolean tags required on every path that makes this form true."""
+        """Positive Boolean tags required on every path that makes this form true.
+
+        Raises ``ValueError`` when the tag has no form.
+        """
+        if self.expr is None:
+            raise ValueError(str(self))
         return PermissiveSet(_required_tags(self.expr, form="xic"))
 
     def __str__(self) -> str:
+        if self.expr is None:
+            return f"{self.tag} has no simplified form. {self.reason}"
         return f"{self.tag} = {render(self.expr)}"
-
-
-# ---------------------------------------------------------------------------
-# Three-valued evaluation under a partial assignment
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -338,421 +375,6 @@ def _build_rung_map(program: Program) -> dict[int, Rung]:
     return mapping
 
 
-@dataclass(frozen=True)
-class _SolveOrder:
-    """Where each graph node reads and writes in one scan's solve order.
-
-    Each instruction reads its conditions when the scan reaches it.  A branch's own contacts
-    see what earlier instructions wrote.  The conditions that it shares with them (its
-    rung's and its parent branches') keep the value they were first solved with.
-
-    Positions number each node's first read and its instructions in that order: main
-    rungs first, then subroutines in graph order.  A node whose instructions come after a
-    branch in source order therefore writes after that branch reads, although its node
-    index is lower.
-    """
-
-    reads: dict[int, int]  # node index -> position its own contacts are read at
-    writes: dict[int, int]  # node index -> position of its last instruction
-    tag_writes: dict[tuple[int, str], int]  # (node, tag) -> its last write of tag
-    parents: dict[int, int | None]  # node index -> the rung or branch it is on
-
-    def chain(self, node: int) -> list[int]:
-        """Return the rung and branches from the top of *node*'s rung down to *node*."""
-        chain = [node]
-        parent = self.parents.get(node)
-        while parent is not None:
-            chain.append(parent)
-            parent = self.parents.get(parent)
-        chain.reverse()
-        return chain
-
-    def reader_position(self, nodes: list[int]) -> int:
-        """Return the latest position at which any of *nodes* reads its contacts."""
-        return max(self.reads[ni] for ni in nodes)
-
-    def write_position(self, writer: int, tag: str | None = None) -> int:
-        """Return where *writer* last writes *tag* (or, without one, its last instruction)."""
-        if tag is not None and (writer, tag) in self.tag_writes:
-            return self.tag_writes[(writer, tag)]
-        return self.writes.get(writer, self.reads[writer])
-
-    def written_before(self, writer: int, position: int, tag: str | None = None) -> bool:
-        """Return True when *writer* has written *tag* by *position*."""
-        return self.write_position(writer, tag) < position
-
-
-def _build_solve_order(program: Program) -> _SolveOrder:
-    """Number every node's read and instructions in solve order.
-
-    The node order mirrors build_program_graph.
-    """
-    from pyrung.core.rung import Rung as _Rung
-
-    reads: dict[int, int] = {}
-    writes: dict[int, int] = {}
-    tag_writes: dict[tuple[int, str], int] = {}
-    parents: dict[int, int | None] = {}
-    index = 0
-    position = 0
-
-    def walk(rung: Rung, parent: int | None) -> None:
-        nonlocal index, position
-        node = index
-        index += 1
-        parents[node] = parent
-        reads[node] = position
-        position += 1
-        for item in rung._execution_items:
-            if isinstance(item, _Rung):
-                walk(item, node)
-                continue
-            writes[node] = position
-            for name in static_write_target_names(getattr(item, "target", None)):
-                tag_writes[(node, name)] = position
-            position += 1
-
-    for rung in program.rungs:
-        walk(rung, None)
-
-    for sub_name in sorted(program.subroutines):
-        for rung in program.subroutines[sub_name]:
-            walk(rung, None)
-
-    return _SolveOrder(reads=reads, writes=writes, tag_writes=tag_writes, parents=parents)
-
-
-#: A function that resolves an expression, given the position at which the scan reads its
-#: contacts.
-_Resolve = Callable[["Expr", int], "Expr"]
-
-
-def _unresolved(expr: Expr, _position: int) -> Expr:
-    return expr
-
-
-def _node_parts(
-    ni: int, rung_map: dict[int, Rung], order: _SolveOrder
-) -> list[tuple[Expr, int]] | None:
-    """Split *ni*'s conditions by where the scan reads them.
-
-    Return one part per level from the top of the rung down to *ni*.  A part is the own
-    contacts of that rung or branch, with the position they are read at.  Return ``None``
-    when *ni* is missing from *rung_map*.
-    """
-    rung = rung_map.get(ni)
-    if rung is None:
-        return None
-    conditions = rung._conditions
-    parts: list[tuple[Expr, int]] = []
-    covered = 0
-    for level in order.chain(ni):
-        owner = rung_map.get(level)
-        if owner is None or owner._branch_condition_start != covered:
-            # This is not the shape a branch is built with.  Read every contact
-            # where *ni* reads its own.
-            return [(_conditions_list_to_expr(list(conditions)), order.reads[ni])]
-        covered = len(owner._conditions)
-        own = list(conditions[owner._branch_condition_start : covered])
-        if own:
-            parts.append((_conditions_list_to_expr(own), order.reads[level]))
-    return parts
-
-
-def _resolved_parts(parts: list[tuple[Expr, int]], resolve: _Resolve) -> Expr:
-    exprs = tuple(resolve(expr, position) for expr, position in parts)
-    if not exprs:
-        return Const(True)
-    return exprs[0] if len(exprs) == 1 else And(exprs)
-
-
-# ---------------------------------------------------------------------------
-# Writer expression builder (shared by terminal + pivot resolution)
-# ---------------------------------------------------------------------------
-
-
-def _conditions_list_to_expr(conditions: list[Any]) -> Expr:
-    """Convert a flat list of Condition objects to an Expr (implicit AND)."""
-    if not conditions:
-        return Const(True)
-    exprs = tuple(_condition_to_expr(c) for c in conditions)
-    return exprs[0] if len(exprs) == 1 else And(exprs)
-
-
-def _try_factored_branches(
-    effective: list[int],
-    graph: ProgramGraph,
-    rung_map: dict[int, Rung],
-    order: _SolveOrder,
-    resolve: _Resolve,
-) -> Expr | None:
-    """Factor sibling branches into ``And(parent, Or(local₁, local₂, ...))``.
-
-    Return ``None`` unless the writers are all branches of one parent, because only
-    then do they inherit the same contacts.  Resolve the inherited part where the scan
-    read it, and each local part where its branch reads it.
-    """
-    nodes = [graph.rung_nodes[ni] for ni in effective]
-    if not all(n.branch_path for n in nodes):
-        return None
-    parents = {order.parents.get(ni) for ni in effective}
-    if len(parents) != 1:
-        return None
-    parent = parents.pop()
-    if parent is None:
-        return None
-    shared = _node_parts(parent, rung_map, order)
-    if shared is None:
-        return None
-
-    local_exprs: list[Expr] = []
-    for ni in effective:
-        rung = rung_map.get(ni)
-        if rung is None:
-            return None
-        own = list(rung._conditions[rung._branch_condition_start :])
-        local_exprs.append(resolve(_conditions_list_to_expr(own), order.reads[ni]))
-
-    inner = local_exprs[0] if len(local_exprs) == 1 else Or(tuple(local_exprs))
-    return And((_resolved_parts(shared, resolve), inner))
-
-
-def _resets_only(rung: Rung, tag: str) -> bool:
-    """True when *rung* writes *tag* only via reset/unlatch.
-
-    A reset drives a Boolean tag OFF, never True, so such a writer
-    must not define the tag's simplified *True* form.  Out/latch and value
-    writers do drive it true and are kept.
-    """
-    from pyrung.core.instruction.coils import ResetInstruction
-
-    has_reset = False
-    has_driver = False
-    for instr in rung._instructions:
-        if tag not in static_write_target_names(getattr(instr, "target", None)):
-            continue
-        if isinstance(instr, ResetInstruction):
-            has_reset = True
-        else:
-            has_driver = True
-    return has_reset and not has_driver
-
-
-@dataclass(frozen=True)
-class _GuardCtx:
-    """Per-program call-guard context for cross-scope writer combination.
-
-    Lets a tag's writers that live in *conditionally-called* subroutines carry
-    their call guard into the simplified form, and lets mutually-exclusive
-    subroutine writers be ORed instead of one being dropped by last-write-wins.
-    Built on the shared duplicate-out machinery (caller map + site exclusion in
-    ``validation/_common``), so the "are these writes exclusive / what guards
-    this call" logic lives in one place, consumed by both the validator and here.
-    """
-
-    # subroutine name -> call-guard Expr (True if unconditional, False if
-    # uncalled); absent when unknown
-    caller_guards: dict[str, Expr]
-    exec_pos: dict[str, int]  # subroutine name -> approx execution position (caller rung index)
-
-
-def _build_guard_ctx(program: Program) -> _GuardCtx:
-    """Compute per-subroutine call guards and execution positions."""
-    from pyrung.core.validation._common import _build_caller_map, _inexact_entry_subroutines
-
-    caller_map = _build_caller_map(program)
-    guards: dict[str, Expr] = {}
-    computing: set[str] = set()
-
-    def guard_for(sub: str) -> Expr:
-        if sub in guards:
-            return guards[sub]
-        callers = caller_map.get(sub, [])
-        if not callers:
-            return Const(False)  # uncalled subroutine never executes
-        if sub in computing:
-            return Const(True)  # recursive call chain — stay conservative
-        computing.add(sub)
-        terms: list[Expr] = []
-        for scope, caller_sub, _ri, _bp, conds in callers:
-            local = _conditions_list_to_expr(list(conds))
-            if scope == "subroutine" and caller_sub is not None:
-                terms.append(simplify(And((guard_for(caller_sub), local))))
-            else:
-                terms.append(local)
-        computing.discard(sub)
-        result = simplify(terms[0] if len(terms) == 1 else Or(tuple(terms)))
-        guards[sub] = result
-        return result
-
-    for sub in program.subroutines:
-        guard_for(sub)
-    # A call whose conditions do not decide it (a forloop body-rung contact an
-    # iteration can change, a oneshot loop, a ``break_loop()``) gets no guard:
-    # readers treat a missing guard as unknown, never as the conditions alone
-    # (``_expr_for_writers`` lets an unknown guard narrow nothing).
-    for sub in _inexact_entry_subroutines(program):
-        guards.pop(sub, None)
-
-    exec_pos = {
-        sub: min((ri for _s, _cs, ri, _bp, _c in callers), default=0)
-        for sub, callers in caller_map.items()
-    }
-    return _GuardCtx(caller_guards=guards, exec_pos=exec_pos)
-
-
-def _combine_single_scope(
-    indices: frozenset[int],
-    graph: ProgramGraph,
-    rung_map: dict[int, Rung],
-    order: _SolveOrder,
-    resolve: _Resolve,
-    *,
-    tag: str | None = None,
-) -> tuple[Expr, list[int]] | None:
-    """Combine writers within one scope.  The last rung-group wins.
-
-    In that rung the writers are taken in solve order.  An ``out`` writes its power
-    whether on or off.  So with *tag* set, the last ``out`` of *tag* wins over every writer
-    above it, and the writers after it (a latch, a copy) are ORed in.  Sibling branches
-    factor as ``And(parent, Or(...))``, and are otherwise ORed.
-    """
-    by_rung: dict[int, list[int]] = {}
-    for ni in indices:
-        by_rung.setdefault(graph.rung_nodes[ni].rung_index, []).append(ni)
-    if not by_rung:
-        return None
-
-    effective = sorted(by_rung[max(by_rung)], key=lambda ni: order.write_position(ni, tag))
-    if tag is not None:
-        last_out = max(
-            (k for k, ni in enumerate(effective) if tag in graph.rung_nodes[ni].ote_writes),
-            default=0,
-        )
-        effective = effective[last_out:]
-    if len(effective) > 1:
-        factored = _try_factored_branches(effective, graph, rung_map, order, resolve)
-        if factored is not None:
-            return factored, effective
-
-    branch_exprs: list[Expr] = []
-    for ni in effective:
-        parts = _node_parts(ni, rung_map, order)
-        if parts is None:
-            continue
-        branch_exprs.append(_resolved_parts(parts, resolve))
-
-    if not branch_exprs:
-        return None
-    expr = branch_exprs[0] if len(branch_exprs) == 1 else Or(tuple(branch_exprs))
-    return expr, effective
-
-
-def _expr_for_writers(
-    writer_indices: frozenset[int],
-    graph: ProgramGraph,
-    rung_map: dict[int, Rung],
-    order: _SolveOrder,
-    resolve: _Resolve = _unresolved,
-    *,
-    tag: str | None = None,
-    before: int | None = None,
-    ctx: _GuardCtx | None = None,
-) -> tuple[Expr, list[int]] | None:
-    """Build the combined True-form Expr for a tag's writers.
-
-    Within one scope (main, or one subroutine), the last rung-group wins
-    (OTE last-write-wins) and sibling branches factor/OR.  Across scopes (a tag
-    written in several subroutines, or main + a subroutine), each scope's local
-    form is ANDed with that subroutine's **call guard** (so a mode-gated
-    ``out`` carries ``S_ProductionMode`` etc.) and the scopes are combined
-    exclusion-aware: a later, non-mutually-exclusive scope overrides an earlier
-    one; mutually-exclusive scopes (e.g. Production vs Manual subroutines) are
-    ORed.  Requires *ctx* (from :func:`_build_guard_ctx`) for the cross-scope
-    path; without it, falls back to single-scope combination.
-
-    *tag*, when set, drops reset/unlatch-only writers first: they drive the tag
-    False, never True, so they must not define its True form (else a later
-    unconditionally-reached reset would collapse the form to ``True``).  When
-    *every* writer only resets the tag, the True form is ``False``.
-
-    When *before* is set, it is a reader's position in *order*.  The result then covers
-    only the writers that have written the tag by then.  If none have, the reader sees the
-    last scan's value, so every writer stays.
-
-    This function applies *resolve* to each part of the form, with the position at which
-    the scan reads that part's contacts (see :func:`_node_parts`).
-
-    Returns ``(expr, effective_node_indices)`` or ``None`` if no writers.
-    """
-    indices = writer_indices
-    if before is not None:
-        indices = frozenset(i for i in indices if order.written_before(i, before, tag))
-        if not indices:
-            indices = writer_indices
-
-    if tag is not None:
-        drivers = frozenset(
-            i for i in indices if not ((r := rung_map.get(i)) is not None and _resets_only(r, tag))
-        )
-        if not drivers:
-            return Const(False), sorted(indices)
-        indices = drivers
-
-    if ctx is None:
-        return _combine_single_scope(frozenset(indices), graph, rung_map, order, resolve, tag=tag)
-
-    scopes: dict[str | None, list[int]] = {}
-    for ni in indices:
-        scopes.setdefault(graph.rung_nodes[ni].subroutine, []).append(ni)
-
-    # Per scope: combine its writers locally, then AND that scope's subroutine
-    # call guard (so a mode-gated ``out`` carries ``S_ProductionMode`` etc.; the
-    # main scope has none, so main-scope forms are unchanged).
-    # Then OR the scopes.  OR is exact for any program that passes conflicting-
-    # output validation, which guarantees cross-scope writers of a tag are
-    # mutually exclusive (a non-exclusive pair is a flagged conflict, not a
-    # last-write-wins override).  So no scope is dropped — the bug last-write-
-    # wins caused (keeping only the highest-rung-index scope) is gone.
-    contribs: list[tuple[int, Expr, list[int]]] = []
-    for sub, nodes in scopes.items():
-        res = _combine_single_scope(frozenset(nodes), graph, rung_map, order, resolve, tag=tag)
-        if res is None:
-            continue
-        local, eff = res
-        guard = None if sub is None else ctx.caller_guards.get(sub)
-        if guard == Const(False):
-            continue  # uncalled subroutine never drives the tag
-        if guard is not None and guard != Const(True):
-            guard = resolve(guard, order.reader_position(eff))
-        # Main scope has no guard.  An unknown one (a subroutine whose call its
-        # conditions do not decide) narrows nothing either: the scope's own form
-        # stands, a superset of the scans it drives the tag on.
-        expr = local if guard is None or guard == Const(True) else simplify(And((guard, local)))
-        pos = (
-            min((graph.rung_nodes[ni].rung_index for ni in nodes), default=0)
-            if sub is None
-            else ctx.exec_pos.get(sub, 0)
-        )
-        contribs.append((pos, expr, eff))
-
-    if not contribs:
-        return None
-
-    contribs.sort(key=lambda c: c[0])  # stable, readable OR-term order
-    exprs = [c[1] for c in contribs]
-    all_eff = sorted({ni for c in contribs for ni in c[2]})
-    combined = exprs[0] if len(exprs) == 1 else Or(tuple(exprs))
-    return combined, all_eff
-
-
-# ---------------------------------------------------------------------------
-# Pivot resolution
-# ---------------------------------------------------------------------------
-
-_MAX_DEPTH = 50
-
-
 def _ote_resolvable(graph: ProgramGraph) -> frozenset[str]:
     """Return pivot tags where every writer rung uses OutInstruction (OTE).
 
@@ -772,187 +394,329 @@ def _ote_resolvable(graph: ProgramGraph) -> frozenset[str]:
     return frozenset(resolvable)
 
 
-def _resolve_pivots(
-    expr: Expr,
-    graph: ProgramGraph,
-    rung_map: dict[int, Rung],
-    order: _SolveOrder,
-    *,
-    resolvable: frozenset[str],
-    reader_position: int | None = None,
-    visited: frozenset[str] = frozenset(),
-    depth: int = 0,
-    ctx: _GuardCtx | None = None,
-    _stats: dict[str, int] | None = None,
-) -> Expr:
-    """Recursively substitute pivot atoms with their writing rung's expression.
+# ---------------------------------------------------------------------------
+# One scan, run on expressions instead of values
+# ---------------------------------------------------------------------------
 
-    Only pivots in *resolvable* (all writers are OTE) are substituted.
-    *reader_position* is the position in *order* where the scan reads the expression's
-    contacts.  A pivot takes the form of the writers that ran before that position.
+
+#: The most tags that one form resolves.  A chain of XORs can double the form at each tag.
+_MAX_PIVOTS = 1000
+#: The most pairs of terms that ``_never_both`` compares before it gives up.
+_MAX_PAIRS = 2000
+
+
+@dataclass(frozen=True)
+class _Signal:
+    """What a contact, a rung or a Bool tag is at one point of the scan, as an expression."""
+
+    expr: Expr
+    pivot_count: int = 0
+    depth: int = 0
+    #: How many writes each tag in the expression had when a contact read it.
+    reads: Mapping[str, int] = field(default_factory=dict)
+    #: Why the expression is not to be trusted, or "".
+    problem: str = ""
+
+
+_ON = _Signal(Const(True))
+_OFF = _Signal(Const(False))
+
+
+def _join(kind: type[And] | type[Or], signals: Iterable[_Signal]) -> _Signal:
+    """Return *signals* in series (``And``) or in parallel (``Or``)."""
+    neutral, deciding = (_ON, _OFF) if kind is And else (_OFF, _ON)
+    terms: list[_Signal] = []
+    for signal in signals:
+        if signal.expr == deciding.expr and not signal.problem:
+            return deciding
+        if signal.expr != neutral.expr or signal.problem:
+            terms.append(signal)
+    if not terms:
+        return neutral
+    if len(terms) == 1:
+        return terms[0]
+    reads: dict[str, int] = {}
+    problem = next((term.problem for term in terms if term.problem), "")
+    for term in terms:
+        for name, writes in term.reads.items():
+            if reads.setdefault(name, writes) != writes and not problem:
+                problem = (
+                    f"It depends on {name} at two points of the scan, and a rung can write "
+                    f"{name} between them."
+                )
+    return _Signal(
+        kind(tuple(term.expr for term in terms)),
+        pivot_count=sum(term.pivot_count for term in terms),
+        depth=max(term.depth for term in terms),
+        reads=reads,
+        problem=problem,
+    )
+
+
+def _both(*signals: _Signal) -> _Signal:
+    return _join(And, signals)
+
+
+def _either(*signals: _Signal) -> _Signal:
+    return _join(Or, signals)
+
+
+def _not(signal: _Signal) -> _Signal:
+    return replace(signal, expr=_negate(signal.expr))
+
+
+def _never_both(a: _Signal, b: _Signal) -> bool:
+    """Return whether *a* and *b* are provably never on together."""
+    if _both(a, b).problem:
+        return False
+    pairs = 0
+
+    def exclude(x: Expr, y: Expr) -> bool:
+        nonlocal pairs
+        pairs += 1
+        if pairs > _MAX_PAIRS:
+            return False
+        if Const(False) in (x, y):
+            return True
+        if isinstance(x, Atom) and isinstance(y, Atom):
+            return _atoms_exclude(x, y)
+        for p, q in ((x, y), (y, x)):
+            if isinstance(p, Or):
+                return all(exclude(term, q) for term in p.terms)
+        return any(
+            exclude(term, q) for p, q in ((x, y), (y, x)) if isinstance(p, And) for term in p.terms
+        )
+
+    return exclude(a.expr, b.expr)
+
+
+def _atoms_exclude(x: Atom, y: Atom) -> bool:
+    if _negate(x) == y:
+        return True
+    if x.tag != y.tag or x.operand_is_tag or y.operand_is_tag:
+        return False
+    # Two different numbers, as in Mode == 1 and Mode == 3.
+    return (
+        x.form == y.form == "eq"
+        and isinstance(x.operand, (int, float))
+        and isinstance(y.operand, (int, float))
+        and x.operand != y.operand
+    )
+
+
+def _without(signal: _Signal, known: _Signal) -> _Signal:
+    """Return *signal* without the alternatives that can't be on while *known* is on."""
+    if not isinstance(signal.expr, Or):
+        return signal
+    terms = tuple(
+        term
+        for term in _flatten_or(signal.expr)
+        if not _never_both(replace(signal, expr=term), known)
+    )
+    return replace(signal, expr=Or(terms)) if terms else _OFF
+
+
+#: The status bit that follows the rung of each timer and counter.
+_ENABLE_BITS: dict[type, str] = {
+    OnDelayInstruction: "en_bit",
+    OffDelayInstruction: "en_bit",
+    CountUpInstruction: "cu_bit",
+    CountDownInstruction: "cd_bit",
+}
+
+
+class _Scan:
+    """Runs one scan of a program from power-up, on expressions instead of values.
+
+    The scan visits the rungs, the branches and the subroutine calls in the order that the
+    PLC solves them.  ``held`` then maps each Bool tag to the expression for its value.  A
+    tag that no rung has written yet has no entry.
+
+    A contact on a tag whose writers are all ``out()`` becomes the expression that the tag
+    holds at that point.  Any other contact stays in the expression.  It stands for the
+    value that the rung reads there.  An expression that would need two values of one tag
+    has a ``problem``.
     """
-    if depth >= _MAX_DEPTH:
-        return expr
 
-    if isinstance(expr, Const):
-        return expr
+    def __init__(self, program: Program, graph: ProgramGraph, *, resolve: bool) -> None:
+        self.held: dict[str, _Signal] = {}
+        #: How many writes of each tag the scan has passed.
+        self._writes: Counter[str] = Counter()
+        self._program = program
+        self._graph = graph
+        self._resolvable = _ote_resolvable(graph) if resolve else frozenset()
+        self._node_of = {id(rung): node for node, rung in _build_rung_map(program).items()}
+        self._pointed: dict[int, set[str]] = {}
+        for name in graph.unlisted_written():
+            for node in graph.unlisted_writers_of(name):
+                self._pointed.setdefault(node, set()).add(name)
+        #: On while the scan has not left the current subroutine or main early.
+        self._live = _ON
+        self._place = ""
+        self._calls: list[str] = []
+        #: The ids of the rungs and coils that have run.
+        self._ran: set[int] = set()
+        #: How the last writes of a tag share a parent (see ``_drive``).
+        self._siblings: dict[str, tuple[_Signal, _Signal, _Signal]] = {}
+        self._run_rungs(None, program.rungs, _ON)
 
-    if isinstance(expr, And):
-        resolved = tuple(
-            _resolve_pivots(
-                t,
-                graph,
-                rung_map,
-                order,
-                resolvable=resolvable,
-                reader_position=reader_position,
-                visited=visited,
-                depth=depth,
-                ctx=ctx,
-                _stats=_stats,
+    def _run_rungs(self, subroutine: str | None, rungs: list[Rung], power: _Signal) -> None:
+        caller = self._live, self._place
+        self._live = power
+        for index, rung in enumerate(rungs):
+            self._place = rung_label(subroutine, index)
+            self._run_row(rung, self._node_of[id(rung)], _ON)
+        self._live, self._place = caller
+
+    def _run_row(self, rung: Rung, node: int, parent: _Signal) -> None:
+        """Run a rung, a branch or a body rung of a loop under the power of its *parent*."""
+        again = id(rung) in self._ran
+        self._ran.add(id(rung))
+        conditions = rung._conditions[rung._branch_condition_start :]
+        own = _both(*(self._contact(condition, again) for condition in conditions))
+        power = _both(parent, own)
+        for item in rung._execution_items:
+            if isinstance(item, Instruction):
+                self._run_instruction(item, node, parent, own)
+            else:
+                self._run_row(item, self._node_of.get(id(item), node), power)
+
+    def _contact(self, condition: Condition, again: bool) -> _Signal:
+        if isinstance(condition, (AllCondition, AnyCondition)):
+            return _join(
+                And if isinstance(condition, AllCondition) else Or,
+                [self._contact(c, again) for c in condition.conditions],
             )
-            for t in expr.terms
-        )
-        return And(resolved)
-
-    if isinstance(expr, Or):
-        resolved = tuple(
-            _resolve_pivots(
-                t,
-                graph,
-                rung_map,
-                order,
-                resolvable=resolvable,
-                reader_position=reader_position,
-                visited=visited,
-                depth=depth,
-                ctx=ctx,
-                _stats=_stats,
+        atom = _condition_to_expr(condition)
+        assert isinstance(atom, Atom)
+        if atom.unsupported is not None or atom.indirect_ref is not None:
+            shown = render_condition(condition)
+            problem = f"A form can't show the condition {shown} in {self._place}."
+            return _Signal(atom, problem=problem)
+        if again and atom.form in ("rise", "fall"):
+            return _Signal(
+                atom, problem=f"An edge contact in {self._place} runs twice in one scan."
             )
-            for t in expr.terms
-        )
-        return Or(resolved)
+        name = atom.tag
+        if atom.form in ("xic", "xio") and name in self._resolvable and name in self.held:
+            value = self.held[name]
+            if not value.problem and value.pivot_count < _MAX_PIVOTS:
+                value = replace(value, pivot_count=value.pivot_count + 1, depth=value.depth + 1)
+                return value if atom.form == "xic" else _not(value)
+        reads = _extract_reads_from_condition(condition, {})
+        return _Signal(atom, reads={name: self._writes[name] for name in reads})
 
-    assert isinstance(expr, Atom)
-    tag_name = expr.tag
+    def _run_instruction(
+        self, instr: Instruction, node: int, parent: _Signal, own: _Signal
+    ) -> None:
+        power = _both(self._live, parent, own)
+        if isinstance(instr, (OutInstruction, LatchInstruction, ResetInstruction)):
+            if isinstance(instr, OutInstruction) and instr._oneshot:
+                if id(instr) in self._ran:
+                    own = replace(
+                        own, problem=f"A one-shot in {self._place} runs twice in one scan."
+                    )
+                self._ran.add(id(instr))
+            for tag in coil_tags(instr.target):
+                self._drive(tag, instr, parent, own)
+        elif isinstance(instr, CallInstruction):
+            self._call(instr.subroutine_name, power)
+        elif isinstance(instr, ReturnInstruction):
+            self._live = _both(self._live, _without(_not(_both(parent, own)), self._live))
+        else:
+            enable = getattr(instr, _ENABLE_BITS.get(type(instr), ""), None)
+            self._write(instr, node, power, besides=enable.tag.name if enable else "")
+            if enable:
+                self._drive(enable.tag, instr, parent, own)
+            if isinstance(instr, ForLoopInstruction) and power != _OFF:
+                self._run_loop(instr, node)
 
-    if tag_name not in resolvable:
-        return expr
+    def _call(self, name: str, power: _Signal) -> None:
+        if name in self._calls:
+            power = replace(power, problem=f"Subroutine '{name}' calls itself.")
+        if self._calls.count(name) < 2:
+            self._calls.append(name)
+            self._run_rungs(name, self._program.subroutines.get(name, []), power)
+            self._calls.pop()
 
-    if tag_name in visited:
-        return expr
+    def _run_loop(self, loop: ForLoopInstruction, node: int) -> None:
+        """Run the body once.  Its writes have no expression, because each pass can differ."""
+        before = self._live
+        self._live = inside = replace(_ON, problem=f"A forloop() in {self._place} writes it.")
+        for item in loop.body:
+            if isinstance(item, Instruction):
+                self._run_instruction(item, node, _ON, _ON)
+            else:
+                self._run_row(item, node, _ON)
+        if _items_hold_return(loop.body):
+            self._live = replace(inside, problem=f"A forloop() in {self._place} can return early.")
+        else:
+            self._live = before
 
-    if expr.form not in ("xic", "xio"):
-        return expr
+    def _write(self, instr: Instruction, node: int, power: _Signal, *, besides: str) -> None:
+        """Note each write of an instruction that is not a coil, except the one to *besides*."""
+        names, _reads, faults = _extract_instruction_writes(instr, {})
+        for target in instruction_write_targets(instr):
+            if isinstance(target, (IndirectRef, IndirectExprRef, IndirectBlockRange)):
+                names |= self._pointed.get(node, set())
+                names |= {
+                    name
+                    for name in self._graph.rung_nodes[node].writes
+                    if self._graph.tag_positions(name, [target.block])
+                }
+        for name in (names | faults) - {besides}:
+            self._writes[name] += 1
+            self._siblings.pop(name, None)
+            if power != _OFF:
+                problem = f"{dsl_call(instr)} writes it in {self._place}."
+                self.held[name] = replace(_ON, problem=problem)
 
-    writer_indices = graph.writers_of.get(tag_name, frozenset())
-    if not writer_indices:
-        return expr
-
-    resolve = _pivot_resolver(
-        graph,
-        rung_map,
-        order,
-        resolvable=resolvable,
-        visited=visited | {tag_name},
-        depth=depth + 1,
-        ctx=ctx,
-        _stats=_stats,
-    )
-    result = _expr_for_writers(
-        writer_indices,
-        graph,
-        rung_map,
-        order,
-        resolve,
-        tag=tag_name,
-        before=reader_position,
-        ctx=ctx,
-    )
-    if result is None:
-        return expr
-
-    resolved, _effective = result
-
-    if _stats is not None:
-        _stats["pivot_count"] = _stats.get("pivot_count", 0) + 1
-        _stats["depth"] = max(_stats.get("depth", 0), depth + 1)
-
-    if expr.form == "xio":
-        resolved = _negate(resolved)
-
-    return resolved
+    def _drive(self, tag: Tag, coil: Instruction, parent: _Signal, own: _Signal) -> None:
+        """Write *tag* with a coil.  An enable bit of a timer or a counter works as an ``out()``."""
+        name, live = tag.name, self._live
+        self._writes[name] += 1
+        held = self.held.get(name, _ON if tag.default else _OFF)
+        siblings = self._siblings.pop(name, None)
+        power = _both(live, parent, own)
+        if isinstance(coil, ResetInstruction):
+            # Leave out a reset that can't happen while the tag is on.
+            if not _never_both(held, power):
+                held = _both(held, _without(_not(power), held))
+            self.held[name] = held
+            return
+        if isinstance(coil, LatchInstruction):
+            if siblings is not None and siblings[0] is live and siblings[1] is parent:
+                # Branches of one rung.  Show their parent's contacts once.
+                own = _either(siblings[2], own)
+                self.held[name] = _both(live, parent, own)
+                self._siblings[name] = live, parent, own
+                return
+            self.held[name] = _either(held, power)
+        elif live == _ON or held == _OFF:
+            held = _OFF
+            self.held[name] = power
+        elif _never_both(held, live):
+            self.held[name] = _either(held, power)
+        else:
+            skipped = _not(live)
+            self.held[name] = _either(power, _both(skipped, _without(held, skipped)))
+        if held == _OFF:
+            self._siblings[name] = live, parent, own
 
 
-def _pivot_resolver(
-    graph: ProgramGraph,
-    rung_map: dict[int, Rung],
-    order: _SolveOrder,
-    *,
-    resolvable: frozenset[str],
-    visited: frozenset[str] = frozenset(),
-    depth: int = 0,
-    ctx: _GuardCtx | None = None,
-    _stats: dict[str, int] | None = None,
-) -> _Resolve:
-    """Return a *resolve* for :func:`_expr_for_writers` that substitutes pivots."""
-
-    def resolve(expr: Expr, position: int) -> Expr:
-        return _resolve_pivots(
-            expr,
-            graph,
-            rung_map,
-            order,
-            resolvable=resolvable,
-            reader_position=position,
-            visited=visited,
-            depth=depth,
-            ctx=ctx,
-            _stats=_stats,
-        )
-
-    return resolve
+_FLIPS = {"xic": "xio", "rise": "not_rise", "fall": "not_fall", "eq": "ne", "lt": "ge", "le": "gt"}
+_NEGATED = _FLIPS | {negated: form for form, negated in _FLIPS.items()}
 
 
 def _negate(expr: Expr) -> Expr:
-    """Wrap an expression in logical negation (push into atoms where possible)."""
+    """Return the logical negation of *expr*, pushed down into the atoms."""
     if isinstance(expr, Const):
         return Const(not expr.value)
 
     if isinstance(expr, Atom):
-        flips = {
-            "xic": "xio",
-            "xio": "xic",
-            "rise": "fall",
-            "fall": "rise",
-            "eq": "ne",
-            "ne": "eq",
-            "lt": "ge",
-            "le": "gt",
-            "gt": "le",
-            "ge": "lt",
-        }
-        if expr.form in flips:
-            return Atom(
-                expr.tag,
-                flips[expr.form],
-                expr.operand,
-                operand_is_tag=expr.operand_is_tag,
-                operand_scale=expr.operand_scale,
-                operand_offset=expr.operand_offset,
-                unsupported=expr.unsupported,
-                indirect_ref=expr.indirect_ref,
-            )
-        return Atom(
-            expr.tag,
-            expr.form,
-            expr.operand,
-            operand_is_tag=expr.operand_is_tag,
-            operand_scale=expr.operand_scale,
-            operand_offset=expr.operand_offset,
-            unsupported=expr.unsupported,
-            indirect_ref=expr.indirect_ref,
-        )
+        if expr.form == "truthy":
+            return replace(expr, form="eq", operand=0)
+        return replace(expr, form=_NEGATED[expr.form])
 
     # De Morgan for compound expressions
     if isinstance(expr, And):
@@ -1123,6 +887,8 @@ def _render(expr: Expr, parent: type | None) -> str:
             return f"~{expr.tag}"
         if expr.form in ("rise", "fall"):
             return f"{expr.form}({expr.tag})"
+        if expr.form in ("not_rise", "not_fall"):
+            return f"~{_NEGATED[expr.form]}({expr.tag})"
         if expr.form == "truthy":
             return f"{expr.tag} != 0"
         if expr.form in _OP_SYMBOLS:
@@ -1170,41 +936,26 @@ def _required_tags(expr: Expr, *, form: str) -> frozenset[str]:
 def simplified_forms(program: Program) -> dict[str, TerminalForm]:
     """Compute the simplified Boolean form for every terminal tag."""
     graph = build_program_graph(program)
-    rung_map = _build_rung_map(program)
-    order = _build_solve_order(program)
-    resolvable = _ote_resolvable(graph)
-    ctx = _build_guard_ctx(program)
+    # Resolving a tag can put two values of another tag in one form.  Then try the form with
+    # the tags unresolved.
+    scans = [_Scan(program, graph, resolve=resolve) for resolve in (True, False)]
 
     results: dict[str, TerminalForm] = {}
-
-    for tag_name, role in sorted(graph.tag_roles.items()):
+    for name, role in sorted(graph.tag_roles.items()):
         if role != TagRole.TERMINAL:
             continue
-
-        writer_indices = graph.writers_of.get(tag_name, frozenset())
-        if not writer_indices or graph.unlisted_writers_of(tag_name):
-            # A write through a pointer that lists no targets has no form here.
-            continue
-
-        stats: dict[str, int] = {"pivot_count": 0, "depth": 0}
-        resolve = _pivot_resolver(
-            graph, rung_map, order, resolvable=resolvable, ctx=ctx, _stats=stats
+        tag = graph.tags[name]
+        values = [scan.held.get(name, _ON if tag.default else _OFF) for scan in scans]
+        value = next((value for value in values if not value.problem), values[0])
+        reason = value.problem
+        if tag.type != TagType.BOOL:
+            reason = f"Its type is {tag.type.name.capitalize()}, and only a Bool has a form."
+        results[name] = TerminalForm(
+            tag=name,
+            expr=None if reason else simplify(value.expr),
+            writer_count=len(graph.writers_of.get(name, ())),
+            pivot_count=0 if reason else value.pivot_count,
+            depth=0 if reason else value.depth,
+            reason=reason,
         )
-        result = _expr_for_writers(
-            writer_indices, graph, rung_map, order, resolve, tag=tag_name, ctx=ctx
-        )
-        if result is None:
-            continue
-
-        resolved, _effective = result
-        simplified_expr = simplify(resolved)
-
-        results[tag_name] = TerminalForm(
-            tag=tag_name,
-            expr=simplified_expr,
-            writer_count=len(writer_indices),
-            pivot_count=stats["pivot_count"],
-            depth=stats["depth"],
-        )
-
     return results

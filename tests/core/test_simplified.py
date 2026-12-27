@@ -3,9 +3,28 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
 
-from pyrung import call, subroutine
-from pyrung.core import PLC, Bool, Int, Program, branch, latch, out, reset, rung
+import pytest
+
+from pyrung import call, forloop, return_early, subroutine
+from pyrung.core import (
+    PLC,
+    Block,
+    Bool,
+    Int,
+    Program,
+    TagType,
+    Timer,
+    branch,
+    copy,
+    latch,
+    on_delay,
+    out,
+    reset,
+    rise,
+    rung,
+)
 from pyrung.core import And as AllOf
 from pyrung.core import Or as AnyOf
 from pyrung.core.analysis.simplified import (
@@ -435,40 +454,33 @@ def test_last_writer_wins() -> None:
     assert render(forms["T"].expr) == "B"
 
 
-def test_reset_writer_excluded_from_true_form() -> None:
-    """A reset drives the tag False; it must not define the True form.
-
-    Without this, last-write-wins picks the later (here unconditional) reset and
-    the form collapses to ``True`` — the bug seen on physical outputs driven by
-    ``out`` plus a ``reset`` in a disable-outputs subroutine.
-    """
+def test_an_unconditional_reset_below_a_coil_turns_it_off() -> None:
     A = Bool("A")
     Y = Bool("Y")
-    with Program() as prog:
+    with Program(strict=False) as prog:
         with rung(A):
-            out(Y)
-        with rung():  # unconditional reset, last rung
-            reset(Y)
-
-    forms = simplified_forms(prog)
-    assert render(forms["Y"].expr) == "A"
-
-
-def test_multiple_out_writers_with_trailing_reset() -> None:
-    """Two OTE writers + a trailing reset: last-wins over the outs, reset dropped."""
-    A = Bool("A")
-    B = Bool("B")
-    Y = Bool("Y")
-    with Program() as prog:
-        with rung(A):
-            out(Y)
-        with rung(B):
             out(Y)
         with rung():
             reset(Y)
 
-    forms = simplified_forms(prog)
-    assert render(forms["Y"].expr) == "B"
+    assert str(simplified_forms(prog)["Y"]) == "Y = False"
+    plc = PLC(prog)
+    plc.patch({"A": True})
+    plc.step()
+    assert plc.current_state.tags["Y"] is False
+
+
+def test_a_reset_is_in_the_form_of_a_latched_tag() -> None:
+    Start = Bool("Start")
+    Stop = Bool("Stop")
+    Y = Bool("Y")
+    with Program(strict=False) as prog:
+        with rung(Start):
+            latch(Y)
+        with rung(Stop):
+            reset(Y)
+
+    assert str(simplified_forms(prog)["Y"]) == "Y = Start, ~Stop"
 
 
 def test_reset_only_terminal_is_false() -> None:
@@ -561,7 +573,199 @@ def test_mutually_exclusive_subroutine_writers_or_not_dropped() -> None:
     assert "Mode == 1" in result  # Production scope kept
     assert "Mode == 3" in result  # Manual scope kept (not last-write-wins dropped)
     assert "Src" in result
-    assert "Mode == 0" not in result  # the reset's guard must not enter the True form
+    assert "Mode == 0" not in result  # it is off already in the scans that reset it
+
+
+def _two_writers(call_first: bool = False) -> Program:
+    Manual, Mode, Auto = Bool("Manual"), Bool("Mode"), Bool("Auto")
+    Y, Z = Bool("Y"), Bool("Z")
+    with Program(strict=False) as prog:
+        if call_first:
+            with rung(Mode):
+                call("auto")
+        with rung(Manual):
+            out(Y)
+        if not call_first:
+            with rung(Mode):
+                call("auto")
+        with rung(Y):
+            out(Z)
+        with subroutine("auto"):
+            with rung(Auto):
+                out(Y)
+    return prog
+
+
+def test_a_subroutine_writes_where_the_call_is() -> None:
+    prog = _two_writers()
+    form = simplified_forms(prog)["Z"]
+    assert str(form) == "Z = Or(And(Mode, Auto), And(~Mode, Manual))"
+    for manual, mode, auto in itertools.product([False, True], repeat=3):
+        plc = PLC(prog)
+        plc.patch({"Manual": manual, "Mode": mode, "Auto": auto})
+        plc.step()
+        assert plc.current_state.tags["Z"] is (auto if mode else manual)
+
+    # The coil in main is below this call, so it decides.
+    assert str(simplified_forms(_two_writers(call_first=True))["Z"]) == "Z = Manual"
+
+
+def test_an_early_return_skips_the_coils_below_it() -> None:
+    Mode, Fault, A, Y = Bool("Mode"), Bool("Fault"), Bool("A"), Bool("Y")
+    with Program(strict=False) as prog:
+        with rung(Mode):
+            call("work")
+        with subroutine("work"):
+            with rung(Fault):
+                return_early()
+            with rung(A):
+                out(Y)
+
+    assert str(simplified_forms(prog)["Y"]) == "Y = Mode, ~Fault, A"
+
+
+# ---------------------------------------------------------------------------
+# A tag that some rung writes stays in the form
+# ---------------------------------------------------------------------------
+
+
+def test_a_contact_above_the_coil_reads_the_last_scan() -> None:
+    A, P, T = Bool("A"), Bool("P"), Bool("T")
+    with Program() as prog:
+        with rung(P):
+            out(T)
+        with rung(A):
+            out(P)
+
+    # In the first scan with A on, T stays off.
+    assert str(simplified_forms(prog)["T"]) == "T = P"
+
+
+def test_a_form_never_uses_two_values_of_one_tag() -> None:
+    """The form keeps First and Second, because Step can change between their rungs."""
+    Step, Next = Int("Step"), Bool("Next")
+    First, Second, Valve = Bool("First"), Bool("Second"), Bool("Valve")
+    with Program() as prog:
+        with rung(Step == 1):
+            out(First)
+        with rung(Step == 1, Next):
+            copy(2, Step)
+        with rung(Step == 2):
+            out(Second)
+        with rung(AnyOf(First, Second)):
+            out(Valve)
+
+    assert str(simplified_forms(prog)["Valve"]) == "Valve = Or(First, Second)"
+
+
+# ---------------------------------------------------------------------------
+# No form
+# ---------------------------------------------------------------------------
+
+
+def _reason(body: Callable[[Bool, Bool], None], tag: str = "T") -> str:
+    """Return what the form of *tag* says, for a program with *body* over ``A`` and ``T``."""
+    with Program(strict=False) as prog:
+        body(Bool("A"), Bool("T"))
+    form = simplified_forms(prog)[tag]
+    assert form.expr is None
+    with pytest.raises(ValueError, match="has no simplified form"):
+        _ = form.permissives
+    return str(form)
+
+
+def test_no_form_for_a_number() -> None:
+    def body(A: Bool, T: Bool) -> None:
+        with rung(A):
+            copy(5, Int("Speed"))
+
+    text = "Speed has no simplified form. Its type is Int, and only a Bool has a form."
+    assert _reason(body, "Speed") == text
+
+
+def test_no_form_for_a_bit_that_no_coil_writes() -> None:
+    def body(A: Bool, T: Bool) -> None:
+        with rung(A):
+            copy(A, T)
+
+    assert _reason(body) == "T has no simplified form. copy() writes it in main rung 1."
+
+
+def test_no_form_for_a_bit_written_in_a_loop() -> None:
+    def body(A: Bool, T: Bool) -> None:
+        with rung():
+            with forloop(3):
+                with rung(A):
+                    out(T)
+
+    assert _reason(body) == "T has no simplified form. A forloop() in main rung 1 writes it."
+
+
+def test_no_form_with_a_pointer_in_a_condition() -> None:
+    DS, Ptr = Block("DS", TagType.INT, 1, 5), Int("Ptr")
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(A, DS[Ptr] == 5):
+            out(T)
+
+    text = "T has no simplified form. A form can't show the condition DS[Ptr] == 5 in main rung 1."
+    assert _reason(body) == text
+
+
+def test_no_form_when_the_rungs_read_two_values_of_one_tag() -> None:
+    Step = Int("Step")
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(Step == 1):
+            latch(T)
+            copy(2, Step)
+        with rung(Step == 2):
+            reset(T)
+
+    assert _reason(body) == (
+        "T has no simplified form. It depends on Step at two points of the scan, and a rung "
+        "can write Step between them."
+    )
+
+
+def test_a_coil_below_the_other_writers_still_gives_a_form() -> None:
+    A, B, T = Bool("A"), Bool("B"), Bool("T")
+    with Program(strict=False) as prog:
+        with rung():
+            copy(A, T)
+        with rung(B):
+            out(T)
+
+    assert str(simplified_forms(prog)["T"]) == "T = B"
+
+
+def test_an_enable_bit_follows_the_rung_of_its_timer() -> None:
+    A, Wait = Bool("A"), Timer("Wait")
+    with Program() as prog:
+        with rung(A):
+            on_delay(Wait, 100)
+
+    forms = simplified_forms(prog)
+    assert str(forms["Wait_EN"]) == "Wait_EN = A"
+    assert forms["Wait_Done"].reason == "on_delay() writes it in main rung 1."
+
+
+def test_the_negation_of_an_edge_and_of_a_number() -> None:
+    A, N, P, Q = Bool("A"), Int("N"), Bool("P"), Bool("Q")
+    X, Y = Bool("X"), Bool("Y")
+    with Program() as prog:
+        with rung(rise(A)):
+            out(P)
+        with rung(N):
+            out(Q)
+        with rung(~P):
+            out(X)
+        with rung(~Q):
+            out(Y)
+
+    forms = simplified_forms(prog)
+    assert str(forms["X"]) == "X = ~rise(A)"
+    assert str(forms["Y"]) == "Y = N == 0"
 
 
 # ---------------------------------------------------------------------------

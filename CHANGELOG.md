@@ -37,6 +37,10 @@
 
 - The messages of `plc.query.wait_edges_without_escape()` now name the tag that holds the step, as in `main step 3 (Step) waits on DoorClosed with no escape`.
 
+### Fixed
+
+- `simplified()` no longer shows a wrong form. It now counts a subroutine's rungs where the call is, and it no longer leaves out a reset, an early return or an earlier latch. You may see no form where 0.28.0 showed one, for example for a number or for a bit that `copy()` writes. The text then says why, and `form.expr` is `None`. See [When there is no form](https://pyrung.com/pyrung/guides/analysis-structure/#when-there-is-no-form).
+
 ## v0.28.0 (2026-12-26)
 
 This release makes it easier to find out why a tag is on or off. `why()` shows the whole rungs that write the tag, with live values, and `cause()` shows what changed in the scan that switched it. Both name the scans to look at next. A PLC that starts from a CLICK data dump now gets the zeros in the dump, and its clocks run.
