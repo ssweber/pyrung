@@ -88,7 +88,7 @@ docs = { cmd = ["make", "docs-check"], timeout = 600 }   # strict docs build plu
 # fold reruns test's tests under --fold-check (16 min against test's 11 on 2026-11-15).
 # So only a jit change runs it, through train-jit and the profile's jit file rule.
 default = ["lint", "fold-new", "test"]
-fast = ["lint", "docs", "fold-new"]
+fast = ["lint", "docs", "fold-new", "test"]
 heavy = ["lint", "docs", "fold-new", "test", "conf", "conf-cp"]
 train = ["lint", "docs", "fold-new", "test", "conf", "conf-cp", "hypothesis", "fuzz"]
 train-jit = ["lint", "docs", "test", "fold", "conf", "conf-cp", "hypothesis", "fuzz"]
