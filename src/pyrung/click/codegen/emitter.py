@@ -851,7 +851,6 @@ def _emit_program(
     *,
     subroutines: list[_SubroutineInfo] | None = None,
     structured_map: TagMap | None = None,
-    call_func_map: dict[str, str] | None = None,
 ) -> None:
     """Emit the program body."""
     lines.append("with Program() as logic:")
@@ -867,7 +866,6 @@ def _emit_program(
         nicknames,
         indent=1,
         structured_map=structured_map,
-        call_func_map=call_func_map,
     )
 
     # Emit subroutine blocks
@@ -886,7 +884,6 @@ def _emit_program(
                     nicknames,
                     indent=2,
                     structured_map=structured_map,
-                    call_func_map=call_func_map,
                 )
             else:
                 lines.append("        pass")

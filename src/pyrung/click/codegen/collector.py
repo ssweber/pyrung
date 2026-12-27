@@ -230,7 +230,7 @@ def _collect_rung(
             collection.has_And = True
         if instr.branch_tree is not None:
             collection.has_branch = True
-        if keeps_nop(rung, instr):
+        if keeps_nop(instr):
             collection.has_nop = True
         for pin in instr.pins:
             if pin.condition_tree is not None:
@@ -1024,7 +1024,6 @@ def _register_timer_counter_clone(
     acc_operand: str,
     done_nick: str | None,
     acc_nick: str | None,
-    func_name: str,
     collection: _OperandCollection,
 ) -> None:
     """Register a Timer() / Counter() declaration."""
@@ -1135,7 +1134,6 @@ def _scan_af_token(
                 tc_args[1],
                 done_nick,
                 acc_nick,
-                func_name,
                 collection,
             )
 
@@ -1151,7 +1149,6 @@ def _scan_af_token(
                 acc_operand,
                 nicknames.get(done_operand) if nicknames else None,
                 nicknames.get(acc_operand) if nicknames else None,
-                func_name,
                 collection,
             )
 
@@ -1307,7 +1304,6 @@ def _register_operands_from_text(
 def _scan_file_refs(
     rungs: list[_AnalyzedRung],
     collection: _OperandCollection,
-    nicknames: dict[str, str] | None,
     *,
     call_func_map: dict[str, str] | None = None,
 ) -> _FileRefs:
@@ -1342,7 +1338,7 @@ def _scan_file_refs(
                 refs.has_And = True
             if instr.branch_tree is not None:
                 refs.has_branch = True
-            if keeps_nop(rung, instr):
+            if keeps_nop(instr):
                 refs.has_nop = True
             for pin in instr.pins:
                 if pin.condition_tree is not None:

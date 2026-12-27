@@ -138,7 +138,7 @@ class _CircuitReader:
             return instruction
         return _cell_text(instruction.to_csv(), contact=False, typed_quotes=self._raw.typed_quotes)
 
-    def pins(self, box: Box, af_token: str) -> list[_PinInfo]:
+    def pins(self, box: Box) -> list[_PinInfo]:
         """Return the pins that the box uses, each with the circuit that feeds it.
 
         ``read_circuits()`` refuses a rung where no wire reaches a pin that the box uses,
@@ -205,7 +205,7 @@ def _analyze_single_rung(
         instructions: list[_InstructionInfo] = []
         for path, box in reader.outputs(circuit.branch, []):
             af_token = reader.af_token(box)
-            pins = reader.pins(box, af_token)
+            pins = reader.pins(box)
             instructions.append(
                 _InstructionInfo(af_token, _series(path[len(root) :]), pins, wire=number)
             )

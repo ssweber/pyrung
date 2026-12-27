@@ -764,7 +764,7 @@ def _generate_subroutine_file(
     if sub_rungs and _is_trailing_return(sub_rungs[-1]):
         sub_rungs = sub_rungs[:-1]
 
-    refs = _scan_file_refs(sub_rungs, collection, nicknames, call_func_map=call_func_map)
+    refs = _scan_file_refs(sub_rungs, collection, call_func_map=call_func_map)
 
     lines: list[str] = [_GENERATED_HEADER, ""]
 
@@ -818,7 +818,7 @@ def _generate_main_file(
     index: bool = False,
 ) -> str:
     """Generate main.py: Program with main rungs + call() statements."""
-    refs = _scan_file_refs(rungs, collection, nicknames, call_func_map=call_func_map)
+    refs = _scan_file_refs(rungs, collection, call_func_map=call_func_map)
 
     lines: list[str] = [_GENERATED_HEADER, ""]
 
@@ -875,7 +875,6 @@ def _emit_logic_imports(
     *,
     is_main: bool = False,
     is_subroutine: bool = False,
-    has_calls: bool = False,
 ) -> None:
     """Emit ``from pyrung import ...`` for a logic file (main or subroutine)."""
     parts: list[str] = []
@@ -884,7 +883,7 @@ def _emit_logic_imports(
         parts.append("Program")
     parts.append("rung")
 
-    if has_calls or "call" in refs.used_instructions:
+    if "call" in refs.used_instructions:
         parts.append("call")
     if is_subroutine:
         parts.append("subroutine")

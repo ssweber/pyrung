@@ -531,9 +531,8 @@ class _Parser:
             index = match.end()
         return tokens
 
-    def _peek(self, offset: int = 0) -> tuple[str, str] | None:
-        index = self.pos + offset
-        return self.tokens[index] if index < len(self.tokens) else None
+    def _peek(self) -> tuple[str, str] | None:
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
 
     def _next(self) -> tuple[str, str]:
         token = self._peek()

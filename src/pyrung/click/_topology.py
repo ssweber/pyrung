@@ -6,7 +6,7 @@ from ladder CSV) and the ladder exporter (export to ladder CSV).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -62,22 +62,13 @@ def flatten(
 def make_compound(
     children: Sequence[SPNode],
     kind: type[Series] | type[Parallel],
-    *,
-    sort_key: Callable[[SPNode], Any] | None = None,
 ) -> SPNode:
-    """Create a flattened Series/Parallel node.
-
-    When *sort_key* is provided the flattened children are sorted before
-    wrapping.  The caller controls ordering — pass ``None`` to preserve
-    insertion order.
-    """
+    """Create a flattened Series/Parallel node, with the children in the given order."""
     flat: list[SPNode] = []
     for child in children:
         flat.extend(flatten(child, kind))
     if len(flat) == 1:
         return flat[0]
-    if sort_key is not None:
-        flat.sort(key=sort_key)
     return kind(flat)
 
 
