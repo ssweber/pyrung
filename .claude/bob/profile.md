@@ -26,6 +26,8 @@ Repo-specific rules for the bob plugin (`/bob:bob`). The plugin reads this file 
   (#239 to #242) on 2026-12-21.
 - CI runs no tests on a draft pull request, and its `ci` check fails. `gh pr ready <n>` starts the tests. Sam needs the free
   action workers for other work too, so keep at most one pull request ready at a time (user, 2026-12-23). The others wait as drafts.
+  After a push to a draft, let its `ci` check fail first, and only then mark the pull request ready. Otherwise the two runs overlap,
+  and the failure stays on the commit and blocks the merge until there is a new commit.
 - Builder's local gate: `make lint` before the final commit, plus targeted tests. The queue runs
   the rest.
 
