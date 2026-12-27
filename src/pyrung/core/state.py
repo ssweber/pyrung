@@ -169,14 +169,6 @@ class SystemState(Mapping[str, Any]):
         """Return new state with updated memory. Original unchanged."""
         return self.set(memory=self.memory.update(updates))
 
-    def next_scan(self, dt: float) -> SystemState:
-        """Return new state for next scan cycle.
-
-        Args:
-            dt: Time delta in seconds to add to timestamp.
-        """
-        return self.scanned(self.scan_id + 1, self.timestamp + dt, self.tags, self.memory)
-
     def committed(self, tags: PMap, memory: PMap, dt: float) -> SystemState:
         """Return the state after a scan, with these tags and memory, on the next scan."""
         return self.scanned(self.scan_id + 1, self.timestamp + dt, tags, memory)

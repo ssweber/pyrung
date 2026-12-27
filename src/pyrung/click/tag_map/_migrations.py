@@ -99,10 +99,6 @@ class CommentMigration:
 
         return _TAG_META_GROUP_RE.sub(group, comment)
 
-    def applies(self, comment: str) -> bool:
-        """Return True when this migration would change *comment*."""
-        return self.apply(comment) != comment
-
 
 #: Every migration, in the order they run.
 MIGRATIONS: tuple[CommentMigration, ...] = (
