@@ -152,6 +152,12 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Some values come from another device.** What a Modbus `receive()` reads isn't written by this program's logic. Treat it as an input, and tell the person that you assumed it. (`drive_setup.py`)
 - **See what the first scan does by itself.** A program can set things up, or trip something, before you touch anything. Look at that before you blame a press. (`bootstrap.py`)
 
+## What can I tell from the program alone?
+
+- **Some values are set once at the start and never change.** If a tag is only written on the first scan, or behind a bit that latches and stays on, treat it as fixed. You don't have to think about it again. (`src/pyrung/core/analysis/init_constants.py`)
+- **Cross off the contacts you already know.** If one in series is off, the rung is off, and you can stop there. If it's on, ignore it. What's left is what you still have to find out. (`src/pyrung/core/analysis/partial_eval.py`)
+- **Can this number go bad?** Math on a `Real` can overflow or give "not a number". After that, every comparison with it is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -192,3 +198,10 @@ These parts only held the tools together.
 - The record of a fix that worked (`correction_records.py`)
 - The data structure for a saved spot (`world.py`)
 - Making a copy that passed its checks the one to carry on from (`trial_commit.py`)
+- One line that says what the folder is (`__init__.py`)
+- Reading the goal, running the search and building the answer (`api.py`)
+- Keeping the record of the first scan (`entry_execution.py`)
+- The data structures for what one run did (`execution.py`)
+- The data structures for a move, a wait and a goal (`navigation_contracts.py`)
+- Turning the search into the steps a person reads (`recording.py`)
+- The data structures the other files share (`types.py`)
