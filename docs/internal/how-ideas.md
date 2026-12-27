@@ -66,6 +66,18 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Hold an input with a temporary rung, not a force.** The rung says when to hold and when to let go, so nothing stays on by accident. If two of them hold the same input, the last one wins, as in any ladder. (`overlay.py`)
 - **Press it like a person would.** If a rung looks for the change, let go first. Then press, and give the program a few scans to react. (`pulse.py`)
 
+## Am I getting anywhere, and when can I say it's impossible?
+
+- **Is the program already doing it by itself?** Run a copy for a few scans without touching anything. If the value you need is closing in on its own, leave it alone. (`program_step.py`)
+- **Is it only waiting on one input?** If the copy gets stuck, change the one input that's missing and see if the program carries on from there. (`program_step.py`)
+- **What progress could I lose?** Find the count or step number that goes up as the job gets done, and know which rungs reset it. A move that costs you ten finished parts isn't a step forward. (`earned_work.py`)
+- **When can I say it's impossible?** Only when you've checked every rung that could write the tag, and each one needs something that can never happen. If you can't list every writer, say you didn't find a way, not that there isn't one. (`static_proofs.py`)
+- **An alarm timer may never finish while the sensor works.** If the sensor always answers in one second and the alarm needs five, you can't get the alarm without a failed sensor. (`static_proofs.py`)
+- **Can I have both at once?** One tag can't hold two values. Two bits can't both be on if every rung that turns one on leaves the other off. (`multitarget.py`)
+- **Start with what both need.** When you want two things together, look at the inputs each one requires before choosing a way in. (`multitarget.py`)
+- **Which of my holds did I really need?** Once it works, run it again without each one and keep the simpler version if it still gets there. (`trim.py`)
+- **Don't ask for what hands can't do.** Two moves less than a second apart aren't something a person can follow. (`trim.py`)
+
 ## Left out
 
 These parts only held the tools together.
