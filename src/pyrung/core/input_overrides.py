@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
-from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -16,10 +14,8 @@ from pyrung.core.storage import (
     check_real_value,
     holds_char,
     store_char,
-    store_real,
     store_value,
 )
-from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag as TagClass
 from pyrung.core.tag import TagType
 
@@ -54,40 +50,6 @@ def _value_a_type_holds(tag_type: TagType, value: Any, what: str) -> Any:
         check_real_value(value, what, allow_non_finite=True)
     transform = copy_store_transform(tag_type)
     return value if transform is None else store_value(value, transform)
-
-
-def refuses_value(tag: Tag, value: Any) -> bool:
-    """Return True if a patch of *tag* with *value* raises."""
-    try:
-        _value_a_type_holds(tag.type, value, "candidate")
-    except ValueError:
-        return True
-    return False
-
-
-def held_candidates(tag: Tag, values: Iterable[Any]) -> set[Any]:
-    """Return what *tag* holds of the *values* that an analysis would try on it.
-
-    A candidate comes off a rung or a ``choices=`` as written, and the tag may not
-    hold that.  A number is mapped to what its store holds rather than dropped, so
-    the values around a literal keep both sides of a compare: ``I > 3.5`` splits into
-    3 and 4.  A finite REAL past float32 range maps to +/-Inf.  A REAL holds +/-Inf,
-    and it is past that literal too, though a patch refuses the literal itself.
-
-    A value that no store of the type can make sense of is dropped, because no scan
-    can see the tag hold it.  Examples are ``"AB"`` on a CHAR and ``"x"`` on an INT.
-    A number that a REAL holds as an equal float stays as it was given: a ``-1`` on a
-    REAL is not rewritten to ``-1.0`` in what a plan or a witness reports.  Anywhere
-    else the candidate is the stored value, so ``3.0`` on an INT is 3.
-    """
-    held: set[Any] = set()
-    for value in values:
-        if tag.type is TagType.REAL and isinstance(value, bool | int | float):
-            stored = store_real(value)
-            held.add(value if value == stored and not isinstance(value, bool) else stored)
-        elif not refuses_value(tag, value):
-            held.add(_value_a_type_holds(tag.type, value, "candidate"))
-    return held
 
 
 class _RungsWalked(NamedTuple):
@@ -488,49 +450,20 @@ class TakenPatches(NamedTuple):
     seqs: dict[str, int]
 
 
-@dataclass(frozen=True)
-class SessionOverrides:
-    """A copy of a PLC's forces and pending patches, taken at one moment.
-
-    A force or patch made on the PLC after the copy does not change it.
-    """
-
-    forces: Mapping[str, bool | int | float | str]
-    patches: Mapping[str, bool | int | float | str]
-
-    @cached_property
-    def names(self) -> frozenset[str]:
-        """The tags that a force or a pending patch sets."""
-        return frozenset((*self.forces, *self.patches))
-
-    @cached_property
-    def inputs(self) -> Mapping[str, bool | int | float | str]:
-        """The value that the next scan writes to each of those tags before its rungs run.
-
-        A force on a tag replaces a patch on the same tag.
-        """
-        return MappingProxyType({**self.patches, **self.forces})
-
-    def meet_rung_writes(self, graph: ProgramGraph) -> bool:
-        """Return True if a rung may write a forced tag.  See :func:`forces_meet_rung_writes`."""
-        return forces_meet_rung_writes(self.forces, graph)
-
-
 def forces_meet_rung_writes(names: Iterable[str], graph: ProgramGraph) -> bool:
     """Return True if a rung of the program that *graph* maps may write a tag in *names*.
 
     The compiled kernel cannot stop a rung from writing a forced tag.  It runs a scan
     under a force only when this returns False.  Pass the graph of the user's own rungs.
-    Plant and hold rungs run before the forces are applied, and their writes do not count.
+    Plant rungs run before the forces are applied, and their writes do not count.
     A write through a pointer counts for every tag in its block, whatever bounds the
     pointer declares.  A patch can put any value in the pointer, and a rung can move it
     out of its bounds and back within one scan.
 
-    A system tag also counts.  ``force()`` refuses one, but PILOT's probe can still hold
-    it.  The runtime writes system tags during the scan, and the kernel cannot drop those
-    writes either.
+    The runtime writes system tags during the scan too.  They need no check here, because
+    ``force()`` refuses every system tag.
     """
-    return any(name in SYSTEM_TAGS_BY_NAME or graph.may_write_in_any_scan(name) for name in names)
+    return any(graph.may_write_in_any_scan(name) for name in names)
 
 
 class InputOverrideManager:
@@ -665,22 +598,6 @@ class InputOverrideManager:
         values = dict(forces)
         self._forces.clear()
         self._forces.update(values)
-
-    def copy_onto(self, other: InputOverrideManager, *, patches: bool = True) -> None:
-        """Add these forces to *other*, and these pending patches too if *patches* is true.
-
-        The copied patches get their sequence numbers when *other*'s next scan takes them.
-        """
-        other._forces.update(self._forces)
-        if patches:
-            other._pending_patches.update(self._pending_patches)
-
-    def snapshot(self) -> SessionOverrides:
-        """Return a copy of the forces and pending patches as they are now."""
-        return SessionOverrides(
-            forces=MappingProxyType(dict(self._forces)),
-            patches=MappingProxyType(dict(self._pending_patches)),
-        )
 
     @contextmanager
     def force(

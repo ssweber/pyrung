@@ -110,7 +110,7 @@ from pyrung.core.condition import (
     NormallyClosedCondition,
     RisingEdgeCondition,
 )
-from pyrung.core.state import nan_bits, value_changed
+from pyrung.core.state import nan_bits
 from pyrung.core.storage import CLICK_NAN
 from pyrung.core.system_points import (
     _CLOCK_HALF_PERIODS,
@@ -336,24 +336,9 @@ class KernelSource:
         self._kernel_source = kernel.source
         self._snippets: dict[tuple[int, int], str] = {}
         self.scalar_writes, self.opaque_tag_writes = _scalar_writes(tree)
-        # A kernel global that a scan loads from a tag at its top is the tag's working copy.
-        self.working_copies: dict[str, str] = {
-            statement.targets[0].id: cast("str", statement.value.slice.value)
-            for function in self.step_functions
-            for statement in function.node.body
-            if isinstance(statement, ast.Assign)
-            and len(statement.targets) == 1
-            and isinstance(statement.targets[0], ast.Name)
-            and isinstance(statement.value, ast.Subscript)
-            and isinstance(statement.value.value, ast.Name)
-            and statement.value.value.id == "tags"
-            and isinstance(statement.value.slice, ast.Constant)
-        }
 
     def snippet(self, guard: _Guard) -> str:
         """Return the function, line number and source text of the statement for *guard*."""
-        if guard.why:
-            return guard.why
         key = (guard.line, guard.inner)
         found = self._snippets.get(key)
         if found is None:
@@ -636,10 +621,9 @@ class _Guard:
     uses: tuple[str, ...]
     # Where the jit counters say the guard came from. ``line`` and ``inner`` are the kernel
     # source lines of the step function's statement and of the innermost statement, or 0 if
-    # there is none. A guard that a coast adds has no line, so *why* says what it watches.
+    # there is none.
     line: int = 0
     inner: int = 0
-    why: str = ""
 
 
 # --- Stop predicates ----------------------------------------------------------
@@ -709,15 +693,6 @@ class _Frame:
     locals: dict[str, _Value] = field(default_factory=dict)
 
 
-def _count_store(
-    stores: dict[tuple[Any, ...], list[int]], key: tuple[Any, ...], value: _Value
-) -> None:
-    counts = stores.setdefault(key, [0, 0])
-    counts[0] += 1
-    if value.local is not None:
-        counts[1] += 1
-
-
 class _Tracer:
     """Runs one concolic pass over a scan, following the real path and marking moving values.
 
@@ -743,11 +718,6 @@ class _Tracer:
         self.loop_constants: list[Any] = []
         self.not_live: list[tuple[str, str, int]] = []
         self.edge_bits: dict[str, bool] = {}
-        # Attempted stores this scan, by cell. Each entry counts the stores, and how many of
-        # them store a moving value. What a rung's column says over a stretch depends on
-        # these counts, and nothing else records them.
-        self.stores: dict[tuple[Any, ...], list[int]] = {}
-        self.working_copy_stores: dict[tuple[Any, ...], list[int]] = {}
         self._globals: dict[str, _Value] = {}
         self._known_truth: dict[str, bool] = {}
         self._own_lists: dict[int, list[Any]] = {}
@@ -843,26 +813,6 @@ class _Tracer:
     def _current(self, key: tuple[Any, ...]) -> Any:
         return _current_value(self._kernel, key)
 
-    def release(self) -> None:
-        """Drop everything except what a coast needs to write another loop from this trace.
-
-        A coast keeps many traces, so each one must stay small.
-        """
-        self.cells = {key: self.cells[key] for key in self.entries}
-        self.constants = {}
-        self.seeds = set()
-        self.written = set()
-        self.not_live = []
-        self.edge_bits = {}
-        self._globals = {}
-        self._known_truth = {}
-        self._own_lists = {}
-        self._statements = {}
-        self._expressions = {}
-        self._source = cast("Any", None)
-        self._replay = cast("Any", None)
-        self._kernel = cast("Any", None)
-
     def _is_moving(self, key: tuple[Any, ...]) -> bool:
         return key[0] == "tags" and key[1] in MOVING_SYSTEM_TAGS
 
@@ -904,7 +854,6 @@ class _Tracer:
             self.constants.setdefault(key, self._current(key))
         self.cells[key] = value
         self.written.add(key)
-        _count_store(self.stores, key, value)
 
     # -- Loop operations --------------------------------------------------------
 
@@ -1017,10 +966,6 @@ class _Tracer:
         if isinstance(target, ast.Name):
             if target.id in frame.function.global_names:
                 self._globals[target.id] = value
-                tag = self._source.working_copies.get(target.id)
-                # The load at the top of the scan is the cell itself, so it is not an attempt.
-                if tag is not None and value is not self.cells.get(("tags", tag)):
-                    _count_store(self.working_copy_stores, ("tags", tag), value)
             else:
                 frame.locals[target.id] = value
         elif isinstance(target, ast.Subscript):
@@ -1591,8 +1536,6 @@ class ScanTrace:
     source: str
     op_count: int
     guard_count: int
-    # The finished tracer, released, so that a coast can write its own loops from it.
-    plan: _Tracer | None = None
 
     def holds(self, replay: CompiledPLC, form: StopForm | None) -> bool:
         """Return True if every constant of this trace is as it was when it was traced."""
@@ -1616,27 +1559,9 @@ class ScanTrace:
         }
 
 
-@dataclass(frozen=True)
-class LoopShape:
-    """One iteration of a loop, as data, for :mod:`~pyrung.core.cycle_jump` to reason about.
-
-    An iteration loads ``loads`` and the clock and RTC values. It runs ``body`` in order.
-    Then it assigns each of ``commits`` at once.
-    """
-
-    loads: tuple[tuple[tuple[Any, ...], str], ...]  # (cell, local)
-    clocks: tuple[tuple[str, float], ...]  # (local, half period)
-    rtc: tuple[tuple[str, str], ...]  # (local, field tag)
-    body: tuple[_Op | _Guard, ...]
-    commits: tuple[tuple[str, str], ...]  # (local, the value it takes, spelled)
-    constants: Mapping[str, Any]
-    seen: tuple[tuple[str, tuple[Any, ...], bool], ...]
-
-
 def _render_loop(tracer: _Tracer) -> ScanTrace:
     """Build the trace that a finished tracer describes, with its plain loop."""
-    loop, source, shape = _loop_function(tracer)
-    body = shape.body
+    loop, source, body = _loop_function(tracer)
     block_writes: dict[str, set[int]] = {}
     for key in tracer.written:
         if key[0] == "block":
@@ -1656,22 +1581,12 @@ def _render_loop(tracer: _Tracer) -> ScanTrace:
 
 def _loop_function(
     tracer: _Tracer,
-    *,
-    guards: tuple[_Guard, ...] = (),
-    seen: tuple[tuple[str, tuple[Any, ...], bool], ...] = (),
-) -> tuple[Callable[..., tuple[int, float]], str, LoopShape]:
-    """Write the loop that a finished tracer describes.
+) -> tuple[Callable[..., tuple[int, float]], str, list[_Op | _Guard]]:
+    """Write the loop that a finished tracer describes.  Return it, its source and its body.
 
     An iteration computes into temporaries and assigns the moving locals last, in one
     statement. A guard or an exception therefore leaves the locals at the last whole scan.
     Only what changed goes back to the kernel, and only if a scan ran.
-
-    *guards* are extra guards. The loop checks them after the scan's own guards and before
-    its commit. *seen* lists (name, cell, whether every scan changes it). After a commit
-    that changed one of those values, the loop copies them into its ``seen`` argument and
-    asks its ``stop`` argument whether to leave. A stop predicate reads only what ``seen``
-    holds. So after a scan that changed none of it, the answer is the one the predicate
-    gave last.
     """
     arrays: dict[str, str] = {}
     loads: list[str] = []
@@ -1680,23 +1595,16 @@ def _loop_function(
     commit_values: list[str] = []
     live: set[str] = set()
     stores: list[str] = []
-    new_values: dict[tuple[Any, ...], str] = {}
-    shape_loads: list[tuple[tuple[Any, ...], str]] = []
-    clocks: list[tuple[str, float]] = []
-    rtc: list[tuple[str, str]] = []
     needs_rtc = False
     for key, entry in tracer.entries.items():
         local = tracer.entry_locals[key]
         if key[0] == "tags" and key[1] in _CLOCK_HALF_PERIODS:
             refresh.append(f"{local} = clock_high(ts, {_CLOCK_HALF_PERIODS[key[1]]!r})")
-            clocks.append((local, _CLOCK_HALF_PERIODS[key[1]]))
             continue
         if key[0] == "tags" and key[1] in RTC_FIELD_TAG_NAMES:
             refresh.append(f"{local} = rtc_now[{key[1]!r}]")
-            rtc.append((local, key[1]))
             needs_rtc = True
             continue
-        shape_loads.append((key, local))
         if key[0] == "block":
             array = arrays.setdefault(key[1], f"B{len(arrays)}")
             place = f"{array}[{key[2]!r}]"
@@ -1706,15 +1614,14 @@ def _loop_function(
         cell = tracer.cells[key]
         if cell is not entry:
             commit_targets.append(local)
-            new_values[key] = tracer._atom(cell)
-            commit_values.append(new_values[key])
+            commit_values.append(tracer._atom(cell))
             stores.append(f"{place} = {local}")
             if cell.local is not None:
                 live.add(cell.local)
 
-    body = _live_operations([*tracer.ops, *guards], live)
+    body = _live_operations(tracer.ops, live)
     lines = [
-        "def _scan_loop(tags, blocks, memory, ts, dt, limit, rtc_fields, seen=None, stop=None):",
+        "def _scan_loop(tags, blocks, memory, ts, dt, limit, rtc_fields):",
         "    used = 0",
     ]
     if needs_rtc:
@@ -1739,29 +1646,11 @@ def _loop_function(
             guard_list.append(op)
         else:
             lines.append(f"            {op.target} = {op.expression}")
-    # Whether this scan changes what the stop predicate reads, when not every scan does.
-    ask_when_changed = bool(seen) and not any(always for _name, _key, always in seen)
-    if ask_when_changed:
-        # same() tests identity first. An "is" here would compare a stored literal, which warns.
-        changes = " or ".join(
-            f"not same({new_values[key]}, {tracer.entry_locals[key]})"
-            for _name, key, _always in seen
-        )
-        lines.append(f"            changed = {changes}")
     if commit_targets:
         lines.append(f"            {', '.join(commit_targets)}, = {', '.join(commit_values)},")
     lines += [
         "            used += 1",
         "            ts += dt",
-    ]
-    if seen:
-        indent = "            "
-        if ask_when_changed:
-            lines.append(f"{indent}if changed:")
-            indent += "    "
-        lines += [f"{indent}seen[{name!r}] = {tracer.entry_locals[key]}" for name, key, _ in seen]
-        lines.append(f"{indent}if stop(): EXIT[0] = {_LEFT_ON_STOP}; break")
-    lines += [
         "    except Exception:",
         # Treat this like a failed guard: the real scan runs this iteration.
         f"        EXIT[0] = {_LEFT_ON_RAISE}",
@@ -1779,25 +1668,14 @@ def _loop_function(
         "EXIT": [_LEFT_AT_LIMIT],
         "GUARDS": tuple(guard_list),
     }
-    constants = {f"K{i}": value for i, value in enumerate(tracer.loop_constants)}
-    namespace.update(constants)
+    namespace.update({f"K{i}": value for i, value in enumerate(tracer.loop_constants)})
     exec(compile(source, "<scan loop>", "exec"), namespace)  # noqa: S102
-    shape = LoopShape(
-        tuple(shape_loads),
-        tuple(clocks),
-        tuple(rtc),
-        tuple(body),
-        tuple(zip(commit_targets, commit_values, strict=True)),
-        constants,
-        seen,
-    )
-    return namespace["_scan_loop"], source, shape
+    return namespace["_scan_loop"], source, body
 
 
 # The value that a loop function writes in its EXIT when no guard failed.
 _LEFT_AT_LIMIT = -1
 _LEFT_ON_RAISE = -2
-_LEFT_ON_STOP = -3
 
 
 def _loop_globals(function: Callable[..., Any]) -> dict[str, Any]:
@@ -1821,8 +1699,6 @@ def exit_of(function: Callable[..., Any], source: KernelSource) -> tuple[str, bo
         return f"a guard at {source.snippet(names['GUARDS'][left])}", True
     if left == _LEFT_ON_RAISE:
         return "an operation raised", True
-    if left == _LEFT_ON_STOP:
-        return "the stop predicate asked", False
     return "its scan limit", False
 
 
@@ -1855,8 +1731,6 @@ def build_trace(
     seeds: set[tuple[Any, ...]],
     form: StopForm | None,
     constrained: Mapping[str, TagConstraint],
-    *,
-    keep_plan: bool = False,
 ) -> ScanTrace:
     """Trace the scan about to run, repeating until the set of moving cells stops changing.
 
@@ -1865,8 +1739,7 @@ def build_trace(
     ``MAX_FIXED_POINT_PASSES`` passes, a scan that changes what the scan hooks read, a stop
     predicate that holds, and a scan that leaves a value out of bounds. This function adds
     to *seeds*, because a cell that moved once may well move again and the next trace
-    should know. If *keep_plan* is set, a coast can write its own loops of this scan
-    (:func:`coast_loop`).
+    should know.
     """
     for _pass in range(MAX_FIXED_POINT_PASSES):
         tracer = _Tracer(source, replay, seeds)
@@ -1881,181 +1754,11 @@ def build_trace(
             if form is not None:
                 tracer.judge_stop(form)
             tracer.judge_bounds(constrained)
-            trace = _render_loop(tracer)
-            if keep_plan:
-                tracer.release()
-                trace.plan = tracer
-            return trace
+            return _render_loop(tracer)
         if moved & _HOOK_KEYS:
             raise Decline("scan changes what the scan hooks read")
         seeds |= moved
     raise Decline("no fixed point")
-
-
-# --- A coast's loop of a trace --------------------------------------------------
-
-
-@dataclass(frozen=True)
-class CoastMoves:
-    """What the scans of a coast loop do to the tags, by name.
-
-    In a coast loop a tag changes in one of three ways. It changes by a checked constant
-    integer delta, by an exact flip that the path itself makes, or as a float ramp. So you
-    can work out a tag's values over a stretch from where the stretch ended.
-    """
-
-    moved: tuple[tuple[str, int], ...]  # (name, delta each scan)
-    free: tuple[str, ...]  # float ramps: it moves on each scan, by what no one record says
-    flips: tuple[tuple[str, Any, Any], ...]  # (name, from, to): a loop of these runs one scan
-    held: tuple[str, ...]  # computed from a moving value, and keeping theirs
-
-
-def _tag_of_cell(key: tuple[Any, ...], block_names: Mapping[str, Mapping[int, str]]) -> str | None:
-    if key[0] == "tags":
-        return key[1]
-    if key[0] == "block":
-        return block_names.get(key[1], {}).get(key[2])
-    return None
-
-
-def moving_tags(
-    plan: _Tracer, block_names: Mapping[str, Mapping[int, str]]
-) -> dict[tuple[Any, ...], str]:
-    """Return the tags that a trace's scans may change, by cell. Memory is not visible state."""
-    named = {}
-    for key, entry in plan.entries.items():
-        name = _tag_of_cell(key, block_names)
-        if name is not None and plan.cells[key] is not entry:
-            named[key] = name
-    return named
-
-
-def attempted_stores(
-    plan: _Tracer, block_names: Mapping[str, Mapping[int, str]]
-) -> dict[str, tuple[int, int]]:
-    """Return, for each tag, the stores that a trace's scan attempts.
-
-    Each entry also gives how many of those stores are of a moving value. For a tag with a
-    working copy, the count covers attempts on the copy and not the flush at scan end.
-    """
-    stores: dict[str, tuple[int, int]] = {}
-    for key, counts in plan.stores.items():
-        name = _tag_of_cell(key, block_names)
-        if name is not None:
-            stores[name] = (counts[0], counts[1])
-    for key, counts in plan.working_copy_stores.items():
-        stores[key[1]] = (counts[0], counts[1])
-    return stores
-
-
-def coast_moves(plan: _Tracer, block_names: Mapping[str, Mapping[int, str]]) -> CoastMoves:
-    """Return what each scan of this trace does to the tags.
-
-    The same source can move a tag differently from different values. A saturating timer
-    adds 10 up to its limit and then adds nothing. So two traces are the same path only if
-    this result is the same too.
-    """
-    return _coast_guards(plan, block_names, frozenset(), frozenset())[1]
-
-
-def coast_loop(
-    plan: _Tracer,
-    block_names: Mapping[str, Mapping[int, str]],
-    watched: frozenset[str],
-    seen: frozenset[str],
-) -> tuple[Callable[..., tuple[int, float]], CoastMoves, str, LoopShape]:
-    """Return this trace's loop, limited to the moves in :class:`CoastMoves`.
-
-    The loop leaves before the scan that would change a *watched* tag. That is the only
-    thing it asks of that tag. Suppose this trace moved the watched tag. Then the scans
-    that the loop runs are not the trace's own, and the moves it returns differ from
-    :func:`coast_moves` on that tag. A coast does not fire such a loop. After a scan that
-    changes a moving tag in *seen*, the loop puts those tags in its ``seen`` argument and
-    asks ``stop``. A stop is one more reason to leave.
-    """
-    guards, moves, seen_cells = _coast_guards(plan, block_names, watched, seen)
-    loop, source, shape = _loop_function(plan, guards=tuple(guards), seen=tuple(seen_cells))
-    return loop, moves, source, shape
-
-
-def _coast_guards(
-    plan: _Tracer,
-    block_names: Mapping[str, Mapping[int, str]],
-    watched: frozenset[str],
-    seen: frozenset[str],
-) -> tuple[list[_Guard], CoastMoves, list[tuple[str, tuple[Any, ...], bool]]]:
-    guards: list[_Guard] = []
-    moved: list[tuple[str, int]] = []
-    free: list[str] = []
-    flips: list[tuple[str, Any, Any]] = []
-    held: list[str] = []
-    # (name, cell, whether every scan changes it)
-    seen_cells: list[tuple[str, tuple[Any, ...], bool]] = []
-    for key, name in moving_tags(plan, block_names).items():
-        cell = plan.cells[key]
-        old = plan.entry_locals[key]
-        new = plan._atom(cell)
-        uses = (old,) if cell.local is None else (old, cell.local)
-        before = plan.entries[key].concrete
-        after = cell.concrete
-        always = False
-        free_to_move = name not in watched and cell.local is not None
-        if free_to_move and type(after) is int and type(before) is int:
-            delta = after - before
-            guards.append(
-                _Guard(
-                    f"{new} - {old} != {delta!r}", uses, why=f"{name} moves by other than {delta}"
-                )
-            )
-            if delta:
-                moved.append((name, delta))
-                always = True
-            else:
-                held.append(name)
-        elif free_to_move and type(after) is float and type(before) is float:
-            # Nothing says how far a Real moves, only whether it does. A scan that holds the
-            # Real is another path, and a record of it says "moved" on every scan it runs.
-            # A NaN that keeps its bits does not move, though it differs from itself.
-            if not value_changed(before, after):
-                guards.append(_Guard(_changed(new, old), uses, why=f"{name} starts moving"))
-                held.append(name)
-            else:
-                guards.append(
-                    _Guard(f"not ({_changed(new, old)})", uses, why=f"{name} stops moving")
-                )
-                free.append(name)
-                always = True
-        elif name in watched or same(after, before) or after == before:
-            # Equal across types too. On an Int driven by out(), a change from 0 to False is
-            # not a transition.
-            why = f"watched {name} changes" if name in watched else f"{name} changes"
-            guards.append(_Guard(_changed(old, new), uses, why=why))
-            if cell.local is not None and same(after, before):
-                held.append(name)
-        else:
-            flip = f"{name} flips other than {before!r} to {after!r}"
-            guards.append(_Guard(f"{old} != {plan._atom(_Value(before))}", (old,), why=flip))
-            if cell.local is not None:
-                guards.append(
-                    _Guard(f"{new} != {plan._atom(_Value(after))}", (cell.local,), why=flip)
-                )
-            flips.append((name, before, after))
-            always = True
-        if name in seen:
-            seen_cells.append((name, key, always))
-    return guards, CoastMoves(tuple(moved), tuple(free), tuple(flips), tuple(held)), seen_cells
-
-
-def _changed(old: str, new: str) -> str:
-    """Spell :func:`~pyrung.core.state.value_changed` in the loop, on two atoms.
-
-    The spelling leaves out the identity test, because ``is`` on a literal is a syntax
-    warning.
-    """
-    return (
-        f"{old} != {new} and ({old} == {old} or {new} == {new} "
-        f"or nan_bits({old}) != nan_bits({new}))"
-    )
 
 
 # --- Driving the loop through a run --------------------------------------------
@@ -2109,11 +1812,8 @@ class _PendingCheck:
 class ScanLoop:
     """One run's guarded loop.  Ask :meth:`advance` before every real scan."""
 
-    _keep_plans = False
     # The jit counters' record of this run's stretches. The run sets it while they count.
     jit: jit_stats.Run | None = None
-    # The name that the jit counters give this loop's real scans.
-    _real_scans_are = "compiled"
     # While the counters count, this holds the stretch that the last firing left open, as
     # [first scan, scans run].
     _open: list[int] | None = None
@@ -2239,7 +1939,7 @@ class ScanLoop:
             self._close_open("the run's end")
             for key, n in self.counts.items():
                 if key == "real scans":
-                    jit_stats.add_scans(self._real_scans_are, n)
+                    jit_stats.add_scans("compiled", n)
                 elif key.startswith(("decline: ", "run declined: ")):
                     jit_stats.add_decline(key, n)
                 elif key not in ("loop scans", "trace microseconds"):
@@ -2379,7 +2079,6 @@ class ScanLoop:
                 self._seeds,
                 self._stop_form,
                 self._constrained,
-                keep_plan=self._keep_plans,
             )
         except Decline as declined:
             self._note_decline(str(declined))

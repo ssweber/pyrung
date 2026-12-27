@@ -439,8 +439,8 @@ def discover_runner(adapter: Any, namespace: dict[str, Any]) -> PLC:
 def shutdown(adapter: Any) -> HandlerResult:
     from pyrung.dap.reload_console import stop_autoreload
 
-    # Ask a long console command (``how``, ``prove``) to give up the state
-    # lock that the cleanup below needs.
+    # Ask a long console command, such as ``run``, to give up the state lock that the
+    # cleanup below needs.
     adapter._cancel.request()
 
     stop_autoreload(adapter)

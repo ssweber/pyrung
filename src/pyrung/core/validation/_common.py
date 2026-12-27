@@ -32,11 +32,13 @@ from pyrung.core.instruction.operands import (
     PointerArg,
     TagArg,
     Value,
+    one_tag_name,
     operand_tags,
 )
 from pyrung.core.tag import ImmediateRef, Tag
 
 if TYPE_CHECKING:
+    from pyrung.core.analysis.pdg import RungNode
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
     from pyrung.core.validation.display import Frame
@@ -345,20 +347,22 @@ def _collect_write_sites(
 # ``count & 0xFFFF`` is 0, so ``count != 0`` decides whether the body runs.
 _EXACT_COUNT_TYPES = frozenset({"BOOL", "INT", "WORD"})
 
+# The largest Dint count that counts as small in _dint_count_is_small.
+_SMALL_COUNT_MAX = 1_000_000
+
 
 def _dint_count_is_small(tag: Tag) -> bool:
     """Return True when the Dint count *tag* is declared to hold only small values.
 
-    Small means ``0..PROVE_FOR_ITERATION_CAP``.  That is true when all its declared
+    Small means ``0.._SMALL_COUNT_MAX``.  That is true when all its declared
     ``choices`` lie in that range, or when its declared ``min`` and ``max`` both do.
     A lone ``min`` or ``max`` says nothing.  The function does not read what the program
     writes into the tag.  A negative value is not small.  A Dint is read signed, so a
     negative count runs no iteration, though ``count != 0`` holds for it.
     """
-    from pyrung.core.kernel import PROVE_FOR_ITERATION_CAP
 
     def small(value: Any) -> bool:
-        return isinstance(value, int) and 0 <= value <= PROVE_FOR_ITERATION_CAP
+        return isinstance(value, int) and 0 <= value <= _SMALL_COUNT_MAX
 
     choices = tag.choices
     if choices and all(small(value) for value in choices):
@@ -373,12 +377,12 @@ def _loop_count_conditions(loop: Any) -> tuple[tuple[Condition, ...], bool]:
     no iteration when its masked count is 0 (:func:`for_loop_iterations`), so a
     body item needs ``count != 0``.  That is exact for a 16-bit count.  It is also
     exact for a Dint tag (read whole and signed) that is declared to hold only
-    ``0..PROVE_FOR_ITERATION_CAP`` (:func:`_dint_count_is_small`).
+    ``0.._SMALL_COUNT_MAX`` (:func:`_dint_count_is_small`).
 
     Any other Dint, and an indirect Dint element, stays inexact (``exact`` is
-    False).  A negative count runs no iteration though it is not 0, and the
-    verifier refuses the loop past the cap.  A REAL count is inexact because 0.5
-    truncates to 0.  An expression count is inexact for its own reasons.
+    False).  A negative count runs no iteration though it is not 0.  A REAL count is
+    inexact because 0.5 truncates to 0.  An expression count is inexact for its own
+    reasons.
 
     While ``FOR_ZERO_COUNT_ITERATIONS`` is nonzero, every count runs the body.  A
     constant count always runs it, because ``forloop()`` refuses a constant below 1 and
@@ -802,29 +806,6 @@ def _build_caller_map(program: Program) -> _CallerMap:
     return dict(caller_map)
 
 
-def _transitive_caller_conditions(
-    subroutine: str, caller_map: _CallerMap
-) -> list[tuple[Condition, ...]]:
-    """Return the conditions of every call site on some path into *subroutine*.
-
-    These are the conditions of its own call sites and, transitively, of the
-    subroutines that call it.  A call nested two subroutines deep runs only when
-    the outer call does too.  The list is unordered and is not split into per-path
-    chains (:func:`_scope_reach_chains` does that).  Use it for analyses that need
-    every tag that a call guard reads, not the guard itself.
-    """
-    out: list[tuple[Condition, ...]] = []
-    seen = {subroutine}
-    pending = [subroutine]
-    while pending:
-        for _scope, caller_sub, _ri, _bp, conditions in caller_map.get(pending.pop(), ()):
-            out.append(conditions)
-            if caller_sub is not None and caller_sub not in seen:
-                seen.add(caller_sub)
-                pending.append(caller_sub)
-    return out
-
-
 # ---------------------------------------------------------------------------
 # Caller conditions
 # ---------------------------------------------------------------------------
@@ -1187,27 +1168,41 @@ def _build_ote_alias_map(program: Program) -> _AliasMap:
     ``S_UnitModeCurrent == 1``, exposing its exclusivity with ``S_ManualMode``
     (``== 3``).  Stateful writers (latch/reset/copy/timer/counter) disqualify a tag:
     its value is not a static function of one scan's rung condition.
-
-    Built on the shared :func:`~pyrung.core.analysis.sp_values.writer_value_facts`
-    primitive (the same source-alias recognition PILOT reads), so the
-    "which bit means which register value" logic lives in one place.
     """
     from pyrung.core.analysis.pdg import build_program_graph
-    from pyrung.core.analysis.sp_values import writer_value_facts
 
     graph = build_program_graph(program)
-    facts_by_tag = writer_value_facts(program, graph)
 
     alias_map: _AliasMap = {}
     for tag_name, writers in graph.writers_of.items():
-        facts = facts_by_tag.get(tag_name, ())
-        ote_facts = [f for f in facts if f.is_ote_bit]
+        chains = [_ote_conditions(program, graph.rung_nodes[i], tag_name) for i in writers]
         # Every writer must be an OTE bit for the disjunction to be exact/sound.  A write
         # through a pointer that lists no targets is a writer of unknown kind.
-        if not ote_facts or len(ote_facts) != len(writers) or graph.unlisted_writers_of(tag_name):
+        known = [chain for chain in chains if chain is not None]
+        if not known or len(known) != len(chains) or graph.unlisted_writers_of(tag_name):
             continue
-        alias_map[tag_name] = tuple(f.conditions for f in ote_facts)
+        alias_map[tag_name] = tuple(known)
     return alias_map
+
+
+def _ote_conditions(
+    program: Program, node: RungNode, tag_name: str
+) -> tuple[Condition, ...] | None:
+    """Return the conditions of the rung if it writes *tag_name* with a plain ``out()``."""
+    from pyrung.core.analysis.pdg import resolve_rung
+    from pyrung.core.analysis.sp_values import _writer_for_tag
+    from pyrung.core.instruction.coils import OutInstruction
+
+    rung = resolve_rung(program, node)
+    instr = _writer_for_tag(rung, tag_name)
+    if (
+        rung is None
+        or not isinstance(instr, OutInstruction)
+        or one_tag_name(instr.target) != tag_name
+        or getattr(instr, "_oneshot", False)
+    ):
+        return None
+    return tuple(rung._conditions)
 
 
 def _cond_to_dnf(cond: Condition, alias_map: _AliasMap, depth: int) -> list[list[Condition]] | None:

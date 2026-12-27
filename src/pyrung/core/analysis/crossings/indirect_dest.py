@@ -4,26 +4,24 @@ An indirect *destination* write ``copy(src, block[ptr])`` names no static slot:
 the destination address is a runtime pointer value, so the ordinary write-target
 extraction (``pdg._extract_write_targets``) either narrows by the pointer's
 *declared* ``choices=`` / ``min``/``max`` or — failing that, over a block too
-large to enumerate — drops the write entirely and keeps only an
-``IndirectWriteRef`` for the recorded (runtime) walk.  The projected/static side
-then sees the destination band as *never program-written*, so an alarm-status
-word masquerades as a free operator lever.
+large to enumerate — drops the write entirely.  A static reader then sees the
+destination band as *never program-written*, so an alarm-status word looks like
+an input that only an operator writes.
 
 This crossing closes that gap.  It is the DESTINATION twin of the indirect-SOURCE
-reasoning in ``prove/classify`` (``_indirect_constant_table_index`` /
-``_domain_from_indirect_source``) and reuses its soundness rule **verbatim**: the
+reasoning in ``stepping_tags._indirect_constant_table_index`` and
+``produced_domains._domain_from_indirect_source``, and has the same soundness rule: the
 addressable region is bounded by the POINTER's *derivable* value domain, hopping
 an affine ``math(root ± k)`` pointer back to a root register whose domain is
 declared (``choices`` / ``min``/``max``), a literal-write set, or an
 init-constant default.  Over-approximating that domain is sound for attribution —
-a superset of write targets only ever *removes* a tag from the operator-lever set
-(marks more slots program-written); it never invents a lever.  Where the pointer
-domain is not derivable, the region is unbounded → **punt** (return ``None``, no
-attribution — today's behavior).
+a superset of write targets only ever marks more slots program-written, so it never
+invents an input.  Where the pointer domain is not derivable, the region is
+unbounded → **punt** (return ``None``, no attribution).
 
 Low layer: imports only instructions / memory_block / tag / expression, never
-``pdg`` / ``prove`` / ``walk`` / ``pilot`` (they consume this).  ``pdg`` calls
-:func:`writable_slots` in a post-pass to augment ``writers_of``.
+``pdg``, which consumes this.  ``pdg`` calls :func:`writable_slots` in a post-pass to
+augment ``writers_of``.
 """
 
 from __future__ import annotations
@@ -42,7 +40,7 @@ from pyrung.core.tag import Tag
 #: so a wide declared range does not
 #: enumerate a runaway slot list.
 _REGION_CAP = 1000
-#: Affine-hop depth bound (mirrors ``prove/classify._hop_affine_index``).
+#: Affine-hop depth bound (mirrors ``stepping_tags._hop_affine_index``).
 _MAX_HOPS = 3
 
 
@@ -57,7 +55,7 @@ def _hop_affine_index(
     """Follow a single-writer bijective ``copy`` / ``math(src ± k)`` pointer back
     to its root register, tracking address-as-a-function-of-root.
 
-    Mirrors ``prove/classify._hop_affine_index``: only bijective affine hops
+    Mirrors ``stepping_tags._hop_affine_index``: only bijective affine hops
     (``scale ∈ {1, -1}``) are followed, bounded to three hops.  Returns
     ``(root, scale, offset)`` where the addressed slot is ``scale*root + offset``.
     """
@@ -118,7 +116,7 @@ def _literal_write_values(root: str, writer_instrs: dict[str, list[Any]]) -> set
 
     ``None`` when any writer is non-literal (derives the value from live state) —
     the domain is then not a finite literal set, so the caller must not treat the
-    literal values as complete.  Mirrors the ``prove/classify`` literal-domain
+    literal values as complete.  Mirrors the ``produced_domains`` literal-domain
     collection (disqualify on a non-literal writer).
     """
     writers = writer_instrs.get(root)
@@ -175,7 +173,7 @@ def writable_slots(
             # ``default=n``): its default is its only value.  A root that HAS
             # writers but no literal/declared domain is program-computed and its
             # domain is not derivable — punt (never fall back to a stale default,
-            # which would address a wrong slot and mark a real lever written).
+            # which would address a wrong slot and mark a real input written).
             default = getattr(tags.get(root), "default", None)
             domain = (default,) if _is_int(default) else None
     if not domain:

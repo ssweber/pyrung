@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, assert_never
+from typing import Any
 
 from pyrung.circuitpy.codegen._constants import (
     _FAULT_DIVISION_ERROR_TAG,
@@ -81,17 +81,13 @@ from pyrung.core.instruction import (
 from pyrung.core.instruction.calc import calc_form
 from pyrung.core.instruction.operands import (
     ConstArg,
-    ExprArg,
     PointerArg,
-    TagArg,
     operand_object,
 )
 from pyrung.core.instruction.send_receive import (
     ModbusReceiveInstruction,
     ModbusSendInstruction,
 )
-from pyrung.core.kernel import PROVE_FOR_ITERATION_CAP
-from pyrung.core.memory_block import IndirectRef
 from pyrung.core.rung import Rung as LogicRung
 from pyrung.core.rung import dsl_call
 from pyrung.core.site_memory import edge_memory_key, edge_rows
@@ -430,9 +426,9 @@ def _compile_instruction(
     if isinstance(instr, CallInstruction):
         return _compile_call_instruction(instr, enabled_expr, ctx, indent)
     marker = isinstance(instr, UndecodedInstruction | AsDrawnInstruction)
-    if marker and ctx.kernel_runtime and not ctx.proof_metadata:
+    if marker and ctx.kernel_runtime:
         # pyrung runs an undecoded() or an as_drawn() as a return. The return leaves a
-        # For loop too. A code.py and the static facts' kernel refuse them below.
+        # For loop too. A code.py refuses them below.
         return _compile_return_instruction(enabled_expr, indent)
     if isinstance(instr, ReturnInstruction) and not marker:
         return _compile_return_instruction(enabled_expr, indent)
@@ -446,13 +442,9 @@ def _compile_instruction(
         return _compile_modbus_send_instruction(instr, enabled_expr, ctx, indent)
     if isinstance(instr, ModbusReceiveInstruction):
         return _compile_modbus_receive_instruction(instr, enabled_expr, ctx, indent)
-    if (
-        isinstance(instr, NopInstruction | RawInstruction)
-        and ctx.kernel_runtime
-        and not ctx.proof_metadata
-    ):
-        # pyrung runs both as no-ops, so the runner's kernel skips them. A code.py and the
-        # static facts' kernel still refuse them.
+    if isinstance(instr, NopInstruction | RawInstruction) and ctx.kernel_runtime:
+        # pyrung runs both as no-ops, so the runner's kernel skips them. A code.py refuses
+        # them.
         return []
 
     loc = _source_location(instr)
@@ -714,20 +706,8 @@ def _compile_for_loop_instruction(
         # The iterations of a constant count are known at compile time.
         runs = control.for_loop_iterations(count.value, mask)
         iterations_lines = [f"{iterations_var} = {runs}"]
-        capped = runs > PROVE_FOR_ITERATION_CAP
     else:
         iterations_lines = _for_count_lines(instr, count_expr, iterations_var, mask, ctx)
-        capped = mask > control.FOR_COUNT_MASK_16
-    if ctx.proof_metadata and capped:
-        # The static facts' kernel stops a 32-bit count past its cap instead of running
-        # it. Without the cap, a Dint count up to 2147483647 would run that many iterations.
-        # The source names the loop by its index, not by its file and line.
-        site = len(ctx.for_cap_sites)
-        ctx.for_cap_sites.append(_for_count_site(instr))
-        iterations_lines += [
-            f"if {iterations_var} > {PROVE_FOR_ITERATION_CAP}:",
-            f"    raise _ForIterationsBeyondCap(*_for_cap_sites[{site}], {iterations_var})",
-        ]
     body = [
         *iterations_lines,
         f"for {index_var} in range({iterations_var}):",
@@ -771,28 +751,6 @@ def _for_count_lines(
         f"    {iterations_var} = 0",
         *_indent_body(_compile_set_out_of_range_fault_body(ctx), 4),
     ]
-
-
-def _for_count_site(instr: ForLoopInstruction) -> tuple[str, str, tuple[str, ...]]:
-    """Return where a For is, how its count reads, and the tags it reads.
-
-    A refusal uses this.
-    """
-    where = _source_location(instr)
-    count = instr.count
-    match count:
-        case TagArg(tag=tag):
-            return where, tag.name, (tag.name,)
-        case PointerArg(ref=IndirectRef() as ref):
-            return where, f"{ref.block.name}[{ref.pointer.name}]", (ref.pointer.name,)
-        case PointerArg(ref=ref):
-            return where, f"{ref.block.name}[...]", ()
-        case ExprArg(expr=expr):
-            return where, str(expr), ()
-        case ConstArg(value=value):
-            return where, str(value), ()
-        case _:
-            assert_never(count)
 
 
 def _compile_loop_body(

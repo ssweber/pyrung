@@ -1,9 +1,8 @@
 """Shared test bench for driving the tumbler fixture like a commissioning rig.
 
-The bench holds the physical permissives true, keeps the rotate sensor
-oscillating (the rotate watchdogs fault a stalled sensor once Rotate_CurStep >= 3: SensorOn WD 2 s,
-SensorOff WD 10 s; a 50-scan / 0.5 s half period keeps both fed), and offers
-``step_until`` staging primitives.
+The bench holds the physical permissives true and offers ``step_until`` staging primitives.
+It also turns the rotate sensor on and off every 0.5 s. The program faults a sensor that stays
+on for 2 s or off for 10 s once Rotate_CurStep is 3 or more.
 """
 
 from __future__ import annotations
@@ -17,14 +16,6 @@ from pyrung import PLC
 # A runner starts its clock at the wall-clock time. The program copies the clock into tags
 # every scan, so a fixed start makes each run spend the same scans.
 RTC_AT_START = datetime(2026, 1, 2, 3, 4, 5)
-
-
-def tumbler_plc(logic: Any, **kwargs: Any) -> PLC:
-    """Build a runner on *logic* with its clock starting at ``RTC_AT_START``."""
-    plc = PLC(logic, **kwargs)
-    plc.set_rtc(RTC_AT_START)
-    return plc
-
 
 #: Physical permissives and feedback.  These are external inputs, not internal
 #: shortcuts; ReadInputs maps them into the i_* image bits.
@@ -57,8 +48,10 @@ _MISSING = "<missing>"
 class Bench:
     """Hand-drive the tumbler program with rotate-sensor animation."""
 
-    def __init__(self, logic) -> None:
-        self.plc = tumbler_plc(logic, dt=0.010)
+    def __init__(self, logic: Any) -> None:
+        # The program mostly waits on timers. Scans of 50 ms make those waits quick to step.
+        self.plc = PLC(logic, dt=0.050)
+        self.plc.set_rtc(RTC_AT_START)
         self.scan = 0
         self.burner_hit_scan: int | None = None
         self.alarm_baseline: dict[str, object] = {}
@@ -80,7 +73,7 @@ class Bench:
             self.force(name, value)
 
     def _oscillate(self) -> None:
-        self.force("x_RotateSensor", (self.scan // 50) % 2 == 0)
+        self.force("x_RotateSensor", (self.scan // 10) % 2 == 0)
 
     def step(self, count: int = 1) -> None:
         for _ in range(count):
@@ -102,12 +95,21 @@ class Bench:
         self.patch({name: True})
         self.step(1 + settle_scans)
 
-    def force_done(self, acc_tag: str, preset: int) -> None:
-        """Fast-forward a self-advancing timer by writing its accumulator to preset.
+    def enter_production(self) -> None:
+        """Switch from Manual, where a cold boot starts, to Production mode.
 
-        Mirrors PILOT let-run/bearing-coast behavior: once the dwell's guard holds, jump the
-        governing register to completion rather than stepping the
-        (minute-scale) real dwell.
+        The program accepts a mode change only in Idle, Stopped or Aborted, so run the first
+        scan before this.
+        """
+        self.plc.patch({"Cmd_Mode_Production": True, "Cmd_UnitModeChgRequest": True})
+        for _ in range(3):
+            self.plc.step()
+        self.scan = self.plc.state.scan_id
+
+    def force_done(self, acc_tag: str, preset: int) -> None:
+        """Finish a running timer early by writing its preset to its accumulator.
+
+        The timers that need this run for minutes, which is too long to step.
         """
         self.patch({acc_tag: preset})
 

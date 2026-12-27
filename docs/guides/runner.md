@@ -294,14 +294,14 @@ reconstructed on demand from the scan log and checkpoints.
 A long `run_until()` or `run_for()` runs compiled and records no rung firings.
 Without `history`, a stepped run also stops recording once its records hold about 140 MB.
 History still serves each of those scans by replaying them on demand.
-The first `cause()`, `effect()`, `cold_rungs()` or `hot_rungs()` call that reaches those
+The first `cause()`, `cold_rungs()` or `hot_rungs()` call that reaches those
 scans steps them again to get their records. The answer is therefore the one that stepping
 gives.
 
 A question that would step more than 250,000 scans raises `UnrecordedScansError` and names
 the range. Scans that a question has stepped keep their records. To get an answer, ask
-first about a scan nearer the start of that range for `cause`, or nearer its end for
-`effect`. Then ask again, from Python or the debugger.
+first about a scan nearer the start of that range. Then ask again, from Python or the
+debugger.
 
 A run with `jit=False` and `history` records every scan in the window.
 

@@ -47,7 +47,7 @@ class Program:
     """
 
     # A runner's soft program (``PLC._soft_exec_program``) stores the user's program here.
-    # Its plant and hold rungs run ahead of that program.
+    # Its plant rungs run ahead of that program.
     _bare_program: Program | None = None
 
     def __init__(self, *, strict: bool = True, subroutines: Any = None) -> None:
@@ -61,8 +61,6 @@ class Program:
         self._pending_comment: str | None = None
         self._graph: ProgramGraph | None = None
         self._graph_edits = 0
-        # how()'s static facts, cached with the graph that they were built from.
-        self._cached_prover_context: Any = None
         self._site_table: SiteTable | None = None
         # The scopes that a rung has ended (``Instruction.ENDS_SCOPE``): None for main, or a
         # subroutine's name.
@@ -127,13 +125,12 @@ class Program:
 
     def _invalidate_graph_cache(self) -> None:
         self._cached_graph = None
-        self._cached_prover_context = None
 
     def _assign_state_keys(self) -> None:
         """Bind a key to every memory-keeping site (see :mod:`pyrung.core.site_memory`)."""
         from pyrung.core.site_memory import bind_sites
 
-        self._site_table = bind_sites(self.rungs, self.subroutines, program_owned=True, owner=self)
+        self._site_table = bind_sites(self.rungs, self.subroutines, owner=self)
         self._invalidate_graph_cache()
 
     def _add_rung(self, rung: RungLogic) -> None:
@@ -227,15 +224,11 @@ class Program:
         """Execute a subroutine by name within a ScanContext."""
         if name not in self.subroutines:
             raise KeyError(f"Subroutine '{name}' not defined")
-        saved_scope_token = ctx._condition_scope_token
-        ctx._condition_scope_token = object()
         try:
             for rung in self.subroutines[name]:
                 rung.evaluate(ctx)
         except SubroutineReturnSignal:
             pass
-        finally:
-            ctx._condition_scope_token = saved_scope_token
 
     @classmethod
     def _current(cls) -> Program | None:

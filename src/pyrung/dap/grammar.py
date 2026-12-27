@@ -8,7 +8,7 @@ which may repeat.
 This module is that contract. :func:`command_grammar` returns one
 :class:`CommandGrammar` per registered verb, with slots derived from the usage
 string, or declared outright via ``register(slots=...)`` when the prose is
-ambiguous (see ``how``).
+ambiguous (see ``run``).
 
 Consumers should read this instead of parsing ``usage`` themselves: the
 derivation is heuristic, and keeping it here means a reworded usage string
@@ -42,12 +42,11 @@ class Slot:
     required: bool = True
     #: The slot may be given more than once (``get <tag> [tag2 ...]``).
     repeat: bool = False
-    #: What separates repeats: a space, or "," for comma-separated conjuncts
-    #: (``how A, B`` — every target must hold; ``avoid A, B`` — avoid either).
+    #: What separates repeats: a space, or "," for a comma-separated list.
     #: A completer must treat this as a token boundary *within* one slot.
     separator: str = " "
-    #: A literal word that introduces this slot (``how X avoid Y`` — the ``avoid``
-    #: slot's keyword). The keyword itself is a completion candidate, and it marks
+    #: A literal word that introduces this slot (``run until X within N`` — ``within`` is
+    #: the last slot's keyword). The keyword itself is a completion candidate, and it marks
     #: where the preceding slot ends; positional slots leave this empty.
     keyword: str = ""
     choices: tuple[str, ...] = ()

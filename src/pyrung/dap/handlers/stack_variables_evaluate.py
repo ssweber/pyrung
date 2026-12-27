@@ -196,15 +196,11 @@ def on_evaluate(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             result = adapter._evaluate_watch_expression_locked(expression)
             return {"result": adapter._format_value(result), "variablesReference": 0}, []
         else:
-            from pyrung.dap.cancel import ConsoleCancelled
             from pyrung.dap.console import dispatch
 
             # A stop from the console or from ``pyrung live`` ends the command.
-            try:
-                with adapter._cancel.running(expression):
-                    console_result = dispatch(adapter, expression)
-            except ConsoleCancelled as exc:
-                raise adapter.DAPAdapterError(str(exc)) from exc
+            with adapter._cancel.running(expression):
+                console_result = dispatch(adapter, expression)
             body = {"result": console_result.text, "variablesReference": 0}
             body.update(console_result.body)
             return body, console_result.events

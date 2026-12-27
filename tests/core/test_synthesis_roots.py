@@ -1,6 +1,6 @@
 """Two-roots discipline + replay model for the synthesis overlay.
 
-Synthesis (harness couplings, PILOT holds) is injected only on the soft-exec
+Synthesis (the harness couplings) is injected only on the soft-exec
 PLC; it must never reach the *deploy* root (Click ladder / CircuitPython codegen),
 which walks the user ``Program``.  And because
 synthesis is *logic* (rungs), its writes are **recomputed** on replay, not
@@ -48,8 +48,6 @@ def test_synthesis_lives_on_plc_not_program() -> None:
 
     # ...but the user Program is pristine — no synthesis rungs, no overlay
     # subroutines, no internal coupling tags anywhere in the deploy root.
-    assert "__holds__" not in prog.subroutines
-    assert "__plant__" not in prog.subroutines
     assert prog.subroutines == {}
     assert len(prog.rungs) == 1  # only the user's single rung
 
@@ -66,49 +64,6 @@ def test_synthesis_absent_from_deploy_compile_root() -> None:
     kernel = compile_kernel(plc._program)
     synth_tags = [name for name in kernel.referenced_tags if name.startswith("__cpl_")]
     assert synth_tags == []  # no coupling-timer accumulators in the deploy kernel
-
-
-def test_holds_live_on_overlay_not_program_or_deploy_root() -> None:
-    # PILOT holds are synthesis-overlay rungs on the PLC, never in the user
-    # Program — so deploy (compile the bare program) never sees them, the same
-    # two-roots discipline as the plant.
-    from pyrung.circuitpy.codegen import compile_kernel
-    from pyrung.core.synthesis import Synthesis, copy_hold_rung
-
-    Enable = Bool("Enable", external=True)
-    Held = Bool("Held", external=True)
-    with Program() as prog:
-        with rung(Enable):
-            copy(1, Int("Stage"))
-    plc = PLC(prog, dt=0.1)
-    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Held)])
-
-    # The user Program is pristine — the hold is not one of its rungs.
-    assert len(prog.rungs) == 1
-    # The soft-exec root brackets the hold in; the deploy root (bare program) omits it.
-    assert len(plc._soft_exec_program().rungs) == 2
-    assert "Held" not in compile_kernel(plc._program).referenced_tags
-
-
-def test_the_soft_program_rungs_are_walked_once_per_bracket() -> None:
-    """A CompiledPLC of the bracketed program reads one walk, which covers the bracket rungs."""
-    from pyrung.core.synthesis import Synthesis, copy_hold_rung
-
-    Enable = Bool("Enable", external=True)
-    Held = Bool("Held", external=True)
-    with Program() as prog:
-        with rung(Enable):
-            copy(1, Int("Stage"))
-    plc = PLC(prog, dt=0.1)
-    assert plc._soft_exec_tags_rungs_reach() is plc._tags_rungs_reach
-    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Held)])
-    plc._soft_exec_program_cache = None
-    reach = plc._soft_exec_tags_rungs_reach()
-    assert reach is not plc._tags_rungs_reach
-    assert reach is plc._soft_exec_tags_rungs_reach()
-    assert "Held" in reach.names() and "Held" not in plc._tags_rungs_reach.names()
-    plc._soft_exec_program_cache = None
-    assert plc._soft_exec_tags_rungs_reach() is not reach
 
 
 # ── Replay model: bool feedback recomputes (it is logic, not recorded) ────────

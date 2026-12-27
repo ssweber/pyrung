@@ -258,7 +258,7 @@ class TestSlicing:
         assert "ConveyorMotor" in downstream
         assert "StatusLight" in downstream
 
-    def test_downstream_can_follow_subroutine_calls(self) -> None:
+    def test_downstream_follows_subroutine_calls(self) -> None:
         cmd = Bool("Cmd", external=True)
         state = Int("State")
         output = Bool("Output")
@@ -275,10 +275,9 @@ class TestSlicing:
                 out(output)
 
         graph = build_program_graph(prog)
-        assert graph.downstream_slice("Cmd") == frozenset()
-        call_aware = graph.downstream_slice("Cmd", follow_calls=True)
-        assert "State" in call_aware
-        assert "Output" in call_aware
+        reached = graph.downstream_slice("Cmd")
+        assert "State" in reached
+        assert "Output" in reached
 
     def test_upstream_view_intersects(self, dv) -> None:
         result = dv.inputs().upstream("ConveyorMotor")
@@ -315,8 +314,7 @@ class TestUpstreamStopsAtCallSites:
 
         graph = build_program_graph(prog)
         assert set(prog.dataview().upstream("Motor")) == {"Start", "Enable"}
-        assert graph.upstream_slice("Motor") == {"Start", "Enable", "Permit"}
-        assert graph.upstream_slice("Motor", follow_calls=False) == {"Start"}
+        assert graph.upstream_slice("Motor") == {"Start", "Enable"}
 
     def test_two_call_sites(self) -> None:
         gate_a = Bool("GateA")

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from pyrung.core import (
@@ -19,26 +17,15 @@ from pyrung.core import (
     copy,
     count_up,
     forloop,
-    latch,
     math,
     on_delay,
     out,
-    reset,
     return_early,
     rung,
     subroutine,
 )
-from pyrung.core.analysis.causal._rung_writes import build_scan_rung_write_projection
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.pilot.theory_orientation import _counterfactual_boundary
 from pyrung.core.analysis.return_guards import return_early_guard_exprs
-from pyrung.core.context import RungId
-from pyrung.core.intrascan_counterfactual import (
-    CounterfactualPatch,
-    OccurrenceBoundary,
-    UnaddressableBoundaryError,
-    execute_counterfactual_program,
-)
 from pyrung.core.validation._common import _collect_write_sites
 from pyrung.core.validation.stuck_bits import _loop_exit_skippable, validate_stuck_bits
 
@@ -234,45 +221,6 @@ def test_a_bare_loop_counter_counts_once_ever(preset: int, done: bool):
     assert plc.current_state.tags["Ctr_Done"] is done
 
 
-def test_how_keeps_its_prover_context_with_body_rungs():
-    from pyrung.core.analysis.pilot.drive_setup import build_prover_context
-
-    with Program() as logic:
-        with rung(Enable):
-            with forloop(3):
-                with rung(Stop):
-                    break_loop()
-                with rung(Gate):
-                    latch(Y)
-        with rung(Rst):
-            reset(Y)
-        with rung(Y):
-            out(Bool("Lamp"))
-    prover = build_prover_context(logic)
-    assert prover.nd_domains
-    assert prover.key_config is not None
-
-
-@pytest.mark.parametrize("conditioned", [False, True])
-def test_how_counts_a_counter_inside_a_loop(conditioned: bool):
-    # A body counter counts on the conditions of the rungs it sits in, the For
-    # rung's included.  Without them its advance profile would ask for no hold,
-    # and how() would stop.
-    # A bare body counter counts once ever (see above); a body rung's counter
-    # counts each rise of its rung's condition while the loop runs.
-    with Program(strict=False) as logic:
-        with rung(Enable):
-            with forloop(3):
-                if conditioned:
-                    with rung(Gate):
-                        count_up(Ctr, 30).reset(Rst)
-                else:
-                    count_up(Ctr, 1).reset(Rst)
-
-    plan = PLC(logic).how(Ctr.Done)
-    assert plan.status.name == "REACHED"
-
-
 def test_timer_in_body_rung_folds_like_stepping():
     timer = Timer("LoopT")
     done = Bool("LoopDone")
@@ -308,58 +256,7 @@ def _loop_in_branch_program() -> Program:
     return logic
 
 
-def test_body_rung_writes_carry_the_branch_that_holds_the_loop():
+def test_the_graph_folds_a_body_rung_into_the_branch_that_holds_the_loop():
     logic = _loop_in_branch_program()
-    plc = PLC(logic)
-    plc.patch({"Enable": True, "Gate": True, "Stop": True})
-    plc.step()
-    scan_id = plc.history.scan_ids()[-1]
-    projection = build_scan_rung_write_projection(
-        plc.history, scan_id, plc._replay_rung_runs_at(scan_id)
-    )
-    assert projection is not None
-    body_writes = [write for write in projection.writes if write.occurrence.name == "Y"]
-    assert len(body_writes) == 2
-    assert {write.branch_path for write in body_writes} == {(0,)}
-    # The program graph folds the body rung into that branch's node.
     (writer,) = [node for node in build_program_graph(logic).rung_nodes if "Y" in node.writes]
     assert writer.branch_path == (0,)
-
-
-def test_counterfactual_refuses_a_body_rung_boundary():
-    # Every body rung of a loop, on every iteration, shares this boundary.
-    logic = _loop_in_branch_program()
-    plc = PLC(logic)
-    patch = CounterfactualPatch(
-        "A",
-        1,
-        Enable,
-        OccurrenceBoundary(
-            rung_id=RungId(None, 0),
-            execution_kind="loop_body",
-            caller_rung=0,
-            call_stack=(),
-            depth=2,
-            call_invocation=None,
-            branch_path=(0,),
-        ),
-    )
-    ctx, _dt = plc._prepare_scan()
-    with pytest.raises(UnaddressableBoundaryError):
-        execute_counterfactual_program(logic, ctx, (patch,))
-
-
-@pytest.mark.parametrize(("kind", "addressable"), [("rung", True), ("loop_body", False)])
-def test_pilot_asks_no_counterfactual_at_a_body_rung_read(kind: str, addressable: bool):
-    read = SimpleNamespace(
-        kind="read",
-        execution_kind=kind,
-        rung=(None, 0),
-        caller_rung=0,
-        call_stack=(),
-        depth=1,
-        call_invocation=None,
-        run_order=3,
-        branch_path=(),
-    )
-    assert (_counterfactual_boundary(read) is not None) is addressable

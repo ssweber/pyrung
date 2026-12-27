@@ -2,10 +2,9 @@
 
 Covers:
 - Projected cause (backward): worked example, unreachable/stranded tags
-- Projected effect (forward): what-if analysis, dead-end, unreachable trigger
 - Mode field values ('projected' / 'unreachable')
 - BlockingCondition / BlockerReason data model
-- assume={} scenario pinning on cause, effect, recovers
+- assume={} scenario pinning on cause, recovers
 """
 
 from __future__ import annotations
@@ -548,7 +547,7 @@ class TestProjectedCauseNumericConditions:
 
 
 class TestProjectedOraclePinning:
-    """cause(to=) gains the projected-oracle writer selection (pilot upstream)."""
+    """cause(to=) picks the writer that the projected values allow."""
 
     def test_even_step_counter_selects_transition_writer(self) -> None:
         """A self-referential affine step counter resolves through the
@@ -726,178 +725,6 @@ class TestProjectedCauseEdgeCases:
         chain = runner.cause("X", to=False)
         text = str(chain)
         assert "unreachable" in text
-
-
-# ---------------------------------------------------------------------------
-# Projected effect (forward what-if)
-# ---------------------------------------------------------------------------
-
-
-class TestProjectedEffect:
-    """Projected effect: what-if analysis."""
-
-    def test_button_press_what_if(self) -> None:
-        """effect(tag, from_=False) should find downstream effects."""
-        Button = Bool("Button")
-        Light = Bool("Light")
-
-        with Program() as logic:
-            with rung(Button):
-                out(Light)
-
-        runner = PLC(logic)
-        runner.step()
-
-        # What if Button went True (from False)?
-        chain = runner.effect("Button", from_=False)
-
-        assert chain is not None
-        assert chain.mode == "projected"
-        assert chain.effect.tag_name == "Button"
-        assert chain.effect.from_value is False
-        assert chain.effect.to_value is True
-
-        # Should find Light as downstream effect
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "Light" in effect_tags
-
-    def test_worked_example_sensor_pressure_what_if(self) -> None:
-        """What if Sensor_Pressure went True while Permissive_OK is True?"""
-        logic = _build_worked_example()
-        runner = PLC(logic)
-
-        runner.patch({"Permissive_OK": True})
-        runner.step()
-
-        # What if Sensor_Pressure went True right now?
-        chain = runner.effect("Sensor_Pressure", from_=False)
-        assert chain.mode == "projected"
-
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "Sts_FaultTripped" in effect_tags
-
-    def test_dead_end_returns_projected_empty(self) -> None:
-        """A tag no rung reads should return projected with empty steps."""
-        Isolated = Bool("Isolated")
-
-        with Program() as logic:
-            with rung():
-                latch(Isolated)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("Isolated", from_=True)
-        assert chain.mode == "projected"
-        # Dead-end: Isolated would transition but nothing reads it
-        # (no conditional rung uses Isolated)
-        # Steps may or may not be empty depending on whether any rung
-        # has Isolated in its condition tree
-
-    def test_irrelevant_tag_not_in_effects(self) -> None:
-        """Tags unaffected by the hypothetical transition shouldn't appear."""
-        A = Bool("A")
-        B = Bool("B")
-        X = Bool("X")
-        Y = Bool("Y")
-
-        with Program() as logic:
-            with rung(A):
-                latch(X)
-            with rung(B):
-                latch(Y)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        assert chain.mode == "projected"
-
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "X" in effect_tags
-        assert "Y" not in effect_tags
-
-    def test_edge_contacts_see_the_hypothetical_transition(self) -> None:
-        """rise() contacts on the trigger and on its effect fire in the projection,
-        whatever their memory held."""
-        from pyrung.core.state import SystemState
-
-        Button = Bool("Button")
-        Pulse = Bool("Pulse")
-        Latched = Bool("Latched")
-
-        with Program() as logic:
-            with rung(rise(Button)):
-                out(Pulse)
-            with rung(rise(Pulse)):
-                latch(Latched)
-
-        # Set both contacts' memory on, as it stays when a contact goes unscanned.
-        state = SystemState().with_memory({"_edge:e1": True, "_edge:e2": True})
-        runner = PLC(logic, initial_state=state)
-
-        chain = runner.effect("Button", from_=False)
-        assert chain.mode == "projected"
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert effect_tags == ["Pulse", "Latched"]
-
-
-class TestProjectedEffectEdgeCases:
-    """Edge cases for projected forward walk."""
-
-    def test_tag_object_accepted(self) -> None:
-        """effect() with from_= should accept a Tag object."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                latch(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect(A, from_=False)
-        assert chain is not None
-        assert chain.effect.tag_name == "A"
-
-    def test_serialization(self) -> None:
-        """to_dict() should work on projected chains."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                latch(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        d = chain.to_dict()
-        assert d["mode"] == "projected"
-        assert "steps" in d
-
-    def test_or_not_load_bearing(self) -> None:
-        """In Or(A, B) with both going True, flipping one doesn't change outcome."""
-        A = Bool("A")
-        B = Bool("B")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(Or(A, B)):
-                latch(X)
-
-        runner = PLC(logic)
-        # Set B=True so Or is already True
-        runner.patch({"B": True})
-        runner.step()
-
-        # What if A also went True? Or(True, True) same as Or(False, True)
-        chain = runner.effect("A", from_=False)
-        assert chain.mode == "projected"
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "X" not in effect_tags
 
 
 # ---------------------------------------------------------------------------
@@ -1090,118 +917,6 @@ class TestProjectedCauseCopyWriters:
         assert chain.mode == "unreachable"
 
 
-class TestProjectedEffectUnreachable:
-    """Projected effect: unreachable trigger and edge cases."""
-
-    def test_non_bool_from_value_unreachable(self) -> None:
-        """effect() with non-Bool from_value can't infer TO → unreachable."""
-        from pyrung.core import Int
-
-        Counter = Int("Counter")
-
-        with Program() as logic:
-            with rung():
-                out(Counter)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("Counter", from_=5)
-        assert chain.mode == "unreachable"
-
-    def test_trigger_itself_unreachable(self) -> None:
-        """effect() returns unreachable when from_value != current and cause is blocked.
-
-        projected_effect checks trigger reachability only when current_value
-        differs from from_value. If the tag can't reach from_value,
-        the trigger is unreachable.
-
-        Here Stuck is on, a rung latches it and no rung resets it.  So it can
-        not be off, and a what-if from off has no trigger.
-        """
-        Stuck = Bool("Stuck")
-        A = Bool("A")
-
-        with Program() as logic:
-            with rung():
-                latch(Stuck)
-            with rung(Stuck):
-                out(A)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("Stuck", from_=False)
-        assert chain.mode == "unreachable"
-
-
-class TestProjectedEffectCascading:
-    """Multi-step forward propagation through a rung chain."""
-
-    def test_three_step_chain(self) -> None:
-        """A→B→C→D: pressing A should propagate through all three rungs.
-
-        Layout:
-          Rung 0: A → out(B)
-          Rung 1: B → out(C)
-          Rung 2: C → out(D)
-        """
-        A = Bool("A")
-        B = Bool("B")
-        C = Bool("C")
-        D = Bool("D")
-
-        with Program() as logic:
-            with rung(A):
-                out(B)
-            with rung(B):
-                out(C)
-            with rung(C):
-                out(D)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        assert chain.mode == "projected"
-
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "B" in effect_tags
-        assert "C" in effect_tags
-        assert "D" in effect_tags
-
-    def test_cascading_with_enabling_condition(self) -> None:
-        """Forward chain where intermediate rung has an enabling condition.
-
-        Layout:
-          Rung 0: A → out(B)
-          Rung 1: And(B, Permit) → out(C)
-
-        With Permit=True, pressing A should reach C.
-        """
-        A = Bool("A")
-        B = Bool("B")
-        C = Bool("C")
-        Permit = Bool("Permit")
-
-        with Program() as logic:
-            with rung(A):
-                out(B)
-            with rung(And(B, Permit)):
-                out(C)
-
-        runner = PLC(logic)
-        runner.patch({"Permit": True})
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        assert chain.mode == "projected"
-
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "B" in effect_tags
-        assert "C" in effect_tags
-
-
 class TestProjectedCauseConjunctiveRoots:
     """conjunctive_roots field on projected cause chains."""
 
@@ -1300,57 +1015,6 @@ class TestProjectedChainAccessors:
         assert isinstance(cfg["steps"], list)
         assert len(cfg["steps"]) >= 1
         assert cfg["steps"][0]["rung"] == 1
-
-    def test_projected_effect_tags(self) -> None:
-        """tags() on a projected effect includes trigger and downstream."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        tags = chain.tags()
-        assert "A" in tags
-        assert "X" in tags
-
-    def test_projected_effect_rungs(self) -> None:
-        """rungs() on a projected effect returns affected rung indices."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        assert 0 in chain.rungs()
-
-    def test_projected_effect_to_config(self) -> None:
-        """to_config() on a projected effect returns compact serialization."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("A", from_=False)
-        cfg = chain.to_config()
-
-        assert cfg["effect"] == "A"
-        assert cfg["mode"] == "projected"
-        assert isinstance(cfg["steps"], list)
 
 
 # ---------------------------------------------------------------------------
@@ -1543,54 +1207,6 @@ class TestProjectedCauseStructural:
 
 
 # ---------------------------------------------------------------------------
-# assume={} on projected effect
-# ---------------------------------------------------------------------------
-
-
-class TestProjectedEffectWithAssume:
-    """assume= on effect() pins state for forward what-if analysis."""
-
-    def test_assume_affects_forward_walk(self) -> None:
-        """Assumed values change which downstream rungs fire."""
-        A = Bool("A")
-        Guard = Bool("Guard")
-        X = Bool("X")
-
-        with Program() as logic:
-            # X fires only when both A and Guard are True
-            with rung(And(A, Guard)):
-                out(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        # Without assume: Guard is False, so A flipping has no effect on X
-        chain_no = runner.effect("A", from_=False)
-        effect_tags = [s.transition.tag_name for s in chain_no.steps]
-        assert "X" not in effect_tags
-
-        # With assume: Guard=True, so A flipping does affect X
-        chain_yes = runner.effect("A", from_=False, assume={"Guard": True})
-        effect_tags = [s.transition.tag_name for s in chain_yes.steps]
-        assert "X" in effect_tags
-
-    def test_assume_without_from_raises(self) -> None:
-        """assume= without from_= (recorded mode) raises ValueError."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        runner = PLC(logic)
-        runner.step()
-
-        with pytest.raises(ValueError, match="projected mode"):
-            runner.effect("A", assume={"Guard": True})
-
-
-# ---------------------------------------------------------------------------
 # assume={} on recovers
 # ---------------------------------------------------------------------------
 
@@ -1664,132 +1280,8 @@ class TestRecoversWithAssume:
 
 
 # ---------------------------------------------------------------------------
-# Simulation primitive (_simulate_scan) and copy/Math awareness
+# copy() and math() as writers
 # ---------------------------------------------------------------------------
-
-
-class TestSimulateScan:
-    """Direct tests for the _simulate_scan primitive."""
-
-    def test_coil_writes_captured(self) -> None:
-        """Simulation captures Out instruction writes."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        state = SystemState().with_tags({"A": True})
-        sim = _simulate_scan(logic.rungs, state)
-        assert dict(sim.rung_writes.get(0, {})).get("X") is True
-
-    def test_copy_captured(self) -> None:
-        """Simulation captures copy instruction writes."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        Enable = Bool("Enable")
-        Src = Int("Src")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung(Enable):
-                copy(Src, Dest)
-
-        state = SystemState().with_tags({"Enable": True, "Src": 42})
-        sim = _simulate_scan(logic.rungs, state)
-        assert dict(sim.rung_writes.get(0, {})).get("Dest") == 42
-
-    def test_calc_captured(self) -> None:
-        """Simulation captures Math instruction writes."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        Enable = Bool("Enable")
-        A = Int("A")
-        B = Int("B")
-        Result = Int("Result")
-
-        with Program() as logic:
-            with rung(Enable):
-                math(A + B, Result)
-
-        state = SystemState().with_tags({"Enable": True, "A": 10, "B": 20})
-        sim = _simulate_scan(logic.rungs, state)
-        assert dict(sim.rung_writes.get(0, {})).get("Result") == 30
-
-    def test_disabled_rung_no_writes(self) -> None:
-        """Rung with False condition produces no writes for coils."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                latch(X)
-
-        state = SystemState().with_tags({"A": False})
-        sim = _simulate_scan(logic.rungs, state)
-        assert 0 not in sim.rung_writes or "X" not in dict(sim.rung_writes.get(0, {}))
-
-    def test_state_after_reflects_writes(self) -> None:
-        """state_after contains committed tag values."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        Enable = Bool("Enable")
-        Src = Int("Src")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung(Enable):
-                copy(Src, Dest)
-
-        state = SystemState().with_tags({"Enable": True, "Src": 99})
-        sim = _simulate_scan(logic.rungs, state)
-        assert sim.state_after.tags.get("Dest") == 99
-
-    def test_program_object_accepted(self) -> None:
-        """Simulation accepts a Program object (not just list[Rung])."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        state = SystemState().with_tags({"A": True})
-        sim = _simulate_scan(logic, state)
-        assert dict(sim.rung_writes.get(0, {})).get("X") is True
-
-    def test_read_after_write_within_scan(self) -> None:
-        """Later rungs see values written by earlier rungs."""
-        from pyrung.core.analysis.causal.projected import _simulate_scan
-        from pyrung.core.state import SystemState
-
-        Enable = Bool("Enable")
-        Src = Int("Src")
-        Mid = Int("Mid")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung(Enable):
-                copy(Src, Mid)
-            with rung(Enable):
-                copy(Mid, Dest)
-
-        state = SystemState().with_tags({"Enable": True, "Src": 7})
-        sim = _simulate_scan(logic.rungs, state)
-        assert sim.state_after.tags.get("Dest") == 7
 
 
 class TestRungProducesValue:
@@ -1934,99 +1426,6 @@ class TestProjectedCauseCopyCalc:
         assert chain.mode == "unreachable"
 
 
-class TestProjectedEffectCopyCalc:
-    """projected_effect detects copy/Math downstream effects."""
-
-    def test_copy_downstream(self) -> None:
-        """effect() detects a copy instruction as downstream effect."""
-        Enable = Bool("Enable")
-        Src = Int("Src")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung(Enable):
-                copy(Src, Dest)
-
-        runner = PLC(logic)
-        runner.patch({"Src": 42})
-        runner.step()
-
-        chain = runner.effect("Enable", from_=False)
-        assert chain.mode == "projected"
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "Dest" in effect_tags
-
-    def test_copy_correct_value(self) -> None:
-        """Transition.to_value carries the actual computed value from copy."""
-        Enable = Bool("Enable")
-        Src = Int("Src")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung(Enable):
-                copy(Src, Dest)
-
-        runner = PLC(logic)
-        runner.patch({"Src": 42})
-        runner.step()
-
-        chain = runner.effect("Enable", from_=False)
-        step = next(s for s in chain.steps if s.transition.tag_name == "Dest")
-        assert step.transition.to_value == 42
-
-    def test_calc_downstream(self) -> None:
-        """effect() detects a Math instruction as downstream effect."""
-        Enable = Bool("Enable")
-        A = Int("A")
-        Result = Int("Result")
-
-        with Program() as logic:
-            with rung(Enable):
-                math(A * 2, Result)
-
-        runner = PLC(logic)
-        runner.patch({"A": 5})
-        runner.step()
-
-        chain = runner.effect("Enable", from_=False)
-        assert chain.mode == "projected"
-        effect_tags = [s.transition.tag_name for s in chain.steps]
-        assert "Result" in effect_tags
-
-    def test_calc_correct_value(self) -> None:
-        """Transition.to_value carries the actual computed value from a Math."""
-        Enable = Bool("Enable")
-        A = Int("A")
-        Result = Int("Result")
-
-        with Program() as logic:
-            with rung(Enable):
-                math(A * 2, Result)
-
-        runner = PLC(logic)
-        runner.patch({"A": 5})
-        runner.step()
-
-        chain = runner.effect("Enable", from_=False)
-        step = next(s for s in chain.steps if s.transition.tag_name == "Result")
-        assert step.transition.to_value == 10
-
-    def test_non_bool_with_to_value(self) -> None:
-        """effect() with explicit to_value works for non-Bool tags."""
-        Src = Int("Src")
-        Dest = Int("Dest")
-
-        with Program() as logic:
-            with rung():
-                copy(Src, Dest)
-
-        runner = PLC(logic)
-        runner.step()
-
-        chain = runner.effect("Src", from_=0, to_value=42)
-        assert chain.mode == "projected"
-
-
 # ---------------------------------------------------------------------------
 # After a compiled run: the answer is the stepped run's
 # ---------------------------------------------------------------------------
@@ -2059,12 +1458,6 @@ class TestProjectedAfterACompiledRun:
         assert chain.steps == stepped.cause("PcLamp", to=True).steps
         assert chain.steps[0].enablers[0].held_since_scan == 1500
 
-    def test_effect_says_since_when_an_enabler_held(self) -> None:
-        compiled, stepped = self._run(jit=True), self._run(jit=False)
-        chain = compiled.effect("PcGate", from_=False)
-        assert chain.steps == stepped.effect("PcGate", from_=False).steps
-        assert chain.steps[0].enablers[0].held_since_scan == 1500
-
     def test_too_many_scans_to_record_refuses_as_a_recorded_chain_does(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2074,8 +1467,6 @@ class TestProjectedAfterACompiledRun:
             compiled.cause("PcLamp")
         with pytest.raises(UnrecordedScansError):
             compiled.cause("PcLamp", to=True)
-        with pytest.raises(UnrecordedScansError):
-            compiled.effect("PcGate", from_=False)
 
 
 # ---------------------------------------------------------------------------
@@ -2210,7 +1601,6 @@ def test_an_output_in_a_subroutine_names_the_subroutine() -> None:
     plc = _run(build, {A: True, B: True})
     (step,) = plc.cause(Motor, to=False).steps
     assert (step.subroutine, step.rung_index) == ("inside", 0)
-    assert plc.effect(Motor, from_=False).mode == "projected"
 
 
 def _held_by_a_subroutine_that_is_not_called() -> None:
@@ -2496,7 +1886,6 @@ def test_a_plc_made_from_a_list_of_rungs_finds_a_reset() -> None:
     plc.step()
     assert "Rung 2 loses power" in str(plc.cause(Motor, to=False))
     assert plc.recovers(Motor)
-    assert plc.effect(B, from_=False).mode == "projected"
 
 
 @pytest.mark.parametrize("edge", [rise, fall])
@@ -2712,14 +2101,6 @@ def test_an_assumed_tag_stays_as_assumed() -> None:
     plc = _run(build, {A: True, B: True})
     assert plc.recovers(Motor, assume={"A": True})
     assert not plc.recovers(Motor, assume={"A": True, "B": True})
-
-
-def test_effect_starts_from_the_value_it_was_given() -> None:
-    plc = _run(_motor_on_a, {})
-    chain = plc.effect(A, from_=True)
-    (step,) = chain.steps
-    assert (step.rung_index, step.transition.tag_name) == (0, "Motor")
-    assert (step.transition.from_value, step.transition.to_value) == (True, False)
 
 
 def test_stranded_bits_leaves_out_a_latch_that_an_out_turns_off() -> None:

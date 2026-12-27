@@ -3,8 +3,8 @@
 No variant is "coil == rung".  Toggle flips on an edge.  Debounce and flasher
 time in hidden phases.  Timed drops while its rung is still true.  So the
 variants must not inherit ``OutCrossing`` (they are not ``OutInstruction``
-subclasses).  Their ``forward`` stays ``UNKNOWN``, because ``sp_values`` and
-PILOT's multi-target proof trust any exact value that ``forward`` returns.
+subclasses).  Their ``forward`` stays ``UNKNOWN``, because ``sp_values`` trusts
+any exact value that ``forward`` returns.
 Their reverses fall through until the prior-scan rung and the phase timers are
 representable.
 """

@@ -1,10 +1,8 @@
-"""Small programs, each written around one PLC idiom, for the facts check.
+"""Small programs, each written around one PLC idiom, for ``devtools/render_corpus.py``.
 
 Each builder returns a fresh program.  The idioms follow the corpus plan: integer steppers,
 seal-in latches, one-shot chains, cascaded timers, gated counters, drums, pointers,
-handshakes, alarm and reset, shift registers and first-scan setup.  Some programs are
-copied from the prover's tests, so the shapes those tests pinned stay covered after the
-tests go.
+handshakes, alarm and reset, shift registers and first-scan setup.
 """
 
 from __future__ import annotations
@@ -18,7 +16,6 @@ from pyrung import (
     Char,
     Counter,
     Dint,
-    Harness,
     Int,
     Physical,
     Program,
@@ -55,7 +52,7 @@ from pyrung import (
     to_value,
     toggle,
 )
-from pyrung.core import PLC, Or
+from pyrung.core import Or
 from pyrung.core.tag import TagType
 
 CORPUS: dict[str, Callable[[], Any]] = {}
@@ -782,13 +779,13 @@ def branch_outputs() -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Shapes copied from the prover's tests
+# Programs that are awkward for static analysis
 # ---------------------------------------------------------------------------
 
 
 @idiom
 def funcdep_offset_copy() -> Any:
-    """``test_prove_functional_dep_projection``: Y = X + 5 with X reset after."""
+    """Y = X + 5 with X reset after."""
     x = Int("X", min=0, max=5)
     y = Int("Y", min=5, max=10)
     seen = Bool("Seen")
@@ -806,7 +803,7 @@ def funcdep_offset_copy() -> Any:
 
 @idiom
 def funcdep_mirror() -> Any:
-    """``test_prove_functional_dep_projection``: Y is a copy of X, written in the same rung."""
+    """Y is a copy of X, written in the same rung."""
     step = Int("Mode")
     shown = Int("ModeShown")
     nxt = Bool("NextMode", external=True)
@@ -825,7 +822,7 @@ def funcdep_mirror() -> Any:
 
 @idiom
 def init_constant_flag() -> Any:
-    """``test_prove_init_constant_projection``: a flag set once on the first scan."""
+    """A flag set once on the first scan."""
     mode = Int("MachineMode")
     initialized = Bool("Initialized")
     go = Bool("GoButton", external=True)
@@ -841,7 +838,7 @@ def init_constant_flag() -> Any:
 
 @idiom
 def tag_compared_inputs() -> Any:
-    """``test_prove_tag_compared_inputs``: an input compared with another input."""
+    """An input compared with another input."""
     a = Int("Left", external=True, min=0, max=10)
     b = Int("Right", external=True, min=0, max=10)
     bigger = Bool("LeftBigger")
@@ -856,7 +853,7 @@ def tag_compared_inputs() -> Any:
 
 @idiom
 def edge_on_written_bit() -> Any:
-    """``test_prove_edge_demotion``: a rise() on a bit the program writes."""
+    """A rise() on a bit the program writes."""
     sensor = Bool("Sensor", external=True)
     seen = Bool("SeenPart")
     count = Int("Seen")
@@ -1001,17 +998,6 @@ def hmi_request_taken_when_nonzero() -> Any:
 # Inputs the outside sets, harness feedback, and stores that convert
 # ---------------------------------------------------------------------------
 
-#: Idioms that need a harness on each PLC: name -> the function that installs it.
-PREPARE: dict[str, Callable[[PLC], None]] = {}
-
-#: Idioms whose runs start with fixed inputs: name -> one patch for each of the first scans.
-#: The random walk runs after them.
-OPENING: dict[str, tuple[dict[str, Any], ...]] = {}
-
-
-def _harness(plc: PLC) -> None:
-    Harness(plc).install()
-
 
 @idiom
 def valve_with_limit_switch_watchdog() -> Any:
@@ -1037,9 +1023,6 @@ def valve_with_limit_switch_watchdog() -> Any:
     return prog
 
 
-PREPARE["valve_with_limit_switch_watchdog"] = _harness
-
-
 @idiom
 def field_value_copied_and_compared() -> Any:
     """A level that answers a fill valve in the field is copied, and only the copy is compared.
@@ -1061,10 +1044,7 @@ def field_value_copied_and_compared() -> Any:
 
 @idiom
 def field_value_summed_and_compared() -> Any:
-    """A field level plus an operator's bias is stored on a sample, and the sum is compared.
-
-    The facts trace a comparison back through a copy, but not through a sum of two tags.
-    """
+    """A field level plus an operator's bias is stored on a sample, and the sum is compared."""
     level = Int("SumLevel", link="SumFill")
     bias = Int("Bias", external=True, min=0, max=10)
     total = Int("BiasedLevel")
@@ -1840,10 +1820,6 @@ def count_compared_with_a_real_reading() -> Any:
     return prog
 
 
-# The count and the reading are equal inside the band.
-OPENING["count_compared_with_a_real_reading"] = ({"BinCount": 5, "BinReading": 5.0},) * 3
-
-
 @idiom
 def shown_count_compared_with_an_hmi_count() -> Any:
     """A copy puts a count in a display tag, and a rung compares it with an HMI count."""
@@ -1857,9 +1833,3 @@ def shown_count_compared_with_an_hmi_count() -> Any:
         with rung(shown == Dint("HmiBoxes", external=True)):
             out(Bool("BoxesAtHmi"))
     return prog
-
-
-# The count runs past its preset to the HMI count, 5.
-OPENING["shown_count_compared_with_an_hmi_count"] = tuple(
-    {"BoxPulse": scan % 2 == 0, "BoxesClear": False, "HmiBoxes": 5} for scan in range(12)
-)

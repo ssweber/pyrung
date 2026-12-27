@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, Literal, assert_never
 
 from pyrung.core.condition import Condition
 from pyrung.core.expression import Expression
-from pyrung.core.instruction.advanced import SearchInstruction
 from pyrung.core.instruction.base import Instruction
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.instruction.control import CallInstruction, ForLoopInstruction, iter_body_rows
@@ -45,48 +44,6 @@ if TYPE_CHECKING:
     from .value_sets import _ValueSets
 
 GraphScope = Literal["main", "subroutine"]
-
-
-@dataclass(frozen=True)
-class IndirectWriteRef:
-    """Descriptor for an indirect write whose block exceeded the enumeration cap.
-
-    When a block is too large for ``_full_block_tags`` to enumerate statically,
-    the individual writes are dropped from ``writers_of``.  This descriptor
-    preserves the instruction-level metadata so that ``cause()`` can resolve the
-    actual target at runtime by reading the pointer value from recorded state.
-    """
-
-    node_index: int
-    pointer_tag: str
-    source_tags: frozenset[str]
-    block: Block
-
-
-@dataclass(frozen=True)
-class PointerUse:
-    """One indexed access ``block[scale * pointer + offset]``.
-
-    ``DS[Ptr]`` is ``scale=1, offset=0``; ``DS[Ptr + 2]`` and ``DS[4 - Ptr]``
-    are the affine forms ``_indirect_affine`` accepts.
-    """
-
-    pointer: str
-    block: str
-    start: int
-    end: int
-    scale: int = 1
-    offset: int = 0
-
-    def address(self, value: Any) -> int:
-        """Return the block address that the access resolves to when the pointer is *value*."""
-        return int(self.scale * value + self.offset)
-
-    def pointer_span(self) -> tuple[int, int]:
-        """Return the pointer values whose address lands in ``start..end``."""
-        if self.scale == 1:
-            return self.start - self.offset, self.end - self.offset
-        return self.offset - self.end, self.offset - self.start
 
 
 class TagRole(Enum):
@@ -128,21 +85,6 @@ class RungNode:
     def all_writes(self) -> frozenset[str]:
         return self.writes | self.implicit_writes
 
-    @property
-    def sure_writes(self) -> frozenset[str]:
-        """Return the tags that the node writes every time it runs.
-
-        An analysis that asks whether a rung always writes a tag reads this.  The result
-        leaves out the writes in ``may_writes`` and the fault flags.  Most instructions
-        set a fault flag and never clear it.  So the node does not write the flag every
-        time it runs.
-
-        The result does not look at two things that can skip a write.  They are a one-shot,
-        and a For loop whose count or body contacts skip the body.  A caller checks them
-        itself (``prove.passes._writes_run_when_powered``).
-        """
-        return self.writes - self.may_writes
-
 
 @dataclass(frozen=True)
 class CallSite:
@@ -167,15 +109,6 @@ class TagVersion:
     read_by: frozenset[int]
 
 
-@dataclass(frozen=True)
-class InfluenceCone:
-    """Static rungs and tags influenced by one seed tag within a scan."""
-
-    rung_indices: frozenset[int]
-    read_tags: frozenset[str]
-    write_tags: frozenset[str]
-
-
 @dataclass
 class ProgramGraph:
     """Static PDG-style summary for a Program."""
@@ -190,8 +123,6 @@ class ProgramGraph:
     ]  # node indices — use timeline_writers_of() for timeline keys
     tags: dict[str, Tag]
     block_ranges: dict[str, list[str]]  # range label → member tag names
-    pointer_tags: dict[str, tuple[str, int, int]]  # pointer name → (block, start, end)
-    indirect_writes: tuple[IndirectWriteRef, ...] = ()
     # The writes through a pointer that list no targets, by block.  Each is a writer node
     # and the addresses the program's own pointer values reach (None for every element).
     # See ``unlisted_writers_of`` and ``pointer_writers_of``.
@@ -211,14 +142,6 @@ class ProgramGraph:
     _slot_index: dict[tuple[Block, int], dict[str, frozenset[int]]] = field(
         default_factory=dict, repr=False, compare=False
     )
-    # Every indexed access with a single affine pointer, and the blocks indexed
-    # by any other expression (``DS[Ptr * 2]``), whose elements no pointer
-    # range bounds.
-    pointer_uses: tuple[PointerUse, ...] = ()
-    opaque_index_blocks: frozenset[str] = frozenset()
-    # Every tag an index reads: pointers, the tags of index expressions, and
-    # ``IndirectBlockRange`` bounds.
-    index_tags: frozenset[str] = frozenset()
     # The fault flags some rung reads.  Their implicit writes
     # (``RungNode.implicit_writes``) count as writes here.  A fault write nothing
     # reads is dead, so it stays out of ``writers_of`` and the cones.
@@ -236,19 +159,8 @@ class ProgramGraph:
     _subroutine_caller_cache: dict[str, tuple[int, ...]] | None = field(
         default=None, init=False, repr=False
     )
-    # Slice methods are pure functions of the (immutable) graph but are called
-    # with repeating arguments across pilot iterations — memoize them.
-    _influenced_cone_cache: dict[tuple[str, bool, frozenset[str]], InfluenceCone] | None = field(
-        default=None, init=False, repr=False
-    )
-    _downstream_slice_cache: dict[tuple[str, bool | str], frozenset[str]] | None = field(
-        default=None, init=False, repr=False
-    )
     # The reverse of the reads that ``upstream_slice`` follows: tag -> nodes that read it.
     _slice_readers_cache: dict[str, frozenset[int]] | None = field(
-        default=None, init=False, repr=False
-    )
-    _upstream_slice_cache: dict[tuple[str, bool | str], frozenset[str]] | None = field(
         default=None, init=False, repr=False
     )
     # Read by ``unconditional_write_before_read``, which fills both on its first call.
@@ -258,12 +170,6 @@ class ProgramGraph:
     @classmethod
     def from_program(cls, program: Program) -> ProgramGraph:
         return build_program_graph(program)
-
-    def node_writes(self, node: RungNode) -> frozenset[str]:
-        """Return the destinations of *node* and the fault flags that count as its writes."""
-        if node.implicit_writes and self.fault_writes:
-            return node.writes | (node.implicit_writes & self.fault_writes)
-        return node.writes
 
     def main_node_by_rung(self) -> dict[int, int]:
         """Map main-program rung_index → node index for top-level nodes."""
@@ -278,10 +184,8 @@ class ProgramGraph:
     def call_site_rung_indices(self) -> dict[str, frozenset[int]]:
         """Map subroutine name → main-rung indices of all call sites.
 
-        Cached; used by the recorded causal walk to surface the caller
-        gate as a lever on a subroutine writer (reversing the caller
-        disables the whole subtree), and by :meth:`timeline_writers_of`
-        to resolve subroutine writers to the main-rung indices the
+        Cached; used by :meth:`timeline_writers_of` to resolve
+        subroutine writers to the main-rung indices the
         executor's ``capturing_rung`` rolls them up under.  Includes
         branch call sites — branches execute under the same capturing
         scope as their parent rung.
@@ -375,13 +279,6 @@ class ProgramGraph:
             else:
                 main_indices.update(call_sites.get(node.subroutine, frozenset()))
         return frozenset(main_indices)
-
-    def timeline_capture_indices_for_node(self, node_index: int) -> frozenset[int]:
-        """Main-rung timeline indices that can capture writes from one PDG node."""
-        node = self.rung_nodes[node_index]
-        if node.subroutine is None:
-            return frozenset({node.rung_index})
-        return self.call_site_rung_indices().get(node.subroutine, frozenset())
 
     def is_physical_input(self, tag_name: str) -> bool:
         """Return whether ``tag_name`` resolves to a physical input tag."""
@@ -535,16 +432,6 @@ class ProgramGraph:
         """
         return self.writers_of.get(tag_name, frozenset()) | self.unlisted_writers_of(tag_name)
 
-    def writers_in_any_run_of(self, tag_name: str) -> frozenset[int]:
-        """Return the nodes that may write ``tag_name``.  These are ``writers_of`` plus
-        :meth:`pointer_writers_of`.
-
-        It answers "which rungs could have written the tag in a run, whatever a patch or a
-        force put in a pointer?".  A walk over a recorded run asks this, and keeps a rung
-        only when the run shows it wrote the tag.
-        """
-        return self.writers_of.get(tag_name, frozenset()) | self.pointer_writers_of(tag_name)
-
     def may_write_in_any_scan(self, tag_name: str) -> bool:
         """Return whether a rung may write ``tag_name`` in some scan, whatever its pointers hold.
 
@@ -685,40 +572,20 @@ class ProgramGraph:
             for ri in self.all_readers_of.get(tag_name, frozenset())
         )
 
-    def upstream_slice(
-        self,
-        tag_name: str,
-        *,
-        follow_calls: bool | Literal["call_site"] = True,
-    ) -> frozenset[str]:
+    def upstream_slice(self, tag_name: str) -> frozenset[str]:
         """Return all tags transitively upstream of *tag_name*.
 
-        Always follows ``condition_reads``, ``data_reads``, and
-        ``exclusive_reads``.  *follow_calls* says what a writer rung inside a
-        subroutine adds:
-
-        - ``True`` (the default): the condition tags of every rung that calls
-          the subroutine, up the call chain, and everything upstream of them.
-          Soundness-critical analysis needs this full closure.
-        - ``"call_site"``: the same call-condition tags, but none of their own
-          upstream. The call condition is the subroutine's enable, so the cone
-          stops there. A call-condition tag that the cone also reads in the
-          ordinary way still expands.
-        - ``False``: nothing.
+        Follows ``condition_reads``, ``data_reads``, and ``exclusive_reads``.  A writer
+        rung inside a subroutine adds the condition tags of every rung that calls the
+        subroutine, up the call chain, but nothing upstream of those.  The call condition
+        is the subroutine's enable, so the slice stops there.  A call-condition tag that
+        the slice also reads in the ordinary way still expands.
         """
-        if self._upstream_slice_cache is None:
-            self._upstream_slice_cache = {}
-        cache_key = (tag_name, follow_calls)
-        cached = self._upstream_slice_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
         visited_tags: set[str] = set()
         visited_rungs: set[int] = set()
         visited_subs: set[str] = set()
         call_conditions: set[str] = set()
         queue: list[str] = [tag_name]
-        expand_call_conditions = follow_calls is True
 
         while queue:
             current = queue.pop()
@@ -733,7 +600,7 @@ class ProgramGraph:
                 for read_tag in node.condition_reads | node.data_reads | node.exclusive_reads:
                     if read_tag not in visited_tags:
                         queue.append(read_tag)
-                if not follow_calls or node.subroutine is None:
+                if node.subroutine is None:
                     continue
                 # The call guards on every path into the subroutine: a caller
                 # rung in another subroutine runs only when that one is called.
@@ -745,152 +612,13 @@ class ProgramGraph:
                     visited_subs.add(sub_name)
                     for caller_idx in self._subroutine_caller_indices().get(sub_name, ()):
                         caller = self.rung_nodes[caller_idx]
-                        if expand_call_conditions:
-                            for read_tag in caller.condition_reads:
-                                if read_tag not in visited_tags:
-                                    queue.append(read_tag)
-                        else:
-                            call_conditions.update(caller.condition_reads)
+                        call_conditions.update(caller.condition_reads)
                         if caller.subroutine is not None:
                             pending_subs.append(caller.subroutine)
 
         visited_tags.update(call_conditions)
         visited_tags.discard(tag_name)
-        result = frozenset(visited_tags)
-        self._upstream_slice_cache[cache_key] = result
-        return result
-
-    def influenced_cone(
-        self,
-        tag_name: str,
-        *,
-        follow_calls: bool = True,
-        barrier_tags: frozenset[str] = frozenset(),
-    ) -> InfluenceCone:
-        """Return rungs, reads, and writes influenced by *tag_name*.
-
-        The traversal starts at rungs that read *tag_name*, follows write→read
-        edges transitively, and optionally crosses subroutine boundaries.  When
-        *follow_calls* is true, a cone rung that calls a subroutine pulls in the
-        called subroutine body, and a cone rung inside a subroutine pulls in its
-        callers.  *barrier_tags* are recorded as writes but not followed through
-        to their readers.
-        """
-        if self._influenced_cone_cache is None:
-            self._influenced_cone_cache = {}
-        cache_key = (tag_name, follow_calls, barrier_tags)
-        cached = self._influenced_cone_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        sub_members = self._subroutine_member_indices()
-        callers = self._subroutine_caller_indices()
-
-        visited_tags: set[str] = set()
-        visited_rungs: set[int] = set()
-        read_tags: set[str] = set()
-        write_tags: set[str] = set()
-        tag_queue: list[str] = [tag_name]
-        rung_queue: list[int] = []
-
-        def _visit_rung(rung_idx: int) -> None:
-            if rung_idx in visited_rungs:
-                return
-            visited_rungs.add(rung_idx)
-            node = self.rung_nodes[rung_idx]
-            read_tags.update(node.condition_reads)
-            read_tags.update(node.data_reads)
-            for written_tag in self.node_writes(node):
-                write_tags.add(written_tag)
-                if written_tag not in visited_tags and written_tag not in barrier_tags:
-                    tag_queue.append(written_tag)
-            if not follow_calls:
-                return
-            for sub_name in node.calls:
-                rung_queue.extend(sub_members.get(sub_name, ()))
-            if node.subroutine is not None:
-                rung_queue.extend(callers.get(node.subroutine, ()))
-
-        while tag_queue or rung_queue:
-            while tag_queue:
-                current = tag_queue.pop()
-                if current in visited_tags:
-                    continue
-                visited_tags.add(current)
-                rung_queue.extend(self.readers_of.get(current, frozenset()))
-            while rung_queue:
-                _visit_rung(rung_queue.pop())
-
-        read_tags.discard(tag_name)
-        write_tags.discard(tag_name)
-        result = InfluenceCone(
-            rung_indices=frozenset(visited_rungs),
-            read_tags=frozenset(read_tags),
-            write_tags=frozenset(write_tags),
-        )
-        self._influenced_cone_cache[cache_key] = result
-        return result
-
-    def downstream_slice(
-        self,
-        tag_name: str,
-        *,
-        follow_calls: bool | Literal["call_site"] = False,
-    ) -> frozenset[str]:
-        """Return all tags transitively downstream of *tag_name*.
-
-        *follow_calls* says how the slice crosses subroutine calls:
-
-        - ``False`` (the default): it does not. This is the direct PDG slice.
-        - ``True``: it includes subroutine bodies reached by call instructions
-          and caller sites reached from subroutine rungs.
-        - ``"call_site"``: the reverse of ``upstream_slice(follow_calls="call_site")``.
-          If a rung that calls a subroutine reads *tag_name* in its condition, the
-          slice includes every tag that the subroutine, or a subroutine it calls,
-          writes. Every later step follows ordinary reads, so a tag reached on the
-          way does not open a subroutine. *X* is in the call-site upstream slice of
-          *Y* exactly when *Y* is in the call-site downstream slice of *X*.
-        """
-        if self._downstream_slice_cache is None:
-            self._downstream_slice_cache = {}
-        cache_key = (tag_name, follow_calls)
-        cached = self._downstream_slice_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        if follow_calls == "call_site":
-            result = self._call_site_downstream(tag_name)
-            self._downstream_slice_cache[cache_key] = result
-            return result
-
-        if follow_calls:
-            # influenced_cone has its own cache; this just keys the write_tags.
-            result = self.influenced_cone(tag_name, follow_calls=True).write_tags
-            self._downstream_slice_cache[cache_key] = result
-            return result
-
-        visited_tags: set[str] = set()
-        visited_rungs: set[int] = set()
-        queue: list[str] = [tag_name]
-
-        while queue:
-            current = queue.pop()
-            if current in visited_tags:
-                continue
-            visited_tags.add(current)
-            for rung_idx in self.readers_of.get(current, frozenset()):
-                if rung_idx in visited_rungs:
-                    continue
-                visited_rungs.add(rung_idx)
-                node = self.rung_nodes[rung_idx]
-                for written_tag in self.node_writes(node):
-                    if written_tag not in visited_tags:
-                        queue.append(written_tag)
-
-        visited_tags.discard(tag_name)
-        result = frozenset(visited_tags)
-        self._downstream_slice_cache[cache_key] = result
-        return result
+        return frozenset(visited_tags)
 
     def _slice_readers(self) -> dict[str, frozenset[int]]:
         """Map each tag to the nodes whose reads ``upstream_slice`` follows back to it."""
@@ -902,9 +630,21 @@ class ProgramGraph:
             self._slice_readers_cache = {name: frozenset(ids) for name, ids in readers.items()}
         return self._slice_readers_cache
 
-    def _call_site_downstream(self, tag_name: str) -> frozenset[str]:
-        # The edges are those that upstream_slice walks backward, so the two slices
-        # stay exact reverses of each other.
+    def node_writes(self, node: RungNode) -> frozenset[str]:
+        """Return the tags that *node* writes, with the fault flags that the program names."""
+        if node.implicit_writes and self.fault_writes:
+            return node.writes | (node.implicit_writes & self.fault_writes)
+        return node.writes
+
+    def downstream_slice(self, tag_name: str) -> frozenset[str]:
+        """Return all tags transitively downstream of *tag_name*.
+
+        This is the reverse of :meth:`upstream_slice`.  *X* is upstream of *Y* exactly
+        when *Y* is downstream of *X*.  If a rung that calls a subroutine reads
+        *tag_name* in its condition, the slice includes every tag that the subroutine,
+        or a subroutine it calls, writes.  Every later step follows ordinary reads, so a
+        tag reached on the way does not open a subroutine.
+        """
         readers = self._slice_readers()
         members = self._subroutine_member_indices()
         callers = self._subroutine_caller_indices()
@@ -1701,19 +1441,6 @@ def _build_def_use_chains(
     }
 
 
-def continuous_search_results(program: Program) -> frozenset[str]:
-    """Return the result tag of each continuous search.  The search reads it to resume.
-
-    The def-use chains leave that read out, so a reader that trusts
-    ``ProgramGraph.unconditional_write_before_read`` excludes these tags itself.
-    """
-    return frozenset(
-        instr.result.tag.name
-        for instr in walk_instructions(program)
-        if isinstance(instr, SearchInstruction) and instr.continuous
-    )
-
-
 def resolve_rung(program: Program, node: RungNode) -> Rung | None:
     """Resolve a PDG node to its ``Rung`` object (main, subroutine, or branch)."""
     if node.subroutine is not None:
@@ -2165,7 +1892,7 @@ def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> Pr
     # them into the writer node's ``writes`` BEFORE writers_of is built, so a
     # program-authored status band stops masquerading as never-written free words.
     writer_instrs = _build_writer_instrs(program)
-    indirect_writes, indirect_attribution, unlisted_writes = _collect_indirect_writes(
+    indirect_attribution, unlisted_writes = _collect_indirect_writes(
         program, rung_nodes, tag_refs, writer_instrs
     )
     pointer_written_blocks = _pointer_written_blocks(program)
@@ -2197,7 +1924,6 @@ def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> Pr
 
     _augment_return_early_guards(rung_nodes, program, tag_refs, node_index_by_rung)
     frozen_nodes = tuple(rung_nodes)
-    pointer_tags, pointer_uses, opaque_index_blocks, index_tags = _collect_pointer_uses(program)
 
     graph = ProgramGraph(
         rung_nodes=frozen_nodes,
@@ -2208,12 +1934,7 @@ def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> Pr
         writers_of={name: frozenset(indices) for name, indices in writers_of_mut.items()},
         tags=dict(sorted(tag_refs.items())),
         block_ranges=range_acc,
-        pointer_tags=pointer_tags,
-        indirect_writes=indirect_writes,
         pointer_written_blocks=pointer_written_blocks,
-        pointer_uses=pointer_uses,
-        opaque_index_blocks=opaque_index_blocks,
-        index_tags=index_tags,
         fault_writes=fault_writes,
         unread_fault_writes=frozenset(implicit) - fault_writes,
     )
@@ -2271,60 +1992,6 @@ def _visit_indirect_refs(
             _visit_indirect_refs(v, visit, seen, visit_range)
 
 
-def _collect_pointer_uses(
-    program: Program,
-) -> tuple[dict[str, tuple[str, int, int]], tuple[PointerUse, ...], frozenset[str], frozenset[str]]:
-    """Find the indexed accesses in a program.
-
-    Returns ``pointer_tags`` (each pointer's first block span), every affine
-    ``PointerUse``, the blocks indexed by a non-affine expression, and every tag
-    an index reads.
-    """
-    from pyrung.core.validation._common import walk_instructions
-
-    pointers: dict[str, tuple[str, int, int]] = {}
-    uses: dict[PointerUse, None] = {}
-    opaque: set[str] = set()
-    index_tags: set[str] = set()
-    scratch_refs: dict[str, Tag] = {}
-
-    def _visit(ref: Any) -> None:
-        block = ref.block
-        if isinstance(ref, IndirectRef):
-            index_tags.update(_extract_tag_names(ref.pointer, scratch_refs))
-            affine: tuple[Tag, int, int] | None = (ref.pointer, 1, 0)
-        else:
-            index_tags.update(_extract_tag_names(ref.expr, scratch_refs))
-            affine = _indirect_affine(ref.expr)
-        if affine is None:
-            opaque.add(block.name)
-            return
-        pointer, scale, offset = affine
-        pointers.setdefault(pointer.name, (block.name, block.start, block.end))
-        uses.setdefault(PointerUse(pointer.name, block.name, block.start, block.end, scale, offset))
-
-    def _visit_range(ref: IndirectBlockRange) -> None:
-        index_tags.update(_extract_tag_names(ref.start_expr, scratch_refs))
-        index_tags.update(_extract_tag_names(ref.end_expr, scratch_refs))
-
-    def _scan_rung_conditions(rung: Rung) -> None:
-        for cond in rung._conditions:
-            _visit_indirect_refs(cond, _visit, seen, _visit_range)
-        for branch in rung._branches:
-            _scan_rung_conditions(branch)
-
-    seen: set[int] = set()
-    for instr in walk_instructions(program):
-        _visit_indirect_refs(instr, _visit, seen, _visit_range)
-    for rung in program.rungs:
-        _scan_rung_conditions(rung)
-    for subroutine_rungs in program.subroutines.values():
-        for rung in subroutine_rungs:
-            _scan_rung_conditions(rung)
-
-    return pointers, tuple(uses), frozenset(opaque), frozenset(index_tags)
-
-
 def _named_write_dests(instr: Any) -> list[str]:
     """Names of exact single-``Tag`` destinations *instr* writes.
 
@@ -2360,11 +2027,10 @@ def _collect_indirect_writes(
     rung_nodes: list[RungNode],
     tag_refs: dict[str, Tag],
     writer_instrs: dict[str, list[Any]],
-) -> tuple[tuple[IndirectWriteRef, ...], dict[int, frozenset[str]], list[_UnlistedWrite]]:
-    """Collect descriptors for over-cap indirect writes, plus static attribution.
+) -> tuple[dict[int, frozenset[str]], list[_UnlistedWrite]]:
+    """Find where the indirect writes into a block over the cap can store.
 
-    Returns ``(descriptors, attribution, unlisted)`` where *descriptors* preserve the
-    runtime-resolution metadata (unchanged — ``cause()`` reads it) and
+    Returns ``(attribution, unlisted)``.
     *attribution* maps a writer node index to the concrete destination slots the
     indirect write can *statically* reach, via the indirect-destination region
     crossing (:func:`crossings.indirect_dest.writable_slots`).  Attribution fires
@@ -2372,26 +2038,24 @@ def _collect_indirect_writes(
     block, pointer with no declared domain) — precisely the masquerade gap: an
     indirectly-written status band otherwise looks never-program-written.  The
     region is bounded by the pointer's derivable domain (a sound over-approximation
-    — a superset of write targets only ever *removes* a tag from the operator-lever
-    set); a non-derivable pointer contributes no attribution (today's behavior).
+    — a superset of write targets only ever marks more tags program-written); a
+    non-derivable pointer contributes no attribution.
 
     *unlisted* lists the writes into a block of more than ``_INDIRECT_BLOCK_CAP``
     elements that the facts' writer lists cannot follow
     (``ProgramGraph.unlisted_writers_of``).  Those lists name no element of such a
     block, unless the pointer's declared bounds give 1000 addresses or fewer.  So
-    *unlisted* holds every write a descriptor holds, attributed or not, and also a window
+    *unlisted* holds those writes, attributed or not, and also a window
     (``block.select(Ptr, Ptr + 1)``) and an index expression (``block[Ptr + 1]``).
     ``_UnlistedReach`` narrows each to the addresses its pointer can hold, once the
     graph is built.
     """
     from pyrung.core.analysis.crossings.indirect_dest import writable_slots
 
-    refs: list[IndirectWriteRef] = []
     attribution: dict[int, set[str]] = {}
     unlisted: list[_UnlistedWrite] = []
 
     def _check_instruction(instr: Any, node_index: int) -> None:
-        cls = type(instr)
         for dest in instruction_write_targets(instr):
             if not isinstance(dest, (IndirectRef, IndirectExprRef, IndirectBlockRange)):
                 continue
@@ -2405,25 +2069,12 @@ def _collect_indirect_writes(
             if isinstance(dest, IndirectRef):
                 if _indirect_ref_tags(block, dest.pointer) is not None:
                     continue
-                pointer_name = dest.pointer.name
             else:
                 affine = _indirect_affine(dest.expr)
                 if affine is None:
                     continue
                 if _indirect_ref_tags(block, *affine) is not None:
                     continue
-                pointer_name = affine[0].name
-            source_tags: set[str] = set()
-            for read_field in getattr(cls, "_reads", ()):
-                source_tags.update(_extract_tag_names(getattr(instr, read_field), tag_refs))
-            refs.append(
-                IndirectWriteRef(
-                    node_index=node_index,
-                    pointer_tag=pointer_name,
-                    source_tags=frozenset(source_tags),
-                    block=block,
-                )
-            )
             slots = writable_slots(dest, block=block, writer_instrs=writer_instrs, tags=tag_refs)
             if slots:
                 attribution.setdefault(node_index, set()).update(slots)
@@ -2439,11 +2090,7 @@ def _collect_indirect_writes(
             if isinstance(instr, ForLoopInstruction):
                 pending[:0] = instr.instructions
 
-    return (
-        tuple(refs),
-        {ni: frozenset(slots) for ni, slots in attribution.items()},
-        unlisted,
-    )
+    return {ni: frozenset(slots) for ni, slots in attribution.items()}, unlisted
 
 
 def _pointer_written_blocks(program: Program) -> frozenset[Block]:
@@ -2563,7 +2210,7 @@ def _listed_by_declared_bounds(dest: Any) -> bool:
     """Return whether the facts' writer lists name what *dest* writes in a block past the cap.
 
     They follow a plain pointer's ``choices=``, or a ``min=``/``max=`` span of 1000
-    addresses or fewer (``prove.classify._expand_indirect_tag_names``), and
+    addresses or fewer (``produced_domains.written_names``), and
     nothing else past the cap.
     """
     if not isinstance(dest, IndirectRef):
@@ -2578,7 +2225,6 @@ def _listed_by_declared_bounds(dest: Any) -> bool:
 
 __all__ = [
     "CallSite",
-    "IndirectWriteRef",
     "ProgramGraph",
     "RungNode",
     "TagRole",

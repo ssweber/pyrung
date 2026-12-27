@@ -129,14 +129,9 @@ class CodegenContext:
     force_rung_enable: bool = False
     blockless: bool = False
     kernel_runtime: bool = False
-    proof_metadata: bool = False
     modbus_server: ModbusServerConfig | None = None
     modbus_client: ModbusClientConfig | None = None
     tag_map: Any = None
-    # A ``relations.records.Recorder`` makes the emit helpers record what each piece of
-    # code reads, writes and compares.  Only the relations reader sets it, on a render
-    # that nothing runs.
-    recorder: Any = None
 
     @classmethod
     def for_kernel(
@@ -145,7 +140,6 @@ class CodegenContext:
         *,
         force_rung_enable: bool = False,
         blockless: bool = False,
-        proof_metadata: bool = False,
     ) -> CodegenContext:
         """Create a hardware-free context for kernel compilation."""
         ctx = cls(
@@ -156,7 +150,6 @@ class CodegenContext:
             force_rung_enable=force_rung_enable,
             blockless=blockless,
             kernel_runtime=True,
-            proof_metadata=proof_metadata,
         )
         ctx.collect_program_references()
         ctx.resolve_block_aliases()
@@ -165,8 +158,6 @@ class CodegenContext:
         return ctx
 
     slot_bindings: list[SlotBinding] = field(default_factory=list)
-    # A proof_metadata kernel's capped For loops: (where, count, tags), by index.
-    for_cap_sites: list[tuple[str, str, tuple[str, ...]]] = field(default_factory=list)
     block_bindings: dict[int, BlockBinding] = field(default_factory=dict)
     scalar_tags: dict[str, Tag] = field(default_factory=dict)
     referenced_tags: dict[str, Tag] = field(default_factory=dict)

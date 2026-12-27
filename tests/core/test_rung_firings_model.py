@@ -1,14 +1,14 @@
 """Each way of adding scans to the records must leave the records that stepping leaves.
 
-A model keeps every value the rung wrote, the gaps left open, the trim's floor and the scans
-the loop wrote Unknown into.  Stepping's records follow from the model.  Its ranges are the
+A model keeps every value the rung wrote, the gaps left open and the trim's floor.
+Stepping's records follow from the model.  Its ranges are the
 scans appended from the floor.  The changes in the values give the scan that a column turns
 Unknown on.  A state machine drives one record through each kind of change.  After each
 change, it checks the record against the model.
 
 * Every value the record knows is the value written.
-* With no gap open, a column the loop wrote no Unknown into holds stepping's ranges and count.
-  It turns Unknown on stepping's scan, and how() ranks stepping's candidate scans.
+* With no gap open, a column holds stepping's ranges and count.  It turns Unknown on
+  stepping's scan, and offers stepping's candidate scans.
 * While a gap is open the count may be lower, so the column turns Unknown no sooner.
 * A record with a trim has no limit.
 """
@@ -30,9 +30,10 @@ from pyrung.core.rung_firings import (
     RungFiringTimelines,
     _append_value,
     _equal,
-    _expanded,
     _is_arithmetic_value,
+    _within,
 )
+from tests.core.rung_records import value_at
 
 TAGS = ("a", "b")
 ONE = frozenset((0,))
@@ -92,7 +93,6 @@ class Model:
         self.tip = 0
         self.floor = 1
         self.gaps: list[tuple[int, int]] = []
-        self.loop: dict[str, set[int]] = {tag: set() for tag in TAGS}
 
     def add(self, writes: dict[str, Any] | None) -> int:
         self.tip += 1
@@ -183,38 +183,13 @@ class Records(RuleBasedStateMachine):
             self._step(writes)
 
     @rule(
-        length=st.integers(1, 40),
-        base=st.integers(0, 3),
-        delta=st.sampled_from((0, 0, 1, -1)),
-        b=st.one_of(st.none(), st.booleans()),
-        whole=st.booleans(),
-    )
-    def bulk(self, length: int, base: int, delta: int, b: bool | None, whole: bool) -> None:
-        """Record a run of scans at once in the loop, as a long run does."""
-        first = self.model.tip + 1
-        writes: dict[str, Any] = {"a": base} if b is None else {"a": base, "b": b}
-        for k in range(length):
-            self.model.add({**writes, "a": base + delta * k})
-        deltas = {"a": delta} if delta else None
-        if whole:
-            self.ours.append_repeated(0, first, length, writes, deltas=deltas)
-            return
-        last = first + length - 1
-        for tag in self.ours.tags_of(0):
-            if tag not in writes:
-                self.ours.append_tag_run(0, tag, first, last, M)
-        self.ours.append_fired_run(0, first, last)
-        for tag, value in writes.items():
-            self.ours.append_tag_run(0, tag, first, last, value, delta if tag == "a" else None)
-
-    @rule(
         period=st.integers(1, 4),
         template=st.lists(_event, min_size=4, max_size=4),
         step=st.sampled_from((0, 0, 1, -1, 2)),
         cycles=st.integers(1, 40),
     )
-    def jump(self, period: int, template: list[Any], step: int, cycles: int) -> None:
-        """Step three cycles, then record the rest at once from a plan, as a jump does."""
+    def cycle(self, period: int, template: list[Any], step: int, cycles: int) -> None:
+        """Step the same few scans again and again, as a program that loops does."""
 
         def scan_of(cycle: int, index: int) -> dict[str, Any] | None:
             writes = template[index]
@@ -222,19 +197,9 @@ class Records(RuleBasedStateMachine):
                 return None
             return {tag: v + cycle * step if tag == "a" else v for tag, v in writes.items()}
 
-        for cycle in range(3):
+        for cycle in range(3 + cycles):
             for index in range(period):
                 self._step(scan_of(cycle, index))
-        plan = self.ours.plan_repeat(self.model.tip, period)
-        jumped = 0 if plan is None else min(plan.limit, cycles)
-        if plan is not None and jumped:
-            plan.apply(jumped)
-        for cycle in range(3, 3 + cycles):
-            for index in range(period):
-                if cycle < 3 + jumped:
-                    self.model.add(scan_of(cycle, index))
-                else:
-                    self._step(scan_of(cycle, index))
 
     @rule(run=_run(30))
     def open_gap(self, run: list[dict[str, Any] | None]) -> None:
@@ -291,8 +256,6 @@ class Records(RuleBasedStateMachine):
             del model.writes[scan]
         model.tip = cut
         model.gaps = [(first, min(last, cut)) for first, last in model.gaps if first <= cut]
-        for scans in model.loop.values():
-            scans.difference_update(range(cut + 1, cut + 10_000))
 
     @precondition(lambda self: self.model.tip > self.model.floor)
     @rule(data=st.data())
@@ -308,14 +271,6 @@ class Records(RuleBasedStateMachine):
         self.ours = self.ours.snapshot(up_to=cut)
         self._cut(cut)
 
-    @rule(length=st.integers(1, 8), values=st.lists(st.integers(0, 3), min_size=8, max_size=8))
-    def loop_unknown(self, length: int, values: list[int]) -> None:
-        """Add a run that the loop could not speak for.  It reads Unknown, whatever ran."""
-        first = self.model.tip + 1
-        for k in range(length):
-            self.model.loop["a"].add(self.model.add({"a": values[k]}))
-        self.ours.append_repeated(0, first, length, {"a": 0}, unknown={"a"})
-
     # --- what the records must say ---------------------------------------------------
 
     @invariant()
@@ -328,7 +283,7 @@ class Records(RuleBasedStateMachine):
         }
         held = {
             scan
-            for r in _expanded(ours._fired_ranges.get(0, ()), model.floor, model.tip)
+            for r in _within(ours._fired_ranges.get(0, ()), model.floor, model.tip)
             for scan in range(max(r.start_scan_id, model.floor), r.end_scan_id + 1)
             if not model.in_gap(scan)
         }
@@ -342,17 +297,14 @@ class Records(RuleBasedStateMachine):
         column = model.column(tag)
         crossing, count = model.crossing(tag)
         theirs = ours._unknown_keys.get(key)
-        loop = {scan for scan in model.loop[tag] if scan <= model.tip}
         for scan in range(model.floor, model.tip + 2):
             if model.in_gap(scan):
                 continue
-            mine = ours.value_at(0, tag, scan)
+            mine = value_at(ours, 0, tag, scan)
             if mine is U:
-                assert scan in loop or (theirs is not None and scan > theirs), scan
+                assert theirs is not None and scan > theirs, scan
             else:
                 assert _spelled(mine) == _spelled(column.get(scan, M)), scan
-        if model.loop[tag]:
-            return  # The loop's Unknown counts as it reads, so only known values must agree.
         held = ours._counts.get(key, 0)
         if model.gaps:
             # The count may be too low but never too high.
@@ -362,8 +314,7 @@ class Records(RuleBasedStateMachine):
         assert theirs == crossing
         assert theirs is not None or held == count
         expected = model.ranges(tag)
-        timeline = list(_expanded(ours._value_timelines.get(key, []), None, None))
-        assert _shape(timeline) == _shape(expected)
+        assert _shape(ours._value_timelines.get(key, [])) == _shape(expected)
         stepped: RungFiringTimelines = RungFiringTimelines()
         stepped._value_timelines[key] = expected
         asked = {model.floor, model.tip + 1}
@@ -384,7 +335,7 @@ def _totals_hold(timelines: RungFiringTimelines) -> None:
     gaps = timelines._gaps
     assert all(a[1] < b[0] - 1 for a, b in zip(gaps, gaps[1:], strict=False)), gaps
     for key, crossing in timelines._unknown_keys.items():
-        for r in _expanded(timelines._value_timelines.get(key, ()), crossing + 1, None):
+        for r in _within(timelines._value_timelines.get(key, ()), crossing + 1, None):
             for scan in range(max(r.start_scan_id, crossing + 1), r.end_scan_id + 1):
                 assert rung_firings._value_at(r, scan) in (U, M), (key, scan)
     if timelines._limit is None:
@@ -394,7 +345,7 @@ def _totals_hold(timelines: RungFiringTimelines) -> None:
         crossing = timelines._unknown_keys.get(key)
         column = {
             scan: rung_firings._value_at(r, scan)
-            for r in _expanded(ranges, None, crossing)
+            for r in _within(ranges, None, crossing)
             for scan in range(r.start_scan_id, r.end_scan_id + 1)
             if crossing is None or scan <= crossing
         }

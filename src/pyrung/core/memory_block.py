@@ -697,7 +697,7 @@ class Block:
         `_slot_takes_factory_default` says which slots the factory gives one.
         """
         if self._is_system_point(addr):
-            # The tag here is a system tag, and it starts at the type's zero. Static facts
+            # The tag here is a system tag, and it starts at the type's zero. The findings
             # read that value, so a default on the slot must not reach them. That default is
             # only the PLC's initial value, which `_slot_initial_value` returns for the export.
             return None

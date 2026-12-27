@@ -171,7 +171,6 @@ exclude = [
     "tests/fixtures/tumbler/*",  # Click-generated fixture (huge tags.py)
     "tests/fuzz/reproducers/*",
     "tests/conformance/workspace/*",  # ClickNick-generated workspace
-    "tests/**/test_walk*",  # walk engine deprecated (switched to pilot); mirrors pytest --ignore-glob
 ]
 
 [tool.ty.rules]
@@ -200,7 +199,6 @@ markers = [
     "integration: networked or multi-process integration test",
     "hypothesis: property-based tests (slower, run separately)",
     "fuzz: grammar-based fuzzer tests",
-    "tumbler: slow full-program tumbler fixture tests (run separately)",
     "conformance: conformance cases over Modbus TCP (local soft PLC or a real CLICK)",
     "suite_repeat: the whole conformance suite again on one PLC (make test-conformance-repeat)",
 ]
@@ -209,6 +207,6 @@ testpaths = ["tests"]
 norecursedirs = ["tests/fuzz/reproducers", "tests/conformance/workspace"]
 filterwarnings = [
     "error:copy\\(.*writes a bool literal to a BOOL tag:UserWarning",
-    "error:compiling the kernel failed:RuntimeWarning",
+    "error:pyrung could not compile these scans:RuntimeWarning",
     "error::SyntaxWarning",
 ]

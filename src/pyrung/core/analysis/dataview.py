@@ -304,7 +304,7 @@ class DataView:
         the rungs that call the subroutine, up the call chain. The call condition is
         the subroutine's enable. The cone stops at those tags.
         """
-        cone = self._graph.upstream_slice(tag, follow_calls="call_site")
+        cone = self._graph.upstream_slice(tag)
         return self._narrow(self._tags & cone)
 
     def downstream(self, tag: str) -> DataView:
@@ -315,7 +315,7 @@ class DataView:
         subroutine, or a subroutine it calls, writes. Only *tag* itself crosses into
         a subroutine.
         """
-        cone = self._graph.downstream_slice(tag, follow_calls="call_site")
+        cone = self._graph.downstream_slice(tag)
         return self._narrow(self._tags & cone)
 
     # ------------------------------------------------------------------

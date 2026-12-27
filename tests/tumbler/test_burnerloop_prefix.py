@@ -1,6 +1,6 @@
 """Known-good prefix: cold boot to the burner loop.
 
-This test drives the generated tumbler program like a test bench, with no how() and no
+This test drives the generated tumbler program like a test bench, with no
 shortcuts:
 
 1. Hold physical permissives/feedback true.
@@ -9,22 +9,16 @@ shortcuts:
 4. Keep the rotate sensor moving while the SFCs initialize.
 5. Wait until Heat reaches step 3 and turns on the burner output.
 
-The pre-rename export hit y_BurnerLoop around scan ~2016 at dt=0.010. The
-test asserts ordering and reachability within a padded budget. It does not
-assert exact scan numbers.
+The test asserts the order of the stages and that the program reaches them. It does not
+assert scan numbers.
 """
 
 from __future__ import annotations
 
-import pytest
-
-from tests.fixtures.tumbler import enter_production
 from tests.tumbler.bench import Bench
 
-pytestmark = pytest.mark.tumbler
-
-# Old script waited up to 99 * 50 = 4950 scans for the burner loop; pad ~2x.
-BURNER_BUDGET = 10_000
+# The burner loop turns on after about 420 scans.
+BURNER_BUDGET = 1_000
 
 DIAG = (
     "Sts_UnitModeCurrent",
@@ -56,35 +50,18 @@ STARTING_DIAG = (
 )
 
 
-def _enter_starting(b: Bench) -> None:
-    b.force_physical()
-    b.step()
-    enter_production(b.plc)
-    b.scan = b.plc.state.scan_id
-    b.pulse("Cmd_State_Clear")
-    b.pulse("Cmd_State_Reset")
-    b.pulse("Cmd_State_Start")
-    assert b.get("Sts_StateCurrent") == 3, b.snapshot(STARTING_DIAG)
-
-
 def test_failed_start_aborts_on_missing_blower_feedback(tumbler_logic) -> None:
     """Missing blower feedback in STARTING reaches ABORTED through alarm 12."""
     failed = Bench(tumbler_logic)
     failed.force_physical()
     failed.force("x_BlowerFB", False)
     failed.step()
-    enter_production(failed.plc)
-    failed.scan = failed.plc.state.scan_id
+    failed.enter_production()
     failed.pulse("Cmd_State_Clear")
     failed.pulse("Cmd_State_Reset")
     failed.pulse("Cmd_State_Start")
-    starting_scan = failed.scan
     assert failed.get("Sts_StateCurrent") == 3, failed.snapshot(STARTING_DIAG)
-    aborted = failed.step_until(lambda: failed.get("Sts_StateCurrent") == 9, 3_000)
-    print(
-        f"\nfailed STARTING at scan {starting_scan} -> ABORTED at scan {failed.scan}: "
-        f"{failed.snapshot(STARTING_DIAG)}"
-    )
+    aborted = failed.step_until(lambda: failed.get("Sts_StateCurrent") == 9, 600)
     assert aborted, failed.snapshot(STARTING_DIAG)
     assert failed.get("A_Alm12_Blower_Trig") is True, failed.snapshot(STARTING_DIAG)
 
@@ -101,8 +78,7 @@ def test_burnerloop_prefix(tumbler_logic) -> None:
 
     # Production mode.  A cold boot lands in Manual mode where all PackML
     # states are disabled; skipping this hits false-unreachable.
-    enter_production(b.plc)
-    b.scan = b.plc.state.scan_id
+    b.enter_production()
     assert b.get("Sts_UnitModeCurrent") == 1, f"Production mode not latched: {b.snapshot(DIAG)}"
 
     # Clear -> Reset -> Start.
@@ -110,7 +86,7 @@ def test_burnerloop_prefix(tumbler_logic) -> None:
     b.pulse("Cmd_State_Reset")
     b.pulse("Cmd_State_Start")
 
-    # Normal scan-time wait.  At dt=0.010:
+    # A wait on the program's own timers:
     # - Rotate initializes around 4 s, Blower around 7 s.
     # - Execute then starts HeatDelay_Tmr; Heat_xCall follows around 10 s later.
     # - Heat reaches CurStep 3 roughly 2 s after it is called.
@@ -135,9 +111,3 @@ def test_burnerloop_prefix(tumbler_logic) -> None:
     assert b.get("S_CurrStep_Dry") is True, b.snapshot(DIAG)
     assert b.get("Heat_CurStep") == 3, b.snapshot(DIAG)
     assert b.get("o_BurnerLoop") is True, b.snapshot(DIAG)
-
-    # Observed vs the pre-rename export (~2016): record, don't assert.
-    print(
-        f"\nEXECUTE(6) at scan {execute_scan}; "
-        f"y_BurnerLoop at scan {b.burner_hit_scan} (pre-rename export: ~2016)"
-    )

@@ -6,9 +6,9 @@ pyrung's analysis tools answer five questions, each requiring different inputs. 
 
 2. **[Ladder Lints](ladder-lints.md)** — just the program. Static checks for contradictory rungs, conflicting outputs, suspicious comparisons, and other structural problems. "What looks wrong before I run it?"
 
-3. **[Diagnosis](analysis-diagnosis.md)** — program + snapshot. `why()` and `how()`. "My machine is down — what's wrong and how do I fix it?"
+3. **[Diagnosis](analysis-diagnosis.md)** — program + snapshot. `why()`. "My machine is down — what's wrong?"
 
-4. **[Cause & Effect](analysis-causal.md)** — program + scan history. `cause()`, `effect()`, projected paths, `assume=`. "What happened, why, and what would happen if?"
+4. **[Causes and recovery](analysis-causal.md)** — program + scan history. `cause()`, `recovers()`, `assume=`. "What changed, and what would have to change?"
 
 5. **[Test Coverage](analysis-coverage.md)** — program + test suite. Cold/hot rungs, stranded bits, pytest plugin, CI gating. "Is my testing complete?"
 

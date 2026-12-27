@@ -7,13 +7,6 @@ from pyrung.core.analysis.affine import (
     extract_forward_offset,
 )
 from pyrung.core.analysis.dataview import DataView, TagNameMatcher
-from pyrung.core.analysis.graph import (
-    Plan,
-    PlanStatus,
-    RouteAlt,
-    RoutePivot,
-    RouteTaken,
-)
 from pyrung.core.analysis.pdg import (
     CallSite,
     ProgramGraph,
@@ -41,13 +34,8 @@ __all__ = [
     "AffineForm",
     "CallSite",
     "DataView",
-    "Plan",
-    "PlanStatus",
     "PermissiveSet",
     "ProgramGraph",
-    "RouteAlt",
-    "RoutePivot",
-    "RouteTaken",
     "ReachChain",
     "RungNode",
     "TagNameMatcher",

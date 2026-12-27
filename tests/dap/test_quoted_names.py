@@ -120,9 +120,7 @@ def test_force_reads_a_quoted_text_value_after_a_quoted_name(session: _Session):
         pytest.param('recovers "Motor Run"', "recovers: True", id="recovers"),
         pytest.param('simplified "Motor Run"', "Start PB", id="simplified"),
         pytest.param('cause "Motor Run":true', "Start PB", id="cause with a value"),
-        pytest.param('effect "Start PB":true', "Start PB -> False", id="effect with a value"),
         pytest.param('assert "Line Speed" == 0', "assert ok: Line Speed = 0", id="assert"),
-        pytest.param('how "Motor Run"', "Start PB", id="how"),
     ],
 )
 def test_a_verb_that_names_a_tag_reads_a_quoted_name(session: _Session, line: str, expected: str):

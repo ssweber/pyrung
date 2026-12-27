@@ -163,26 +163,6 @@ class TestFill:
         runner.reboot()
         assert runner.current_state.tags["DS7"] == 0
 
-    def test_a_compiled_plc_given_a_plc_walk_knows_the_tags_that_plc_knows(self):
-        """A CompiledPLC built as how() builds one reuses the PLC's walk of the rungs."""
-        from pyrung.core import PLC
-        from pyrung.core.compiled_plc import CompiledPLC
-
-        Enable = Bool("Enable")
-        DS = Block("DS", TagType.INT, 1, 8)
-        Int("Stray", default=3).map_to(DS[2])
-        with Program() as logic:
-            with rung(Enable):
-                fill(5, DS.select(1, 4))
-
-        plc = PLC(logic)
-        reach = plc._soft_exec_tags_rungs_reach()
-        assert reach is plc._tags_rungs_reach
-        compiled = CompiledPLC(logic, plc.state, tags_rungs_reach=reach)
-        assert compiled._tags_rungs_reach is reach
-        assert set(compiled.current_state.tags) == set(plc.state.tags)
-        assert compiled.current_state.tags["Stray"] == 3
-
     def test_oneshot(self, runner_factory):
         Enable = Bool("Enable")
         DS = Block("DS", TagType.INT, 1, 100)

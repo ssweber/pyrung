@@ -1,23 +1,16 @@
-"""Static value extraction from SP-trees and writer instructions.
+"""Read tag values out of a program's structure.
 
-Shared, dependency-light helpers for reading concrete tag values out of a
-program's structure: what values a condition expression requires
-(`_extract_required_values`, `_extract_condition_values`) and what value a
-rung writes to a tag (`_written_value_for_tag`).
-
-Consumed by PILOT's static readers, the static facts' heuristic seeding, and causal
-analysis for projected-relation moves. Everything here is static evidence used
-as a prior; it is never correctness-bearing on its own.
+These helpers find what value a rung writes to a tag (`_written_value_for_tag`)
+and what values of its inputs satisfy a comparison
+(`_extract_inequality_prereqs`). ``cause(to=)`` and ``recovers()`` read both.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from pyrung.core.analysis.pdg import ProgramGraph, resolve_rung
-from pyrung.core.analysis.simplified import And, Atom, Const, Expr, Or
-from pyrung.core.analysis.sp_tree import SPLeaf, SPParallel, SPSeries, attribute
+from pyrung.core.analysis.simplified import And, Atom, Or
 from pyrung.core.analysis.write_sites import instruction_writes_tag
 from pyrung.core.crossing import (
     UNKNOWN,
@@ -25,7 +18,6 @@ from pyrung.core.crossing import (
     Literal,
     invert_affine_candidate,
 )
-from pyrung.core.instruction.operands import TagArg, one_tag_name
 
 if TYPE_CHECKING:
     from pyrung.core.condition import Condition
@@ -52,10 +44,9 @@ def _values_match(a: Any, b: Any) -> bool:
 def _invert_affine(wv: Any, value: Any, source: StoreTransform | None = None) -> Any | None:
     """Source value an ``Affine`` write needs to produce *value*, or ``None``.
 
-    This is a candidate projection, not a complete preimage: a clamp rail or
-    modular store can have multiple producers.  The central crossing helper
-    accounts for destination storage and returns one representative that the
-    interpreted fork must still verify.
+    Several source values can produce *value*, because a store can clamp or wrap.  This
+    returns one of them, so the answer is not exact.  ``cause(to=)`` tries it in a trial
+    scan before it answers.
     """
     if not isinstance(wv, Affine):
         return None
@@ -70,111 +61,6 @@ _CMP_OPS: dict[str, Any] = {
     "lt": lambda v, o: v < o,
     "le": lambda v, o: v <= o,
 }
-
-
-def _scalar_eq(a: Any, b: Any) -> bool:
-    """Equality check safe against Tag/IndirectRef overloaded __eq__."""
-    result = a == b
-    return result is True
-
-
-def _extract_required_values(
-    expr: Expr,
-    snapshot: dict[str, Any],
-) -> list[tuple[str, Any]] | None:
-    """Extract ``(tag_name, required_value)`` pairs from *expr*.
-
-    Returns ``None`` when the expression contains forms that cannot be
-    inverted to a concrete required value (rise/fall/truthy, complex
-    disjunctions where branch selection isn't obvious).
-    """
-    if isinstance(expr, Const):
-        return []
-
-    if isinstance(expr, Atom):
-        return _required_from_atom(expr)
-
-    if isinstance(expr, And):
-        pairs: list[tuple[str, Any]] = []
-        for term in expr.terms:
-            sub = _extract_required_values(term, snapshot)
-            if sub is None:
-                return None
-            pairs.extend(sub)
-        return pairs
-
-    if isinstance(expr, Or):
-        best: list[tuple[str, Any]] | None = None
-        best_cost = float("inf")
-        for term in expr.terms:
-            sub = _extract_required_values(term, snapshot)
-            if sub is None:
-                continue
-            cost = sum(1 for tag, val in sub if not _scalar_eq(snapshot.get(tag), val))
-            if cost < best_cost:
-                best = sub
-                best_cost = cost
-        return best
-
-    return None
-
-
-def _required_from_atom(atom: Atom) -> list[tuple[str, Any]] | None:
-    form = atom.form
-    if form == "xic":
-        return [(atom.tag, True)]
-    if form == "xio":
-        return [(atom.tag, False)]
-    if form == "eq":
-        if atom.operand_is_tag or not isinstance(atom.operand, (bool, int, float, str)):
-            return None
-        return [(atom.tag, atom.operand)]
-    if form in {"rise", "fall", "truthy"}:
-        return None
-    if form == "ne":
-        return None
-    if form in {"lt", "le", "gt", "ge"}:
-        return None
-    return None
-
-
-def _extract_condition_values(expr: Expr) -> dict[str, frozenset[Any]]:
-    """Extract invertible tag → {possible values} from *expr*.
-
-    For And, each term contributes independently.  For Or, a tag is
-    kept only when *every* branch constrains it — values are unioned.
-    Rise/fall/truthy terms contribute nothing.
-    """
-    if isinstance(expr, Const):
-        return {}
-    if isinstance(expr, Atom):
-        pairs = _required_from_atom(expr)
-        return {t: frozenset([v]) for t, v in pairs} if pairs else {}
-    if isinstance(expr, And):
-        result: dict[str, frozenset[Any]] = {}
-        for term in expr.terms:
-            result.update(_extract_condition_values(term))
-        return result
-    if isinstance(expr, Or):
-        per_branch: list[dict[str, frozenset[Any]]] = []
-        for term in expr.terms:
-            sub = _extract_condition_values(term)
-            if not sub:
-                return {}
-            per_branch.append(sub)
-        common = set(per_branch[0].keys())
-        for b in per_branch[1:]:
-            common &= b.keys()
-        if not common:
-            return {}
-        result2: dict[str, frozenset[Any]] = {}
-        for tag in common:
-            vals: frozenset[Any] = frozenset()
-            for b in per_branch:
-                vals = vals | b[tag]
-            result2[tag] = vals
-        return result2
-    return {}
 
 
 def _written_value_for_tag(rung_obj: Any, tag_name: str) -> Any:
@@ -227,105 +113,6 @@ def _writer_for_tag(rung_obj: Any, tag_name: str) -> Any | None:
             return result
     cache[tag_name] = result
     return result
-
-
-# ---------------------------------------------------------------------------
-# Writer-value aliases (shared source-alias primitive)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class WriterValueFact:
-    """One combinational writer of *tag*: the static value it drives and its gate.
-
-    A *combinational* writer drives a statically-known value into ``tag`` every
-    scan its rung is true — either an OTE bit coil (``out(tag)`` → ``written_value``
-    is ``True``, ``is_ote_bit`` True) or a constant move (``copy(5, tag)`` /
-    ``fill(0, ...)`` → ``written_value`` is the literal, ``is_ote_bit`` False).
-    Stateful writers (latch/reset held value, timer, counter, affine or opaque
-    copy) are *not* facts: their tag value is not a static function of the rung
-    condition, so they are omitted — except reset/latch, whose ``forward`` yields
-    a held ``Literal`` and so appear as non-OTE facts (a consumer that needs pure
-    combinational aliasing filters on ``is_ote_bit``).
-
-    ``conditions`` is the writer rung's full condition chain (raw ``Condition``
-    objects, parent branch guards included).  ``cond_values`` is the invertible
-    ``tag → {values}`` projection of that chain (see ``_extract_condition_values``).
-
-    The neutral primitive behind both PILOT's source-alias recognition (project by
-    a channel register: ``S_ProductionMode=True`` *means* ``S_UnitModeCurrent==1``)
-    and the conflicting-output validator's one-hot mutual-exclusivity reasoning.
-    """
-
-    tag: str
-    node_index: int
-    written_value: Any
-    is_ote_bit: bool
-    conditions: tuple[Condition, ...]
-    cond_values: dict[str, frozenset[Any]]
-
-
-def writer_value_facts(program: Any, pdg: ProgramGraph) -> dict[str, tuple[WriterValueFact, ...]]:
-    """Map every tag to its combinational :class:`WriterValueFact` writers.
-
-    Memoized on the program graph — pure in ``(program, pdg)``, both stable across
-    a run.  Tags with no combinational writer are absent from the map.
-    """
-    cache = getattr(pdg, "_writer_value_facts_cache", None)
-    if cache is not None:
-        return cast("dict[str, tuple[WriterValueFact, ...]]", cache)
-
-    from pyrung.core.analysis.simplified import _sp_to_expr
-    from pyrung.core.instruction.coils import OutInstruction
-
-    facts: dict[str, list[WriterValueFact]] = {}
-    for tag_name, writers in pdg.writers_of.items():
-        for node_idx in writers:
-            rung_obj = resolve_rung(program, pdg.rung_nodes[node_idx])
-            if rung_obj is None:
-                continue
-            written = _written_value_for_tag(rung_obj, tag_name)
-            if isinstance(written, Literal):
-                written_value: Any = written.value
-                is_ote_bit = False
-            else:
-                instr = _writer_for_tag(rung_obj, tag_name)
-                if not (
-                    isinstance(instr, OutInstruction)
-                    and one_tag_name(instr.target) == tag_name
-                    and not getattr(instr, "_oneshot", False)
-                ):
-                    continue
-                written_value = True
-                is_ote_bit = True
-            sp = rung_obj.sp_tree()
-            cond_values = _extract_condition_values(_sp_to_expr(sp)) if sp is not None else {}
-            facts.setdefault(tag_name, []).append(
-                WriterValueFact(
-                    tag=tag_name,
-                    node_index=node_idx,
-                    written_value=written_value,
-                    is_ote_bit=is_ote_bit,
-                    conditions=tuple(getattr(rung_obj, "_conditions", ())),
-                    cond_values=cond_values,
-                )
-            )
-
-    result = {tag: tuple(v) for tag, v in facts.items()}
-    object.__setattr__(pdg, "_writer_value_facts_cache", result)
-    return result
-
-
-def _named_copy_source(instr: Any) -> str | None:
-    """Source name when *instr* is a copy-from-named-non-readonly-tag, else ``None``."""
-    from pyrung.core.instruction.data_transfer import CopyInstruction
-
-    src = instr.source if isinstance(instr, CopyInstruction) else getattr(instr, "value", None)
-    match src:
-        case TagArg(tag=tag) if not tag.readonly:
-            return tag.name
-        case _:
-            return None
 
 
 class _SnapshotView:
@@ -458,12 +245,11 @@ def _extract_inequality_prereqs(
 ) -> list[tuple[str, Any]]:
     """Extract ``(tag, satisfying_value)`` pairs from inequality atoms.
 
-    Complements ``_extract_condition_values`` which handles eq/xic/xio but
-    drops gt/ge/lt/le.  Uses pipeline domains to pick a concrete satisfying
-    value for each inequality; chases domain-less compare tags through the
-    affine functional-dep projections to their steerable source.
+    Uses pipeline domains to pick a concrete satisfying value for each
+    inequality; chases domain-less compare tags through the affine
+    functional-dep projections to their steerable source.
     """
-    from pyrung.core.analysis.simplified import And, ArithAtom, Atom, Or
+    from pyrung.core.analysis.simplified import ArithAtom
 
     if not nd_domains:
         return []
@@ -544,8 +330,7 @@ def _extract_inequality_prereqs(
 
 
 # ---------------------------------------------------------------------------
-# Projected-oracle substrate (shared by pilot.trace, causal.projected, and
-# prove.classify domain bounding).
+# Projected writer selection, for causal.projected.
 #
 # A tag is *pinned* when a consumer is committed to its value: a held one-hot
 # state peer, or a self-referential affine source (``math(CurStep+1, CurStep)``
@@ -555,10 +340,7 @@ def _extract_inequality_prereqs(
 # guard leaf on a pinned tag means the writer is counterfactual — it can never
 # fire from here.
 #
-# This is pure mechanism.  Each consumer owns the SOUNDNESS of the pins it
-# passes: the pilot pins heuristically (fine — it replans); the verifier may
-# pass only proven-invariant pins (the affine source + one-hop derive are exact
-# prerequisites; a one-hot family needs a verified mutual-exclusion fact).
+# The caller owns the soundness of the pins it passes.
 # ---------------------------------------------------------------------------
 
 
@@ -665,218 +447,3 @@ def projected_writer_overlay(
     else:
         return None  # UNKNOWN write — no static projection
     return overlay, local_pinned
-
-
-def _writer_projection(
-    ro: Any,
-    tag: str,
-    value: Any,
-    snapshot: dict[str, Any],
-    pdg: ProgramGraph,
-    program: Any,
-    pinned_overlay: dict[str, Any],
-    pinned: frozenset[str],
-) -> tuple[bool, list[str]] | None:
-    """``(counterfactual, frontier)`` for a candidate writer (pilot ranking).
-
-    ``counterfactual`` — a FALSE guard leaf reads a pinned tag.  ``frontier`` —
-    the non-pinned FALSE guard leaves (the real prerequisites).  ``None`` when
-    the writer cannot produce ``value``.
-
-    Notion **#2** of three "what's still needed" — per-writer, evaluated in the
-    PROJECTED fire-time overlay, answering *"dead branch? + what prereqs remain?"*.
-    Its ``counterfactual`` feeds #3 ``_writer_availability``'s ``is_counterfactual``;
-    its non-pinned frontier tags resurface in #1 ``frontier_pairs`` one recursion
-    level down. See ``pilot/AGENTS.md`` "Soundness and behavior invariants".
-    """
-    built = projected_writer_overlay(ro, tag, value, snapshot, pdg, program, dict(pinned_overlay))
-    if built is None:
-        return None
-    overlay, local_pinned = built
-    local_pinned |= set(pinned)
-    sp = ro.sp_tree()
-    if sp is None:
-        return (False, [])
-    view = _ProjectedView(snapshot, overlay)
-
-    def _eval(cond: Condition) -> bool:
-        return bool(cond.evaluate(cast(Any, view)))
-
-    counterfactual, frontier = _projected_guard_frontier(sp, _eval, local_pinned)
-    return (counterfactual, list(frontier))
-
-
-def _projected_guard_frontier(
-    node: Any,
-    evaluate: Any,
-    local_pinned: set[str],
-) -> tuple[bool, tuple[str, ...]]:
-    """Path-sensitive ``(counterfactual, frontier)`` for an SP guard.
-
-    ``attribute()`` flattens the false leaves that mattered to the whole guard.
-    That is correct for conjunctions, but too blunt for disjunctions: one
-    pinned-false OR arm must not make a sibling arm counterfactual.  Walk the SP
-    structure directly so ``Or(pinned_false, live_frontier)`` keeps the live arm.
-    """
-    if isinstance(node, SPLeaf):
-        try:
-            holds = bool(evaluate(node.condition))
-        except Exception:
-            holds = False
-        if holds:
-            return (False, ())
-        tag = _condition_tag_name(node.condition)
-        if tag is not None and tag in local_pinned:
-            return (True, ())
-        return (False, (tag,)) if tag is not None else (False, ())
-
-    if isinstance(node, SPSeries):
-        out: list[str] = []
-        counterfactual = False
-        for child in node.children:
-            child_counterfactual, child_frontier = _projected_guard_frontier(
-                child, evaluate, local_pinned
-            )
-            counterfactual = counterfactual or child_counterfactual
-            out.extend(child_frontier)
-        return (counterfactual, tuple(dict.fromkeys(out)))
-
-    if isinstance(node, SPParallel):
-        choices: list[tuple[bool, tuple[str, ...]]] = [
-            _projected_guard_frontier(child, evaluate, local_pinned) for child in node.children
-        ]
-        live: list[tuple[str, ...]] = [
-            frontier for counterfactual, frontier in choices if not counterfactual
-        ]
-        if not live:
-            out: list[str] = []
-            for _counterfactual, frontier in choices:
-                out.extend(frontier)
-            return (True, tuple(dict.fromkeys(out)))
-        # An already-true arm needs no frontier.  Otherwise choose the narrowest
-        # non-counterfactual arm; trace's OR scorer will expand that frontier.
-        best = min(live, key=len)
-        return (False, best)
-
-    return (False, ())
-
-
-# ---------------------------------------------------------------------------
-# Backward-enabler projection (the narrowing primitive prove.classify consumes)
-# ---------------------------------------------------------------------------
-
-_NEEDED_UNKNOWN = object()
-
-
-def _leaf_needed(cond: Any) -> Any:
-    """Concrete value a false leaf needs, for literal/Bool cases; else sentinel.
-
-    Returns :data:`_NEEDED_UNKNOWN` when the needed value can't be resolved
-    statically — callers treat that frontier as reachable (over-approximate).
-    """
-    from pyrung.core.condition import (
-        BitCondition,
-        CompareEq,
-        IntTruthyCondition,
-        NormallyClosedCondition,
-    )
-    from pyrung.core.expression import Expression
-    from pyrung.core.tag import Tag
-
-    if isinstance(cond, NormallyClosedCondition):
-        return False
-    if isinstance(cond, BitCondition):
-        return True
-    if isinstance(cond, IntTruthyCondition):
-        return 1
-    if isinstance(cond, CompareEq):
-        v = getattr(cond, "value", None)
-        if not isinstance(v, (Tag, Expression)):
-            return v
-    return _NEEDED_UNKNOWN
-
-
-def _false_leaves_under(sp: Any, snapshot: dict[str, Any], overlay: dict[str, Any]) -> list[Any]:
-    """``(tag_name, condition)`` for each FALSE guard leaf under the projection."""
-    view = _ProjectedView(snapshot, overlay)
-
-    def _eval(cond: Any, _v: Any = view) -> bool:
-        return bool(cond.evaluate(_v))
-
-    return [
-        (_condition_tag_name(a.condition), a.condition) for a in attribute(sp, _eval) if not a.value
-    ]
-
-
-def _enabler_reachable(
-    tag: str,
-    value: Any,
-    snapshot: dict[str, Any],
-    pdg: ProgramGraph,
-    program: Any,
-    overlay: dict[str, Any],
-    pinned: set[str],
-    *,
-    depth: int,
-    seen: frozenset | None = None,
-) -> bool:
-    """Can ``(tag, value)`` be produced without contradicting the given pins?
-
-    Answers a pure reachability question — it does NOT decide to shrink any
-    domain; the caller does, and the caller owns the soundness of *pinned*
-    (see the substrate note above).
-
-    Returns ``False`` (unreachable) ONLY when every producing writer is
-    *provably* counterfactual: a writer counts toward unreachability only if its
-    write is fully classified (Literal/Affine) AND its guard has a false leaf on
-    a pinned tag.  Every uncertainty resolves toward reachable, so the narrowing
-    a caller derives never removes a reachable value:
-
-    * an UNKNOWN (unclassifiable) writer -> reachable,
-    * a free input (no writers) -> reachable,
-    * the depth / cycle cutoff -> reachable,
-    * a frontier leaf whose needed value can't be resolved -> reachable.
-    """
-    key = (tag, value)
-    seen = seen or frozenset()
-    if key in seen or depth <= 0:
-        return True
-    seen = seen | {key}
-
-    writers = pdg.writers_of.get(tag, frozenset())
-    if not writers:
-        return True  # free input — reachable
-
-    for ni in writers:
-        node = pdg.rung_nodes[ni]
-        ro = resolve_rung(program, node)
-        if ro is None:
-            continue
-        if _written_value_for_tag(ro, tag) is UNKNOWN:
-            return True  # can't classify -> can't prove counterfactual -> reachable
-        built = projected_writer_overlay(ro, tag, value, snapshot, pdg, program, dict(overlay))
-        if built is None:
-            continue  # classified write genuinely cannot produce value (literal mismatch)
-        w_overlay, w_pinned = built
-        w_pinned = set(w_pinned) | pinned
-        sp = ro.sp_tree()
-        if sp is None:
-            return True  # unconditional producer
-        false_leaves = _false_leaves_under(sp, snapshot, w_overlay)
-        if any(t in w_pinned for t, _c in false_leaves if t is not None):
-            continue  # counterfactual under pins
-        blocked = False
-        for t, cond in false_leaves:
-            if t is None or t in w_pinned:
-                continue
-            needed = _leaf_needed(cond)
-            if needed is _NEEDED_UNKNOWN:
-                continue  # can't resolve frontier value -> assume reachable
-            if not _enabler_reachable(
-                t, needed, snapshot, pdg, program, w_overlay, w_pinned, depth=depth - 1, seen=seen
-            ):
-                blocked = True
-                break
-        if not blocked:
-            return True  # found a viable producer
-    return False  # all producers provably counterfactual under pins

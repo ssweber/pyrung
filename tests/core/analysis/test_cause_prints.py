@@ -40,8 +40,6 @@ from pyrung import (
     subroutine,
     system,
 )
-from pyrung.core.synthesis import Synthesis, copy_hold_rung
-from tests.patching import patch_names
 
 Scan = dict[str, Any] | Callable[[PLC], None]
 
@@ -549,21 +547,6 @@ def test_a_patch_that_replaces_a_feedback() -> None:
     plc.step()
     assert str(plc.cause("Opened")) == _text("""
         Opened True->False at scan 10  [cause]
-          no rung stored this value, so it came from outside the program
-    """)
-
-
-def test_a_value_that_how_holds() -> None:
-    with Program(strict=False) as program:
-        with rung(Go):
-            out(Lamp)
-    plc = PLC(program, dt=0.01)
-    plc._synthesis = Synthesis(holds=[copy_hold_rung(value=True, dest=Go, guard=A)])
-    plc.step()
-    patch_names(plc, {"A": True})
-    plc.run(2)
-    assert str(plc.cause(Go)) == _text("""
-        Go False->True at scan 3  [cause]
           no rung stored this value, so it came from outside the program
     """)
 

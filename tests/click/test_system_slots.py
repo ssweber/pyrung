@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from pyrung.circuitpy import P1AM, generate_circuitpy
-from pyrung.circuitpy.codegen import compile_kernel
 from pyrung.click import (
     ClickBlocks,
     ClickDataProvider,
@@ -37,10 +36,6 @@ from pyrung.core import (
     search,
     system,
 )
-from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.pilot.tide_tables import _read_table, _TableOperand
-from pyrung.core.analysis.prove.classify import _collect_structural_domains
-from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
@@ -159,11 +154,8 @@ def test_a_default_on_a_system_slot_is_only_the_initial_value_that_the_export_wr
     } <= by_address
 
 
-def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(b, engine, monkeypatch):
-    """Read SD29 through a pointer after `sd.slot(29, default=2024)`.
-
-    The runtime reads 0 there, so the value domains and PILOT's table reads must too.
-    """
+def test_a_system_slot_with_a_default_reads_zero_in_every_engine(b, engine, monkeypatch):
+    """Read SD29 through a pointer after `sd.slot(29, default=2024)`."""
     b.sd.slot(29, default=2024)
     ptr = Int("Ptr")
     with Program(strict=False) as logic:
@@ -174,13 +166,6 @@ def test_static_facts_read_a_system_slot_with_a_default_as_the_runtime_does(b, e
     plc = engine(logic, dt=0.01)
     plc.step()
     assert _ds(plc, 1, 1) == [0]
-
-    graph = build_program_graph(logic)
-    domains = _collect_structural_domains(logic, graph, _collect_all_exprs(logic, graph))
-    assert 29 in domains["Ptr"]
-    assert domains["DS1"] == (0,)
-    table = _TableOperand(index_tag="Ptr", eval_addr=lambda index: index, block=b.sd)
-    assert _read_table(table, 29, {}) == 0
 
     hw = P1AM()
     hw.slot(1, "P1-08SIM")
@@ -418,27 +403,6 @@ def test_a_long_run_equals_stepping(b):
     ran.run(3000)
     assert _ds(ran, 2, 1) == [44]
     assert dict(ran.current_state.tags) == dict(stepped.current_state.tags)
-
-
-@pytest.mark.parametrize("source", ["pointer", "range"])
-def test_how_runs_a_program_that_reads_system_bits(b, source):
-    def body():
-        with rung():
-            if source == "pointer":
-                copy(b.sc[b.ds[1]], b.c[1])
-            else:
-                blockcopy(b.sc.select(40, 46), b.c.select(40, 46))
-        with rung(b.x[1]):
-            math(1 / b.ds[10], b.ds[11])
-            out(b.c[2])
-        with rung():
-            blockcopy(b.sd.select(21, 26), b.ds.select(20, 25))
-
-    plc = _start(PLC, body, DS1=1)
-    plc.step()
-    # how() answers without its facts when this kernel does not compile.
-    compile_kernel(plc.program, blockless=True, proof_metadata=True)
-    assert plc.how(b.c[2]).reachable
 
 
 @pytest.mark.parametrize(

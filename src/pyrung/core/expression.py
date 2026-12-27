@@ -1063,9 +1063,9 @@ class RandIntExpr(Expression):
     The draw is an input, not a computation. Each site owns a hidden external tag
     (``_rand.<n>``). The scan's input drain writes that tag after patches. A ``patch()``
     of the tag overrides the draw for one scan, and a ``force()`` pins it. Logic reads
-    the tag. The static facts see an external input over ``lo..hi`` (inclusive), or over
-    the hull of a bound tag's declared ``min``/``max``/``choices``. Bounds that are tags
-    are read at the start of the scan.
+    the tag. The tag declares ``lo..hi`` (inclusive), or the hull of a bound tag's
+    declared ``min``/``max``/``choices``. Bounds that are tags are read at the start of
+    the scan.
 
     Some forms never reach the draw, as a CLICK reads them. A ``patch()`` or ``force()``
     of their tag changes nothing.

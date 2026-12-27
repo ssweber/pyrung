@@ -15,8 +15,7 @@ timer: the ladder can never make ``Acc > 2`` true, so it is a wait and the surve
 says so. Every test here that means "the timer runs" builds one with ``on_delay``.
 ``test_never_written_pseudo_timer_is_not_an_escape`` pins the distinction.
 
-The tumbler's exact-bug assertion lives in ``tests/tumbler`` behind the
-``tumbler`` marker; these run in the default suite.
+The assertion on the tumbler program is in ``tests/tumbler``.
 """
 
 from __future__ import annotations

@@ -338,7 +338,7 @@ class CopyCrossing(BaseCrossing):
                 if stored is _NO_STORED_VALUE:
                     return REVERSE_FALLTHROUGH
                 return satisfied() if stored == value else unsatisfiable(dest_name)
-        return REVERSE_FALLTHROUGH  # indirect source -> idx-chase stays in the walker
+        return REVERSE_FALLTHROUGH  # A source read through a pointer is not inverted.
 
     def _reverse_affine_expr(
         self, src: Any, dest_name: str, value: Any, instr: Any, ctx: CrossingContext
@@ -372,9 +372,8 @@ class CopyCrossing(BaseCrossing):
             return None
 
         if dest_type is TagType.REAL:
-            # Floating storage can alias multiple raw/source values through
-            # rounding. A singleton belongs to the proposal path, not the sound
-            # reverse preimage contract.
+            # Rounding can give several source values the same stored value.
+            # So one source value is not the whole answer.
             return None
 
         if not clamps_on_store(dest_type):

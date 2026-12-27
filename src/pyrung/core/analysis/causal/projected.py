@@ -64,7 +64,6 @@ from .models import (
 from .support import (
     _collect_sp_leaves,
     _condition_tag_name,
-    _CounterfactualView,
     _HistoricalView,
 )
 from .why import _pins
@@ -83,14 +82,6 @@ if TYPE_CHECKING:
 
 def _get_tag_name(tag: Tag | str) -> str:
     return tag if isinstance(tag, str) else tag.name
-
-
-@dataclass(frozen=True)
-class SimulatedScan:
-    """Result of a hypothetical single-scan simulation."""
-
-    state_after: SystemState
-    rung_writes: Any  # PMap[int, PMap[str, Any]]
 
 
 _UNSUPPORTED_NUMERIC_INVERSION = object()
@@ -368,40 +359,6 @@ def _add_rhs_only_moves(
             if _compare_value(form, lhs_value, rhs_value):
                 add_move(tag, candidate, "rhs")
                 break
-
-
-def _simulate_scan(
-    logic: list[Rung] | Program,
-    state: SystemState,
-) -> SimulatedScan:
-    """Run one hypothetical scan and return per-rung tag writes.
-
-    The caller is responsible for all state preparation:
-
-    * Seeding edge memory (``_edge:e{N}``) for edge-sensitive triggers
-      (:func:`~pyrung.core.site_memory.edge_memory_seeding`).
-    * Setting ``_dt`` in memory if timer behaviour matters (default is
-      whatever the state already carries; hypothetical scans typically
-      inherit ``_dt=0.0``).
-    * Applying tag overrides via ``state.with_tags(...)``.
-    """
-    from pyrung.core.program import Program as ProgramClass
-
-    ctx = ScanContext(state)
-
-    if isinstance(logic, ProgramClass):
-        execute_program(logic, ctx, capture_rungs=True)
-    else:
-        from pyrung.core.executor import evaluate_main_rung
-
-        for i, rung in enumerate(logic):
-            with ctx.capturing_rung(i):
-                ended = evaluate_main_rung(rung, ctx)
-            if ended:
-                break
-
-    state_after = ctx.commit(dt=0.0)
-    return SimulatedScan(state_after=state_after, rung_writes=ctx.rung_firings)
 
 
 def _rung_produces_value(
@@ -1133,7 +1090,7 @@ def projected_cause(
         pinned: Tags whose held value the walk is committed to (e.g. the
             one-hot state family).  A candidate writer whose guard has a FALSE
             leaf on a pinned tag is counterfactual and is rejected.  Empty by
-            default — callers that know the held state (the pilot) supply it.
+            default.
 
     Returns:
         A ``CausalChain``.  Never returns ``None``.
@@ -1714,223 +1671,6 @@ def projected_cause(
         mode="unreachable",
         blockers=all_blockers or [no_path],
     )
-
-
-# ---------------------------------------------------------------------------
-# Projected forward walk
-# ---------------------------------------------------------------------------
-
-
-_EFFECT_SENTINEL = object()
-
-
-def projected_effect(
-    logic: list[Rung],
-    history: History,
-    tag: Tag | str,
-    from_value: Any,
-    pdg: ProgramGraph,
-    assume: dict[str, Any] | None = None,
-    *,
-    to_value: Any = _EFFECT_SENTINEL,
-    program: Program | None = None,
-) -> CausalChain:
-    """Build a projected forward chain: what would happen if *tag*
-    transitioned from *from_value*?
-
-    Uses simulation (one hypothetical scan) to discover effects and their
-    exact values, then SP-tree attribution for enabler extraction.
-
-    For Bool tags the ``to_value`` is inferred as ``not from_value``.
-    For non-Bool tags, pass ``to_value`` explicitly; without it the
-    function returns ``mode='unreachable'``.
-
-    Returns ``mode='projected'`` (possibly with empty steps for dead-end
-    cases where nothing reads the tag), or ``mode='unreachable'`` if the
-    trigger transition itself can't be reached.
-    """
-    tag_name = _get_tag_name(tag)
-
-    if to_value is _EFFECT_SENTINEL:
-        if isinstance(from_value, bool):
-            to_value = not from_value
-        else:
-            return CausalChain(
-                effect=Transition(tag_name, 0, from_value, from_value),
-                mode="unreachable",
-            )
-
-    latest_scan = history.newest_scan_id
-    base_state = history.at(latest_scan)
-
-    if assume:
-        base_state = base_state.with_tags(assume)
-
-    cause_transition = Transition(
-        tag_name=tag_name,
-        scan_id=latest_scan,
-        from_value=from_value,
-        to_value=to_value,
-    )
-
-    use_logic: list[Rung] | Program = program if program is not None else logic
-
-    # Check trigger reachability
-    current_value = base_state.tags.get(tag_name)
-    if value_changed(current_value, from_value):
-        trigger_chain = projected_cause(
-            logic, history, tag, from_value, pdg, assume=assume, program=program
-        )
-        if trigger_chain.mode == "unreachable":
-            return CausalChain(
-                effect=cause_transition,
-                mode="unreachable",
-                blockers=trigger_chain.blockers,
-            )
-        # Start from a scan in which the tag had *from_value*, so that its outputs follow it.
-        base_state = _simulate_scan(
-            use_logic, base_state.with_tags({tag_name: from_value})
-        ).state_after
-
-    # --- Two-pass: simulation then attribution ---
-
-    # Counterfactual: one scan without the trigger (baseline)
-    cf_sim = _simulate_scan(use_logic, base_state)
-
-    steps: list[ChainStep] = []
-    seen_effects: set[str] = {tag_name}
-    frontier: dict[str, Transition] = {tag_name: cause_transition}
-
-    # Build hypothetical state: inject the trigger, and seed the memory of every
-    # edge contact on it with the value it moves from.
-    hyp_state = base_state.with_tags({tag_name: to_value}).with_memory(
-        edge_memory_seeding(use_logic, {tag_name: from_value})
-    )
-
-    changed = True
-    iterations = 0
-    max_iterations = 10
-
-    while changed and iterations < max_iterations:
-        changed = False
-        iterations += 1
-
-        # Hypothetical scan
-        hyp_sim = _simulate_scan(use_logic, hyp_state)
-
-        # Walk all rung indices that wrote in either simulation
-        all_rung_indices = set(hyp_sim.rung_writes.keys()) | set(cf_sim.rung_writes.keys())
-
-        for rung_idx in sorted(all_rung_indices):
-            hyp_writes = dict(hyp_sim.rung_writes.get(rung_idx, {}))
-            cf_writes = dict(cf_sim.rung_writes.get(rung_idx, {}))
-
-            all_written_tags = set(hyp_writes.keys()) | set(cf_writes.keys())
-
-            for written_tag in all_written_tags:
-                if written_tag in seen_effects:
-                    continue
-
-                hyp_val = hyp_writes.get(written_tag)
-                cf_val = cf_writes.get(written_tag)
-
-                if not value_changed(hyp_val, cf_val):
-                    continue
-
-                original_value = base_state.tags.get(written_tag)
-                written_value = hyp_val if hyp_val is not None else original_value
-
-                if not value_changed(written_value, original_value):
-                    continue
-
-                seen_effects.add(written_tag)
-                changed = True
-
-                effect_trans = Transition(
-                    tag_name=written_tag,
-                    scan_id=latest_scan,
-                    from_value=original_value,
-                    to_value=written_value,
-                )
-
-                # Find which frontier tag caused this rung to fire differently
-                matched_trigger = _match_frontier_trigger(
-                    rung_idx,
-                    logic,
-                    frontier,
-                    base_state,
-                )
-
-                # SP-tree attribution for enablers
-                enabling: list[EnablingCondition] = []
-                if rung_idx < len(logic):
-                    trigger = matched_trigger.tag_name if matched_trigger else tag_name
-                    view = _HistoricalView(hyp_state)
-                    enabling = _enablers(
-                        logic[rung_idx].sp_tree(),
-                        lambda _, v=view: v,
-                        trigger,
-                        history,
-                        latest_scan,
-                    )
-
-                steps.append(
-                    ChainStep(
-                        transition=effect_trans,
-                        rung_index=rung_idx,
-                        triggers=(matched_trigger,) if matched_trigger else (),
-                        enablers=tuple(enabling),
-                    )
-                )
-
-                frontier[written_tag] = effect_trans
-
-        # Update hypothetical state with newly discovered effects
-        new_tags: dict[str, Any] = {}
-        from_values: dict[str, Any] = {}
-        for ft_name, ft_trans in frontier.items():
-            new_tags[ft_name] = ft_trans.to_value
-            from_values[ft_name] = ft_trans.from_value
-        hyp_state = base_state.with_tags(new_tags).with_memory(
-            edge_memory_seeding(use_logic, from_values)
-        )
-
-    return CausalChain(
-        effect=cause_transition,
-        mode="projected",
-        steps=steps,
-    )
-
-
-def _match_frontier_trigger(
-    rung_idx: int,
-    logic: list[Rung],
-    frontier: dict[str, Transition],
-    base_state: SystemState,
-) -> Transition | None:
-    """Find which frontier tag made *rung_idx* fire differently."""
-    if rung_idx >= len(logic):
-        return next(iter(frontier.values()), None)
-
-    rung = logic[rung_idx]
-    sp_tree = rung.sp_tree()
-    if sp_tree is None:
-        return next(iter(frontier.values()), None)
-
-    for cause_tag, cause_trans in frontier.items():
-        hyp_view = _CounterfactualView(base_state, cause_tag, cause_trans.to_value)
-        cf_view = _CounterfactualView(base_state, cause_tag, cause_trans.from_value)
-
-        def _eval_hyp(cond: Condition, _v: Any = hyp_view) -> bool:
-            return cond.evaluate(_v)  # type: ignore[arg-type]
-
-        def _eval_cf(cond: Condition, _v: Any = cf_view) -> bool:
-            return cond.evaluate(_v)  # type: ignore[arg-type]
-
-        if evaluate_sp(sp_tree, _eval_hyp) != evaluate_sp(sp_tree, _eval_cf):
-            return cause_trans
-
-    return next(iter(frontier.values()), None)
 
 
 def _enablers(

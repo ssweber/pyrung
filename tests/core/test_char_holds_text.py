@@ -1,10 +1,10 @@
 """A Char tag holds one Windows-1252 character, whatever instruction writes it.
 
-``check()`` and the how() prior compare a Char tag's values as text, so a number or a bit
-in a Char tag makes them raise.  Each case here is refused when the program is built, or
+``check()`` compares a Char tag's values as text, so a number or a bit in a Char tag makes it
+raise.  Each case here is refused when the program is built, or
 leaves text in every Char tag after two scans.  The scans run on the interpreter, the
 compiled kernel and the generated CircuitPython, and all three must agree.  ``check()``
-and the how() prior then run on the program.
+then runs on the program.
 
 Three lists keep the cases complete:
 
@@ -51,7 +51,6 @@ from pyrung.core import (
     to_text,
     to_value,
 )
-from pyrung.core.analysis.prove import _build_prior_facts
 from pyrung.core.instruction.operands import Dest, Span, Value, parse_value
 from pyrung.core.instruction.send_receive import (
     ModbusAddress,
@@ -139,7 +138,6 @@ def _holds_text(program: Program, monkeypatch: pytest.MonkeyPatch) -> None:
             assert value in TXT_CHARS, (backend, tag.name, value)
     assert len(set(results.values())) == 1, results
     program.check()
-    _build_prior_facts(program)
 
 
 # --- The guard in each runtime's plain Char store ----------------------------------------

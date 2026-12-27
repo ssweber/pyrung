@@ -9,7 +9,6 @@ import pytest
 
 from pyrung import PLC, Bool, Int, Program, Timer, copy, math, on_delay, rung
 from pyrung.core import compiled_run, jit_stats, scan_trace
-from pyrung.core.coast_run import coast_until
 
 T = Timer("JsT")
 Go = Bool("JsGo")
@@ -52,7 +51,7 @@ def test_nothing_counts_while_no_one_asks(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(jit_stats, "add_cost", refused)
     plc = _timer(3000)
     plc.run_for(30)
-    coast_until(plc, lambda _s: False, budget=500, predicate_reads=frozenset())
+    plc.run_until(lambda _s: False, max_cycles=500)
     assert plc.state.tags[N.name] == 5
 
 
@@ -135,21 +134,6 @@ def test_a_short_run_says_why_it_stayed_interpreted() -> None:
         "interpreted: a callable stop predicate": 1,
     }
     assert stats.stretches == 0
-
-
-def test_a_coast_counts_its_stretch_and_its_checking_scans() -> None:
-    plc = _timer(3000)
-    with jit_stats.collect() as stats:
-        coast_until(plc, lambda s: s.tags[N.name] == 5, budget=10_000, predicate_reads=frozenset())
-    assert plc.state.scan_id == 300
-    assert stats.calls == {"coast_until()": 1}
-    assert stats.scans["loop"] + stats.scans["interpreted"] == 299
-    assert stats.scans["self check"] == 2
-    assert stats.stretches == 1
-    ((left_by, _one),) = stats.left_by.items()
-    assert left_by.startswith("a guard at _kernel_step:") and "_t_JsT_Done" in left_by
-    assert stats.costs["compile"][0] == COMPILES
-    assert stats.costs["trace"][0] == 2
 
 
 def test_each_collector_counts_its_own_block() -> None:

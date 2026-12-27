@@ -108,7 +108,6 @@ class ConditionView:
         "_tags_snapshot",
         "_memory_snapshot",
         "_resolver",
-        "_scope_token",
         "_read_sink",
         "_tag_source_snapshot",
         "_memory_source_snapshot",
@@ -121,7 +120,6 @@ class ConditionView:
         self._tags: Mapping[str, Any] = ctx._state_tags_read
         self._memory: PMap = ctx._state_memory
         self._resolver = ctx._resolver
-        self._scope_token = ctx._condition_scope_token
         self._read_sink = ctx._read_sink
         # The edge memory as it was before this view's row was scanned, by key.  Each
         # entry also holds the origin and definition of the read.  Only live views use it.
@@ -272,10 +270,6 @@ class ConditionView:
     def original_state(self) -> SystemState:
         return self._state
 
-    @property
-    def scope_token(self) -> object:
-        return self._scope_token
-
 
 class ScanContext:
     """Batched write context for a single scan cycle.
@@ -309,7 +303,6 @@ class ScanContext:
         "_guarded",
         "_forces_applied",
         "_condition_snapshot",
-        "_condition_scope_token",
         "_rung_firings",
         "_rung_firing_varied",
         "_node_firings",
@@ -366,10 +359,9 @@ class ScanContext:
         # ``RungId`` as the node firing timeline — one source of truth.
         self._current_node_id: RungId | None = None
         # Optional exact read sink. During one selected interpreted replay it
-        # receives the observed value, origin, and pending-definition token;
-        # compatibility read-footprint projections are derived from that same
-        # event stream. ``None`` on normal scans, so the hot path pays only a
-        # nullable callback check.
+        # receives the observed value, origin, and pending-definition token.
+        # ``None`` on normal scans, so the hot path pays only a nullable
+        # callback check.
         self._read_sink: ReadOccurrenceSink | None = None
         # Optional immediate write sink paired with ``_read_sink`` during one
         # selected interpreted replay. Normal scans pay only this nullable
@@ -392,7 +384,6 @@ class ScanContext:
         # The force map that :meth:`_pin_forces` applied, or None if the scan had no force.
         self._forces_applied: dict[str, Any] | None = None
         self._condition_snapshot: ConditionView | None = None
-        self._condition_scope_token = object()
         self._rung_firings: dict[int, dict[str, Any]] = {}
         self._rung_firing_varied: dict[int, frozenset[str]] = {}
         self._node_firings: dict[RungId, dict[str, Any]] = {}
@@ -582,9 +573,9 @@ class ScanContext:
         """Write each force that differs from the tag's value, then drop later writes to it.
 
         A CLICK override holds its bit for the whole scan.  Every rung reads the forced
-        value, and a rung's write to the tag is discarded.  The plant, the holds and the
-        patches write before this call, so a force replaces them.  Skipping a force that
-        already matches keeps the committed tags shared with the last state.
+        value, and a rung's write to the tag is discarded.  The plant and the patches
+        write before this call, so a force replaces them.  Skipping a force that already
+        matches keeps the committed tags shared with the last state.
         """
         diff = {name: value for name, value in forces.items() if self.get_tag(name) != value}
         if diff:
@@ -762,7 +753,7 @@ class ScanContext:
     def capturing_rung(self, rung_index: int) -> Iterator[None]:
         """Attribute all tag writes made inside this block to ``rung_index``.
 
-        Produces the input data for :attr:`rung_firings` from a write
+        Records what each rung wrote (``_rung_firings``) from a write
         journal: setters record each name's pre-write pending value
         while a scope is open, so the exit diff costs O(writes in this
         rung) instead of one full ``_tags_pending`` copy per rung.
@@ -838,15 +829,6 @@ class ScanContext:
         return retained, varied & retained.keys()
 
     @property
-    def rung_firings(self) -> PMap:
-        """Per-rung tag writes captured via :meth:`capturing_rung`.
-
-        ``PMap[int, PMap[str, Any]]`` — rung index to ``{tag: value_written}``.
-        Empty if no rung scopes were opened during the scan.
-        """
-        return pmap({i: pmap(w) for i, w in self._rung_firings.items()})
-
-    @property
     def node_firings(self) -> PMap:
         """Per-subroutine-rung write slices captured via :meth:`capturing_node`.
 
@@ -869,15 +851,15 @@ class ScanContext:
     def modbus_io(self) -> Literal["replay", "live"] | None:
         """Return what a send() or receive() does on this scan.  This decides it for every runner.
 
-        Only a real forward scan talks to the device.  A replay, a cause() rebuild, how()
-        or a context with no runner would send requests that the session never made.
+        Only a real forward scan talks to the device.  A replay, a cause() rebuild or a
+        context with no runner would send requests that the session never made.
         """
         if self._is_replay_io:
             return "replay"
         runner = self._runner
         if runner is None or runner._replay_mode or runner._reconstructs_history:
             return None
-        return None if runner._modbus_stubbed else "live"
+        return "live"
 
     @property
     def modbus_requests(self) -> dict[int, Any]:

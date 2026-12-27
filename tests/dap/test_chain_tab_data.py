@@ -1,4 +1,4 @@
-"""The VS Code Chain tab reads the field names of an ``effect()`` answer."""
+"""The VS Code Chain tab reads the field names of a ``cause(to=)`` answer."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pyrung import PLC, Bool, Program, call, out, rung, subroutine
 
-STEP = Path(__file__).parents[2] / "editors/vscode/pyrung-debug/test/causeStep.json"
+STEP = Path(__file__).parents[2] / "editors/vscode/pyrung-debug/test/causeToStep.json"
 
 
 def test_the_extension_tests_use_a_real_step() -> None:
@@ -26,10 +26,8 @@ def test_the_extension_tests_use_a_real_step() -> None:
     plc.patch({guard: True})
     plc.step()
     plc.step()
-    plc.patch({start: True})
-    plc.step()
 
-    chain = plc.effect(start)
+    chain = plc.cause(motor, to=True)
 
     assert chain is not None
     assert chain.to_dict()["steps"][0] == json.loads(STEP.read_text(encoding="utf-8"))

@@ -2,7 +2,7 @@
 
 Pins the predicate's own terms (never-written input, ack-cleared command,
 external nudge, program-authored) so a reader can see what steerable means
-without reading pilot.
+without reading any other analysis.
 """
 
 from __future__ import annotations
@@ -12,17 +12,12 @@ from enum import IntEnum
 from pyrung import Block, TagType, sqrt
 from pyrung.core import PLC, Bool, Int, Program, Real, copy, fill, latch, out, reset, rung
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.steerable import _literal_write, compute_clear_only, compute_steerable
+from pyrung.core.analysis.steerable import _literal_write, compute_steerable
 
 
 def _steerable(program: Program) -> frozenset[str]:
     plc = PLC(program)
     return compute_steerable(build_program_graph(program), plc._known_tags_by_name, program)
-
-
-def _clear_only(program: Program) -> frozenset[str]:
-    plc = PLC(program)
-    return compute_clear_only(build_program_graph(program), plc._known_tags_by_name, program)
 
 
 class TestSteerable:
@@ -48,7 +43,7 @@ class TestSteerable:
 
         assert "Motor" not in _steerable(prog)
 
-    def test_unread_declaration_is_not_a_lever(self) -> None:
+    def test_unread_declaration_is_not_steerable(self) -> None:
         """Never written AND never read — a phantom, not an interface."""
         FB = Bool("FB")
         Motor = Bool("Motor")
@@ -74,9 +69,8 @@ class TestSteerable:
 
         steer = _steerable(prog)
         assert "C_Ack" in steer, "ack-cleared command must be steerable despite the write"
-        assert "C_Ack" in _clear_only(prog)
 
-    def test_program_asserted_bit_is_not_clear_only(self) -> None:
+    def test_program_asserted_bit_is_not_steerable(self) -> None:
         """A tag the program latches TRUE is authored by the program."""
         Trigger = Bool("Trigger")
         Flag = Bool("Flag")
@@ -87,7 +81,6 @@ class TestSteerable:
             with rung(~Trigger):
                 reset(Flag)
 
-        assert "Flag" not in _clear_only(prog)
         assert "Flag" not in _steerable(prog)
 
     def test_bulk_fill_reset_is_housekeeping_not_an_ack(self) -> None:
@@ -103,7 +96,7 @@ class TestSteerable:
             with rung(ds[201] != 0):
                 out(Bool("Alarm"))
 
-        assert "ds201" not in _clear_only(prog)
+        assert "DS201" not in _steerable(prog)
 
     def test_external_nudged_register_is_steerable(self) -> None:
         """external=True + only conditional literal stamps: the operator's value persists."""
@@ -134,7 +127,7 @@ class TestSteerable:
         assert {"Contact", "Count", "Temp"} <= steer
 
     def test_config_register_is_steerable_the_survey_must_narrow_itself(self) -> None:
-        """A never-written config register IS steerable — pilot can force it.
+        """A never-written config register IS steerable.
 
         The hang survey must NOT treat this as "an operator will set it": it reads
         steerable as "the program cannot guarantee this", which is the point. Pinned
@@ -179,7 +172,7 @@ class TestLiteralWrite:
 
         assert _literal_write(prog.rungs[0], "Root") is None
 
-    def test_intenum_request_that_the_ladder_clears_is_a_lever(self) -> None:
+    def test_intenum_request_that_the_ladder_clears_is_steerable(self) -> None:
         """The ladder only clears Request, with a copy of Cmd.NONE, so the operator sets it."""
 
         class Cmd(IntEnum):
@@ -197,5 +190,4 @@ class TestLiteralWrite:
             with rung(nudged == 1):
                 out(Bool("Seen"))
 
-        assert "Request" in _clear_only(prog)
         assert {"Request", "Nudged"} <= _steerable(prog)

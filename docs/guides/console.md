@@ -27,7 +27,7 @@ execution:
   run <N | duration> | run until <expression> within <N | duration>
   speed [N|max]                                         (1 = real time; 0 or max = unpaced)
   step [N]
-  stop                                                  (ends a running run, step, how or replay)
+  stop                                                  (ends a running run, step or replay)
 
 data:
   bounds [clear]                                        (runtime constraint log)
@@ -52,10 +52,8 @@ analysis:
   structures
 
   cause <tag>[@scan|:value]
-  effect <tag>[@scan|:value]
   recovers <tag>
   why <tag> [tag2 ...][@scan]
-  how <expression>[, <expression>...] [avoid <expression>[, <expression>...]]  (runs planner)
 
   simplified [tag]
 
@@ -88,7 +86,7 @@ bounds                     # review runtime min/max/choices violations
 bounds clear               # clear the accumulated violation log
 ```
 
-Every command that names a tag accepts the name in double or single quotes. That includes `assert`, `how`, `run until` and breakpoint conditions. Put `@scan`, `:value` and `~` outside the quotes, as in `cause "Start PB"@5` and `link "Motor Aux" ~"Start PB"`. A recording writes a tag name that holds a space in quotes.
+Every command that names a tag accepts the name in double or single quotes. That includes `assert`, `run until` and breakpoint conditions. Put `@scan`, `:value` and `~` outside the quotes, as in `cause "Start PB"@5` and `link "Motor Aux" ~"Start PB"`. A recording writes a tag name that holds a space in quotes.
 
 `patch` skips a tag that the program doesn't have, and a tag that no rung uses. It applies the rest, and its reply names each tag it skipped. If it would skip every tag in the line, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
 
@@ -179,31 +177,24 @@ A rung puts the PLC in STOP by turning on SC50 (`system.sys.cmd_mode_stop`). `st
 
 The next command that runs scans restarts the PLC, as `mode run` does. The restart resets the non-retentive tags. It also clears the forces, unless `keepForcesOnRun` is set. To set a force for the first scan, type `mode run` first. A `patch` that you type in STOP waits for the first scan, and that scan applies it.
 
-## Why, cause, effect, and how
+## Why, cause and recovers
 
-These four answer "what happened" and "how do I make it happen". The [Cause & Effect](analysis-causal.md) and [Diagnosis](analysis-diagnosis.md) guides cover the same questions from Python.
+These commands show why a tag has its value, what changed it, and what could change it. The [Causes and recovery](analysis-causal.md) and [Diagnosis](analysis-diagnosis.md) guides cover the same questions from Python.
 
 ```text
 cause Light                # what differed in the scan that last changed Light?
 cause Light@5              # what differed in scan 5, which changed Light?
 cause Light:true           # how could Light reach true? (projected)
-effect Button              # what did Button's last change cause?
-effect Button:false        # what would happen if Button changed from false to true?
 recovers Light             # can Light return to its resting value?
 why Light Button           # show the rungs that write these tags, with live values
 why Light Button@5         # show them as they ran in scan 5
-how Running                # find a verified input-change sequence
-how State == HELD avoid State == FAULTED
-how Burner avoid ProdMode, MaintFault
 ```
 
-`@scan` picks a scan and `:value` asks about a projected change instead of a past one. `cause` and `effect` read the scan history. `why` shows one scan, so it also works on a fresh session.
+`@scan` picks a scan and `:value` asks about a projected change instead of a past one. `cause` reads the scan history. `why` shows one scan, so it also works on a fresh session.
 
 The answers of `why` and `cause` name what to type next, such as `cause Motor@2`. Follow those lines to go back step by step.
 
-`how` takes one or more comma-separated targets that must all hold at the end of the path. The optional `avoid` clause lists conditions the path must never pass through. Each is avoided on its own. The planner prints progress as it works.
-
-To end a long `how`, `run`, `step` or `replay`, type `stop` or `cancel` in the Console, or run `pyrung live stop` from another terminal. The stop ends the command whichever place sent it. A `replay` ends after the line that the stop reached. If nothing runs, `stop` answers `Nothing running.`
+To end a long `run`, `step` or `replay`, type `stop` or `cancel` in the Console, or run `pyrung live stop` from another terminal. The stop ends the command whichever place sent it. A `replay` ends after the line that the stop reached. If nothing runs, `stop` answers `Nothing running.`
 
 ## Program inspection
 

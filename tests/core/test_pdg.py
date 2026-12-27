@@ -260,25 +260,6 @@ def test_nested_branch_conditions_read_after_the_rows_above() -> None:
     )
 
 
-def test_synthesis_bracket_rules_read_the_starting_state() -> None:
-    """A bracket's rules read the state the bracket starts from.
-    A guard on a write in the bracket reads a bit that the bracket solved before that write."""
-    from pyrung.core.synthesis import guarded_copy_rung
-
-    gate = Bool("Gate")
-    light = Bool("Light")
-    rung = guarded_copy_rung([(gate, True, ~light), (light, True, gate)])
-    prog = Program()
-    prog.rungs.append(rung)
-
-    graph = build_program_graph(prog)
-
-    gate_versions = graph.def_use_chains["Gate"]
-    assert gate_versions[0].defined_at is None
-    assert gate_versions[0].read_by
-    assert all(not version.read_by for version in gate_versions[1:])
-
-
 def test_isolated_role_prefers_same_rung_read_write_cycles() -> None:
     temp = Int("Temp")
     dest = Int("Dest")
@@ -442,12 +423,11 @@ def test_pointer_tag_scan_does_not_walk_program_backrefs() -> None:
 
     graph = build_program_graph(prog)
 
-    assert graph.pointer_tags == {"Index": ("DS", 1, 10)}
+    (worker,) = [node for node in graph.rung_nodes if node.subroutine == "worker"]
+    assert worker.data_reads >= {"DS1", "DS2", "DS3"}
 
 
 def test_affine_index_maps_pointer_range_to_addresses() -> None:
-    from pyrung.core.analysis.pdg import PointerUse
-
     ds = Block("DS", TagType.INT, 1, 10)
     ptr = Int("Ptr", min=1, max=3)
     other = Int("Other")
@@ -474,13 +454,6 @@ def test_affine_index_maps_pointer_range_to_addresses() -> None:
     # A non-affine index may read or write any element.
     assert {n for n in range(1, 11) if 2 in readers(f"DS{n}")} == set(range(1, 11))
     assert all(3 in graph.writers_of[f"DS{n}"] for n in range(1, 11))
-    assert set(graph.pointer_uses) == {
-        PointerUse("Ptr", "DS", 1, 10, 1, 2),
-        PointerUse("Ptr", "DS", 1, 10, -1, 9),
-    }
-    assert graph.opaque_index_blocks == frozenset({"DS"})
-    assert graph.index_tags == frozenset({"Ptr", "Other"})
-    assert PointerUse("Ptr", "DS", 1, 10, -1, 9).pointer_span() == (-1, 8)
 
 
 def test_walker_uses_declared_instruction_fields_without_unknowns() -> None:

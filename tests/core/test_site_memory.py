@@ -25,7 +25,6 @@ from pyrung.core import (
 from pyrung.core.instruction.coils import OutInstruction
 from pyrung.core.rung import Rung as RungLogic
 from pyrung.core.site_memory import (
-    PILOT_NAMESPACE,
     PLANT_NAMESPACE,
     SITE_EDGE,
     bind_sites,
@@ -139,20 +138,19 @@ class TestNamespacesAndUnbound:
     def test_overlay_namespaces(self):
         A = Bool("A")
         X = Bool("X")
-        for namespace in (PLANT_NAMESPACE, PILOT_NAMESPACE):
-            rung = RungLogic(rise(A))
-            rung.add_instruction(OutInstruction(X, oneshot=True))
-            table = bind_sites([rung], namespace=namespace)
-            assert [s.key for s in table.sites] == [f"{namespace}:i1", f"{namespace}:e1"]
-            assert rung._instructions[0].memory_key("_oneshot") == f"_oneshot:{namespace}:i1"
+        rung = RungLogic(rise(A))
+        rung.add_instruction(OutInstruction(X, oneshot=True))
+        table = bind_sites([rung], namespace=PLANT_NAMESPACE)
+        assert [s.key for s in table.sites] == ["plant:i1", "plant:e1"]
+        assert rung._instructions[0].memory_key("_oneshot") == "_oneshot:plant:i1"
 
     def test_overlay_copies_an_edge_the_program_owns(self):
         logic, shared = _program()
         hold = RungLogic(shared)
-        bind_sites([hold], namespace=PILOT_NAMESPACE)
+        bind_sites([hold], namespace=PLANT_NAMESPACE)
         assert hold._conditions[0] is not shared
         assert shared._site_key == "e1"
-        assert hold._conditions[0]._site_key == "pilot:e1"
+        assert hold._conditions[0]._site_key == "plant:e1"
 
     def test_unbound_instruction_has_no_key(self):
         instr = OutInstruction(Bool("X"), oneshot=True)
@@ -478,10 +476,10 @@ class TestRemap:
 
     def test_overlay_memory_is_dropped(self):
         old = _counter_program(insert_rung=False)
-        memory = {"_oneshot:pilot:i1": True, "_toggle:plant:i2": True, "_dt": 0.01}
+        memory = {"_oneshot:plant:i1": True, "_toggle:plant:i2": True, "_dt": 0.01}
         remapped, dropped = remap_site_memory(memory, site_table_of(old), site_table_of(old))
         assert remapped == {"_dt": 0.01}
-        assert sorted(dropped) == ["_oneshot:pilot:i1", "_toggle:plant:i2"]
+        assert sorted(dropped) == ["_oneshot:plant:i1", "_toggle:plant:i2"]
 
     def test_a_harness_coils_memory_is_kept(self):
         """The harness keys each coil by the feedback it drives, so its rebuilt coil reads it."""

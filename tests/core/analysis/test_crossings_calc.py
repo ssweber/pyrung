@@ -200,22 +200,6 @@ def test_cmp_two_tag_add_falls_through_instead_of_freezing_partner() -> None:
     assert r.fallthrough is True
 
 
-def test_cmp_two_tag_add_exposes_snapshot_freeze_as_verified_proposal() -> None:
-    a, b, dest = Dint("A"), Dint("B"), Real("Dest")
-    instr = CalcInstruction(a + b, dest)
-    target = Cmp("Dest", ">", 8)
-    ctx = _ctx_snap({"A": 2, "B": 3}, a, b, dest)
-
-    assert _CALC.reverse(instr, None, target, ctx).fallthrough is True
-    proposal = _CALC.propose(instr, None, target, ctx)
-    assert proposal.branches == (
-        (Cmp("A", ">", 5),),
-        (Cmp("B", ">", 6),),
-    )
-    assert proposal.verify_required is True
-    assert "snapshot-frozen" in proposal.reason
-
-
 def test_cmp_two_tag_sub_falls_through_instead_of_freezing_partner() -> None:
     a, b, dest = Dint("A"), Dint("B"), Real("Dest")
     r = _CALC.reverse(
@@ -225,34 +209,6 @@ def test_cmp_two_tag_sub_falls_through_instead_of_freezing_partner() -> None:
         _ctx_snap({"A": 4, "B": 1}, a, b, dest),
     )
     assert r.fallthrough is True
-
-
-def test_cmp_two_tag_sub_proposal_flips_right_branch() -> None:
-    a, b, dest = Dint("A"), Dint("B"), Real("Dest")
-    proposal = _CALC.propose(
-        CalcInstruction(a - b, dest),
-        None,
-        Cmp("Dest", ">", 3),
-        _ctx_snap({"A": 4, "B": 1}, a, b, dest),
-    )
-    assert proposal.branches == (
-        (Cmp("A", ">", 4),),
-        (Cmp("B", "<", 1),),
-    )
-
-
-def test_cmp_two_tag_no_snapshot_falls_through() -> None:
-    # No snapshot value for the partner -> nothing to freeze against -> defer.
-    a, b, dest = Int("A"), Int("B"), Int("Dest")
-    r = _CALC.reverse(CalcInstruction(a + b, dest), None, Cmp("Dest", ">", 8), _ctx(a, b, dest))
-    assert r.fallthrough
-    proposal = _CALC.propose(
-        CalcInstruction(a + b, dest),
-        None,
-        Cmp("Dest", ">", 8),
-        _ctx(a, b, dest),
-    )
-    assert proposal.empty
 
 
 def test_cmp_sum_expr_falls_through() -> None:
@@ -352,7 +308,7 @@ def test_forward_sum_returns_aggregate() -> None:
 
 
 def test_forward_range_aggregate_carries_its_kind() -> None:
-    """A non-sum aggregate never forwards as a sum (pilot decomposes "sum" element-wise)."""
+    """A non-sum aggregate never forwards as a sum."""
     blk = Block("DS", TagType.INT, 1, 5)
     dest = Int("Out")
     for kind in ("max", "min", "median", "mean"):

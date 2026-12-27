@@ -542,8 +542,8 @@ def _generate_launch_json() -> str:
 def _generate_run_file() -> str:
     """Generate run.py: the session a debugger attaches to, at scan 0, and a one-scan check.
 
-    The check scans a fork: a scan on ``runner`` itself would be behind every how() and every
-    first-scan rung of the debug session, and no plan can run it again.
+    The check scans a fork.  A scan on ``runner`` itself would use up the first scan before
+    the debug session starts.
     """
     return """\
 from pyrung import PLC
@@ -1245,9 +1245,7 @@ name from `src/plc/tags.py` instead.
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
 | `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
 | `cause ExampleOutput:false` | Finds what would have to change for the tag to reach that value. |
-| `effect ExampleInput:false` | Shows what a change to the tag would reach. |
 | `recovers ExampleLatch` | Checks whether a latched bit has a path that clears it. |
-| `how ExampleState == 6` | Looks for input changes that reach the target. Add `avoid ExampleState == 3` to keep the path out of a state. |
 
 Separate commands with `;` to run them in order in one call:
 
@@ -1259,13 +1257,8 @@ answer names earlier scans in the same way, so you can go back step by step.
 `why ExampleOutput@12` shows the rungs as they ran in scan 12. Neither command
 says which change was the cause. Read the rungs and decide.
 
-`why`, `cause`, `effect`, `recovers`, `dataview`, `upstream`, `downstream` and
-`simplified` run no scans in the session.
-
-`how` is experimental. It tries changes on a copy of the session and reports a
-path that you can replay. Treat the path as a lead. If `how` finds no path, the
-target may still be reachable. Go on with `why`, `patch`, `step` and the ladder
-itself.
+`why`, `cause`, `recovers`, `dataview`, `upstream`, `downstream` and `simplified`
+run no scans in the session.
 
 `uv run pyrung live help` lists every command.
 

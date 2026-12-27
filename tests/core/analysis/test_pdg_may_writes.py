@@ -67,27 +67,16 @@ from pyrung import (
     unpack_to_words,
 )
 from pyrung.click import ClickBlocks, TagMap
-from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.prove.passes import (
-    _pass_build_graph,
-    _pass_classify_dimensions,
-    _pass_detect_functional_dependencies,
-    _pass_elide_scan_local_state,
-    _PassContext,
-)
+from pyrung.core.analysis.pdg import RungNode, build_program_graph
 from pyrung.core.context import ScanContext
 from pyrung.core.instruction import Instruction
 from pyrung.core.instruction.send_receive import receive, send
 from pyrung.core.validation._common import walk_instructions
 
 
-def _through_funcdep(program: Program) -> _PassContext:
-    ctx = _PassContext(program=program, dt=0.01)
-    _pass_build_graph(ctx)
-    _pass_classify_dimensions(ctx)
-    _pass_elide_scan_local_state(ctx)
-    _pass_detect_functional_dependencies(ctx)
-    return ctx
+def _sure(node: RungNode) -> frozenset[str]:
+    """Return the writes that the rung makes on every scan that it runs."""
+    return node.writes - node.may_writes
 
 
 def _two_way_pointer(name: str, first: int = 1) -> Int:
@@ -114,15 +103,15 @@ def test_the_graph_records_which_writes_a_rung_may_not_make() -> None:
     pointer, one_way, text, literal = build_program_graph(logic).rung_nodes[:4]
 
     assert pointer.may_writes == {"RecReg1", "RecReg2"}
-    assert pointer.sure_writes == frozenset()
+    assert _sure(pointer) == frozenset()
     # The pointer's only choice is 3, but it holds 0 at power-on. Then the copy writes nothing.
     assert one_way.may_writes == {"RecReg3"}
-    assert one_way.sure_writes == frozenset()
-    assert text.sure_writes == {"RecMsg1"}
+    assert _sure(one_way) == frozenset()
+    assert _sure(text) == {"RecMsg1"}
     assert text.may_writes == {f"RecMsg{a}" for a in range(2, 7)}
     # A literal's text is the same every scan.
     assert literal.may_writes == frozenset()
-    assert literal.sure_writes == {"RecMsg8", "RecMsg9", "RecMsg10"}
+    assert _sure(literal) == {"RecMsg8", "RecMsg9", "RecMsg10"}
 
 
 def test_a_write_the_rung_also_makes_for_sure_is_sure() -> None:
@@ -133,7 +122,7 @@ def test_a_write_the_rung_also_makes_for_sure_is_sure() -> None:
             copy(6, regs[1])
     (node,) = build_program_graph(logic).rung_nodes
     assert node.may_writes == {"BothReg2"}
-    assert node.sure_writes == {"BothReg1"}
+    assert _sure(node) == {"BothReg1"}
 
 
 # ---------------------------------------------------------------------------
@@ -444,7 +433,7 @@ def _step_through_a_table(state: Int, offset: int) -> Program:
 def test_a_table_read_that_stays_in_the_table_is_a_sure_write() -> None:
     """Check a jump table read whose pointer the program keeps at 10 or 13."""
     graph = build_program_graph(_step_through_a_table(Int("JumpState"), 10))
-    assert "JumpTarget" in graph.rung_nodes[1].sure_writes
+    assert "JumpTarget" in _sure(graph.rung_nodes[1])
     assert graph.unconditional_write_before_read("JumpTarget")
 
 
@@ -474,7 +463,7 @@ def test_a_pointer_write_elsewhere_in_the_bank_leaves_a_table_read_sure(
             copy(reading, bank[log_at])
         with rung(target != 0):
             copy(1, Int("JumpSeen"))
-    assert ("JumpTarget" in build_program_graph(logic).rung_nodes[1].sure_writes) is sure
+    assert ("JumpTarget" in _sure(build_program_graph(logic).rung_nodes[1])) is sure
 
 
 @pytest.mark.parametrize(
@@ -627,7 +616,7 @@ def test_what_a_pointer_can_hold_decides_whether_a_table_read_is_sure(name: str)
             copy(1, Int("FiveSeen"))
         _a_loop_in_a_subroutine()
     graph = build_program_graph(logic)
-    assert ("FiveTaken" in graph.rung_nodes[0].sure_writes) is sure
+    assert ("FiveTaken" in _sure(graph.rung_nodes[0])) is sure
 
 
 def test_a_pointer_write_can_reach_a_loop_index_that_is_mapped_to_its_bank() -> None:
@@ -689,174 +678,6 @@ def test_a_copy_of_a_number_is_a_write_before_read() -> None:
     graph = build_program_graph(logic)
     assert graph.unconditional_write_before_read("SureNumber")
     assert not graph.unconditional_write_before_read("SureDigit")
-
-
-# ---------------------------------------------------------------------------
-# Slice elision: a subroutine's writes before its reads
-# ---------------------------------------------------------------------------
-
-
-def _subroutine_reads_a_kept_element(write: Callable[[], object], kept: Any, mark: Any) -> Program:
-    """Build a program where a rung above the call writes *kept*.
-
-    The subroutine's first rung may overwrite it. X then follows whether *kept* still holds
-    the value.
-    """
-    with Program() as logic:
-        with rung(Bool("SliceCmd", external=True)):
-            copy(mark, kept)
-        with rung():
-            call("Slice")
-        with subroutine("Slice"):
-            with rung():
-                write()
-            with rung(kept != mark):
-                copy(7, Int("SliceX"))
-            with rung():
-                copy(Int("SliceX"), Int("SliceShown"))
-    return logic
-
-
-def test_slice_keeps_a_tag_decided_by_a_character_a_short_text_leaves() -> None:
-    txt = ClickBlocks().txt
-    source = Int("SliceSource", external=True, choices={1: "one", 2: "two"})
-    logic = _subroutine_reads_a_kept_element(
-        lambda: copy(source, txt[1], convert=to_text()), txt[5], "4"
-    )
-    ctx = _through_funcdep(logic)
-    assert "SliceX" not in (ctx._elided_tags or {})
-    assert "SliceX" in (ctx.stateful_dims or {})
-
-
-def test_slice_keeps_a_tag_decided_by_an_element_a_pointer_leaves() -> None:
-    regs = Block("SliceReg", TagType.INT, 1, 10)
-    pointer = Int("SlicePtr", choices={5: "five", 6: "six"})
-    logic = _subroutine_reads_a_kept_element(lambda: copy(9, regs[pointer]), regs[5], 4)
-    ctx = _through_funcdep(logic)
-    assert "SliceX" not in (ctx._elided_tags or {})
-    assert "SliceX" in (ctx.stateful_dims or {})
-
-
-@pytest.mark.parametrize(("power_on", "elided"), [(1, True), (0, False)])
-def test_slice_drops_a_table_read_unless_its_pointer_powers_on_below(
-    power_on: int, elided: bool
-) -> None:
-    """Check a table read whose value a latch reads beside six inputs.
-
-    The six inputs give the full check more combinations than it tries, so only a write that
-    is known to happen drops the tag.
-    """
-    recipe = Int("SliceRecipe", external=True, min=1, max=5, default=power_on)
-    mode = Int("SliceMode", external=True, min=0, max=20)
-    inputs = [Bool(f"SliceIn{n}", external=True) for n in range(5)]
-    speed, lamp = Int("SliceSpeed"), Bool("SliceLamp")
-    records = Block("SliceRec", TagType.INT, 1, 200, default_factory=lambda addr: addr)
-    with Program(strict=False) as logic:
-        with rung():
-            copy(records[recipe], speed)
-        with rung(speed > 5, mode == 3, *inputs):
-            latch(lamp)
-        with rung(speed == 7, Bool("SliceMan", external=True)):
-            reset(lamp)
-    assert ("SliceSpeed" in (_through_funcdep(logic)._elided_tags or {})) is elided
-
-
-def _read_through_a_step(formula: Callable[[Any], Any]) -> Callable[[Any, Any], None]:
-    def write(pick: Any, level: Any) -> None:
-        math(formula(pick), Int("PowerIndex"))
-        copy(_FIVE[Int("PowerIndex")], level)
-
-    return write
-
-
-def _write_in_a_loop(pick: Any, level: Any) -> None:
-    with forloop(pick):
-        copy(3, level)
-
-
-@pytest.mark.parametrize("in_subroutine", [False, True])
-@pytest.mark.parametrize(
-    "write",
-    [
-        pytest.param(lambda pick, level: copy(_FIVE[pick], level), id="pointer"),
-        pytest.param(_read_through_a_step(lambda pick: pick), id="copy of a pointer"),
-        pytest.param(_read_through_a_step(lambda pick: pick * 2 - 1), id="formula"),
-        pytest.param(_write_in_a_loop, id="loop count"),
-    ],
-)
-def test_slice_tries_the_power_on_value_of_an_input(
-    write: Callable[[Any, Any], None], in_subroutine: bool
-) -> None:
-    """Check an input that powers on at 0, which is not in its choices.
-
-    At 0 the first rung writes no level, so the level is what the last scan left.
-    """
-    pick = Int("PowerPick", external=True, choices={1: "a", 2: "b"})
-    level = Int("PowerLevel")
-
-    def body() -> None:
-        with rung():
-            write(pick, level)
-        with rung(level == 9):
-            latch(Bool("PowerSeen"))
-        with rung(Bool("PowerOver", external=True)):
-            copy(9, level)
-
-    with Program(strict=False) as logic:
-        if in_subroutine:
-            with rung():
-                call("Power")
-            with subroutine("Power"):
-                body()
-        else:
-            body()
-    assert "PowerLevel" not in (_through_funcdep(logic)._elided_tags or {})
-
-
-@pytest.mark.parametrize("in_subroutine", [False, True])
-def test_slice_keeps_a_tag_that_a_letter_leaves_alone(in_subroutine: bool) -> None:
-    """Check a TXT that holds a digit at power-on, so the check's own scan writes the number."""
-    char = Char("LetterChar", external=True, choices={"7": "seven", "x": "bad"}, default="7")
-    level = Int("LetterLevel")
-
-    def body() -> None:
-        with rung():
-            copy(char, level, convert=to_value)
-        with rung(level > 5):
-            latch(Bool("LetterHigh"))
-
-    with Program(strict=False) as logic:
-        if in_subroutine:
-            with rung():
-                call("Letter")
-            with subroutine("Letter"):
-                body()
-        else:
-            body()
-    ctx = _through_funcdep(logic)
-    assert "LetterLevel" not in (ctx._elided_tags or {})
-    assert "LetterLevel" in (ctx.stateful_dims or {})
-
-
-# ---------------------------------------------------------------------------
-# Functional dependencies: Y recomputed from X on every scan
-# ---------------------------------------------------------------------------
-
-
-def test_a_copy_through_a_pointer_is_no_functional_dependency() -> None:
-    """Check that DS1 follows the source only while the pointer points at it."""
-    regs = Block("DepReg", TagType.INT, 1, 4)
-    source = Int("DepSource")
-    with Program() as logic:
-        with rung(regs[1] == 2):
-            copy(1, Int("DepSeen"))
-        with rung(Bool("DepLoad", external=True)):
-            copy(Int("DepInput", external=True, min=0, max=3), source)
-        with rung():
-            copy(source, regs[_two_way_pointer("DepPtr")])
-    ctx = _through_funcdep(logic)
-    assert (ctx._elided_tags or {}).get("DepReg1") != "functional_dep"
-    assert "DepReg1" in (ctx.stateful_dims or {})
 
 
 # ---------------------------------------------------------------------------

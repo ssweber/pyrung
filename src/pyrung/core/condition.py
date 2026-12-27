@@ -50,7 +50,6 @@ class Condition(ABC):
     # Edge contacts only: the site key that ``bind_sites`` stamps (``e{N}``).  See
     # :mod:`pyrung.core.site_memory`.
     _site_key: str | None = None
-    _site_program_owned: bool = False
     # The binding that stamped ``_site_key``.  It is a ``Program``, or one token shared by
     # every binding that no program owns.  Another binding copies the object first.
     _site_owner: object | None = None
@@ -88,8 +87,8 @@ class Condition(ABC):
         """Render as the pyrung source that built this condition.
 
         The default object repr is an address, which makes a condition opaque
-        everywhere it is shown -- logs, exceptions, plan output, and golden
-        files.  :func:`~pyrung.core.validation.render.render_condition` is the
+        everywhere it is shown, such as logs and exceptions.
+        :func:`~pyrung.core.validation.render.render_condition` is the
         neutral owner of that text and never fails; import it lazily because it
         reads this module's classes.  This is presentation only: ``==`` and
         ``hash`` remain identity-based, so an equal repr is not equality.

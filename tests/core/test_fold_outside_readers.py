@@ -33,10 +33,9 @@ from pyrung import (
     subroutine,
     toggle,
 )
-from pyrung.core.coast_run import coast_until
 from pyrung.core.runner import PLC
 from pyrung.core.system_points import system
-from tests.core.scan_loop_counts import NEVER
+from tests.core.scan_loop_counts import NEVER, ScansOutsideLoop
 from tests.patching import patch_names
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
@@ -348,20 +347,15 @@ class TestAMonitor:
 
     @pytest.mark.parametrize("tag", [F, T.Acc], ids=["oscillator", "accumulator"])
     def test_on_a_cycle_fires_as_stepped(self, tag: Any) -> None:
-        def run(jit: bool) -> tuple[list[tuple[int, Any, Any]], PLC, dict[str, int]]:
+        def run(jit: bool) -> tuple[list[tuple[int, Any, Any]], PLC]:
             plc = _plc(_timer_beside_an_oscillator)
             fired: list[tuple[int, Any, Any]] = []
             plc.monitor(tag, lambda cur, prev: fired.append((plc.state.scan_id, prev, cur)))
-            stats: dict[str, int] = {}
-            if jit:
-                coast_until(plc, lambda _s: False, budget=600, stats=stats)
-            else:
-                for _ in range(600):
-                    plc.step()
-            return fired, plc, stats
+            plc.run_until(NEVER, max_cycles=600, jit=jit)
+            return fired, plc
 
-        folded, folded_plc, _stats = run(True)
-        stepped, stepped_plc, _ = run(False)
+        folded, folded_plc = run(True)
+        stepped, stepped_plc = run(False)
         assert folded == stepped
         assert stepped
         assert _state(folded_plc) == _state(stepped_plc)
@@ -415,111 +409,29 @@ def _acc_view() -> None:
         math(T.Acc + 5, Q)
 
 
-class TestADeclaredRead:
-    """``coast_until(plc, pred, predicate_reads=...)`` lands as stepped, whatever moves the
-    read."""
-
-    @staticmethod
-    def _stepped(body: Body, pred: Any, patch: dict[str, Any] | None, scans: int) -> PLC:
-        plc = _plc(body, patch)
-        for _ in range(scans):
-            if pred(plc.state):
-                break
-            plc.step()
-        return plc
+class TestAStopCondition:
+    """``run_until()`` lands as stepped, whatever moves the tag that its condition reads."""
 
     @pytest.mark.parametrize(
-        ("body", "name", "value", "patch"),
+        ("body", "condition", "patch", "scan"),
         [
-            pytest.param(_lamp, "Lamp", True, None, id="indicator"),
-            pytest.param(_rebuilt_seconds, "Secs", 3, {"A": True}, id="rebuilt"),
-            pytest.param(_rebuilt_seconds, "T_Acc", 3000, None, id="coordinate"),
+            pytest.param(_lamp, Lamp, None, None, id="indicator"),
+            pytest.param(_rebuilt_seconds, Secs >= 3, {"A": True}, 300, id="rebuilt"),
+            pytest.param(_rebuilt_seconds, T.Acc >= 3000, None, 300, id="coordinate"),
+            pytest.param(_seconds_gated, Secs >= 3, {"A": True}, 300, id="gated-rebuild"),
+            pytest.param(_acc_view, Q >= 3005, None, 300, id="view-of-a-source"),
         ],
     )
     def test_lands_as_stepped(
-        self,
-        body: Body,
-        name: str,
-        value: Any,
-        patch: dict[str, Any] | None,
+        self, body: Body, condition: Any, patch: dict[str, Any] | None, scan: int | None
     ) -> None:
-        def pred(state: Any) -> bool:
-            return state.tags.get(name, 0) >= value
-
-        stepped = self._stepped(body, pred, patch, 1000)
-        plc = _plc(body, patch)
-        coast_until(plc, pred, budget=1000, predicate_reads=frozenset({name}))
+        stepped, plc = _plc(body, patch), _plc(body, patch)
+        stepped.run_until(condition, max_cycles=1000, jit=False)
+        plc.run_until(condition, max_cycles=1000)
         assert plc.state.scan_id == stepped.state.scan_id
         assert _state(plc) == _state(stepped)
-
-    @pytest.mark.parametrize(
-        ("body", "name", "value", "patch"),
-        [
-            pytest.param(_seconds_gated, "Secs", 3, {"A": True}, id="rebuilt"),
-            pytest.param(_acc_view, "Q", 3005, None, id="view-of-a-source"),
-        ],
-    )
-    def test_a_value_derived_from_an_accumulator(
-        self,
-        body: Body,
-        name: str,
-        value: int,
-        patch: dict[str, Any] | None,
-    ) -> None:
-        def pred(state: Any) -> bool:
-            return state.tags.get(name, 0) >= value
-
-        stepped = self._stepped(body, pred, patch, 1000)
-        assert stepped.state.scan_id == 300
-        plc = _plc(body, patch)
-        coast_until(plc, pred, budget=1000, predicate_reads=frozenset({name}))
-        assert plc.state.scan_id == stepped.state.scan_id
-        assert _state(plc) == _state(stepped)
-
-    def test_a_read_no_rung_reads_stays_in_the_loop(self) -> None:
-        def body() -> None:
-            _timer()
-            with rung(clk100, G):
-                out(Lamp)
-
-        def pred(state: Any) -> bool:
-            return state.tags.get("Lamp") is True
-
-        plc = _plc(body)
-        stats: dict[str, int] = {}
-        reached = coast_until(
-            plc, pred, budget=1000, predicate_reads=frozenset({"Lamp"}), stats=stats
-        )
-        assert reached is False
-        assert stats["kernel_scans"] < 100
-        assert _state(plc) == _state(self._stepped(body, pred, None, 1000))
-
-    def test_a_read_nothing_moves_stays_in_the_loop(self) -> None:
-        plc = _plc(_rebuilt_seconds)
-        stats: dict[str, int] = {}
-        reached = coast_until(
-            plc,
-            lambda state: state.tags.get("Hit") is True,
-            budget=1000,
-            predicate_reads=frozenset({"Hit"}),
-            stats=stats,
-        )
-        assert reached is True
-        assert stats["kernel_scans"] < 100
-
-    def test_a_read_of_an_accumulator_lands_on_its_crossing(self) -> None:
-        def pred(state: Any) -> bool:
-            return state.tags.get(T.Acc.name, 0) >= 3000
-
-        stepped = self._stepped(_timer, pred, None, 1000)
-        plc = _plc(_timer)
-        stats: dict[str, int] = {}
-        reached = coast_until(
-            plc, pred, budget=1000, predicate_reads=frozenset({T.Acc.name}), stats=stats
-        )
-        assert reached is True
-        assert plc.state.scan_id == stepped.state.scan_id
-        assert stats["kernel_scans"] < 100
+        if scan is not None:
+            assert stepped.state.scan_id == scan
 
 
 def _oscillator() -> None:
@@ -534,7 +446,7 @@ class TestWhenDo:
     @staticmethod
     def _run(
         body: Body, condition: Any, patch: dict[str, Any] | None, *, jit: bool, scans: int = 1000
-    ) -> tuple[list[int], PLC, dict[str, int]]:
+    ) -> tuple[list[int], PLC]:
         plc = _plc(body)
         fired: list[int] = []
 
@@ -544,13 +456,8 @@ class TestWhenDo:
                 patch_names(plc, patch)
 
         plc.when(condition).do(act)
-        stats: dict[str, int] = {}
-        if jit:
-            coast_until(plc, lambda _s: False, budget=scans, stats=stats)
-        else:
-            for _ in range(scans):
-                plc.step()
-        return fired, plc, stats
+        plc.run_until(NEVER, max_cycles=scans, jit=jit)
+        return fired, plc
 
     @pytest.mark.parametrize(
         ("body", "condition", "patch"),
@@ -566,8 +473,8 @@ class TestWhenDo:
     def test_fires_as_stepped(
         self, body: Body, condition: Any, patch: dict[str, Any] | None
     ) -> None:
-        folded, folded_plc, _stats = self._run(body, condition, patch, jit=True)
-        stepped, stepped_plc, _ = self._run(body, condition, patch, jit=False)
+        folded, folded_plc = self._run(body, condition, patch, jit=True)
+        stepped, stepped_plc = self._run(body, condition, patch, jit=False)
         assert folded == stepped
         assert folded_plc.state.scan_id == stepped_plc.state.scan_id
         assert _state(folded_plc) == _state(stepped_plc)
@@ -576,6 +483,6 @@ class TestWhenDo:
         plc = _plc(_timer)
         handle = plc.when(lambda _s: True).do(lambda _state: None)
         handle.remove()
-        stats: dict[str, int] = {}
-        coast_until(plc, lambda _s: False, budget=1000, stats=stats)
-        assert stats["stretches"] >= 1
+        counter = ScansOutsideLoop(plc)
+        plc.run_until(NEVER, max_cycles=1000)
+        assert counter["n"] < 100

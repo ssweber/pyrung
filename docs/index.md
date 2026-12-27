@@ -40,14 +40,12 @@ pip install pyrung
 
 **What's blocking, on a dead machine.** `plc.why(Alarm)` shows the rungs that write the tag, with the value of each contact. A tag dump is enough.
 
-**How to get somewhere.** `plc.how(Running)` finds a sequence of input changes that reaches the state, or tells you why it can't. Experimental.
-
 ## Where to go
 
 1. [Install](getting-started/installation.md), then the [Quickstart](getting-started/quickstart.md).
 2. [Instruction reference](instructions/index.md): every coil, timer, counter, copy, and math instruction.
 3. Deploy: the [CLICK quickstart](guides/click-quickstart.md) maps tags to addresses and exports for ClickNick. The [CircuitPython quickstart](guides/circuitpy-quickstart.md) generates a P1AM-200 program.
-4. [Analysis](guides/analysis.md): cause, effect, why, and how.
+4. [Analysis](guides/analysis.md): why a tag has its value, what changed it, and which rungs your tests never ran.
 
 !!! tip "Rather keep drawing ladder in CLICK?"
 

@@ -1,26 +1,21 @@
 """Check every long run in the guarded loop against a stepped twin.
 
-You enable the check with ``--fold-check`` (``make test-fold``).  The entry points
-(``compiled_run.run_scans``, ``coast_run.coast_until``) are wrapped.  Before a run starts, a
+You enable the check with ``--fold-check`` (``make test-fold``).  The entry point
+(``compiled_run.run_scans``) is wrapped.  Before a run starts, a
 twin is built from the same tip state, forces, pending patches and synthesis overlay; after
 the run, the twin steps the same number of scans one by one, and every state the run itself
 produced (executed scans and landings, as cached) must equal the twin's state at that scan,
-tags, memory and timestamp exactly.  A driver with a stop predicate also hands it to the twin,
-on its plain state and not through the read trace, which is what is being checked: if it is
-true on the twin at a scan before the one where the run stopped, the run overshot and
+tags, memory and timestamp exactly.  A driver with a stop predicate also hands it to the twin.
+If it is true on the twin at a scan before the one where the run stopped, the run overshot and
 :class:`FoldMismatch` says so.  A predicate that reads the real runner instead of its
 argument (it would answer about the wrong runner on a twin) or that raises on the twin is not
-asked, and is counted.  PILOT's opaque ``avoid=`` is judged on the scans a coast really executes,
-by contract, so a true answer from one is let off on the scans between them, and that is counted
-too; the other triggers of the same predicate are still judged there (:class:`_OpaqueAvoid`).  A
-mismatch raises :class:`FoldMismatch` inside the test that ran it, naming the scan and the
-differing keys.
+asked, and is counted.  A mismatch raises :class:`FoldMismatch` inside the test that ran it,
+naming the scan and the differing keys.
 
 The guarded scan loop runs in a finer mode here: it fires a few scans at a time
 (``scan_trace.BURST_SIZES``), and each state it leaves between firings is compared
 with the twin too, so an intermediate scan cannot diverge unseen.  A self check
-mismatch raises, and every short run traces (``scan_trace.MIN_RUN_SCANS``).  Every coast
-traces with any room left (``coast_run.TRACE_ROOM``), so short coasts are checked too.  The
+mismatch raises, and every short run traces (``scan_trace.MIN_RUN_SCANS``).  The
 summary counts the scans the loop ran and why it declined; a session that checks
 compiled runs while the loop never fires fails (:func:`vacuous`), since it would
 have proved nothing about the loop.
@@ -29,20 +24,12 @@ A run is skipped, and counted, when the twin cannot reproduce it: an active
 ``when()`` registration or a monitor other than a Harness feedback notifier
 (their callbacks act on the folded runner only), replay mode, a time mode other
 than fixed-step, or a send() or receive() that talks to a device.  The twin sends no
-requests, so it can't repeat the device's answers.  A compiled run or a coast longer
+requests, so it can't repeat the device's answers.  A compiled run longer
 than ``FOLD_CHECK_MAX_SCANS`` scans (default 200000) is compared at its landing with
 real compiled scans, and its loop scans counted apart from those compared scan by scan.
 
-A coast is compared like a compiled run: exactly, and with the runner around the state,
-since both run real scans and the loop.  Its stretches fire finely here too.  It keeps its
-production constants, except ``TRACE_ROOM``.  Its checkpoints and their force records are
-some of stepping's, equal at each.  What it leaves in the firing indexes must match what
-stepping leaves (:func:`compare_records`), and the scans it left out are stepped again to
-compare. A stretch is allowed one difference. A value column may say ``Unknown``, and a
-column that does may say a tag varied where it did not.  how()'s clock, memory cap and ledger
-are no scan's doing, so a
-coast they stop isn't held to the scans asked or to a true predicate, and all else is
-compared at the landing it reached.
+A compiled run records no firings.  The scans it left out of the firing indexes are stepped
+again, and must match what stepping leaves (:func:`compare_records`).
 
 A compiled run is also held to what was asked of it: it lands on the scans asked for,
 or short of them only where stepping's stop predicate holds or stepping enters STOP.  In a
@@ -67,20 +54,15 @@ import types
 import warnings
 import weakref
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-import pyrung.core.coast_run as coast_module
 import pyrung.core.compiled_run as compiled_run
-import pyrung.core.jit_stats as jit_stats
 import pyrung.core.rung_firings as rung_firings
 import pyrung.core.scan_trace as scan_trace
-from pyrung.core.analysis.pilot.budget import SearchOutOfMemory, SearchOutOfTime
-from pyrung.core.coast_run import CoastMemo, work_charged
-from pyrung.core.rung_firings import SearchQuestionRefused
 from pyrung.core.state import nan_bits as _nan_bits
 
 MAX_SCANS = int(os.environ.get("FOLD_CHECK_MAX_SCANS", "200000"))
@@ -291,7 +273,7 @@ def _talks_to_a_device(plc: Any) -> bool:
     )
     from pyrung.core.validation._common import walk_instructions
 
-    if plc._modbus_stubbed or plc._reconstructs_history or plc._program is None:
+    if plc._reconstructs_history or plc._program is None:
         return False
     return any(
         isinstance(instr, ModbusSendInstruction | ModbusReceiveInstruction) and instr._is_live()
@@ -497,42 +479,6 @@ def _stale_in_the_read_mirror(plc: Any) -> list[str]:
     )
 
 
-# A coast keeps wider checkpoints in a stretch and thins them past a cap, which costs a replay
-# run-up and no value.  So what it does keep has to be stepping's.
-_KEEPS_FEWER_CHECKPOINTS = frozenset({"coast"})
-
-
-def _hold_to_a_subset(
-    kind: str,
-    end: int,
-    ours: dict[int, Any],
-    theirs: dict[int, Any],
-    a: dict[str, Any],
-    b: dict[str, Any],
-) -> None:
-    """Our checkpoints and their force records are some of stepping's, equal at each."""
-    forces = a.pop("log: forces at checkpoints")
-    stepped_forces = b.pop("log: forces at checkpoints")
-    not_stepped = sorted(set(ours) - set(theirs))
-    if not_stepped:
-        raise _mismatch(
-            f"fold-check ({kind}): the runner at scan {end} has checkpoints stepping does not: "
-            f"{not_stepped[:6]}"
-        )
-    # A replay anchored on a checkpoint reads its forces there.
-    no_record = sorted(set(ours) - set(forces))
-    if no_record:
-        raise _mismatch(
-            f"fold-check ({kind}): checkpoints with no force record at scan {end}: {no_record[:6]}"
-        )
-    for scan, held in forces.items():
-        if scan not in stepped_forces or stepped_forces[scan] != held:
-            raise _mismatch(
-                f"fold-check ({kind}): forces recorded at scan {scan}: {held!r}, "
-                f"stepped {stepped_forces.get(scan, 'none')!r}"
-            )
-
-
 def compare_runners(
     kind: str, plc: Any, twin: Any, start: int, *, own_twin_of: _OwnTwin | None = None
 ) -> None:
@@ -565,10 +511,7 @@ def compare_runners(
         for image in (a, b):
             forces = image["log: forces at checkpoints"]
             image["log: forces at checkpoints"] = {s: f for s, f in forces.items() if s >= floor}
-    if kind in _KEEPS_FEWER_CHECKPOINTS:
-        _hold_to_a_subset(kind, end, ours, theirs, a, b)
-    else:
-        a["checkpoints"], b["checkpoints"] = sorted(ours), sorted(theirs)
+    a["checkpoints"], b["checkpoints"] = sorted(ours), sorted(theirs)
     if a != b:
         keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
         diff = ", ".join(f"{k}: folded={a.get(k)!r} stepped={b.get(k)!r}" for k in keys)
@@ -578,8 +521,8 @@ def compare_runners(
 
 
 def _touching(ranges: Any, first: int, last: int) -> list[Any]:
-    """The written-out ranges with a scan in *first*..*last*, a repeat read as its copies."""
-    return list(rung_firings._expanded(ranges, first, last))
+    """The ranges with a scan in *first*..*last*."""
+    return list(rung_firings._within(ranges, first, last))
 
 
 def _spans(ranges: Any, first: int, last: int) -> list[tuple[int, int]]:
@@ -601,12 +544,8 @@ def _column_at(ranges: Any, scan: int) -> Any:
     return rung_firings._MISSING_WRITE
 
 
-def _column_differs(ours: Any, theirs: Any, first: int, last: int, partly: bool) -> int | None:
+def _column_differs(ours: Any, theirs: Any, first: int, last: int) -> int | None:
     """Scan where ours holds another value than stepping's, or None.
-
-    A column the loop wrote Unknown into counts other changes than stepping's.  So either
-    may turn Unknown first, and only their known values must agree.  A scan with a write must
-    still be one in both.
 
     Between range boundaries each side is constant, alternating or arithmetic, so the
     two scans at each end of a run of scans with no boundary settle the whole of it.
@@ -617,15 +556,10 @@ def _column_differs(ours: Any, theirs: Any, first: int, last: int, partly: bool)
         | {r.start_scan_id for r in (*ours, *theirs) if first < r.start_scan_id <= last}
         | {r.end_scan_id + 1 for r in (*ours, *theirs) if first < r.end_scan_id + 1 <= last}
     )
-    unknown, missing = rung_firings._UNKNOWN_VALUE, rung_firings._MISSING_WRITE
     for low, stop in zip(cuts, cuts[1:], strict=False):
         high = stop - 1
         for scan in sorted({low, min(low + 1, high), max(high - 1, low), high}):
-            mine, stepped = _column_at(ours, scan), _column_at(theirs, scan)
-            if partly and unknown in (mine, stepped):
-                if missing in (mine, stepped):
-                    return scan
-            elif _exact(mine) != _exact(stepped):
+            if _exact(_column_at(ours, scan)) != _exact(_column_at(theirs, scan)):
                 return scan
     return None
 
@@ -659,7 +593,7 @@ def _as_settled(plc: Any, first: int, end: int) -> Any:
         try:
             for name in _RECORDS:
                 setattr(plc, name, getattr(copies, name))
-            replay = plc._stepped_again(low, high, None)
+            replay = plc._stepped_again(low, high)
         finally:
             for name, records in held.items():
                 setattr(plc, name, records)
@@ -707,18 +641,15 @@ def _compare_records_over(kind: str, plc: Any, twin: Any, first: int, end: int) 
         for key in ours._value_timelines.keys() | theirs._value_timelines.keys():
             a = ours._value_timelines.get(key, ())
             b = theirs._value_timelines.get(key, ())
-            # A column the loop wrote Unknown into counts other changes than stepping's.  Every
-            # other column holds stepping's ranges, so it turns Unknown on stepping's scan.
-            partly = key in ours._partly_unknown
-            if not partly:
-                for counts in ("_counts", "_unknown_keys"):
-                    held, stepped = getattr(ours, counts).get(key), getattr(theirs, counts).get(key)
-                    if held != stepped:
-                        raise _mismatch(
-                            f"fold-check ({kind}): {name} {key!r} {counts} {held!r}, "
-                            f"stepped {stepped!r}"
-                        )
-            scan = _column_differs(a, b, first, end, partly)
+            # A column holds stepping's ranges, so it turns Unknown on stepping's scan.
+            for counts in ("_counts", "_unknown_keys"):
+                held, stepped = getattr(ours, counts).get(key), getattr(theirs, counts).get(key)
+                if held != stepped:
+                    raise _mismatch(
+                        f"fold-check ({kind}): {name} {key!r} {counts} {held!r}, "
+                        f"stepped {stepped!r}"
+                    )
+            scan = _column_differs(a, b, first, end)
             if scan is not None:
                 raise _mismatch(
                     f"fold-check ({kind}): {name} {key!r} at scan {scan}: "
@@ -730,14 +661,7 @@ def _compare_records_over(kind: str, plc: Any, twin: Any, first: int, end: int) 
         for key in ours._varied_ranges.keys() | theirs._varied_ranges.keys():
             a = _spans(ours._varied_ranges.get(key, ()), first, end)
             b = _spans(theirs._varied_ranges.get(key, ()), first, end)
-            if a == b:
-                continue
-            # Saying it varied asks a reader to replay, so only an Unknown may say it.
-            unknown = _unknown_scans(ours._value_timelines.get(key, ()), first, end)
-            mine = {scan for low, high in a for scan in range(low, high + 1)}
-            stepped = {scan for low, high in b for scan in range(low, high + 1)}
-            allowed = {scan for low, high in unknown for scan in range(low, high + 1)}
-            if stepped - mine or mine - stepped - allowed:
+            if a != b:
                 raise _mismatch(
                     f"fold-check ({kind}): {name} {key!r} varied on {a[:6]}, stepped on {b[:6]}"
                 )
@@ -807,12 +731,10 @@ def compare_history(kind: str, plc: Any, twin: Any, start: int, truth: dict[int,
         runner._replay_slabs.update(slabs)
     if plc.history.contains(middle) and twin.history.contains(middle):
         fork, twin_fork = plc.fork_from(middle), twin.fork_from(middle)
-        # A public fork drops forces and PILOT holds, by contract, and both forks do.
+        # A public fork drops forces, by contract, and both forks do.
         # It keeps a harness: the twin holds the plant and has no harness to keep.
         if plc._harness is not None:
             plc._harness.fork_onto(twin_fork)
-        # A fork of how()'s search raises on the scan that would restart a PLC in STOP.
-        twin_fork._search_refuses_restart = fork._search_refuses_restart
         _compare("history", middle, fork._state, twin_fork._state)
         for _ in range(FORK_SCANS):
             raised, twin_raised = _one_scan(fork), _one_scan(twin_fork)
@@ -825,42 +747,6 @@ def compare_history(kind: str, plc: Any, twin: Any, start: int, truth: dict[int,
                 break
             _compare("history", fork._state.scan_id, fork._state, twin_fork._state)
             STATS["scans compared on a fork from inside a range"] += 1
-
-
-# how() ends on these, and they are BaseExceptions so its own catches leave them alone.
-_SEARCH_LIMITS = (SearchOutOfTime, SearchOutOfMemory, SearchQuestionRefused)
-
-
-class _OpaqueAvoid:
-    """What an opaque ``avoid=`` member said on the twin's scan, apart from the rest of the ask.
-
-    The contract judges such a member on the scans a coast executes and not in between, and
-    nothing else in the predicate shares that.  So on a twin's scan it answers here and False to
-    the ask, which goes on to the triggers after it; :func:`_predicate_on_twin` puts the answers
-    together, and ``alone`` says an opaque member was all that made it true.
-
-    A class because it is what a predicate's private copy shares with the original.
-    """
-
-    on_twin = False
-    answered_true = False
-    alone = False
-    # Whether one answered true since a coast began, on the coast or on a twin.
-    was_true = False
-
-
-def _judged_apart(trigger: Any) -> Any:
-    """*trigger*, an opaque ``avoid=`` member, answering a twin through :class:`_OpaqueAvoid`."""
-
-    def predicate(state: Any, _member: Any = trigger.predicate) -> bool:
-        hit = bool(_member(state))
-        _OpaqueAvoid.was_true = _OpaqueAvoid.was_true or hit
-        if not _OpaqueAvoid.on_twin:
-            return hit
-        _OpaqueAvoid.answered_true = _OpaqueAvoid.answered_true or hit
-        return False
-
-    return replace(trigger, predicate=predicate)
 
 
 class _NotTheTwin(BaseException):
@@ -1125,7 +1011,7 @@ class _PrivateCopy:
             cells = tuple(types.CellType() for _ in fn.__closure__)
         # Module-level names the function reads are state too.  So the copy gets a private
         # globals dict holding copies of just those names.  pyrung's own are the engine's, which
-        # the twin shares.  A copy of the read trace stack would hide what a coast keeps untraced.
+        # the twin shares.
         names: set[str] = set()
         todo = [fn.__code__]
         while todo:
@@ -1264,14 +1150,11 @@ def _filled(cell: Any) -> bool:
 def _predicate_on_twin(predicate: Callable[[Any], bool], plc: Any, twin: Any) -> bool | None:
     """``predicate`` as the twin sees it, or None when the twin cannot answer it.
 
-    Asked on the twin's plain state, as a user's predicate would read it, and not through
-    the read trace: the twin is the truth a trace that misreads a predicate has to answer
-    to.  The real runner's state is poisoned for the call: a closure over the real runner
-    is detected, not answered.  A predicate that raises is unknown on this scan only
-    (``False`` is not assumed).
+    The predicate reads the twin's plain state, as a user's predicate would.  Any read of the
+    real runner's state raises during the call.  So a predicate that closes over the real
+    runner is found, and it gets no answer.  A predicate that raises has no answer on this
+    scan only.
     """
-    _OpaqueAvoid.answered_true = False
-    _OpaqueAvoid.on_twin = True
     real = plc._state
     poison = _PoisonedState()
     plc._state = poison
@@ -1284,9 +1167,7 @@ def _predicate_on_twin(predicate: Callable[[Any], bool], plc: Any, twin: Any) ->
         return _Raised(type(exc))
     finally:
         plc._state = real
-        _OpaqueAvoid.on_twin = False
-    _OpaqueAvoid.alone = _OpaqueAvoid.answered_true and not hit
-    return None if poison.touched else hit or _OpaqueAvoid.answered_true
+    return None if poison.touched else hit
 
 
 class _Raised:
@@ -1314,9 +1195,7 @@ def _judge_a_raised_run(
     """
     global _depth
     end = plc._state.scan_id
-    # how()'s limits are no scan's doing and stepping has none to run out of, so it isn't
-    # asked to raise.  What the run left is compared below like any other.
-    if stop_raised is not type(raised) and not isinstance(raised, _SEARCH_LIMITS):
+    if stop_raised is not type(raised):
         _depth += 1
         try:
             on_twin = _one_scan(twin)
@@ -1439,28 +1318,6 @@ def _hold_to_the_scans_asked(
         )
 
 
-def _budget_in_scans(
-    kind: str, start: int, end: int, budget: int | None, unit_scans: int, per_unit: int
-) -> int | None:
-    """*budget* as scans, for a run paying a unit per *per_unit* of the scans it waits through.
-
-    What it charged has to fit *budget*, by the coast's own ``work_charged`` on the scans it
-    said were a unit each, and all of it spent is a run that stopped on its budget.  Whatever
-    is left would have paid for that many more scans, so stopping there is a short landing,
-    judged as any other.
-    """
-    if budget is None or per_unit == 1:
-        return budget
-    n = end - start
-    charged = work_charged(n, unit_scans, per_unit)
-    if charged > budget:
-        raise _mismatch(
-            f"fold-check ({kind}): asked for {budget} units at {per_unit} loop scans a unit "
-            f"from scan {start}, landed at {end} having charged {charged}"
-        )
-    return n + (budget - charged) * per_unit
-
-
 def _judge_a_short_landing_on_its_last_scan(
     kind: str, plc: Any, twin: Any, ask: Any, budget: int | None, n: int
 ) -> None:
@@ -1475,149 +1332,6 @@ def _judge_a_short_landing_on_its_last_scan(
         )
 
 
-def _judge_a_ledger_stop_at_its_landing(kind: str, plc: Any, twin: Any, ask: Any) -> None:
-    """Too long to step: a coast asks its predicate before its ledger, so it was false here."""
-    hit = None if ask is None else _predicate_on_twin(ask, plc, twin)
-    if hit is None or isinstance(hit, _Raised):
-        _note_skip("ledger stop not judged: too long to step, no answer from the predicate")
-    elif hit:
-        raise _mismatch(
-            f"fold-check ({kind}): stopped for its ledger at scan {plc._state.scan_id} with "
-            "the stop predicate true"
-        )
-
-
-class _PastTheLanding(BaseException):
-    """The stepped twin of a coast ran past where the coast landed."""
-
-
-def _a_pricing_twin(plc: Any, predicate: Any) -> tuple[Any, Any] | None:
-    """A twin of *plc* and a private copy of *predicate*, made before a coast, to price it."""
-    if _depth or _skip_reason(plc) is not None:
-        return None
-    _OpaqueAvoid.was_true = False
-    ask = _isolated(predicate, plc)
-    return None if ask is None else (_twin(plc, records=False), ask)
-
-
-def _hold_to_the_stepped_price(
-    coast: Callable[..., Any],
-    plc: Any,
-    pricing: tuple[Any, Any],
-    unit_scans: frozenset[int],
-    said: dict[str, int],
-    left: int | None,
-    budget: int,
-    kwargs: dict[str, Any],
-) -> None:
-    """The scans a coast charged a unit each, against the same wait stepped with no loop.
-
-    how()'s price must not depend on which scans the loop ran.  So the twin runs the same coast
-    from the same state with the loop kept off, and has to land on the same scan and charge the
-    same scans a unit each (*unit_scans*).
-    """
-    twin, ask = pricing
-    start = twin._state.scan_id
-    end = plc._state.scan_id
-    if end - start > MAX_SCANS:
-        _note_skip("price not judged: too long to step")
-        return
-    before = _fingerprint(ask, plc)
-
-    def stepped_ask(state: Any) -> bool:
-        real = plc._state
-        plc._state = _PoisonedState()
-        try:
-            return bool(ask(state))
-        finally:
-            plc._state = real
-
-    step = twin._run_single_scan
-
-    def bounded(*args: Any, **kwargs: Any) -> Any:
-        if twin._state.scan_id >= end:
-            raise _PastTheLanding
-        return step(*args, **kwargs)
-
-    twin._run_single_scan = bounded
-    memo = plc._coast_memo
-    # Its kernel, and none of the paths the loop learned.  No path is traced, so none is run.
-    twin._coast_memo = CoastMemo(
-        kernels={} if memo is None else dict(memo.kernels),
-        work_left=None if left is None else lambda: left,
-    )
-    twin._loop_priced_scans = set()
-    room = coast_module.TRACE_ROOM
-    loop_scans = scan_trace.TOTALS["loop scans"]
-    executed: set[int] = set()
-    stepped: dict[str, int] = {}
-    collecting = list(jit_stats.ACTIVE)
-    global _depth
-    depth = _depth
-    went_on = False
-    try:
-        setattr(coast_module, "TRACE_ROOM", 10**9)  # noqa: B010
-        # The stats a caller collects are of its own run.
-        jit_stats.ACTIVE.clear()
-        _depth += 1
-        coast(
-            twin, stepped_ask, budget=budget, stats=stepped, on_kernel_scan=executed.add, **kwargs
-        )
-    except _PastTheLanding:
-        went_on = True
-    except _NotTheTwin:
-        _note_skip("price not judged: the predicate reads the real runner")
-        return
-    except Exception:
-        _note_skip("price not judged: stepping raised")
-        return
-    finally:
-        _depth = depth
-        jit_stats.ACTIVE[:] = collecting
-        setattr(coast_module, "TRACE_ROOM", room)  # noqa: B010
-    assert scan_trace.TOTALS["loop scans"] == loop_scans, "the stepped twin ran the loop"
-    if _OpaqueAvoid.was_true:
-        # Its contract judges it only on the scans a coast runs interpreted.
-        _note_skip("price not judged: an opaque avoid= answered true")
-        return
-    if _fingerprint(ask, plc) != before:
-        _note_skip("price not judged: the predicate carries state between calls")
-        return
-    if went_on:
-        raise _mismatch(f"fold-check (coast): landed at scan {end}, stepping went on")
-    units = frozenset(executed - twin._loop_priced_scans)
-    ours = (end, said.get("out_of_work"), said.get("unit_scans"))
-    theirs = (twin._state.scan_id, stepped.get("out_of_work"), stepped.get("unit_scans"))
-    if (ours, unit_scans) != (theirs, units):
-        raise _mismatch(
-            f"fold-check (coast): landed at {end} out of work {ours[1]}, stepping landed at "
-            f"{theirs[0]} out of work {theirs[1]}.  Charged a unit only here: "
-            f"{sorted(unit_scans - units)[:8]}, only stepping: {sorted(units - unit_scans)[:8]}"
-        )
-    STATS["coasts priced against stepping"] += 1
-
-
-def _hold_to_the_ledger(kind: str, left: int | None, said: dict[str, int]) -> None:
-    """A coast's stop for its ledger against what the ledger had left as the coast began.
-
-    The ledger is the search's own, so this can't say *left* is right, and a scan priced as a
-    loop scan is charged after its seek, so it says nothing about those.  The scans that are a
-    unit each it can count.  A raised coast says none of this.
-    """
-    if "unit_scans" not in said:
-        return
-    units = said["unit_scans"]
-    if "out_of_work" in said:
-        if left is None or units < left:
-            raise _mismatch(
-                f"fold-check ({kind}): stopped for its ledger after {units} unit scans "
-                f"with {left} left"
-            )
-    # The landing is a unit too, past the last scan the ledger could stop.
-    elif left is not None and units > left + 1:
-        raise _mismatch(f"fold-check ({kind}): ran {units} unit scans with {left} left")
-
-
 def _checked(
     kind: str,
     plc: Any,
@@ -1627,49 +1341,20 @@ def _checked(
     fine: bool = True,
     compiled_predicate: bool = False,
     budget: int | None = None,
-    out_of_work: Callable[[], bool] | None = None,
-    loop_scans_per_unit: int = 1,
-    unit_scans: Callable[[], int | None] | None = None,
-    executed_scans: Collection[int] | None = None,
 ) -> Any:
-    """Run *call* and check it against a stepped twin; *budget* is the scans asked of it.
-
-    *loop_scans_per_unit* is what a unit of *budget* buys of the scans a coast waits through,
-    and *unit_scans* says, after *call*, how many of its scans the coast charged a unit each.
-    A raised coast says None.  :func:`_hold_to_the_stepped_price` checks the count.
-
-    *executed_scans* are the scans a coast ran interpreted, filled by *call*: an opaque
-    ``avoid=`` is held to its answer on those, and without them on every scan.
-
-    *out_of_work* says how() stopped the run for its ledger: as with its clock that is no
-    scan's doing, so it isn't held to its budget.  The coast asks its predicate first, so the
-    predicate has to be false where it landed.  All else is compared at that landing.
-    """
+    """Run *call* and check it against a stepped twin.  *budget* is the scans asked of it."""
     global _depth
     if _depth:
         return call()
     block = next((b for b in reversed(_own_twin_blocks) if b.plc is plc), None)
     if block is not None:
         start = plc._state.scan_id
-        loop_scans_before = scan_trace.TOTALS["loop scans"]
         try:
             result = call()
         finally:
             block.landed = plc._state.scan_id
         end = plc._state.scan_id
-        n = end - start
-        loop_scans = scan_trace.TOTALS["loop scans"] - loop_scans_before
-        said = None if unit_scans is None else unit_scans()
-        units = n - loop_scans if said is None else said
-        budget = _budget_in_scans(kind, start, end, budget, units, loop_scans_per_unit)
-        _hold_to_the_scans_asked(
-            kind,
-            start,
-            end,
-            n if out_of_work is not None and out_of_work() else budget,
-            predicate,
-            not plc._running,
-        )
+        _hold_to_the_scans_asked(kind, start, end, budget, predicate, not plc._running)
         return result
     reason = _skip_reason(plc)
     if reason is not None:
@@ -1700,7 +1385,7 @@ def _checked(
         result = call()
     except (FoldMismatch, scan_trace.SelfCheckMismatch):
         raise
-    except (Exception, *_SEARCH_LIMITS) as exc:
+    except Exception as exc:
         raised = exc
     finally:
         _depth -= 1
@@ -1709,12 +1394,6 @@ def _checked(
     loop_scans = scan_trace.TOTALS["loop scans"] - loop_scans_before
     end = plc._state.scan_id
     n = end - start
-    ledger_stop = out_of_work is not None and out_of_work()
-    said = None if unit_scans is None else unit_scans()
-    units = n - loop_scans if said is None else said
-    budget = _budget_in_scans(kind, start, end, budget, units, loop_scans_per_unit)
-    if ledger_stop:
-        budget = n
     # A raise is a run stopped early, by whatever raised: that is judged below.
     _hold_to_the_scans_asked(
         kind,
@@ -1732,15 +1411,13 @@ def _checked(
     # A short landing in RUN has to be the scan the predicate stops on, so it is asked there too.
     short = raised is None and budget is not None and n < budget and plc._running
     if n > MAX_SCANS:
-        if kind in ("compiled", "coast") and n <= MAX_PLAIN_COMPILED_SCANS:
+        if kind == "compiled" and n <= MAX_PLAIN_COMPILED_SCANS:
             plain_ask = ask if compiled_predicate and raised is None else None
             scans = budget if budget is not None and plain_ask is not None else n
             _compare_with_plain_compiled(kind, plc, twin, scans, start, plain_ask)
             STATS["loop scans, landing only (a run too long to step)"] += loop_scans
             if short and plain_ask is None:
                 _judge_a_short_landing_on_its_last_scan(kind, plc, twin, ask, budget, n)
-            if ledger_stop:
-                _judge_a_ledger_stop_at_its_landing(kind, plc, twin, ask)
             if raised is not None:
                 hit = None if ask is None else _predicate_on_twin(ask, plc, twin)
                 stop_raised = hit.raised if isinstance(hit, _Raised) else None
@@ -1785,7 +1462,6 @@ def _checked(
         sample.update((scan - 1, scan))
     stop_held = None
     stop_raised = None
-    let_off = False
     for _ in range(n):
         try:
             twin._run_single_scan(consume_pause_request=False)
@@ -1802,7 +1478,7 @@ def _checked(
             )
         if (sid - start) % truth_every == 0 or sid in sample:
             truth[sid] = twin._state
-        if ask is not None and (sid < end or short or ledger_stop or raised is not None):
+        if ask is not None and (sid < end or short or raised is not None):
             first = not asked
             before = _fingerprint(ask, plc) if first else None
             hit = _predicate_on_twin(ask, plc, twin)
@@ -1820,15 +1496,6 @@ def _checked(
                 STATS["predicate scans"] += 1
                 if sid == end:
                     stop_held = bool(hit)
-                elif (
-                    hit
-                    and _OpaqueAvoid.alone
-                    and executed_scans is not None
-                    and sid not in executed_scans
-                ):
-                    if not let_off:
-                        _note_skip("predicate let off: true between the scans it is judged on")
-                    let_off = True
                 elif hit:
                     raise _mismatch(
                         f"fold-check ({kind}): stop predicate true at scan {sid}, "
@@ -1847,11 +1514,6 @@ def _checked(
             f"{twin._state.scan_id}"
         )
     _compare(kind, end, plc._state, twin._state)
-    if ledger_stop and stop_held:
-        raise _mismatch(
-            f"fold-check ({kind}): stopped for its ledger at scan {end} with the stop "
-            "predicate true"
-        )
     if short:
         if stop_held is False:
             raise _mismatch(
@@ -1860,7 +1522,7 @@ def _checked(
             )
         if stop_held is None:
             _note_skip("short landing not judged: no answer from the predicate")
-    if kind in ("compiled", "coast"):
+    if kind == "compiled":
         _depth += 1
         try:
             compare_runners(kind, plc, twin, start)
@@ -1875,28 +1537,18 @@ def _checked(
 
 
 def install() -> None:
-    """Wrap the entry points (idempotent)."""
-    import pyrung.core.analysis.pilot.coast as pilot_coast
-    import pyrung.core.coast_run as coast_run
-
+    """Wrap the entry point (idempotent)."""
     if getattr(compiled_run, "_fold_check_installed", False):
         return
     setattr(compiled_run, "_fold_check_installed", True)  # noqa: B010
 
     compiled_scans = compiled_run.run_scans
-    coast = coast_run.coast_until
     # Send every run through the kernel: a short run is the common test.
     setattr(compiled_run, "INTERPRETED_PREFIX", 1)  # noqa: B010
     # Every run in the loop, finely, and a self check mismatch is a failure.
     setattr(scan_trace, "MIN_RUN_SCANS", 1)  # noqa: B010
     setattr(scan_trace, "BURST_SIZES", _LOOP_BURSTS)  # noqa: B010
     setattr(scan_trace, "STRICT_SELF_CHECK", True)  # noqa: B010
-    # The loop jumps the cycles it predicts.  STRICT_CYCLE_CHECK fails a run whose scans
-    # disagree with a prediction.
-    setattr(coast_run, "CYCLE_PREDICTIONS", "jump")  # noqa: B010
-    setattr(coast_run, "STRICT_CYCLE_CHECK", True)  # noqa: B010
-    # Every coast compiles and traces with any room left, so short coasts are checked too.
-    setattr(coast_run, "TRACE_ROOM", 1)  # noqa: B010
     if _note_self_check_mismatch not in scan_trace.SELF_CHECK_OBSERVERS:
         scan_trace.SELF_CHECK_OBSERVERS.append(_note_self_check_mismatch)
 
@@ -1917,72 +1569,6 @@ def install() -> None:
             scan_trace.BURST_SIZES = _LOOP_BURSTS
 
     setattr(compiled_run, "run_scans", run_scans)  # noqa: B010
-
-    def coast_until(
-        plc: Any, predicate: Any, *, budget: int, stats: Any = None, **kwargs: Any
-    ) -> Any:
-        said = {} if stats is None else stats
-        said.pop("out_of_work", None)
-        said.pop("unit_scans", None)
-        memo = plc._coast_memo
-        left = None if memo is None or memo.work_left is None else max(1, memo.work_left())
-        executed: set[int] = set()
-        noted = kwargs.pop("on_kernel_scan", None)
-
-        def on_kernel_scan(scan: int) -> None:
-            executed.add(scan)
-            if noted is not None:
-                noted(scan)
-
-        pricing = _a_pricing_twin(plc, predicate)
-        # This coast's priced scans alone, so that an earlier timeline's cannot mix in.
-        earlier, plc._loop_priced_scans = plc._loop_priced_scans, set()
-        initial = plc._initial_scan_id
-        try:
-            result = _checked(
-                "coast",
-                plc,
-                lambda: coast(
-                    plc,
-                    predicate,
-                    budget=budget,
-                    stats=said,
-                    on_kernel_scan=on_kernel_scan,
-                    **kwargs,
-                ),
-                predicate,
-                budget=budget,
-                out_of_work=lambda: "out_of_work" in said,
-                loop_scans_per_unit=kwargs.get("loop_scans_per_unit", 1),
-                unit_scans=lambda: said.get("unit_scans"),
-                executed_scans=executed,
-            )
-        finally:
-            priced = plc._loop_priced_scans
-            # A restart numbers scans from 0 again, and the earlier ids would price new scans.
-            if plc._initial_scan_id == initial:
-                earlier.update(priced)
-                plc._loop_priced_scans = earlier
-        _hold_to_the_ledger("coast", left, said)
-        # A coast the loop ran no scan of was stepped already.
-        if pricing is not None and said.get("stretched_scans"):
-            units = frozenset(executed - priced)
-            _hold_to_the_stepped_price(coast, plc, pricing, units, said, left, budget, kwargs)
-        return result
-
-    setattr(coast_run, "coast_until", coast_until)  # noqa: B010
-    setattr(pilot_coast, "coast_until", coast_until)  # noqa: B010
-
-    arm_avoid = pilot_coast.CoastSession.arm_avoid
-
-    def arm_avoid_apart(session: Any, avoid: Any) -> None:
-        arm_avoid(session, avoid)
-        session._avoid_triggers = tuple(
-            _judged_apart(t) if t.condition is None and t.predicate_reads is None else t
-            for t in session._avoid_triggers
-        )
-
-    setattr(pilot_coast.CoastSession, "arm_avoid", arm_avoid_apart)  # noqa: B010
 
 
 def export() -> dict[str, Any]:
@@ -2011,11 +1597,6 @@ def absorb(record: dict[str, Any]) -> None:
         by_file = LONG_RUNS_BY_FILE.setdefault(name, [0, 0])
         by_file[0] += runs
         by_file[1] += in_loop
-
-
-def wall_budget(seconds: float) -> float:
-    """A wall-clock test budget, widened while the check steps a twin of every run."""
-    return seconds * 10 if getattr(compiled_run, "_fold_check_installed", False) else seconds
 
 
 def vacuous() -> str | None:
@@ -2058,7 +1639,6 @@ def files_without_the_loop() -> list[tuple[str, int]]:
 
 _SKIPS_LISTED_BY_TEST = (
     "predicate skipped",
-    "predicate let off",
     "compared at the landing",
     "skipped: longer",
     "skipped: the test steps its own twin",

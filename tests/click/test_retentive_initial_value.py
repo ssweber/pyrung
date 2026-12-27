@@ -16,10 +16,8 @@ from pyclickplc.addresses import get_addr_key
 from pyrung.circuitpy import P1AM, generate_circuitpy
 from pyrung.click import TagMap
 from pyrung.core import PLC, Int, Program, copy, rung
-from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.prove.classify import _collect_structural_domains
-from pyrung.core.analysis.prove.passes import _collect_all_exprs
 from pyrung.core.compiled_plc import CompiledPLC
+from pyrung.core.validation.context import ValidationContext
 from tests.circuitpy.test_codegen import _context_for_program, _run_single_scan_source
 from tests.circuitpy.test_system_points import _StubBase
 from tests.click.test_codegen_retentive import _import
@@ -67,10 +65,8 @@ def test_simulation_starts_a_retentive_tag_at_zero(mapping: TagMap, engine) -> N
 
 
 def test_static_facts_read_a_retentive_tag_as_zero(mapping: TagMap) -> None:
-    logic = _program(mapping)
-    graph = build_program_graph(logic)
-    domains = _collect_structural_domains(logic, graph, _collect_all_exprs(logic, graph))
-    assert (domains["A"], domains["B"], domains["C"]) == ((0,), (0,), (5,))
+    domains = ValidationContext(_program(mapping)).produced_domains
+    assert (domains["A"], domains["B"], domains["C"]) == ((0,), (0,), (0, 5))
 
 
 def test_circuitpy_code_starts_a_retentive_tag_at_zero(mapping: TagMap, monkeypatch) -> None:

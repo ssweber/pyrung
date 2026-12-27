@@ -21,7 +21,6 @@ from pyrung import (
     call,
     copy,
     count_up,
-    latch,
     math,
     on_delay,
     out,
@@ -29,8 +28,6 @@ from pyrung import (
     subroutine,
 )
 from pyrung.core import forloop, randint
-from pyrung.core.analysis.prove import Intractable
-from pyrung.core.analysis.prove.classify import _classify_dimensions
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.expression import RandIntExpr, format_expr, randint_draw, randint_sites, sqrt
 from pyrung.core.runner import PLC
@@ -700,9 +697,9 @@ class TestReplay:
         assert plc.replay_to(1500).state.tags["Die"] == stepped[1499]
         assert _draws(CompiledPLC(_die_program()[0], dt=0.01), "Die", 2100) == stepped
 
-    def test_a_hold_that_reads_a_draw_moves_no_draw(self):
-        """A hold rung ahead of the program's rungs leaves the draws as stepping made them."""
-        from pyrung.core.analysis.pilot.overlay import _set_synth_holds
+    def test_a_plant_rung_that_reads_a_draw_moves_no_draw(self):
+        """A plant rung ahead of the program's rungs leaves the draws as stepping made them."""
+        from pyrung.core.synthesis import Synthesis
 
         first, second = randint(1, 100000), randint(1, 100000)
         with Program(strict=False) as logic:
@@ -715,11 +712,11 @@ class TestReplay:
                 copy(1, Bool("Seen"))
 
         stepped = PLC(logic, dt=0.01)
-        _set_synth_holds(stepped, [side.rungs[0]])
+        stepped._synthesis = Synthesis(plant=[side.rungs[0]])
         values = [(s.tags["A"], s.tags["B"]) for s in (stepped.step() for _ in range(2500))]
 
         plc = PLC(logic, dt=0.01, history=3000)
-        _set_synth_holds(plc, [side.rungs[0]])
+        plc._synthesis = Synthesis(plant=[side.rungs[0]])
         plc.run_for(25.0)  # past the interpreted prefix, so the kernel runs it
         assert plc.state.scan_id == 2500
         assert (plc.state.tags["A"], plc.state.tags["B"]) == values[-1]
@@ -854,35 +851,3 @@ class TestStaticFacts:
         plc.step()
         plc.step()
         assert plc.state.tags["B"] is True
-
-    def test_equal_constants_are_intractable_naming_the_math_error(self):
-        die = Int("Die")
-        with Program(strict=False) as logic:
-            with rung():
-                math(randint(7, 7), die)
-        verdict = _classify_dimensions(logic)
-        assert isinstance(verdict, Intractable)
-        hint = verdict.hints[0]
-        assert "randint(7, 7)" in hint
-        assert "equal constants" in hint
-        assert "tag bounds" not in hint
-
-    def test_undeclared_tag_bound_is_intractable_naming_the_draw(self):
-        die, six, lo = Int("Die"), Bool("Six"), Int("Lo")
-        with Program(strict=False) as logic:
-            with rung():
-                math(randint(lo, 6), die)
-            with rung(die == 6):
-                latch(six)
-        verdict = _classify_dimensions(logic)
-        assert isinstance(verdict, Intractable)
-        assert any("randint(Lo, 6)" in hint for hint in verdict.hints)
-
-    def test_declared_tag_bound_gives_a_domain(self):
-        die, six, lo = Int("Die"), Bool("Six"), Int("Lo", min=1, max=3)
-        with Program(strict=False) as logic:
-            with rung():
-                math(randint(lo, 6), die)
-            with rung(die == 6):
-                latch(six)
-        assert not isinstance(_classify_dimensions(logic), Intractable)

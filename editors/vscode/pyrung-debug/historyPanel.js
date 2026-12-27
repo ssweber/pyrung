@@ -765,7 +765,6 @@ class PyrungHistoryPanelProvider {
     letter-spacing: 0.03em;
     text-transform: uppercase;
   }
-  .mode-badge.recorded,
   .mode-badge.on {
     background: var(--vscode-testing-iconPassed, #3fb950);
     color: var(--vscode-editor-background);
@@ -949,7 +948,6 @@ class PyrungHistoryPanelProvider {
       <div class="composer-row">
         <select id="chain-cmd" title="Causal query command">
           <option value="cause">cause</option>
-          <option value="effect">effect</option>
           <option value="recovers">recovers</option>
           <option value="why">why</option>
         </select>
@@ -1394,16 +1392,11 @@ class PyrungHistoryPanelProvider {
     const e = chain.effect;
     const modeClass = chain.mode;
     const modeLabel = esc(chain.mode);
-    let title;
-    if (chain.mode === "unreachable" || chain.mode === "projected") {
-      title =
-        '<span class="change-tag">' +
-        esc(e.tag) +
-        ":</span> \u2192 " +
-        formatValue(e.tag, e.to);
-    } else {
-      title = formatTransition(e);
-    }
+    const title =
+      '<span class="change-tag">' +
+      esc(e.tag) +
+      ":</span> \u2192 " +
+      formatValue(e.tag, e.to);
     const meta = [];
     if (Number.isFinite(chain.duration_scans) && chain.duration_scans > 0) {
       meta.push("span " + chain.duration_scans + " scans");
@@ -1433,9 +1426,9 @@ class PyrungHistoryPanelProvider {
     );
   }
 
-  // The harness and how() add rungs of their own, and the Console numbers those from 0.
+  // The harness adds rungs of its own, and the Console numbers those from 0.
   function rungLabel(index, subroutine) {
-    if (subroutine === "plant" || subroutine === "PILOT") return subroutine + ":" + index;
+    if (subroutine === "plant") return subroutine + ":" + index;
     return (subroutine ? subroutine + ":" : "") + (index + 1);
   }
 

@@ -16,12 +16,12 @@ so the base needs no copy of them.  A render stops unless it imports pyrung from
 
 ``render`` writes one file per program and mode under OUT, and ``OUT/SHA256SUMS``:
 
-    kernel_b{0,1}_p{0,1}_f{0,1}.py   compile_kernel's source, for blockless, proof_metadata
-                                     and force_rung_enable off (0) and on (1)
-    kernel_b{0,1}_p{0,1}_f{0,1}.meta the kernel's other fields, such as timer_unit_ns
-    kernel_b0_p0_f0_s1.py, .meta     the same with ``split_after=1``, which also writes
-                                     ``pre_step_fn``, for the ``programs/`` entries only
-    code.py, pyrung_rt.py            generate_circuitpy's output on a P1AM with one module
+    kernel_b{0,1}_f{0,1}.py    compile_kernel's source, for blockless and
+                               force_rung_enable off (0) and on (1)
+    kernel_b{0,1}_f{0,1}.meta  the kernel's other fields, such as timer_unit_ns
+    kernel_b0_f0_s1.py, .meta  the same with ``split_after=1``, which also writes
+                               ``pre_step_fn``, for the ``programs/`` entries only
+    code.py, pyrung_rt.py      generate_circuitpy's output on a P1AM with one module
 
 A mode that refuses the program writes ``<mode>.err`` with the exception's type and
 message instead, so a refusal must stay the same too.  The corpus has three parts:
@@ -245,13 +245,11 @@ def render(out: Path, only: str | None = None) -> dict[str, float]:
         times["programs"] += 1
         program = built.program if isinstance(built, ConformanceProgram) else built
         for blockless in (False, True):
-            for proof in (False, True):
-                for force in (False, True):
-                    mode = f"kernel_b{int(blockless)}_p{int(proof)}_f{int(force)}"
-                    options = {"blockless": blockless, "proof_metadata": proof}
-                    kernel(folder, program, mode, force_rung_enable=force, **options)
+            for force in (False, True):
+                mode = f"kernel_b{int(blockless)}_f{int(force)}"
+                kernel(folder, program, mode, blockless=blockless, force_rung_enable=force)
         if rel.startswith("programs/"):
-            kernel(folder, program, "kernel_b0_p0_f0_s1", split_after=1)
+            kernel(folder, program, "kernel_b0_f0_s1", split_after=1)
         started = time.perf_counter()
         try:
             output = _code_py(built)

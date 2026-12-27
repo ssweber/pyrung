@@ -1,4 +1,4 @@
-"""Constructive ground truth: hand-drive the tumbler from cold to COMPLETED(17).
+"""Hand-drive the tumbler from a cold start to COMPLETED(17).
 
 The companion ``test_burnerloop_prefix`` proves the known-good prefix (mode change
 -> Reset -> Start -> Rotate/Blower init -> HeatDelay -> the burner loop).  This one
@@ -19,30 +19,23 @@ Route:
       -> S_Fluffing_tmr done -> R23 copy(Ref_Cmd_Complete, Cmd_CtrlCmd)
       -> COMPLETING(16) -> SFCs stop -> StateComplete        -> COMPLETED(17)
 
-Timer dwells are minute-scale (Dry 60 min, Cool 15 min, Fluff 30 min at
-dt=0.010).  The bench fast-forwards a self-advancing dwell by writing its
-accumulator straight to preset; everything else is the program's own
-transitions.  Scan-count landmarks from the pre-rename export are recorded
-but not asserted.
+Three timers run for minutes (Dry 60 min, Cool 15 min, Fluff 30 min).  The bench ends each
+one early by writing its preset to its accumulator.  Everything else is the program's own
+transitions.
 """
 
 from __future__ import annotations
 
-import pytest
-
-from tests.fixtures.tumbler import enter_production
 from tests.tumbler.bench import Bench
 
-pytestmark = pytest.mark.tumbler
-
-# Budgets: the old script's step_until limits, padded ~2x.
-EXECUTE_BUDGET = 4000
-BURNER_BUDGET = 4000
+# The most scans that each stage may take.  The slowest stage takes about 240.
+EXECUTE_BUDGET = 800
+BURNER_BUDGET = 800
 COOL_STEP_BUDGET = 400
 HOLD_STEP_BUDGET = 400
 HELD_BUDGET = 800
 FLUFFER_ADDED_BUDGET = 400
-UNHOLD_EXEC_BUDGET = 4000
+UNHOLD_EXEC_BUDGET = 800
 FLUFF_STEP_BUDGET = 400
 COMPLETING_BUDGET = 400
 COMPLETED_BUDGET = 800
@@ -79,10 +72,6 @@ DIAG = (
 
 def test_constructive_route_to_completed(tumbler_logic) -> None:
     b = Bench(tumbler_logic)
-    landmarks: list[tuple[str, int]] = []
-
-    def land(stage: str) -> None:
-        landmarks.append((stage, b.scan))
 
     # -- Stage 0: cold boot + physical permissives -------------------------
     b.force_physical()
@@ -91,13 +80,10 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     assert b.get("Sts_StateCurrent") == 9, (
         f"cold boot should settle in ABORTED(9): {b.snapshot(DIAG)}"
     )
-    land("0 cold boot ABORTED(9)")
 
     # -- Stage 1: Production mode ------------------------------------------
-    enter_production(b.plc)
-    b.scan = b.plc.state.scan_id
+    b.enter_production()
     assert b.get("Sts_UnitModeCurrent") == 1, b.snapshot(DIAG)
-    land("1 production mode")
 
     # -- Stage 2: Clear / Reset / Start -> EXECUTE(6) -----------------------
     for cmd in ("Cmd_State_Clear", "Cmd_State_Reset", "Cmd_State_Start"):
@@ -106,7 +92,6 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     # After Start -> STARTING(3); after Rotate/Blower init -> EXECUTE(6).
     reached = b.step_until(lambda: b.get("Sts_StateCurrent") == 6, EXECUTE_BUDGET)
     assert reached, f"never reached EXECUTE(6): {b.snapshot(DIAG)}"
-    land("2 EXECUTE(6)")
 
     # -- Stage 3: burner loop (Internal__Step 101 = Dry) --------------------
     reached = b.step_until(lambda: b.get("y_BurnerLoop") is True, BURNER_BUDGET)
@@ -114,7 +99,6 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
         f"never reached y_BurnerLoop: {b.snapshot(DIAG)}"
     )
     assert b.get("Internal__Step") == 101, b.snapshot(DIAG)
-    land("3 y_BurnerLoop (Dry)")
 
     # -- Stage 4: complete Dry (Step 101 -> 103 Cool) ------------------------
     # Raise dryer temp above HoldBack (P1 - P5 = 135 - 5 = 130) so
@@ -127,7 +111,6 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     assert reached, f"Dry never completed into Cool(103): {b.snapshot(DIAG)}"
     b.step()  # step coil is out()'d on the scan after Internal__Step advances
     assert b.get("S_CurrStep_Cool") is True, b.snapshot(DIAG)
-    land("4 Dry -> Cool(103)")
 
     # -- Stage 5: complete Cool (Step 103 -> 105 HoldForFluff) ---------------
     b.step(3)
@@ -136,13 +119,11 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     assert reached, f"Cool never completed into HoldForFluff(105): {b.snapshot(DIAG)}"
     b.step()  # step coil is out()'d on the scan after Internal__Step advances
     assert b.get("S_CurrStep_HoldForFluff") is True, b.snapshot(DIAG)
-    land("5 Cool -> HoldForFluff(105)")
 
     # -- Stage 6: HoldForFluff settles to HELD(11) ---------------------------
     # Step 105 issues Ref_Cmd_Hold (ProductionExecuteSteps R17): 6 -> 10 -> 11.
     reached = b.step_until(lambda: b.get("Sts_StateCurrent") == 11, HELD_BUDGET)
     assert reached, f"program-owned Hold never reached HELD(11): {b.snapshot(DIAG)}"
-    land("6 HELD(11)")
 
     # -- Stage 7: open door -> Step 105 -> 107 FlufferAdded --------------------
     # ProductionExecuteSteps R18: HoldForFluff & ~door -> TransBool -> Step 107.
@@ -152,7 +133,6 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     b.step(3)
     assert reached, f"door cycle never advanced to FlufferAdded(107): {b.snapshot(DIAG)}"
     assert b.get("S_CurrStep_FlufferAdded") is True, b.snapshot(DIAG)
-    land("7 door cycle -> FlufferAdded(107)")
 
     # -- Stage 8: Unhold back to EXECUTE(6), step advances to 109 Fluff ------
     b.patch({"Cmd_State_Unhold": True})
@@ -163,7 +143,6 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     assert reached, f"step never advanced to Fluff(109): {b.snapshot(DIAG)}"
     b.step()  # step coil is out()'d on the scan after Internal__Step advances
     assert b.get("S_CurrStep_Fluff") is True, b.snapshot(DIAG)
-    land("8 Unhold -> Fluff(109)")
 
     # -- Stage 9: S_Fluffing_tmr done -> internal Complete -> COMPLETING(16) --
     # The test NEVER writes Cmd_State_Complete or Cmd_CtrlCmd; the Complete
@@ -186,12 +165,10 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
         f"Ref_Cmd_Complete={ref_complete!r}"
     )
     assert b.get("Cmd_State_Complete") is False, b.snapshot(DIAG)
-    land("9 internal Complete -> COMPLETING(16)")
 
     # -- Stage 10: COMPLETING(16) -> COMPLETED(17) ---------------------------
     reached = b.step_until(lambda: b.get("Sts_StateCurrent") == 17, COMPLETED_BUDGET)
     assert reached, f"never reached COMPLETED(17): {b.snapshot(DIAG)}"
-    land("10 COMPLETED(17)")
 
     # -- Alarm red-herring proof ---------------------------------------------
     # A_AlmExtent = sum of ds[201..300] (main R67); any nonzero member drives
@@ -204,10 +181,3 @@ def test_constructive_route_to_completed(tumbler_logic) -> None:
     assert not b.alarm_violations, (
         f"alarm status words / trigger bits departed their cold values: {b.alarm_violations}"
     )
-
-    # -- Landmarks (recorded, not asserted; pre-rename export for reference:
-    #    burner ~2016, COMPLETED(17) ~2817) ----------------------------------
-    print("\nStage landmarks (scan counts):")
-    for stage, scan in landmarks:
-        print(f"  {stage:32s} scan {scan}")
-    print(f"  y_BurnerLoop first hit           scan {b.burner_hit_scan}")

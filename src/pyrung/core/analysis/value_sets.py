@@ -152,7 +152,7 @@ class _ValueSets:
     takes the union of the sets of the elements that its addresses reach.  A state machine
     that steps through a jump table (``Idx = Requested + 150``, ``Requested = T``) then
     stays bounded.  With *declared_inputs*, an input with declared ``choices`` or
-    ``min``/``max`` holds those values and its default, as the verifier explores it.
+    ``min``/``max`` holds those values and its default.
     Without *declared_inputs* it holds any value.
 
     With *declared_if_unwritten* too, only an input that no instruction writes holds its

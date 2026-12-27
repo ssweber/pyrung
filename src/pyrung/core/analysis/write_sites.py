@@ -369,17 +369,6 @@ def instruction_text_tail_targets(instr: Any) -> tuple[Any, ...]:
     return _copy_fanout(instr)[1]
 
 
-def instruction_text_decided_targets(instr: Any) -> tuple[Any, ...]:
-    """Return the write targets that *instr* leaves alone for some text that it reads or makes.
-
-    No condition and no pointer decides these writes.  So a check that tries every value of
-    the conditions and pointers can still miss the scan that skips one.
-    """
-    if _text_decides_every_write(instr):
-        return instruction_write_targets(instr)
-    return instruction_text_tail_targets(instr)
-
-
 def instruction_fault_writes(instr: Any) -> tuple[str, ...]:
     """Return the system fault flags that *instr* can set, from its ``_fault_writes`` declaration.
 
@@ -430,7 +419,6 @@ def instruction_writes_tag(instr: Any, tag_name: str) -> bool:
 
 __all__ = [
     "instruction_fault_writes",
-    "instruction_text_decided_targets",
     "instruction_text_tail_targets",
     "instruction_write_targets",
     "instruction_writes_tag",

@@ -2,8 +2,7 @@
 
 A CLICK keeps one memory cell for each *place* in the program: a one-shot coil, a
 drum's jump leg, an edge contact.  This module names those places once per
-program. The interpreter, the compiled kernel, the static facts and hot reload all
-use the same names.
+program. The interpreter, the compiled kernel and hot reload all use the same names.
 
 :func:`bind_sites` walks a program in solve order and returns a
 :class:`SiteTable`:
@@ -21,10 +20,9 @@ use the same names.
   object belongs to exactly one site.
 
 Overlays get their own namespace, so their keys never collide with the user
-program's. Plant rungs use ``plant:i{N}`` and ``plant:e{N}``. PILOT holds use
-``pilot:i{N}`` and ``pilot:e{N}``.  The harness keys each of its coils by the
-feedback it drives (``plant:fb.{name}``).  An instruction that was never bound has no
-key. Asking for one raises, and there is no ``id()`` fallback.
+program's. Plant rungs use ``plant:i{N}`` and ``plant:e{N}``.  The harness keys each
+of its coils by the feedback it drives (``plant:fb.{name}``).  An instruction that was
+never bound has no key. Asking for one raises, and there is no ``id()`` fallback.
 
 Every site records a fingerprint ``(scope, source line, kind, operands)`` and
 its contacts. An edge site also records its row as source text. Hot reload uses
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
 
 USER_NAMESPACE = ""
 PLANT_NAMESPACE = "plant"
-PILOT_NAMESPACE = "pilot"
 PLANT_FEEDBACK_SITE = f"{PLANT_NAMESPACE}:fb."
 """Site key of a harness coil, before the name of the feedback it drives."""
 
@@ -362,14 +359,12 @@ class _Binder:
         namespace: str,
         *,
         only_unbound: bool,
-        program_owned: bool = False,
         owner: object | None = None,
         keepers: Mapping[str, Any] | None = None,
         reserved: frozenset[str] = frozenset(),
     ) -> None:
         self.namespace = namespace
         self.only_unbound = only_unbound
-        self.program_owned = program_owned
         self.owner: object = owner if owner is not None else _UNOWNED
         # Used only when only_unbound is set. ``keepers`` maps each key to the one object
         # allowed to keep it. ``reserved`` holds every key that some object of the list
@@ -491,7 +486,6 @@ class _Binder:
                     assert not self.foreign(instr)
                     key = self._fresh_key("i", self.instruction_count)
                     instr._state_key = key
-                    instr._site_program_owned = self.program_owned
                     instr._site_owner = self.owner
                 own = (*contacts, *body_contacts.get(id(instr), ()))
                 self._record_instruction(instr, key, scope, row, own)
@@ -566,7 +560,6 @@ class _Binder:
                     cond = copy.copy(cond)
                 key = self._fresh_key("e", self.edge_count)
                 cond._site_key = key
-                cond._site_program_owned = self.program_owned
                 cond._site_owner = self.owner
             self.claimed.add(id(cond))
             line = cond.source_line if cond.source_line is not None else line_hint
@@ -744,7 +737,6 @@ def bind_sites(
     subroutines: Mapping[str, Sequence[Rung]] | None = None,
     *,
     namespace: str = USER_NAMESPACE,
-    program_owned: bool = False,
     owner: object | None = None,
     _keepers: Mapping[str, Any] | None = None,
     _reserved: frozenset[str] = frozenset(),
@@ -754,8 +746,8 @@ def bind_sites(
     Each instruction gets a ``_state_key`` (``i{N}``) and each edge condition gets a
     ``_site_key`` (``e{N}``). Outside the user program, both have a ``namespace:``
     prefix.  Main rungs come first, then subroutines in definition order.  Binding the
-    same rungs again produces the same keys.  *program_owned* marks the keys as a
-    ``Program``'s. *owner* is the owner of this binding, which is the ``Program``.
+    same rungs again produces the same keys.  *owner* is the owner of this binding,
+    which is the ``Program``.
 
     This function never re-stamps keys on another owner's objects. If an edge was keyed
     by another binding, it copies the edge before it keys it. If the tree of a rung in
@@ -766,7 +758,6 @@ def bind_sites(
     binder = _Binder(
         namespace,
         only_unbound=_keepers is not None,
-        program_owned=program_owned,
         owner=owner,
         keepers=_keepers,
         reserved=_reserved,
@@ -1178,13 +1169,10 @@ def _match_input_memory(
     return out
 
 
-_OVERLAY_NAMESPACES = frozenset({PLANT_NAMESPACE, PILOT_NAMESPACE})
-
-
 def _is_overlay_memory(name: str) -> bool:
-    """Return whether *name* is the memory of a plant or PILOT overlay site.
+    """Return whether *name* is the memory of a plant overlay site.
 
-    An example is ``_oneshot:pilot:i3``.  A harness coil's memory, such as
+    An example is ``_oneshot:plant:i3``.  A harness coil's memory, such as
     ``_toggle:plant:fb.Lamp``, is not overlay memory.  Its key names the feedback that it
     drives, so the coil rebuilt for the new program finds it.  If reload dropped it, a
     toggle or timed coil with its enable on would see a rise on the first scan.
@@ -1192,7 +1180,7 @@ def _is_overlay_memory(name: str) -> bool:
     if f":{PLANT_FEEDBACK_SITE}" in name:
         return False
     parts = name.split(":")
-    return len(parts) >= 3 and parts[-2] in _OVERLAY_NAMESPACES
+    return len(parts) >= 3 and parts[-2] == PLANT_NAMESPACE
 
 
 @dataclass(frozen=True)
@@ -1228,8 +1216,8 @@ def remap_site_memory_report(
 
     The memory of a site in *old* moves to the site in *new* that :func:`_match_sites`
     pairs it with. If there is no such site, the memory is dropped.  The memory of overlay
-    sites (``plant:`` and ``pilot:``) is dropped too, because the overlays are rebuilt for
-    the new program.  A harness coil's memory (``plant:fb.{name}``) is kept.
+    sites (``plant:``) is dropped too, because the overlay is rebuilt for the new
+    program.  A harness coil's memory (``plant:fb.{name}``) is kept.
     Edge memory (``_edge:e{N}``) is site memory like any other.  A site that is left
     unmatched still passes its input memory to its edited counterpart
     (:func:`_match_input_memory`).  Other memory, such as timer carries and system memory,

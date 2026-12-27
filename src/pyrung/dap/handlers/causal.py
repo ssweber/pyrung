@@ -1,40 +1,29 @@
 """Causal-chain request handling for the DAP adapter.
 
 Owns the ``pyrungCausal`` custom request.  Accepts a single query string
-and dispatches to ``runner.cause`` / ``runner.effect`` / ``runner.recovers``
-/ ``runner.why``.
+and dispatches to ``runner.cause`` / ``runner.recovers`` / ``runner.why``.
 
 Query grammar:
 
 - ``cause:Tag``           — what differed in the last scan that changed the tag
 - ``cause:Tag@N``         — what differed in scan N
 - ``cause:Tag:value``     — projected ("how could this reach value")
-- ``effect:Tag@N``        — recorded forward walk from scan N
-- ``effect:Tag:value``    — projected what-if
 - ``recovers:Tag``        — bool + witness/blockers chain
 - ``why:Tag``             — the rungs that lead to the tag, with live values
 - ``why:Tag1,Tag2``       — multi-tag why (comma-separated)
 - ``why:Tag@N``           — the same rungs as they ran in scan N.  A name that holds ``@`` or
   ``:`` needs quotes, as in ``why:"Mot@or"@5``
-- ``how:Tag``             — forward reachability path to target
-- ``how:Tag1,Tag2``       — multi-tag how (comma-separated, implicit AND)
-- ``how:Tag == value``    — expression with comparison (==, !=, <, >, <=, >=)
-- ``how:Tag == S.HELD``   — choice label (dotted or bare, resolved via tag choices)
-- ``how:Tag1 == v1, Tag2 == v2`` — compound: comma-separated conjuncts mix
-  comparisons and bare tags (implicit AND; the walker reorders goals when
-  a later conjunct's walk breaks an earlier one)
 
 Response envelope::
 
     {
         "query": "<echoed query>",
-        "command": "cause"|"effect"|"recovers"|"why"|"how",
+        "command": "cause"|"recovers"|"why",
         "ok":   <bool — chain found / path reachable>,
-        "chain": <CausalChain.to_dict() or null>,  (effect/recovers, cause:Tag:value)
+        "chain": <CausalChain.to_dict() or null>,  (recovers, cause:Tag:value)
         "chain": <StepCause.to_dict() or null>,    (cause:Tag, cause:Tag@N)
         "chain": <LiveRungs.to_dict()>,             (why)
         "reason": <str — why cause has no chain>,
-        "path":  <str — Path description>,          (how)
     }
 """
 
@@ -45,7 +34,7 @@ from typing import Any
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
-_COMMANDS = ("cause", "effect", "recovers", "why", "how")
+_COMMANDS = ("cause", "recovers", "why")
 
 
 @dataclass(frozen=True)
@@ -80,7 +69,7 @@ def _parse_value(raw: str) -> Any:
 
 @dataclass(frozen=True)
 class _ParsedQuery:
-    command: str  # "cause" | "effect" | "recovers"
+    command: str  # "cause" | "recovers" | "why"
     tag: str
     scan: int | None
     has_value: bool
@@ -92,17 +81,17 @@ def _parse_query(query: str) -> _ParsedQuery:
     if ":" not in q:
         raise ValueError(
             f"The query {query!r} has no ':'. Write a command, a colon and a tag, such as "
-            "cause:Tag, effect:Tag, recovers:Tag, why:Tag or how:Tag."
+            "cause:Tag, recovers:Tag or why:Tag."
         )
     cmd, _, rest = q.partition(":")
     cmd_lower = cmd.lower().strip()
     if cmd_lower not in _COMMANDS:
-        raise ValueError(f"Unknown query command {cmd!r}. Use cause, effect, recovers, why or how.")
+        raise ValueError(f"Unknown query command {cmd!r}. Use cause, recovers or why.")
     rest = rest.strip()
     if not rest:
         raise ValueError(f"The query {query!r} has no tag name. Write the tag after the colon.")
 
-    if cmd_lower in ("why", "how"):
+    if cmd_lower == "why":
         return _ParsedQuery(cmd_lower, rest, None, has_value=False, value=None)
 
     if "@" in rest:
@@ -154,33 +143,7 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         runner = adapter._require_runner_locked()
 
     try:
-        if pq.command == "how":
-            from pyrung.dap.expressions import (
-                ExpressionParseError,
-                to_conditions,
-            )
-            from pyrung.dap.expressions import (
-                parse as parse_expr,
-            )
-
-            try:
-                expr = parse_expr(pq.tag)
-            except ExpressionParseError as exc:
-                raise adapter.DAPAdapterError(f"how: {exc}") from exc
-            try:
-                conditions = to_conditions(expr, runner.tags)
-            except KeyError as exc:
-                name = exc.args[0] if exc.args else exc
-                raise adapter.DAPAdapterError(f"Unknown tag '{name}' in the how target.") from exc
-            path = runner.how(*conditions)
-            return {
-                "query": parsed_args.query,
-                "command": "how",
-                "ok": path.reachable,
-                "path": str(path),
-                "changes": dict(path.changes),
-            }, []
-        elif pq.command == "why":
+        if pq.command == "why":
             from pyrung.dap.console import why_question
 
             tags, scan = why_question([t.strip() for t in pq.tag.split(",") if t.strip()])
@@ -199,11 +162,6 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
                 chain = runner.cause(pq.tag, to=pq.value)
             else:
                 chain = runner.cause(pq.tag, scan=pq.scan)
-        elif pq.command == "effect":
-            if pq.has_value:
-                chain = runner.effect(pq.tag, from_=pq.value)
-            else:
-                chain = runner.effect(pq.tag, scan=pq.scan)
         else:  # recovers
             ok = runner.recovers(pq.tag)
             # Attach the witness/blockers chain so the UI can render either case.

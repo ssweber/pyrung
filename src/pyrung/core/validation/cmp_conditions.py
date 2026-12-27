@@ -1359,9 +1359,7 @@ def validate_cmp_conditions(
     ``Acc >= same_preset`` completion comparison so the same zero is not reported
     twice.
     """
-    from pyrung.core.analysis.prove.classify import (
-        _compute_stepping_tags,
-    )
+    from pyrung.core.analysis.stepping_tags import stepping_tags
     from pyrung.core.validation.context import ValidationContext
 
     acc = _acc_index(program)
@@ -1369,7 +1367,7 @@ def validate_cmp_conditions(
     context = _context or ValidationContext(program)
     graph = context.graph
     written = _written_names(graph)
-    stepping = _compute_stepping_tags(program, graph)
+    stepping = stepping_tags(program, graph)
     produced_domains = context.produced_domains
     closed_domains = context.closed_domains
 

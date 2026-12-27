@@ -1,9 +1,7 @@
-"""Test the reads of a ``run_until`` condition and the landing on the first scan it can flip.
+"""Test that ``run_until`` lands on the first scan its condition flips.
 
-``_extract_condition_reads(condition)`` collects every tag that a ``run_until`` condition
-reads (bare contacts, edges and both sides of a comparison).  Beyond that, every program
-here runs twice from the same fork, in the guarded loop and stepped.  Both runs must land on
-the same scan with the same tags.  The programs include a tag that only the condition reads,
+Every program here runs twice, in the guarded loop and stepped.  Both runs must land on the
+same scan with the same tags.  The programs include a tag that only the condition reads,
 a system clock that no rung reads and a signal that changes every scan.
 """
 
@@ -29,16 +27,9 @@ from pyrung import (
     out,
     rung,
 )
-from pyrung.core import And, Or, fall, rise, system
-from pyrung.core.analysis.pilot.coast import (
-    TARGET,
-    CoastSession,
-    CoastTrigger,
-    _trigger_reads,
-)
-from pyrung.core.condition import _as_condition
-from pyrung.core.read_trace import _exact_condition_reads, _extract_condition_reads
+from pyrung.core import And, Or, rise, system
 from pyrung.core.runner import PLC
+from tests.core.scan_loop_counts import ScansOutsideLoop
 
 pytestmark = pytest.mark.usefixtures("loop_from_first_scan")
 
@@ -84,60 +75,7 @@ def _fold_nofold(
 
 
 # ---------------------------------------------------------------------------
-# 1. _extract_condition_reads — pure collection over the Atom vocabulary
-# ---------------------------------------------------------------------------
-
-
-class TestExtractConditionReads:
-    """`_extract_condition_reads` returns every tag name a condition reads,
-    regardless of contact form, so all of them become protected reads."""
-
-    def test_bare_bool_contact(self) -> None:
-        assert _extract_condition_reads(_as_condition(Bool("A"))) == frozenset({"A"})
-
-    def test_normally_closed_contact(self) -> None:
-        # ~tag → NormallyClosedCondition (xio), still a read of A.
-        assert _extract_condition_reads(~Bool("A")) == frozenset({"A"})
-
-    def test_rising_edge(self) -> None:
-        assert _extract_condition_reads(rise(Bool("A"))) == frozenset({"A"})
-
-    def test_falling_edge(self) -> None:
-        assert _extract_condition_reads(fall(Bool("A"))) == frozenset({"A"})
-
-    def test_comparison_against_literal_collects_left_only(self) -> None:
-        # `A >= 5`: the literal 5 is not a tag, so only A is collected.
-        assert _extract_condition_reads(Int("A") >= 5) == frozenset({"A"})
-
-    def test_tag_to_tag_comparison_collects_both_sides(self) -> None:
-        # `A >= B`: the right operand is a (writable) tag → its name is a read.
-        assert _extract_condition_reads(Int("A") >= Int("B")) == frozenset({"A", "B"})
-
-    def test_and_tree_collects_all(self) -> None:
-        cond = And(Bool("A"), Int("B") >= 5)
-        assert _extract_condition_reads(cond) == frozenset({"A", "B"})
-
-    def test_or_tree_collects_all(self) -> None:
-        # Or() is an AnyCondition — both disjuncts contribute their reads.
-        cond = Or(Bool("A"), Bool("C"))
-        assert _extract_condition_reads(cond) == frozenset({"A", "C"})
-
-    def test_nested_groups_collect_every_leaf(self) -> None:
-        cond = And(Bool("A"), Or(Bool("B"), Int("C") >= Int("D")))
-        assert _extract_condition_reads(cond) == frozenset({"A", "B", "C", "D"})
-
-    def test_single_condition_normalized_to_all(self) -> None:
-        # A one-term And normalizes to the bare term; still a single read.
-        assert _extract_condition_reads(_as_condition(Int("A") > 0)) == frozenset({"A"})
-
-    # NOTE: `ArithAtom` (compound `(A + B) > k`) is handled defensively in
-    # `_extract_condition_reads`, but `_condition_to_expr` never emits one from
-    # a `run_until` Condition (ArithAtoms are minted only in analysis/graph.py),
-    # so there is no Condition-level input that exercises that branch here.
-
-
-# ---------------------------------------------------------------------------
-# 2. First-bump parity
+# 1. First-bump parity
 # ---------------------------------------------------------------------------
 
 
@@ -203,7 +141,7 @@ class TestFirstBumpParity:
 
 
 # ---------------------------------------------------------------------------
-# 3. Protected churn-excluded read — the headline case
+# 2. Protected churn-excluded read — the headline case
 # ---------------------------------------------------------------------------
 
 
@@ -240,7 +178,7 @@ class TestChurnedTagInTheCondition:
 
 
 # ---------------------------------------------------------------------------
-# 4. An output nothing reads
+# 3. An output nothing reads
 # ---------------------------------------------------------------------------
 
 
@@ -280,7 +218,7 @@ class TestUnreadOutputs:
 
 
 # ---------------------------------------------------------------------------
-# 5. Condition-read system clock (no rung reads it)
+# 4. Condition-read system clock (no rung reads it)
 # ---------------------------------------------------------------------------
 
 
@@ -310,7 +248,7 @@ class TestConditionReadSystemClock:
 
 
 # ---------------------------------------------------------------------------
-# 6. A signal in the condition that changes every scan
+# 5. A signal in the condition that changes every scan
 # ---------------------------------------------------------------------------
 
 
@@ -323,7 +261,7 @@ class TestScanDerivedInCondition:
 
 
 # ---------------------------------------------------------------------------
-# 7. Timed accumulator `==` hazard (documented)
+# 6. Timed accumulator `==` hazard (documented)
 # ---------------------------------------------------------------------------
 
 
@@ -356,27 +294,27 @@ class TestTimedAccumulatorEqualityHazard:
 
 
 # ---------------------------------------------------------------------------
-# A coast trigger: its stop is where stepping would stop
+# Every shape of condition stops where stepping would stop
 # ---------------------------------------------------------------------------
 
-_CoastT = Timer("CoastT")
-_Mirror = Int("CoastMirror")
-_Bank = Block("CoastBank", TagType.INT, 1, 4)
-_Idx = Int("CoastIdx", default=2)
+_LoopT = Timer("LoopT")
+_Mirror = Int("CondMirror")
+_Bank = Block("CondBank", TagType.INT, 1, 4)
+_Idx = Int("CondIdx", default=2)
 _Clock = system.sys.clock_1s
 
 
-def _coast_plc() -> PLC:
-    """Nothing here stops the loop before scan 69 but a trigger's own reads."""
+def _loop_plc() -> PLC:
+    """Nothing here stops the loop before scan 69 but the condition's own reads."""
     with Program(strict=False) as program:
         with rung():
-            on_delay(_CoastT, preset=7350)
+            on_delay(_LoopT, preset=7350)
         with rung():
-            copy(_CoastT.Acc, _Mirror)
-        with rung(_CoastT.Acc >= 700):
-            latch(Bool("CoastLate"))
+            copy(_LoopT.Acc, _Mirror)
+        with rung(_LoopT.Acc >= 700):
+            latch(Bool("CondLate"))
         with rung():
-            copy(_CoastT.Acc, _Bank[2])
+            copy(_LoopT.Acc, _Bank[2])
     plc = PLC(program, dt=0.010)
     plc.set_rtc(datetime(2026, 1, 1))
     plc.step()
@@ -408,115 +346,62 @@ def _coast_plc() -> PLC:
         "and-with-clock",
     ],
 )
-def test_a_condition_trigger_stops_where_stepping_does(condition: object) -> None:
-    probe = _coast_plc()
+def test_a_condition_stops_where_stepping_does(condition: object) -> None:
+    probe = _loop_plc()
     predicate = probe._compile_condition_predicate(condition, method="run_until")
 
-    stepped = _coast_plc()
+    stepped = _loop_plc()
     for _ in range(1_500):
         stepped.step()
         if predicate(stepped.state):
             break
     assert predicate(stepped.state), "the condition never comes true"
 
-    coasted = _coast_plc()
-    result = CoastSession(coasted, kind="t").seek(
-        [CoastTrigger("t", TARGET, predicate, condition=condition)], budget=1_500
-    )
+    looped = _loop_plc()
+    looped.run_until(condition, max_cycles=1_500)
 
-    assert result.stop_reason == "reached"
-    _assert_landing_parity(coasted, stepped)
+    _assert_landing_parity(looped, stepped)
 
 
-_CoastHeld = Int("CoastHeld")
-_CoastLimit = Int("CoastLimit", default=1)
-_CoastOther = Bool("CoastOther")
-_CoastLate = Bool("CoastLate")
+_Held = Int("CondHeld")
+_Limit = Int("CondLimit", default=1)
+_Other = Bool("CondOther")
+_Late = Bool("CondLate")
 
 
 def _quiet_until_late_plc() -> PLC:
     """A long timer runs; what the conditions below read holds still until scan 70."""
     with Program(strict=False) as program:
         with rung():
-            on_delay(_CoastT, preset=7350)
-        with rung(_CoastT.Acc >= 700):
-            latch(_CoastLate)
-            copy(1, _CoastHeld)
-        with rung(_CoastOther, _CoastHeld == _CoastLimit, _CoastLimit == 9):
-            out(Bool("CoastSeen"))
+            on_delay(_LoopT, preset=7350)
+        with rung(_LoopT.Acc >= 700):
+            latch(_Late)
+            copy(1, _Held)
+        with rung(_Other, _Held == _Limit, _Limit == 9):
+            out(Bool("CondSeen"))
     plc = PLC(program, dt=0.010)
     plc.step()
     return plc
 
 
 @pytest.mark.parametrize(
-    ("condition", "reads"),
+    "condition",
     [
-        (_CoastLate, {"CoastLate"}),
-        (_CoastHeld, {"CoastHeld"}),
-        (_CoastHeld >= 1, {"CoastHeld"}),
-        (_CoastHeld >= _CoastLimit, {"CoastHeld", "CoastLimit"}),
-        (And(_CoastLate, ~_CoastOther), {"CoastLate", "CoastOther"}),
-        (Or(_CoastLate, _CoastOther), {"CoastLate", "CoastOther"}),
+        _Late,
+        _Held,
+        _Held >= 1,
+        _Held >= _Limit,
+        And(_Late, ~_Other),
+        Or(_Late, _Other),
     ],
     ids=["bare-bool", "bare-int", "compare", "tag-operand", "and", "or"],
 )
-def test_an_exact_condition_stretches_on_what_it_names(
-    condition: object, reads: set[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Naming its reads spares a trace: this is the reason to name them at all."""
+def test_a_condition_on_held_tags_stays_in_the_loop(condition: object) -> None:
+    stepped, looped = _quiet_until_late_plc(), _quiet_until_late_plc()
+    stepped.run_until(condition, max_cycles=1_500, jit=False)
+    counter = ScansOutsideLoop(looped)
+    looped.run_until(condition, max_cycles=1_500)
 
-    def _no_trace(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("an exact condition does not need tracing")
-
-    monkeypatch.setattr("pyrung.core.coast_run._traced_call", _no_trace)
-    predicate = _quiet_until_late_plc()._compile_condition_predicate(condition, method="run_until")
-    trigger = CoastTrigger("t", TARGET, predicate, condition=condition)
-    assert _trigger_reads([trigger]) == reads
-
-    stepped = _quiet_until_late_plc()
-    for _ in range(1_500):
-        stepped.step()
-        if predicate(stepped.state):
-            break
-
-    coasted = _quiet_until_late_plc()
-    session = CoastSession(coasted, kind="t")
-    result = session.seek([trigger], budget=1_500)
-
-    assert result.stop_reason == "reached"
-    assert session._last_coast_stats["stretches"] >= 1
-    _assert_landing_parity(coasted, stepped)
-
-
-class TestExactConditionReads:
-    def test_bare_tags_read_themselves(self) -> None:
-        contact, word = Bool("A"), Int("W")
-        assert _extract_condition_reads(contact) == {"A"}
-        assert _extract_condition_reads(word) == {"W"}
-        assert _exact_condition_reads(contact) == {"A"}
-        assert _exact_condition_reads(word) == {"W"}
-
-    def test_a_named_condition_is_exact(self) -> None:
-        a, b, w = Bool("A"), Bool("B"), Int("W")
-        assert _exact_condition_reads(And(a, Or(~b, rise(a)), w >= 3, w == Int("V"))) == {
-            "A",
-            "B",
-            "W",
-            "V",
-        }
-
-    @pytest.mark.parametrize(
-        "condition",
-        [
-            _Bank[_Idx] >= 1,
-            _Mirror >= _Bank[_Idx],
-            _Mirror + 1 >= 1,
-            _Mirror >= Int("Fixed", readonly=True, default=5),
-            Or(Bool("A"), _Bank[_Idx] == 1),
-            And(Bool("A"), _Mirror + 1 >= 1),
-        ],
-        ids=["indirect", "indirect-operand", "expression", "readonly-operand", "or", "and"],
-    )
-    def test_a_condition_hiding_a_read_will_not_say(self, condition: object) -> None:
-        assert _exact_condition_reads(condition) is None
+    assert stepped.state.scan_id == 70
+    assert counter["n"] < 70
+    _assert_landing_parity(looped, stepped)

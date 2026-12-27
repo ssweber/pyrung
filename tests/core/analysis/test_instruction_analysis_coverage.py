@@ -54,9 +54,6 @@ from pyrung.core import (
     unpack_to_words,
 )
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.prove import Intractable
-from pyrung.core.analysis.prove.classify import _classify_dimensions
-from pyrung.core.analysis.prove.elision.slice import _collect_hidden_memory_info
 from pyrung.core.analysis.reverse_edges import back_propagate_value, build_reverse_edge_map
 from pyrung.core.analysis.sp_values import _written_value_for_tag
 from pyrung.core.copy_converters import to_ascii, to_binary, to_text, to_value
@@ -1081,7 +1078,7 @@ def test_sp_values_cover_literal_tag_fill_reset_latch_and_calc_priors() -> None:
     assert _written_value_for_tag(rung0, "SpFlag") == Literal(True)
     assert _written_value_for_tag(rung0, "SpOtherFlag") == Literal(False)
     # copy-from-named-tag classifies as an affine pass-through (scale 1, offset 0)
-    # so cause(to=)/effect(from_=) can trace the value through the copy.
+    # so cause(to=) can trace the value through the copy.
     assert _written_value_for_tag(rung0, "SpDest") == Affine(
         source="SpSource",
         scale=1,
@@ -1204,64 +1201,6 @@ def test_why_shows_an_instruction_inside_a_forloop() -> None:
     assert [each.text for each in loop.instructions] == ["forloop(2)"]
     assert [each.text for each in shown.instructions] == ["copy(WhyLoopSource, WhyLoopDest)"]
     assert [(each.tag_name, each.value) for each in shown.reads] == [("WhyLoopSource", 8)]
-
-
-def test_fact_domains_cover_receive_and_search() -> None:
-    receive_dest = Int("DomainReceiveDest", min=0, max=3)
-    receiving, success, error, ex = _status("DomainReceive")
-    data = Block("DomainSearchData", TagType.INT, 1, 2)
-    search_result = Int("DomainSearchResult")
-    search_found = Bool("DomainSearchFound")
-    timer = Timer("DomainTimer")
-    counter = Counter("DomainCounter")
-
-    with Program(strict=False) as logic:
-        with rung(Bool("DomainReceiveEnable", external=True)):
-            receive(
-                target="peer",
-                remote_start="DS1",
-                dest=receive_dest,
-                receiving=receiving,
-                success=success,
-                error=error,
-                exception_response=ex,
-            )
-        with rung():
-            search(
-                data.select(1, 2) == Int("DomainNeedle", external=True, min=0, max=2),
-                result=search_result,
-                found=search_found,
-            )
-        with rung(search_found):
-            out(Bool("DomainSearchHit"))
-        with rung(search_result >= 1):
-            out(Bool("DomainSearchAddressed"))
-        with rung(Bool("DomainTimerEnable", external=True)):
-            on_delay(timer, preset=10).reset(Bool("DomainTimerReset", external=True))
-        with rung(Bool("DomainCounterEnable", external=True)):
-            count_up(counter, preset=2).reset(Bool("DomainCounterReset", external=True))
-
-    result = _classify_dimensions(logic)
-    assert not isinstance(result, Intractable), result.reason
-    stateful, nondeterministic, _combinational, _done_acc, _done_presets, _done_kinds = result
-
-    assert set(nondeterministic["DomainReceiveDest"]) == {0, 1, 2, 3}
-    assert set(stateful["DomainSearchFound"]) == {False, True}
-    assert set(stateful["DomainSearchResult"]) >= {-1, 1, 2}
-
-
-def test_hidden_memory_info_tracks_shift_and_drums() -> None:
-    logic = _shift_case()
-    graph = build_program_graph(logic)
-
-    hidden_writes, oneshot_writes = _collect_hidden_memory_info(logic, graph.tags)
-
-    assert {"ShiftBits1", "ShiftBits2"} <= set(hidden_writes)
-    assert oneshot_writes == ()
-
-    logic = _time_event_drum_case()
-    hidden_writes, _ = _collect_hidden_memory_info(logic, build_program_graph(logic).tags)
-    assert {"TEDrumOutput", "TEDrumStep", "TEDrumAcc", "TEDrumDone"} <= set(hidden_writes)
 
 
 def _division_fault_reader_case() -> Program:

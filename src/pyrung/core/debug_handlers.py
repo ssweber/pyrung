@@ -131,8 +131,6 @@ class CallInstructionDebugHandler:
         )
 
         next_stack = (*execution.call_stack, instruction.subroutine_name)
-        saved_scope_token = execution.ctx._condition_scope_token
-        execution.ctx._condition_scope_token = object()
         try:
             for sub_rung in instruction._program.subroutines[instruction.subroutine_name]:
                 sub_condition_view = sub_rung._new_row_view(execution.ctx)
@@ -165,8 +163,6 @@ class CallInstructionDebugHandler:
                 )
         except SubroutineReturnSignal:
             return
-        finally:
-            execution.ctx._condition_scope_token = saved_scope_token
 
 
 class ForLoopInstructionDebugHandler:

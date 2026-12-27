@@ -238,3 +238,18 @@ class TestPLCForce:
 
         with runner:
             assert count.value == 7
+
+
+def test_a_fork_starts_without_the_forces_and_patches_of_its_parent() -> None:
+    go, hit, other = Bool("Go"), Bool("Hit"), Bool("Other")
+    with Program(strict=False) as logic:
+        with rung(go):
+            out(hit)
+    plc = PLC(logic, dt=0.01)
+    plc.force("Go", False)
+    plc.patch({other: True})
+
+    fork = plc.fork()
+
+    assert dict(fork.forces) == {}
+    assert fork._pending_patches == {}

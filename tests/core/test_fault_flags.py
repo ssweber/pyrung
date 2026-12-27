@@ -625,7 +625,7 @@ def test_a_flag_nothing_reads_settles_the_same(runner, steps, up) -> None:
 
 
 def test_instructions_declare_every_flag_they_follow() -> None:
-    """``_fault_writes`` lists each clear as a write, so the PDG and the prover see it."""
+    """``_fault_writes`` lists each clear as a write, so the PDG sees it."""
     with Program(strict=False) as prog:
         with rung():
             for step in (*_MATH.values(), *_COPY.values()):

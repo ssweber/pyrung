@@ -491,7 +491,7 @@ test("the Chain tab shows why cause has no answer", async () => {
   assert.match(chainContent.innerHTML, /Lamp did not change in scan 3\./);
 });
 
-test("an effect step lists its triggers and enablers under the Console's rung number", async () => {
+test("a step lists its triggers and enablers under the Console's rung number", async () => {
   const render = await webviewFunction("rungLabel", "renderRootGroup", {
     esc: escapeHtml,
     formatTransition: (t) => t.tag + " " + t.from + "->" + t.to,
@@ -499,12 +499,12 @@ test("an effect step lists its triggers and enablers under the Console's rung nu
     forkButtons: () => "",
   }, "renderStep");
 
-  // tests/dap/test_chain_tab_data.py checks that effect() still gives this step.
-  const step = require("./causeStep.json");
+  // tests/dap/test_chain_tab_data.py checks that cause(to=) still gives this step.
+  const step = require("./causeToStep.json");
   const html = render(step);
 
   assert.match(html, />Rung Drive:1</);
-  assert.match(html, /Triggers<.*data-seek-scan="3"[^>]*>Start false->true</);
+  assert.match(html, /Triggers<.*data-seek-scan="2"[^>]*>Start false->true</);
   assert.match(html, /Enablers \(1\)<.*data-seek-scan="1".*Guard:<\/span> = true.*since #1</);
   assert.match(render({ ...step, subroutine: undefined }), />Rung 1</);
   assert.match(render({ ...step, subroutine: "plant" }), />Rung plant:0</);

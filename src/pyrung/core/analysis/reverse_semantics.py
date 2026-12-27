@@ -40,10 +40,6 @@ class NormalizedReverse:
     def contradiction(self) -> bool:
         return self.shape is ReverseShape.CONTRADICTION
 
-    @property
-    def trivial(self) -> bool:
-        return self.shape is ReverseShape.TRIVIAL
-
 
 def normalize_reverse_result(result: ReverseResult) -> NormalizedReverse:
     """Normalize DNF identities without interpreting constraint kinds.

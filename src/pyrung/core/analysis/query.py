@@ -9,8 +9,7 @@ that aggregate dynamic history across retained scans:
 - ``wait_edges_without_escape()`` — wait-shaped steps that can hang forever
   (static survey; the only read-side survey here, needs no history)
 
-These are compositions over the causal chain primitives (``cause``/``effect``)
-and the per-scan ``rung_firings`` data.
+These read ``cause(to=)`` answers and the ``rung_firings`` data of each scan.
 
 Limitations
 -----------
@@ -555,9 +554,7 @@ class WaitEscapeFinding:
 
     Read-side verdict: the step advances only when an external input arrives,
     and no timeout/error rung can fire while the machine waits.  Reported as a
-    design decision for the engineer — never auto-fixed.  Doubles as the
-    wait-edge annotation the pilot wants (no self-escape ⇒ trace the producers,
-    don't budget-wait here).
+    design decision for the engineer — never auto-fixed.
 
     ``ranged_escapes`` / ``unmet_escapes`` are the escapes that *look* like
     coverage and aren't — the diagnostic payload, since an engineer skimming

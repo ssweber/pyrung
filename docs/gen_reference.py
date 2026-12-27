@@ -96,7 +96,6 @@ PAGES: tuple[ReferencePage, ...] = (
         symbols=(
             "pyrung.PLC",
             "pyrung.SystemState",
-            "pyrung.AvoidCheckError",
             "pyrung.UnrecordedScansError",
             "pyrung.DataView",
             "pyrung.Physical",

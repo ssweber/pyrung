@@ -172,8 +172,8 @@ def test_to_binary_into_a_number_builds_from_a_source_that_clicks_dialog_offers(
     _build(source(), target(), to_binary)
 
 
-# Each of these forms makes a TXT hold a number.  check() and the how() prior raise
-# TypeError on such a TXT, so copy() must refuse the form.
+# Each of these forms makes a TXT hold a number.  check() raises TypeError on such a TXT, so
+# copy() must refuse the form.
 _SWEEP_SOURCES: dict[str, Callable[[], Any]] = {
     "5": lambda: 5,
     "12": lambda: 12,

@@ -8,12 +8,6 @@ from pyrung.core.instruction.send_receive import ModbusTcpTarget, receive
 from pyrung.core.validation.context import ValidationContext
 
 
-def _program_tags(program):
-    from pyrung.core.analysis.pdg import build_program_graph
-
-    return build_program_graph(program).tags
-
-
 def _receive(dest):
     receive(
         target=ModbusTcpTarget("peer", "127.0.0.1", port=502, device_id=1),
@@ -158,14 +152,12 @@ def test_a_block_copy_stores_the_converted_value():
 
 
 def test_a_text_literal_into_a_char_claims_no_value():
-    from pyrung.core.analysis.prove.classify import _collect_literal_write_domains
-
     text = Block("Text", TagType.CHAR, 1, 3)
     with Program() as program:
         with rung():
             copy("ABC", text[1])
     # The Copy writes one character into each of Text1..Text3, not "ABC" into Text1.
-    assert text[1].name not in _collect_literal_write_domains(program, _program_tags(program))
+    assert text[1].name not in ValidationContext(program).produced_domains
 
 
 def test_system_tags_have_no_produced_domain():

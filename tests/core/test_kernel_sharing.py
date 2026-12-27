@@ -12,12 +12,12 @@ from pyrung.circuitpy.codegen import compile_kernel, render_kernel
 from pyrung.circuitpy.codegen.context import describe_static_range
 from pyrung.core import jit_stats, scan_trace
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.coast_run import coast_until
 from pyrung.core.compiled_plc import CompiledPLC
 from pyrung.core.memory_block import BlockRange
 from pyrung.core.state import SystemState
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag
+from tests.core.scan_loop_counts import NEVER
 
 T = Timer("KsT")
 Go = Bool("KsGo")
@@ -74,7 +74,7 @@ def test_two_runners_on_one_program_keep_their_own_scans() -> None:
         # In turns, so each runner's loop runs between the other's.
         for _ in range(3):
             for plc in (timing, idle):
-                coast_until(plc, lambda _s: False, budget=SCANS, predicate_reads=frozenset())
+                plc.run_until(NEVER, max_cycles=SCANS)
     assert stats.stretched_scans > SCANS
     for twin in twins:
         for _ in range(3 * SCANS):

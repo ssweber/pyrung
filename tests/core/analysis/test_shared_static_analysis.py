@@ -1,4 +1,4 @@
-"""Stable shared APIs used by prover, PDG consumers, and validation."""
+"""Stable shared APIs used by the program graph and validation."""
 
 from __future__ import annotations
 

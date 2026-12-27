@@ -33,7 +33,7 @@ from pyrung import (
     rise,
     rung,
 )
-from pyrung.core import SystemState, Timer, coast_run, compiled_run, read_trace, scan_trace
+from pyrung.core import SystemState, Timer, compiled_run, scan_trace
 from pyrung.core.harness import Harness
 from pyrung.core.instruction import Instruction
 from pyrung.core.physical import Physical
@@ -68,8 +68,7 @@ def test_a_late_stop_is_caught() -> None:
 
 
 def test_the_twin_is_asked_on_the_plain_state() -> None:
-    # fold_check asks the twin about the plain state. A predicate that reads a traced state
-    # differently is therefore judged the way a user's predicate would be.
+    # fold_check judges the predicate on the state that a user's predicate gets.
     plc = _plc()
     with (
         fold_check.deliberate(),
@@ -112,135 +111,6 @@ def test_a_predicate_naming_a_timer_is_asked() -> None:
         )
 
 
-def test_a_trace_that_misreads_a_predicate_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The trace reads no tag and answers False. The coast runs past a stop that holds for a
-    # while and goes on to its budget. Only a twin that is asked past the trace can show this.
-    plc, acc = _timing_plc("MisreadT")
-    monkeypatch.setattr(read_trace._TracedTags, "__getitem__", lambda _self, _key: False)
-
-    def predicate(s: Any) -> bool:
-        return s.tags[acc] == 20
-
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="stop predicate true at scan 2000, folded run stopped"),
-    ):
-        fold_check._checked(
-            "coast",
-            plc,
-            lambda: coast_run.coast_until(plc, predicate, budget=5_000),
-            predicate,
-            budget=5_000,
-        )
-
-
-def _timing_plc(name: str) -> tuple[PLC, str]:
-    run = Bool("Run")
-    timer = Timer(name)
-    with Program() as prog:
-        with rung(run):
-            on_delay(timer, 30, "s")
-    plc = PLC(prog, dt=0.01)
-    plc.patch({run: True})
-    plc.step()
-    return plc, timer.Acc.name
-
-
-def _opaque(pred: Any) -> SimpleNamespace:
-    return SimpleNamespace(name="opaque", pred=pred, tags=(), condition=None)
-
-
-def _seek(plc: PLC, *members: Any, budget: int = 5_000) -> None:
-    """Run a real seek for a target that never comes, with these ``avoid=`` members armed."""
-    import pyrung.core.analysis.pilot.coast as pilot_coast
-
-    session = pilot_coast.CoastSession(plc)
-    session.arm_avoid(SimpleNamespace(members=members))
-    session.seek(
-        [pilot_coast.predicate_trigger("target", pilot_coast.TARGET, lambda _s: False)],
-        budget=budget,
-    )
-
-
-def test_an_opaque_avoid_is_let_off_between_the_scans_it_is_judged_on(installed) -> None:
-    fold_check.install()
-    plc, acc = _timing_plc("LetOffT")
-    before = fold_check.STATS["predicate let off: true between the scans it is judged on"]
-    _seek(plc, _opaque(lambda snap: snap.get(acc) == 20))
-    assert plc.state.scan_id == 5_001
-    assert (
-        fold_check.STATS["predicate let off: true between the scans it is judged on"] == before + 1
-    )
-
-
-@pytest.mark.parametrize(
-    "opaque_says",
-    [
-        pytest.param(lambda _acc: False, id="false"),
-        pytest.param(lambda acc: acc is not None and acc >= 10, id="true first"),
-    ],
-)
-def test_an_opaque_avoid_lets_no_other_member_off(
-    installed, monkeypatch: pytest.MonkeyPatch, opaque_says: Any
-) -> None:
-    # The trace misreads, so the run goes past the compiled member's stop in one stretch. The
-    # opaque member beside it answers for itself only, whatever it says on that scan.
-    fold_check.install()
-    timer = Timer("BesideT")
-    run = Bool("Run")
-    with Program() as prog:
-        with rung(run):
-            on_delay(timer, 30, "s")
-    plc = PLC(prog, dt=0.01)
-    plc.patch({run: True})
-    plc.step()
-    acc = timer.Acc.name
-    compiled = SimpleNamespace(
-        name="compiled",
-        pred=lambda snap: snap.get(acc) == 20,
-        tags=(acc,),
-        condition=timer.Acc == 20,
-    )
-    monkeypatch.setattr(
-        read_trace._TracedTags,
-        "__getitem__",
-        lambda self, key: False if read_trace._TRACES.stack else self._untraced[key],
-    )
-    monkeypatch.setattr(
-        read_trace._TracedTags, "__contains__", lambda self, key: key in self._untraced
-    )
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="stop predicate true at scan 2000, folded run stopped"),
-    ):
-        _seek(plc, _opaque(lambda snap: opaque_says(snap.get(acc))), compiled)
-
-
-def test_an_opaque_avoid_is_held_to_the_scans_the_coast_executes(installed, monkeypatch) -> None:
-    def ignores_it(plc, _predicate, *, budget, on_kernel_scan, **_kwargs):
-        for _ in range(budget):
-            plc.step()
-            on_kernel_scan(plc.state.scan_id)
-        return False
-
-    monkeypatch.setattr(installed, "coast_until", ignores_it)
-    fold_check.install()
-    plc = _plc()
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="stop predicate true at scan 5, folded run stopped at 9"),
-    ):
-        _seek(plc, _opaque(lambda snap: snap.get("N", 0) >= 5), budget=9)
-
-
-def test_a_coast_may_stop_short_on_an_opaque_avoid(installed) -> None:
-    fold_check.install()
-    plc = _plc()
-    _seek(plc, _opaque(lambda snap: snap.get("N", 0) >= 5))
-    assert plc.state.tags["N"] >= 5
-    assert plc.state.scan_id < 5_000
-
-
 def test_a_stop_on_the_first_true_scan_passes() -> None:
     plc = _plc()
     fold_check._checked("run_until", plc, _stepper(plc, 5), lambda s: s.tags["N"] >= 5)
@@ -256,13 +126,7 @@ def test_a_predicate_over_the_real_runner_is_not_asked() -> None:
 @pytest.fixture
 def installed(monkeypatch: pytest.MonkeyPatch):
     """Let the test install the real wrappers for itself only and restore everything after it."""
-    import pyrung.core.analysis.pilot.coast as pilot_coast
-    import pyrung.core.coast_run as coast_run
-
     for mod, name in (
-        (coast_run, "coast_until"),
-        (pilot_coast, "coast_until"),
-        (pilot_coast.CoastSession, "arm_avoid"),
         (compiled_run, "run_scans"),
         (compiled_run, "INTERPRETED_PREFIX"),
         (scan_trace, "MIN_RUN_SCANS"),
@@ -271,7 +135,6 @@ def installed(monkeypatch: pytest.MonkeyPatch):
     ):
         monkeypatch.setattr(mod, name, getattr(mod, name))
     monkeypatch.setattr(compiled_run, "_fold_check_installed", False, raising=False)
-    return coast_run
 
 
 def _overshooting(extra: int):
@@ -311,39 +174,6 @@ def test_run_until_through_install_passes_an_exact_stop(installed, monkeypatch) 
     plc = _plc()
     plc.run_until(lambda s: s.tags["N"] >= 5, max_cycles=100)
     assert plc.state.scan_id == 5
-
-
-def test_a_coast_through_install_catches_a_late_stop(installed, monkeypatch) -> None:
-    coast_run = installed
-
-    def overshoot(plc, predicate, **_kwargs):
-        return _overshooting(2)(plc, predicate)
-
-    monkeypatch.setattr(coast_run, "coast_until", overshoot)
-    fold_check.install()
-    plc = _plc()
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="stop predicate true at scan 5, folded run stopped at 7"),
-    ):
-        coast_run.coast_until(plc, lambda s: s.tags["N"] >= 5, budget=100)
-
-
-def test_a_coast_through_install_catches_a_run_past_its_budget(installed, monkeypatch) -> None:
-    coast_run = installed
-
-    def past(plc, _predicate, *, budget, **_kwargs):
-        for _ in range(budget + 1):
-            plc.step()
-        return False
-
-    monkeypatch.setattr(coast_run, "coast_until", past)
-    fold_check.install()
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="asked for 4 scans from scan 0, landed at 5"),
-    ):
-        coast_run.coast_until(_plc(), lambda _s: False, budget=4)
 
 
 def test_a_stateful_predicate_is_not_advanced_by_the_check() -> None:
@@ -479,20 +309,6 @@ def test_two_copied_functions_of_a_module_share_its_names() -> None:
     assert copied is not None
     assert copied(None) is True
     assert _BUMPS == 0
-
-
-def test_a_copied_predicate_keeps_reads_untraced_from_the_real_trace() -> None:
-    plc = _plc()
-    untraced = read_trace._reads_untraced
-
-    def ask(state: Any) -> bool:
-        with untraced():
-            return dict(state.tags).get("Never") is True
-
-    copied = fold_check._isolated(ask, plc)
-    assert copied is not None
-    _hit, traced = read_trace._traced_call(copied, plc)
-    assert traced == frozenset()
 
 
 class _CopiesItsOwnWay:
@@ -887,52 +703,6 @@ def test_a_run_of_no_scans_when_some_were_asked_is_caught() -> None:
         pytest.raises(FoldMismatch, match="asked for 5 scans from scan 0, landed at 0"),
     ):
         fold_check._checked("compiled", plc, lambda: None, budget=5)
-
-
-def test_a_run_charging_past_the_units_asked_is_caught() -> None:
-    plc = _plc()
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="asked for 5 units .* landed at 9 having charged 9"),
-    ):
-        fold_check._checked("coast", plc, _stepper(plc, 9), budget=5, loop_scans_per_unit=100)
-
-
-def test_a_run_short_of_the_units_asked_is_caught() -> None:
-    """fold_check catches a run that stops with a unit left over.
-
-    That unit would have paid for 100 more scans, however few scans the run ran.
-    """
-    plc = _plc()
-    with (
-        fold_check.deliberate(),
-        pytest.raises(FoldMismatch, match="100 of 104 scans left and the stop predicate false"),
-    ):
-        fold_check._checked(
-            "coast", plc, _stepper(plc, 4), lambda _s: False, budget=5, loop_scans_per_unit=100
-        )
-
-
-def test_a_run_spending_every_unit_stopped_on_its_budget() -> None:
-    plc = _plc()
-    fold_check._checked(
-        "coast", plc, _stepper(plc, 5), lambda _s: False, budget=5, loop_scans_per_unit=100
-    )
-    assert plc.state.scan_id == 5
-
-
-def test_a_coast_in_units_through_install_is_held_to_the_coast_own_charge(installed) -> None:
-    """The installed coast charges the loop's scans at their price and every other scan one unit.
-
-    fold_check compares every scan and finds no mismatch.
-    """
-    coast_run = installed
-    fold_check.install()
-    plc = _timed()
-    coast_run.coast_until(
-        plc, lambda _s: False, budget=7, predicate_reads=frozenset(), loop_scans_per_unit=100
-    )
-    assert plc.state.scan_id > 7
 
 
 def test_a_short_landing_a_predicate_cannot_judge_is_counted() -> None:
@@ -1616,7 +1386,6 @@ def test_the_tests_using_own_twin_are_these() -> None:
         *(
             f"test_fold_check_stop.py::{name}"
             for name in (
-                "test_inside_an_own_twin_block_it_may_land_short",
                 "test_own_twin_still_holds_a_run_to_the_scans_asked",
                 "test_own_twin_leaves_other_runners_checked",
                 "test_own_twin_must_compare",
@@ -1735,7 +1504,7 @@ def test_deliberate_is_content_with_one_mismatch_and_a_raise() -> None:
     assert fold_check.MISMATCHES[before:] == []
 
 
-# --- A coast keeps less than stepping, and what it keeps is stepping's -------------------
+# --- A run keeps the checkpoints and the force records that stepping keeps ----------------
 
 
 def _counting() -> PLC:
@@ -1746,39 +1515,36 @@ def _counting() -> PLC:
     return PLC(prog, checkpoint_interval=10)
 
 
-def _coast_that(change: Any, kind: str = "coast", *, plc: PLC | None = None, scans: int = 100):
-    """Check a run of *scans*, with *change* done to what it left."""
-    plc = _counting() if plc is None else plc
+def _run_that(change: Any) -> None:
+    """Check a run of 100 scans, with *change* done to what it left."""
+    plc = _counting()
 
     def call() -> None:
-        for _ in range(scans):
+        for _ in range(100):
             plc.step()
         change(plc)
 
-    fold_check._checked(kind, plc, call, budget=scans)
-    return plc
+    fold_check._checked("compiled", plc, call, budget=100)
 
 
-def _drop_checkpoints(plc: PLC) -> None:
-    plc._thin_checkpoints(3)
+def _drop_a_checkpoint(plc: PLC) -> None:
+    del plc._checkpoints[50]
 
 
-def test_a_coast_may_keep_fewer_checkpoints() -> None:
-    plc = _coast_that(_drop_checkpoints)
-    assert len(plc._checkpoints) < 10
-
-
-def test_only_a_coast_may() -> None:
+def test_a_missing_checkpoint_is_caught() -> None:
     with fold_check.deliberate(), pytest.raises(FoldMismatch, match="the runner differs"):
-        _coast_that(_drop_checkpoints, "compiled")
+        _run_that(_drop_a_checkpoint)
 
 
 def test_a_checkpoint_stepping_does_not_have_is_caught() -> None:
     def one_more(plc: PLC) -> None:
         plc._checkpoints[33] = plc._state
 
-    with fold_check.deliberate(), pytest.raises(FoldMismatch, match="checkpoints stepping does"):
-        _coast_that(one_more)
+    with (
+        fold_check.deliberate(),
+        pytest.raises(FoldMismatch, match="differs at scan 100: checkpoints"),
+    ):
+        _run_that(one_more)
 
 
 def test_a_kept_checkpoint_of_another_state_is_caught() -> None:
@@ -1786,82 +1552,59 @@ def test_a_kept_checkpoint_of_another_state_is_caught() -> None:
         plc._checkpoints[50] = plc._checkpoints[40]
 
     with fold_check.deliberate(), pytest.raises(FoldMismatch, match="checkpoint"):
-        _coast_that(wrong)
+        _run_that(wrong)
 
 
 def test_a_kept_checkpoint_with_no_force_record_is_caught() -> None:
     def forget(plc: PLC) -> None:
         del plc._scan_log._force_changes_by_scan[50]
 
-    with fold_check.deliberate(), pytest.raises(FoldMismatch, match="no force record"):
-        _coast_that(forget)
+    with fold_check.deliberate(), pytest.raises(FoldMismatch, match="forces at checkpoints"):
+        _run_that(forget)
 
 
 def test_a_force_record_stepping_does_not_have_is_caught() -> None:
     def invent(plc: PLC) -> None:
         plc._scan_log._force_changes_by_scan[50] = {"N": 99}
 
-    with fold_check.deliberate(), pytest.raises(FoldMismatch, match="forces recorded at scan 50"):
-        _coast_that(invent)
-
-
-def test_install_leaves_what_a_coast_keeps_alone(installed) -> None:
-    coast_run = installed
-    names = ("ENTRY_WAIT", "STRETCH_CHECKPOINT_INTERVALS", "MAX_CHECKPOINTS", "MAX_RECORD_RUNS")
-    before = [getattr(coast_run, name) for name in names]
-    fold_check.install()
-    assert [getattr(coast_run, name) for name in names] == before
-
-
-def test_a_real_thinned_coast_passes(installed, monkeypatch) -> None:
-    coast_run = installed
-    monkeypatch.setattr(coast_run, "MAX_CHECKPOINTS", 3)
-    fold_check.install()
-    plc = _timed()
-    before = fold_check.STATS["checked: coast"]
-    coast_run.coast_until(plc, lambda _s: False, budget=5000)
-    assert len(plc._checkpoints) <= 3
-    assert fold_check.STATS["checked: coast"] == before + 1
+    with fold_check.deliberate(), pytest.raises(FoldMismatch, match="forces at checkpoints"):
+        _run_that(invent)
 
 
 class TestScansOutOfTheRecords:
     SETTLED = "scans out of the records, settled to compare"
 
-    def test_they_are_compared_and_left_as_they_were(self, installed, monkeypatch) -> None:
-        coast_run = installed
-        monkeypatch.setattr(coast_run, "MAX_RECORD_RUNS", 5)
+    def test_they_are_compared_and_left_as_they_were(self, installed) -> None:
         fold_check.install()
         plc = _timed()
         before = fold_check.STATS[self.SETTLED]
-        coast_run.coast_until(plc, lambda _s: False, budget=5000)
+        plc.run_until(NEVER, max_cycles=5000)
         assert plc._unrecorded_scans, "a later question still has to find them left out"
         left_out = sum(high - low + 1 for low, high in plc._unrecorded_scans)
         assert fold_check.STATS[self.SETTLED] - before == left_out
 
     def test_a_wrong_answer_for_them_is_caught(self, installed, monkeypatch) -> None:
-        coast_run = installed
-        monkeypatch.setattr(coast_run, "MAX_RECORD_RUNS", 5)
         real = PLC._stepped_again
 
-        def forgets(self: PLC, first: int, last: int, check_limits: Any) -> PLC:
-            replay = real(self, first, last, check_limits)
+        def forgets(self: PLC, first: int, last: int) -> PLC:
+            replay = real(self, first, last)
             replay._rung_firing_timelines = type(replay._rung_firing_timelines)()
             return replay
 
         monkeypatch.setattr(PLC, "_stepped_again", forgets)
         fold_check.install()
         with fold_check.deliberate(), pytest.raises(FoldMismatch, match="fired on"):
-            coast_run.coast_until(_timed(), lambda _s: False, budget=5000)
+            _timed().run_until(NEVER, max_cycles=5000)
 
 
-class TestACoastTooLongToStep:
+class TestARunTooLongToStep:
     PLAIN = "scans compared with plain compiled"
     SKIPPED = "skipped: longer than FOLD_CHECK_MAX_SCANS"
 
     def test_it_is_compared_with_plain_compiled(self, monkeypatch) -> None:
         monkeypatch.setattr(fold_check, "MAX_SCANS", 50)
         before, skipped = fold_check.STATS[self.PLAIN], fold_check.STATS[self.SKIPPED]
-        _coast_that(lambda _plc: None)
+        _run_that(lambda _plc: None)
         assert fold_check.STATS[self.PLAIN] == before + 100
         assert fold_check.STATS[self.SKIPPED] == skipped
 
@@ -1872,7 +1615,7 @@ class TestACoastTooLongToStep:
             plc._state = plc._state.set(tags=plc._state.tags.set("N", -1))
 
         with fold_check.deliberate(), pytest.raises(FoldMismatch):
-            _coast_that(wrong)
+            _run_that(wrong)
 
     def test_a_kept_checkpoint_stepping_does_not_have_is_caught(self, monkeypatch) -> None:
         monkeypatch.setattr(fold_check, "MAX_SCANS", 50)
@@ -1880,144 +1623,11 @@ class TestACoastTooLongToStep:
         def one_more(plc: PLC) -> None:
             plc._checkpoints[33] = plc._state
 
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="stepping does not"):
-            _coast_that(one_more)
-
-    def test_it_may_keep_fewer_checkpoints(self, monkeypatch) -> None:
-        monkeypatch.setattr(fold_check, "MAX_SCANS", 50)
-        _coast_that(_drop_checkpoints)
-
-
-class TestACoastStoppedByTheLedger:
-    def _stops_early(self, out_of_work: Any, change: Any = None) -> PLC:
-        plc = _counting()
-
-        def call() -> None:
-            for _ in range(9):
-                plc.step()
-            if change is not None:
-                change(plc)
-
-        fold_check._checked(
-            "coast", plc, call, lambda _s: False, budget=100, out_of_work=out_of_work
-        )
-        return plc
-
-    def test_it_may_land_short_with_the_predicate_false(self) -> None:
-        assert self._stops_early(lambda: True).state.scan_id == 9
-
-    def test_nothing_else_may(self) -> None:
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="predicate false"):
-            self._stops_early(lambda: False)
-
-    def test_what_it_left_is_still_compared(self) -> None:
-        def wrong(plc: PLC) -> None:
-            plc._state = plc._state.set(tags=plc._state.tags.set("N", -1))
-
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="N"):
-            self._stops_early(lambda: True, wrong)
-
-    def test_install_reads_it_from_the_coast(self, installed, monkeypatch) -> None:
-        coast_run = installed
-        fold_check.install()
-        plc = _timed()
-        memo = coast_run.memo_of(plc)
-        memo.work_left = lambda: 5
-        # A program with no kernel pays one unit per scan, so the ledger stops the run.
-        monkeypatch.setattr(coast_run, "_kernel_for", lambda *_a: None)
-        stats: dict[str, int] = {}
-        coast_run.coast_until(plc, lambda _s: False, budget=100, stats=stats)
-        assert stats["out_of_work"] == 1
-
-    def test_its_predicate_has_to_be_false_where_it_landed(self) -> None:
-        plc = _counting()
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="predicate true"):
-            fold_check._checked(
-                "coast",
-                plc,
-                lambda: [plc.step() for _ in range(9)],
-                lambda state: state.scan_id == 9,
-                budget=100,
-                out_of_work=lambda: True,
-            )
-
-    def _stops_too_long_to_step(self, monkeypatch, predicate: Any) -> PLC:
-        monkeypatch.setattr(fold_check, "MAX_SCANS", 5)
-        plc = _counting()
-        fold_check._checked(
-            "coast",
-            plc,
-            lambda: [plc.step() for _ in range(9)],
-            predicate,
-            budget=100,
-            out_of_work=lambda: True,
-        )
-        return plc
-
-    def test_too_long_to_step_it_is_still_asked_where_it_landed(self, monkeypatch) -> None:
-        assert self._stops_too_long_to_step(monkeypatch, lambda _s: False).state.scan_id == 9
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="predicate true"):
-            self._stops_too_long_to_step(monkeypatch, lambda state: state.scan_id == 9)
-
-    def test_a_stop_is_held_to_the_ledger(self) -> None:
-        fold_check._hold_to_the_ledger("coast", 5, {"unit_scans": 5, "out_of_work": 1})
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="stopped for its ledger"):
-            fold_check._hold_to_the_ledger("coast", 5, {"unit_scans": 4, "out_of_work": 1})
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="stopped for its ledger"):
-            fold_check._hold_to_the_ledger("coast", None, {"unit_scans": 4, "out_of_work": 1})
-
-    def test_a_coast_past_its_ledger_is_caught(self) -> None:
-        fold_check._hold_to_the_ledger("coast", 5, {"unit_scans": 6})  # its landing
-        fold_check._hold_to_the_ledger("coast", None, {"unit_scans": 700})  # no search
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="with 5 left"):
-            fold_check._hold_to_the_ledger("coast", 5, {"unit_scans": 7})
-
-    def test_a_raised_coast_says_nothing_about_it(self) -> None:
-        fold_check._hold_to_the_ledger("coast", 5, {})
-
-    def _priced(self, coast_run: Any, monkeypatch: Any, coast: Any) -> int:
-        monkeypatch.setattr(coast_run, "TRACE_ROOM", coast_run.TRACE_ROOM)
-        monkeypatch.setattr(coast_run, "coast_until", coast)
-        fold_check.install()
-        priced = fold_check.STATS["coasts priced against stepping"]
-        loop_scans = scan_trace.TOTALS["loop scans"]
-        plc = _timed()
-        coast_run.coast_until(plc, lambda _s: False, budget=60, loop_scans_per_unit=100)
-        assert scan_trace.TOTALS["loop scans"] > loop_scans
-        return fold_check.STATS["coasts priced against stepping"] - priced
-
-    def test_its_price_is_held_to_stepping(self, installed, monkeypatch) -> None:
-        assert self._priced(installed, monkeypatch, installed.coast_until) == 1
-
-    def test_a_price_that_depends_on_the_loop_is_caught(self, installed, monkeypatch) -> None:
-        honest = installed.coast_until
-
-        def by_the_engine(plc: Any, predicate: Any, **kwargs: Any) -> Any:
-            # Clearing _loop_priced_scans prices the run the way the dev branch once did. Each
-            # interpreted scan costs one unit, and each loop scan a hundredth of a unit.
-            try:
-                return honest(plc, predicate, **kwargs)
-            finally:
-                plc._loop_priced_scans.clear()
-
-        with fold_check.deliberate(), pytest.raises(FoldMismatch, match="stepping landed"):
-            self._priced(installed, monkeypatch, by_the_engine)
-
-
-def test_inside_an_own_twin_block_it_may_land_short() -> None:
-    plc = _counting()
-    with fold_check.own_twin(plc) as compare:
-        fold_check._checked(
-            "coast",
-            plc,
-            lambda: [plc.step() for _ in range(9)],
-            lambda _s: False,
-            budget=100,
-            out_of_work=lambda: True,
-        )
-        stepped = _counting()
-        stepped.run(9)
-        compare(stepped)
+        with (
+            fold_check.deliberate(),
+            pytest.raises(FoldMismatch, match="differs at scan 100: checkpoints"),
+        ):
+            _run_that(one_more)
 
 
 # --- The runner around the state ---------------------------------------------------------

@@ -367,7 +367,6 @@ class _InstructionRunBuilder:
     body: list[object | None]
     parent_body: list[object | None]
     parent_slot: int
-    rung_id: RungId
 
 
 @dataclass
@@ -597,220 +596,20 @@ class _NoopExecutionObserver:
 NOOP_OBSERVER: ExecutionObserver = _NoopExecutionObserver()
 
 
-class CompositeExecutionObserver:
-    """Fan executor boundaries out to ordered cooperating observers."""
-
-    def __init__(self, *observers: ExecutionObserver) -> None:
-        self._observers = observers
-
-    def _begin(self, method: str, *args: Any) -> None:
-        for observer in self._observers:
-            getattr(observer, method)(*args)
-
-    def _end(self, method: str, *args: Any) -> None:
-        for observer in reversed(self._observers):
-            getattr(observer, method)(*args)
-
-    def begin_rung(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        rung: Rung,
-        kind: ExecutionKind,
-        depth: int,
-        subroutine_name: str | None,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_rung",
-            ctx,
-            rung_index,
-            rung,
-            kind,
-            depth,
-            subroutine_name,
-            call_stack,
-        )
-
-    def end_rung(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        rung: Rung,
-        kind: ExecutionKind,
-        depth: int,
-        subroutine_name: str | None,
-        call_stack: tuple[str, ...],
-        enabled: bool,
-    ) -> None:
-        self._end(
-            "end_rung",
-            ctx,
-            rung_index,
-            rung,
-            kind,
-            depth,
-            subroutine_name,
-            call_stack,
-            enabled,
-        )
-
-    def begin_condition(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        rung: Rung,
-        kind: ExecutionKind,
-        depth: int,
-        subroutine_name: str | None,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_condition",
-            ctx,
-            rung_index,
-            rung,
-            kind,
-            depth,
-            subroutine_name,
-            call_stack,
-        )
-
-    def begin_branch(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        branch: Rung,
-        depth: int,
-        enabled: bool,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_branch",
-            ctx,
-            rung_index,
-            branch,
-            depth,
-            enabled,
-            call_stack,
-        )
-
-    def begin_instruction(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        rung: Rung,
-        instruction: Instruction,
-        depth: int,
-        enabled: bool,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_instruction",
-            ctx,
-            rung_index,
-            rung,
-            instruction,
-            depth,
-            enabled,
-            call_stack,
-        )
-
-    def end_instruction(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        rung: Rung,
-        instruction: Instruction,
-        depth: int,
-        enabled: bool,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._end(
-            "end_instruction",
-            ctx,
-            rung_index,
-            rung,
-            instruction,
-            depth,
-            enabled,
-            call_stack,
-        )
-
-    def begin_subroutine_call(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        instruction: CallInstruction,
-        depth: int,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_subroutine_call",
-            ctx,
-            rung_index,
-            instruction,
-            depth,
-            call_stack,
-        )
-
-    def begin_loop_iteration(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        instruction: ForLoopInstruction,
-        iteration: int,
-        depth: int,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._begin(
-            "begin_loop_iteration",
-            ctx,
-            rung_index,
-            instruction,
-            iteration,
-            depth,
-            call_stack,
-        )
-
-    def end_loop_iteration(
-        self,
-        ctx: ScanContext,
-        rung_index: int,
-        instruction: ForLoopInstruction,
-        iteration: int,
-        depth: int,
-        call_stack: tuple[str, ...],
-    ) -> None:
-        self._end(
-            "end_loop_iteration",
-            ctx,
-            rung_index,
-            instruction,
-            iteration,
-            depth,
-            call_stack,
-        )
-
-
 class ConditionViewCapture(_NoopExecutionObserver):
     """Selected-replay observer for a faithful recursive execution journal.
 
-    Used by an on-demand replay (``PLC._replay_node_views_at`` /
-    ``_replay_node_reads_at``) to reconstruct the exact interpreted execution
-    selected by a historical query. ``body`` is authoritative: reads, writes,
-    instructions, branch/call rungs, and loop iterations retain their recursive
+    Used by an on-demand replay (``PLC._replay_capture_at``) to reconstruct the exact
+    interpreted execution selected by a historical query. ``body`` is authoritative: reads,
+    writes, instructions, branch/call rungs, and loop iterations retain their recursive
     execution order. Event ordinals are global within this captured scan.
 
-    ``views`` and ``reads`` remain compact compatibility projections. ``runs``
-    remains a flat entry-order view over the recursive rung nodes. No ordered
+    ``runs`` is a flat entry-order view over the recursive rung nodes. No ordered
     structures are allocated on ordinary scans; context callbacks are installed
     only while this observer drives the selected interpreted replay.
     """
 
     __slots__ = (
-        "views",
-        "reads",
         "_body",
         "_body_stack",
         "_runs",
@@ -827,8 +626,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
     def __init__(
         self,
     ) -> None:
-        self.views: dict[RungId, ConditionView] = {}
-        self.reads: dict[RungId, set[str]] = {}
         self._body: list[object | None] = []
         self._body_stack: list[list[object | None]] = []
         self._runs: list[RungRun | None] = []
@@ -890,14 +687,7 @@ class ConditionViewCapture(_NoopExecutionObserver):
             source if source is not None else origin,
         )
         self._ordinal += 1
-        body = self._event_body()
-        body.append(occurrence)
-        if (
-            domain == "tag"
-            and self._active_instructions
-            and body is self._active_instructions[-1].body
-        ):
-            self.reads.setdefault(self._active_instructions[-1].rung_id, set()).add(name)
+        self._event_body().append(occurrence)
 
     def _record_write(
         self,
@@ -1002,11 +792,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         if view is not None:
             self._active_runs[-1].view = view
             view._read_sink = self._record_read
-        if kind == "branch" or kind == "loop_body":
-            return
-        if view is not None:
-            key = ctx._current_node_id or RungId(None, rung_index)
-            self.views[key] = view
 
     def begin_instruction(
         self,
@@ -1018,8 +803,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         enabled: bool,
         call_stack: tuple[str, ...],
     ) -> None:
-        key = ctx._current_node_id or RungId(None, rung_index)
-        self.reads.setdefault(key, set())
         parent_body = self._event_body()
         parent_slot = len(parent_body)
         parent_body.append(None)
@@ -1032,7 +815,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
                 body=body,
                 parent_body=parent_body,
                 parent_slot=parent_slot,
-                rung_id=key,
             )
         )
         self._body_stack.append(body)
@@ -1328,8 +1110,6 @@ def _execute_call_natural(
 
     subroutine_plan = _resolve_subroutine_plan(instruction)
 
-    saved_scope_token = ctx._condition_scope_token
-    ctx._condition_scope_token = instruction._executor_scope_token
     try:
         for rung_id, sub_rung in subroutine_plan:
             journal, previous_node_id = ctx._begin_node_capture(rung_id)
@@ -1339,8 +1119,6 @@ def _execute_call_natural(
                 ctx._finish_node_capture(rung_id, journal, previous_node_id)
     except SubroutineReturnSignal:
         pass
-    finally:
-        ctx._condition_scope_token = saved_scope_token
 
 
 def _execute_for_loop_natural(
@@ -1490,8 +1268,8 @@ def _execute_rung_body(
     call_stack: tuple[str, ...],
     branch_kind: ExecutionKind = "branch",
 ) -> None:
-    # A branch of a forloop body rung runs as a ``loop_body`` row.  Causal and pilot then
-    # give it the address of the rung that holds the loop, as they do its body rung.
+    # A branch of a forloop body rung runs as a ``loop_body`` row.  Causal analysis then
+    # gives it the address of the rung that holds the loop, as it does its body rung.
     for item_kind, item in rung._execution_plan:
         if item_kind == _EXECUTOR_BRANCH:
             _execute_rung(
@@ -1608,8 +1386,6 @@ def _execute_call_instruction(
 
     observer.begin_subroutine_call(ctx, rung_index, instruction, depth, call_stack)
     next_stack = (*call_stack, instruction.subroutine_name)
-    saved_scope_token = ctx._condition_scope_token
-    ctx._condition_scope_token = instruction._executor_scope_token
     try:
         for rung_id, sub_rung in subroutine_plan:
             # Capture each subroutine rung's own write slice under its
@@ -1638,8 +1414,6 @@ def _execute_call_instruction(
                 ctx._finish_node_capture(rung_id, journal, previous_node_id)
     except SubroutineReturnSignal:
         pass
-    finally:
-        ctx._condition_scope_token = saved_scope_token
 
 
 def _execute_for_loop_instruction(

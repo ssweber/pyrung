@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import MappingProxyType
 
 from pyrung import PLC, Bool, Program, out, rung
-from pyrung.core.read_trace import _READ_ALL, _traced_call
 from pyrung.core.state import snapshot_dict
 
 
@@ -16,12 +15,6 @@ def _plc() -> PLC:
         with rung(a):
             out(b)
     return PLC(prog)
-
-
-def test_snapshot_of_traced_tags_records_whole_map_read():
-    plc = _plc()
-    hit, reads = _traced_call(lambda s: bool(snapshot_dict(s.tags)), plc)
-    assert _READ_ALL in reads
 
 
 def test_snapshot_of_pmap_is_a_plain_copy():

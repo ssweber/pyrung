@@ -195,12 +195,13 @@ def send_command(
     session_name: str,
     command: str,
     *,
+    # ClickNick passes this, so it must stay. No command sends progress at the moment.
     on_progress: Any = None,
 ) -> tuple[bool, str]:
     """Connect, send *command*, return ``(ok, text)``.
 
     If *on_progress* is provided it is called with each progress line
-    (str) the server emits during long-running commands like ``how``.
+    (str) the server emits while the command runs.
     """
     address = _resolve_address(session_name)
     conn = Client(address, family="AF_INET")

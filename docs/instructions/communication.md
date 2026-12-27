@@ -104,15 +104,6 @@ with rung(rise(SendOK)):
 
 This also covers a hardware timing case. On a real CLICK, if the TCP connection is busy with another Send/Receive, `sending` / `receiving` may not rise immediately. During that delay, the previous cycle's `success` is still latched. `rise()` avoids triggering on the stale value.
 
-### how()
-
-`how()` sends no Modbus request. It may set these tags the way it sets an input:
-
-- a `receive()` destination
-- the success or error bit of a `send()` or `receive()`
-
-A plan step that sets one of these tags stands for the device's answer. The busy bit and the exception code keep their values. The forks that `how()` returns do not talk to the device either.
-
 ### Remote addressing
 
 `remote_start` can be a CLICK address string (e.g. `"DS1"`) for CLICK-to-CLICK communication, or a `ModbusAddress` for raw Modbus devices.

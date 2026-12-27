@@ -16,6 +16,13 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- `how()` is removed. So are the Console command `how Motor` and `AvoidCheckError`.
+  Use [`why()`](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this) to see what blocks a tag. Then force or patch a tag, step, and call `why()` again.
+- `effect()` is removed. So is the command `effect Motor`, in the Console and in the Chain tab.
+  To see what a change does, step the PLC in a test and look. In the Console, type `patch Start true`, then `step`, then `get Motor`.
+
 ### Added
 
 - `why()` now says why each rung is in the answer, so you can go from a contact to the rung that writes its tag and back. A line ends with `[writes Motor]` or `[for Ready in r3]`. A `*`, as in `[for *Ready in r3]`, marks a contact that passes no power in rung 3. In `to_dict()`, each rung has its `reasons`. See [Diagnosis](https://pyrung.com/pyrung/guides/analysis-diagnosis/#why-whats-blocking-this).
