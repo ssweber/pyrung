@@ -318,9 +318,6 @@ class ModbusSendInstruction(Instruction):
         self.exception_response = _parsed_status(self.exception_response)
         self.device_id = _parsed_device_id(self.device_id)
 
-    def always_execute(self) -> bool:
-        return True
-
     def is_inert_when_disabled(self) -> bool:
         return False
 
@@ -486,9 +483,6 @@ class ModbusReceiveInstruction(Instruction):
         self.error = _parsed_status(self.error)
         self.exception_response = _parsed_status(self.exception_response)
         self.device_id = _parsed_device_id(self.device_id)
-
-    def always_execute(self) -> bool:
-        return True
 
     def is_inert_when_disabled(self) -> bool:
         return False

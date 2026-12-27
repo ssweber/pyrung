@@ -6,16 +6,8 @@ from dataclasses import dataclass
 from operator import eq, ge, gt, le, lt, ne
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.constraint import Constraint, Eq
 from pyrung.core.tag import Tag, TagType
 
-from .advance import (
-    AdvanceProfile,
-    AdvanceStep,
-    ConditionDemand,
-    Snapshot,
-    constraint_holds,
-)
 from .base import Instruction, OneShotMixin
 from .data_transfer import _read
 from .operands import (
@@ -400,7 +392,6 @@ class ShiftInstruction(Instruction):
         reset_condition: Tag or condition that clears all bits (level-sensitive).
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _reads = ("bit_range",)
     _writes = ("bit_range",)
@@ -480,49 +471,3 @@ class ShiftInstruction(Instruction):
 
     def has_pins(self) -> bool:
         return True
-
-    def advance_profile(self) -> AdvanceProfile | None:
-        # An indirect range has no fixed set of owned channels at index-build
-        # time. Registering the whole block would claim channels this instance
-        # may not write, so leave it to ordinary trace.
-        bit_range = self.bit_range
-        match bit_range:
-            case RangeArg(span=span):
-                tags = tuple(span.tags())
-            case PointerRangeArg():
-                return None
-            case _:
-                assert_never(bit_range)
-
-        def plan(constraint: Constraint, snapshot: Snapshot) -> AdvanceStep | None:
-            if not isinstance(constraint, Eq) or len(constraint.values) != 1:
-                return None
-            if constraint_holds(constraint, snapshot) is True:
-                return None
-            desired = next(iter(constraint.values))
-            if not isinstance(desired, bool):
-                return None
-            target_index = next(
-                (index for index, tag in enumerate(tags) if tag.name == constraint.tag),
-                None,
-            )
-            if target_index is None:
-                return None
-
-            # One clock can extend a matching prefix by one cell. Establish the
-            # injected data and a safe reset level, pulse once, then retrace.
-            boundary = tags[target_index]
-            for tag in tags[: target_index + 1]:
-                if bool(snapshot.get(tag.name, tag.default)) is not desired:
-                    boundary = tag
-                    break
-            return AdvanceStep(
-                until=Eq(boundary.name, frozenset((desired,))),
-                holds=(
-                    ConditionDemand(self.data_condition, desired),
-                    ConditionDemand(self.reset_condition, False),
-                ),
-                pulse=ConditionDemand(self.clock_condition),
-            )
-
-        return AdvanceProfile(channels=tags, plan=plan)

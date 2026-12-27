@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
 from pyrung.core.tag import Tag
 
-from .advance import (
-    AdvanceProfile,
-    ConditionDemand,
-    monotone_profile,
-)
+from .advance import AdvanceProfile
 from .base import Instruction
 from .conversions import (
     _clamp_dint,
@@ -77,7 +72,6 @@ class CountUpInstruction(Instruction):
         down_condition: Optional tag or condition for bidirectional counting.
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _reads = ("preset",)
     _writes = ("done_bit", "accumulator")
@@ -162,24 +156,11 @@ class CountUpInstruction(Instruction):
         return True
 
     def advance_profile(self) -> AdvanceProfile:
-        return monotone_profile(
-            channels=(self.accumulator.tag, self.done_bit.tag),
+        return AdvanceProfile(
             accumulator=self.accumulator.tag,
             done=self.done_bit.tag,
-            progress=None,
-            preset=operand_object(self.preset),
             direction=1,
-            # One count per rising edge: an on scan, then an off scan.
-            rate_per_scan=lambda _dt: 0.5,
-            advance=ConditionDemand(self.up_condition),
-            # The counter counts edges, so its rung must be pulsed, not held.
-            advance_is_pulse=True,
-            restore=(
-                ConditionDemand(self.reset_condition) if self.reset_condition is not None else None
-            ),
-            restore_is_pulse=isinstance(
-                self.reset_condition, (RisingEdgeCondition, FallingEdgeCondition)
-            ),
+            preset=operand_object(self.preset),
         )
 
 
@@ -204,7 +185,6 @@ class CountDownInstruction(Instruction):
         reset_condition: Tag or condition that resets acc and done.
     """
 
-    ALWAYS_EXECUTES = True
     INERT_WHEN_DISABLED = False
     _reads = ("preset",)
     _writes = ("done_bit", "accumulator")
@@ -282,20 +262,9 @@ class CountDownInstruction(Instruction):
         return True
 
     def advance_profile(self) -> AdvanceProfile:
-        return monotone_profile(
-            channels=(self.accumulator.tag, self.done_bit.tag),
+        return AdvanceProfile(
             accumulator=self.accumulator.tag,
             done=self.done_bit.tag,
-            progress=None,
-            preset=operand_object(self.preset),
             direction=-1,
-            rate_per_scan=lambda _dt: 0.5,
-            advance=ConditionDemand(self.down_condition),
-            advance_is_pulse=True,
-            restore=(
-                ConditionDemand(self.reset_condition) if self.reset_condition is not None else None
-            ),
-            restore_is_pulse=isinstance(
-                self.reset_condition, (RisingEdgeCondition, FallingEdgeCondition)
-            ),
+            preset=operand_object(self.preset),
         )

@@ -1,30 +1,25 @@
-"""Instruction-level tests for the next-operation advance contract."""
+"""Tests of what a timer or a counter says about its accumulator."""
 
 from __future__ import annotations
 
 from pyrung.core import (
-    Block,
+    PLC,
     Bool,
     Counter,
     Dint,
     Int,
     Program,
-    TagType,
     Timer,
     count_down,
     count_up,
-    event_drum,
     off_delay,
     on_delay,
     out,
-    rise,
     rung,
-    shift,
     time_drum,
-    time_event_drum,
 )
-from pyrung.core.constraint import Cmp, Eq
 from pyrung.core.instruction.advance import AdvanceProfile
+from pyrung.core.tag import Tag
 from pyrung.core.validation._common import walk_instructions
 
 Ctr = Counter("Counter")
@@ -39,171 +34,36 @@ def _only_profile(program: Program) -> AdvanceProfile | None:
     return profiles[0] if profiles else None
 
 
-def test_on_delay_describes_one_hold_to_the_accumulator_boundary() -> None:
-    timer = Timer("WD")
+def test_each_timer_and_counter_names_its_registers_direction_and_preset() -> None:
     run = Bool("run", external=True)
-    with Program() as program:
-        with rung(run):
-            on_delay(timer, 2000, "ms")
-
-    profile = _only_profile(program)
-    assert profile is not None
-    target = Eq(timer.Done.name, frozenset((True,)))
-    snapshot = {timer.Done.name: False, timer.Acc.name: 0}
-    step = profile.plan(target, snapshot)
-
-    assert profile.channels == (timer.Acc, timer.Done, timer.TT)
-    assert profile.accumulator is timer.Acc
-    assert profile.done is timer.Done
-    assert step is not None
-    assert step.progress is not None
-    assert step.progress.condition.tag is timer.TT
-    assert step.until == Cmp(timer.Acc.name, ">=", 2000)
-    assert step.holds[0].value is True
-    assert step.pulse is None
-    assert profile.linear is not None
-    assert profile.linear.estimate_scans(target, snapshot, 0.010) == 200
-    assert not hasattr(profile, "kind")
-
-
-def test_off_delay_advances_while_its_enable_is_false() -> None:
-    timer = Timer("TOF")
-    run = Bool("run", external=True)
-    with Program() as program:
-        with rung(run):
-            off_delay(timer, 1000, "ms")
-
-    profile = _only_profile(program)
-    assert profile is not None
-    step = profile.plan(
-        Eq(timer.Done.name, frozenset((False,))),
-        {timer.Done.name: True, timer.Acc.name: 0},
-    )
-    assert step is not None
-    assert step.holds[0].value is False
-
-
-def test_done_settlement_uses_the_visible_done_boundary() -> None:
-    timer = Timer("Settle")
-    run = Bool("run", external=True)
-    with Program() as program:
-        with rung(run):
-            on_delay(timer, 20, "ms")
-
-    profile = _only_profile(program)
-    assert profile is not None
-    target = Eq(timer.Done.name, frozenset((True,)))
-    step = profile.plan(
-        target,
-        {timer.Done.name: False, timer.Acc.name: 20},
-    )
-
-    assert step is not None
-    assert step.until == target
-    assert profile.completion_boundary is not None
-    assert profile.completion_boundary({timer.Done.name: False, timer.Acc.name: 20}) == Cmp(
-        timer.Acc.name, ">=", 20
-    )
-
-
-def test_edge_counter_requests_a_pulse_and_keeps_one_bounded_frontier() -> None:
     reset = Bool("reset", external=True)
-    clock = Bool("clock", external=True)
-    with Program() as program:
-        with rung(rise(clock)):
-            count_up(Ctr, preset=7).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    target = Eq(Ctr.Done.name, frozenset((True,)))
-    snapshot = {Ctr.Done.name: False, Ctr.Acc.name: 2}
-    step = profile.plan(target, snapshot)
-
-    assert step is not None
-    assert step.pulse is not None
-    assert step.holds == ()
-    assert profile.linear is not None
-    assert profile.linear.direction == 1
-    # Five more counts, each a rising edge: an on scan and an off scan.
-    assert profile.linear.estimate_scans(target, snapshot, 0.010) == 10
-
-
-def test_level_counter_requests_a_pulse() -> None:
-    # A counter counts the rising edges of its rung, as a CLICK does.  A plain
-    # contact must be pulsed too, because holding it counts only once.
-    reset = Bool("reset", external=True)
-    clock = Bool("clock", external=True)
-    with Program() as program:
-        with rung(clock):
-            count_up(Ctr, preset=7).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    target = Eq(Ctr.Done.name, frozenset((True,)))
-    step = profile.plan(target, {Ctr.Done.name: False, Ctr.Acc.name: 2})
-    assert step is not None
-    assert step.pulse is not None
-    assert step.holds == ()
-
-
-def test_count_down_is_done_at_its_preset() -> None:
-    reset = Bool("reset", external=True)
-    clock = Bool("clock", external=True)
-    with Program() as program:
-        with rung(clock):
-            count_down(Ctr, preset=4).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    target = Eq(Ctr.Done.name, frozenset((True,)))
-    # Staged above its preset: done once it counts down to 4.
-    snapshot = {Ctr.Done.name: False, Ctr.Acc.name: 6}
-    step = profile.plan(target, snapshot)
-
-    assert step is not None
-    assert step.until == Cmp(Ctr.Acc.name, "<=", 4)
-    assert step.pulse is not None
-    assert profile.linear is not None
-    assert profile.linear.direction == -1
-    assert profile.linear.estimate_scans(target, snapshot, 0.010) == 4
-
-
-def test_count_down_tag_preset_boundary_reads_the_tag() -> None:
-    reset = Bool("reset", external=True)
-    clock = Bool("clock", external=True)
     preset = Dint("Preset", external=True)
-    with Program() as program:
-        with rung(clock):
-            count_down(Ctr, preset=preset).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    assert profile.completion_boundary is not None
-    assert profile.completion_boundary({}) == Cmp(Ctr.Acc.name, "<=", "Preset", bound_is_tag=True)
-
-
-def test_a_negative_literal_preset_keeps_its_sign() -> None:
-    """Done is ``Acc >= -5`` at run time, so the boundary must not read it as 5."""
-    from pyrung.core.runner import PLC
-
-    run = Bool("run", external=True)
-    reset = Bool("reset", external=True)
-    timer = Timer("Neg")
-    owners = (
-        (lambda: count_up(Ctr, preset=-5).reset(reset), Ctr),
-        (lambda: on_delay(timer, -5, "ms"), timer),
-        (lambda: off_delay(timer, -5, "ms"), timer),
+    timer = Timer("T")
+    # An off delay's preset turns Done off, so it has no preset that turns Done on.
+    cases = (
+        (lambda: on_delay(timer, 2000, "ms"), timer, 1, 2000),
+        (lambda: off_delay(timer, 1000, "ms"), timer, 1, None),
+        (lambda: count_up(Ctr, preset=-5).reset(reset), Ctr, 1, -5),
+        (lambda: count_down(Ctr, preset=preset).reset(reset), Ctr, -1, preset),
     )
-    for build, owner in owners:
+    for build, owner, direction, done_at in cases:
         with Program() as program:
             with rung(run):
                 build()
         profile = _only_profile(program)
         assert profile is not None
-        assert profile.completion_boundary is not None
-        assert profile.completion_boundary({}) == Cmp(owner.Acc.name, ">=", -5)
+        assert profile.accumulator is owner.Acc
+        assert profile.done is owner.Done
+        assert profile.direction == direction
+        if isinstance(done_at, Tag):
+            assert profile.preset is done_at
+        else:
+            assert profile.preset == done_at
 
-    # A run agrees: the counter is done at Acc 0, before any count.
+
+def test_a_counter_with_a_negative_preset_is_done_at_acc_0() -> None:
+    run = Bool("run", external=True)
+    reset = Bool("reset", external=True)
     with Program() as program:
         with rung(run):
             count_up(Ctr, preset=-5).reset(reset)
@@ -213,190 +73,18 @@ def test_a_negative_literal_preset_keeps_its_sign() -> None:
     assert plc.state.tags[Ctr.Done.name] is True
 
 
-def test_plain_output_has_no_advance_profile() -> None:
+def test_other_instructions_have_no_advance_profile() -> None:
     source = Bool("source", external=True)
-    result = Bool("result")
     with Program() as program:
         with rung(source):
-            out(result)
-    assert _only_profile(program) is None
-
-
-def test_event_drum_describes_only_the_next_event_boundary() -> None:
-    enable = Bool("Enable", external=True)
-    reset = Bool("Reset", external=True)
-    e1, e2, e3 = (
-        Bool("E1", external=True),
-        Bool("E2", external=True),
-        Bool("E3", external=True),
-    )
-    step = Int("Step")
-    done = Bool("Done")
-    y1, y2 = Bool("Y1"), Bool("Y2")
-    with Program() as program:
-        with rung(enable):
-            event_drum(
-                outputs=[y1, y2],
-                events=[e1, e2, e3],
-                pattern=[[1, 0], [0, 1], [1, 1]],
-                current_step=step,
-                completion_flag=done,
-            ).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    operation = profile.plan(
-        Eq(step.name, frozenset((3,))),
-        {step.name: 1, done.name: False},
-    )
-
-    assert profile.channels == (step, done)
-    assert profile.done is done
-    assert profile.accumulator is None
-    assert profile.linear is None
-    assert operation is not None
-    assert operation.until == Cmp(step.name, ">=", 2)
-    assert operation.holds[0].value is True
-    assert operation.pulse is not None
-    assert operation.pulse.condition.tag is e1
-
-
-def test_time_drum_retraces_at_each_step_boundary() -> None:
-    enable = Bool("Auto", external=True)
-    reset = Bool("Reset", external=True)
-    step = Int("Step")
-    acc = Int("DrumAcc")
-    done = Bool("DrumDone")
-    output = Bool("Y1")
-    with Program() as program:
-        with rung(enable):
+            out(Bool("result"))
+        with rung(source):
             time_drum(
-                outputs=[output],
-                presets=[50, 60, 70],
-                pattern=[[1], [0], [1]],
-                current_step=step,
-                accumulator=acc,
-                completion_flag=done,
-            ).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    operation = profile.plan(
-        Eq(step.name, frozenset((3,))),
-        {step.name: 1, acc.name: 0, done.name: False},
-    )
-
-    assert profile.channels == (step, acc, done)
-    assert profile.accumulator is acc
-    assert profile.done is done
-    assert profile.linear is None
-    assert operation is not None
-    assert operation.until == Cmp(step.name, ">=", 2)
-    assert operation.pulse is None
-    assert operation.holds[0].value is True
-    assert operation.progress == operation.holds[0]
-
-
-def test_a_drum_with_its_flag_on_waits_for_the_reset_that_frees_it() -> None:
-    """The flag on stops the drum's own time and events, so holding them does nothing."""
-    enable = Bool("Enable", external=True)
-    reset = Bool("Reset", external=True)
-    event = Bool("Event", external=True)
-    step = Int("Step")
-    acc = Int("DrumAcc")
-    done = Bool("Done")
-    drums = (
-        lambda: event_drum(
-            outputs=[Bool("Y1")],
-            events=[event, event],
-            pattern=[[1], [0]],
-            current_step=step,
-            completion_flag=done,
-        ),
-        lambda: time_drum(
-            outputs=[Bool("Y1")],
-            presets=[50, 60],
-            pattern=[[1], [0]],
-            current_step=step,
-            accumulator=acc,
-            completion_flag=done,
-        ),
-        lambda: time_event_drum(
-            outputs=[Bool("Y1")],
-            presets=[50, None],
-            events=[None, event],
-            pattern=[[1], [0]],
-            current_step=step,
-            accumulator=acc,
-            completion_flag=done,
-        ),
-    )
-    for drum in drums:
-        with Program() as program:
-            with rung(enable):
-                drum().reset(reset)
-        profile = _only_profile(program)
-        assert profile is not None
-        snapshot = {step.name: 1, acc.name: 0, done.name: True}
-        operation = profile.plan(Eq(step.name, frozenset((2,))), snapshot)
-        assert operation is not None
-        assert operation.until == Eq(done.name, frozenset((False,)))
-        assert operation.holds[0].condition.tag is reset
-        # With the flag off the same target asks for the drum's own step end.
-        freed = profile.plan(Eq(step.name, frozenset((2,))), {**snapshot, done.name: False})
-        assert freed is not None
-        assert freed.until == Cmp(step.name, ">=", 2)
-
-
-def test_time_drum_uses_the_step_boundary_when_acc_will_reset() -> None:
-    enable = Bool("Auto", external=True)
-    reset = Bool("Reset", external=True)
-    step = Int("Step")
-    acc = Int("DrumAcc")
-    done = Bool("DrumDone")
-    output = Bool("Y1")
-    with Program() as program:
-        with rung(enable):
-            time_drum(
-                outputs=[output],
-                presets=[50, 100],
+                outputs=[Bool("Y1")],
+                presets=[50, 60],
                 pattern=[[1], [0]],
-                current_step=step,
-                accumulator=acc,
-                completion_flag=done,
-            ).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    operation = profile.plan(
-        Cmp(acc.name, ">=", 80),
-        {step.name: 1, acc.name: 10, done.name: False},
-    )
-
-    assert operation is not None
-    assert operation.until == Cmp(step.name, ">=", 2)
-
-
-def test_shift_establishes_one_more_prefix_bit_then_retraces() -> None:
-    data = Bool("Data", external=True)
-    clock = Bool("Clock", external=True)
-    reset = Bool("Reset", external=True)
-    bits = Block("AdvanceBits", TagType.BOOL, 1, 3)
-    selected = bits.select(1, 3)
-    with Program() as program:
-        with rung(data):
-            shift(selected).clock(clock).reset(reset)
-
-    profile = _only_profile(program)
-    assert profile is not None
-    operation = profile.plan(
-        Eq(bits[3].name, frozenset((True,))),
-        {bits[1].name: True, bits[2].name: False, bits[3].name: False},
-    )
-
-    assert profile.channels == (bits[1], bits[2], bits[3])
-    assert profile.linear is None
-    assert operation is not None
-    assert operation.until == Eq(bits[2].name, frozenset((True,)))
-    assert [demand.value for demand in operation.holds] == [True, False]
-    assert operation.pulse is not None
+                current_step=Int("Step"),
+                accumulator=Int("DrumAcc"),
+                completion_flag=Bool("DrumDone"),
+            ).reset(Bool("Reset", external=True))
+    assert _only_profile(program) is None
