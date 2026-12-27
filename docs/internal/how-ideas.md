@@ -46,6 +46,16 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **If it's already moving, don't press again.** When the rung for the next step already has power, just give it a scan. (`route_options.py`)
 - **Say which way you took, and what the other ways were.** (`target_route.py`)
 
+## I have no idea, so what can I try?
+
+- **Poke each input once and watch.** On a copy, change one input, run one scan, and see if anything you need moved. If no single input does it, try pairs. Compare with a scan where you touched nothing, so you don't take credit for what the program was doing anyway. (`guidance.py`)
+- **Hold everything else still.** When you can't read a rung, freeze every tag that has nothing to do with it, change one input on a copy, and see what the rung does. Only try numbers the tag is declared to allow. (`skiff.py`)
+- **Just wait and see.** Before touching anything, let a copy run until something moves or settles, then look again. (`last_resort.py`)
+- **Then try one input, and own up to it.** If that works, say that nothing in the program pointed to it. It means you missed something when you read the program. (`last_resort.py`)
+- **Take the force off.** If nothing works with the forces on, release them, but only the ones you must. (`restart.py`)
+- **Stop it and start it again.** If a restart doesn't help either, a value that survives it may be the reason. Find the fewest such values that must be reset, and name the rungs that write them. Writing them by hand is advice to the person, not something to do for them. (`restart.py`)
+- **What's the least I can change to turn this rung off, or on?** To turn it off, open one contact in series, or one in every parallel branch. Pick the one that needs the fewest inputs changed. (`guard_forcing.py`)
+
 ## Left out
 
 These parts only held the tools together.
