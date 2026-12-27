@@ -724,7 +724,7 @@ class ScanContext:
         rung) instead of one full ``_tags_pending`` copy per rung.
         Wrap each top-level rung evaluation in this context manager; both
         the non-debug and debug scan paths rely on it to populate the
-        firing log used by causal-chain analysis.
+        firing log that ``cause()`` reads.
 
         Scopes nest via a stack: :meth:`_begin_node_capture` opens inner scopes
         for subroutine rungs while this outer scope stays open, so a write
