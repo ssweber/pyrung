@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pyrung.core.analysis.sp_tree import SPNode
 
 # Re-exported from its neutral home in sp_values (kept here for existing callers).
 from pyrung.core.analysis.sp_values import _condition_tag_name as _condition_tag_name
-
-if TYPE_CHECKING:
-    pass
 
 
 def _collect_sp_leaves(node: SPNode) -> list[Any]:

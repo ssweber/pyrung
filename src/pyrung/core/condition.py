@@ -87,8 +87,8 @@ class Condition(ABC):
         """Render as the pyrung source that built this condition.
 
         The default object repr is an address, which makes a condition opaque
-        everywhere it is shown -- logs, exceptions, plan output, and golden
-        files.  :func:`~pyrung.core.validation.render.render_condition` is the
+        everywhere it is shown, such as logs and exceptions.
+        :func:`~pyrung.core.validation.render.render_condition` is the
         neutral owner of that text and never fails; import it lazily because it
         reads this module's classes.  This is presentation only: ``==`` and
         ``hash`` remain identity-based, so an equal repr is not equality.

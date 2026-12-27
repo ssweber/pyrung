@@ -195,6 +195,7 @@ def send_command(
     session_name: str,
     command: str,
     *,
+    # ClickNick passes this, so it must stay. No command sends progress at the moment.
     on_progress: Any = None,
 ) -> tuple[bool, str]:
     """Connect, send *command*, return ``(ok, text)``.

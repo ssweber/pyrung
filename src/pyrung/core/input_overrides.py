@@ -16,7 +16,6 @@ from pyrung.core.storage import (
     store_char,
     store_value,
 )
-from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
 from pyrung.core.tag import Tag as TagClass
 from pyrung.core.tag import TagType
 
@@ -461,10 +460,10 @@ def forces_meet_rung_writes(names: Iterable[str], graph: ProgramGraph) -> bool:
     pointer declares.  A patch can put any value in the pointer, and a rung can move it
     out of its bounds and back within one scan.
 
-    A system tag also counts.  The runtime writes system tags during the scan, and the
-    kernel cannot drop those writes either.
+    The runtime writes system tags during the scan too.  They need no check here, because
+    ``force()`` refuses every system tag.
     """
-    return any(name in SYSTEM_TAGS_BY_NAME or graph.may_write_in_any_scan(name) for name in names)
+    return any(graph.may_write_in_any_scan(name) for name in names)
 
 
 class InputOverrideManager:

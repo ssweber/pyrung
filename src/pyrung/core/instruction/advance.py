@@ -214,7 +214,7 @@ def monotone_profile(
     restore: ConditionDemand | None = None,
     restore_is_pulse: bool = False,
 ) -> AdvanceProfile:
-    """Build the common timer/counter/analog next-operation contract.
+    """Build the next-operation contract that timers and counters share.
 
     Instruction classes pass their real conditions into this helper.  The
     returned profile exposes none of those implementation details as fields;

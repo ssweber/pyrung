@@ -33,8 +33,8 @@ Forms that fall through (add no constraint, defer to the caller):
 
 Equality results are exact only when wrap-corrected over a bijective same-width
 map. Other equality forms defer rather than returning an under-approximating
-candidate. REAL inequality results remain conservative because the consumer
-still verifies the proposed bound against the interpreted fork.
+candidate. REAL inequality results are inexact (``exact=False``), so a caller has
+to check the bound itself.
 """
 
 from __future__ import annotations
@@ -238,8 +238,8 @@ class CalcCrossing(BaseCrossing):
                 return single(Cmp(fwd.source, _FLIP_OP[op], fwd.offset - bound), exact=False)
             return REVERSE_FALLTHROUGH  # multiply: non-bijective inequality -> defer
 
-        # Freezing one partner at the snapshot produces a guess,
-        # not a preimage: both operands may move before the writer fires.
+        # Both operands can change before the rung runs. So the present value of one
+        # gives only a guess at the other.
         return REVERSE_FALLTHROUGH
 
 

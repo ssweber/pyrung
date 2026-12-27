@@ -1168,7 +1168,6 @@ def _build_ote_alias_map(program: Program) -> _AliasMap:
     ``S_UnitModeCurrent == 1``, exposing its exclusivity with ``S_ManualMode``
     (``== 3``).  Stateful writers (latch/reset/copy/timer/counter) disqualify a tag:
     its value is not a static function of one scan's rung condition.
-
     """
     from pyrung.core.analysis.pdg import build_program_graph
 

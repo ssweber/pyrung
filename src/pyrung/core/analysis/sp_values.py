@@ -44,10 +44,9 @@ def _values_match(a: Any, b: Any) -> bool:
 def _invert_affine(wv: Any, value: Any, source: StoreTransform | None = None) -> Any | None:
     """Source value an ``Affine`` write needs to produce *value*, or ``None``.
 
-    This is a candidate projection, not a complete preimage: a clamp rail or
-    modular store can have multiple producers.  The central crossing helper
-    accounts for destination storage and returns one representative that the
-    interpreted fork must still verify.
+    Several source values can produce *value*, because a store can clamp or wrap.  This
+    returns one of them, so the answer is not exact.  ``cause(to=)`` tries it in a trial
+    scan before it answers.
     """
     if not isinstance(wv, Affine):
         return None

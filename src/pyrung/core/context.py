@@ -573,9 +573,9 @@ class ScanContext:
         """Write each force that differs from the tag's value, then drop later writes to it.
 
         A CLICK override holds its bit for the whole scan.  Every rung reads the forced
-        value, and a rung's write to the tag is discarded.  The plant, the holds and the
-        patches write before this call, so a force replaces them.  Skipping a force that
-        already matches keeps the committed tags shared with the last state.
+        value, and a rung's write to the tag is discarded.  The plant and the patches
+        write before this call, so a force replaces them.  Skipping a force that already
+        matches keeps the committed tags shared with the last state.
         """
         diff = {name: value for name, value in forces.items() if self.get_tag(name) != value}
         if diff:

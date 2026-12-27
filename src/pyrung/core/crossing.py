@@ -31,8 +31,8 @@ from typing import Any
 
 from pyrung.core.storage import IDENTITY_STORE, StoreTransform, store_value
 
-#: Sentinel for "no forward value is known".  The forward protocol is locked but
-#: reverse-first — the interpreted fork is the forward oracle.
+#: Means that no forward value is known.  ``cause(to=)`` then executes the rung to see
+#: what the rung writes.
 UNKNOWN: Any = object()
 
 
@@ -139,11 +139,11 @@ def invert_affine_candidate(
 ) -> Any:
     """Return one source candidate that may make *claim* produce *output*.
 
-    This is a proposal helper, not a complete reverse preimage: clamp rails and
-    modular stores can have many producers.  Callers must verify the candidate
-    in the interpreted fork. :data:`UNKNOWN` means no useful representative
-    could be derived.  *source* is the source tag's own store, when the caller
-    knows it: of a modular store's producers, prefer one the source can hold.
+    Several source values can produce *output*, because a store can clamp or wrap.
+    This returns one of them, so the answer is not exact and the caller must check it.
+    ``cause(to=)`` tries it in a trial scan.  :data:`UNKNOWN` means that no candidate was
+    found.  *source* is the source tag's own store, if the caller knows it.  When the
+    store wraps, a candidate that the source can hold is preferred.
     """
 
     scale = claim.scale
@@ -310,9 +310,8 @@ class External(Constraint):
 class Quant(Constraint):
     """A quantified constraint over a block: ``∃``/``∀`` element ``<op> value``.
 
-    ``kind`` is ``"exists"`` or ``"forall"``.  The shape a block search inverts
-    to — the consumer either enumerates the block or defers to the fork.  Kept
-    explicit so the search frontier is a named cell, not a silent fallthrough.
+    ``kind`` is ``"exists"`` or ``"forall"``.  A block search inverts to this shape,
+    with ``exact=False``.  ``cause(to=)`` reads no source value from it.
     """
 
     kind: str

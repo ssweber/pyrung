@@ -47,7 +47,7 @@ class Program:
     """
 
     # A runner's soft program (``PLC._soft_exec_program``) stores the user's program here.
-    # Its plant and hold rungs run ahead of that program.
+    # Its plant rungs run ahead of that program.
     _bare_program: Program | None = None
 
     def __init__(self, *, strict: bool = True, subroutines: Any = None) -> None:

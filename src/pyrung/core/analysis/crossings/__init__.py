@@ -110,11 +110,9 @@ def registered_classes() -> frozenset[type]:
 __all__ = [
     "Affine",
     "BaseCrossing",
-    "CrossingProposal",
     "Literal",
     "crossing_for",
     "forward",
-    "propose",
     "register",
     "registered_classes",
     "reverse",

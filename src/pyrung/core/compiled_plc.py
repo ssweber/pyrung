@@ -289,8 +289,8 @@ class CompiledPLC:
         self._rung_writes_forced: dict[str, bool] = {}
         self._randint_sites = randint_sites(self._compiled.referenced_tags)
         # Number the randint sites over the user's rungs alone, as stepping does, so both
-        # draw the same values.  A runner's soft program puts plant and hold rungs ahead
-        # of the user's rungs.
+        # draw the same values.  A runner's soft program puts plant rungs ahead of the
+        # user's rungs.
         self._randint_numbers: dict[int, int] = {}
         if self._randint_sites:
             bare = getattr(program, "_bare_program", None)

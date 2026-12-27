@@ -223,6 +223,16 @@ class TestClientServer:
         assert "Stepped" in text
         assert "scan" in text.lower()
 
+    def test_send_command_accepts_on_progress(self, live_session: Any):
+        # ClickNick's console imports it from pyrung.live and passes on_progress.
+        from pyrung.live import send_command
+
+        adapter, _out, session_name = live_session
+        ok, text = send_command(session_name, "force Button true", on_progress=lambda _text: None)
+        assert (ok, text) == send_command(session_name, "force Button true")
+        assert ok is True
+        assert adapter._runner.forces["Button"] is True
+
     def test_send_force_command(self, live_session: Any):
         adapter, _out, session_name = live_session
         ok, text = send_command(session_name, "force Button true")
