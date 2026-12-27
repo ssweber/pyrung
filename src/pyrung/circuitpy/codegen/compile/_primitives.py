@@ -62,31 +62,15 @@ from pyrung.core.tag import ImmediateRef, Tag, TagType
 from ._emit import emit_if_enabled, emit_oneshot
 
 
-def _snapshot_tag_symbol(
+def _tag_value_expr(
     tag: Tag | ImmediateRef,
     ctx: CodegenContext,
-    *,
-    scalar_snapshots: dict[str, str] | None = None,
-    block_snapshots: dict[int, str] | None = None,
 ) -> str:
     if isinstance(tag, ImmediateRef):
         tag = tag.tag
-    block_info = ctx.tag_block_addresses.get(tag.name)
-    if block_info is not None and block_snapshots is not None:
-        block_id, addr = block_info
-        block_symbol = block_snapshots.get(block_id)
-        if block_symbol is not None:
-            binding = ctx.block_bindings.get(block_id)
-            if binding is None:
-                raise RuntimeError(f"Missing block binding for condition tag {tag.name!r}")
-            return f"{block_symbol}[{ctx.block_index(block_id, addr)}]"
-
-    if scalar_snapshots is not None:
-        snapshot_symbol = scalar_snapshots.get(tag.name)
-        if snapshot_symbol is not None:
-            return snapshot_symbol
-
-    if ctx.blockless and (block_info is not None or tag.name in ctx.dict_backed_tag_names):
+    if ctx.blockless and (
+        tag.name in ctx.tag_block_addresses or tag.name in ctx.dict_backed_tag_names
+    ):
         return f"tags.get({tag.name!r}, {tag.default!r})"
 
     return ctx.symbol_for_tag(tag)
@@ -125,8 +109,6 @@ def _compile_expression_impl(
     expr: Expression,
     ctx: CodegenContext,
     *,
-    scalar_snapshots: dict[str, str] | None = None,
-    block_snapshots: dict[int, str] | None = None,
     strict: bool = False,
 ) -> str:
     """Return a Python expression string with explicit parentheses.
@@ -138,30 +120,13 @@ def _compile_expression_impl(
     Math sets those flags after the formula, and nothing in the formula raises.
     """
     if isinstance(expr, TagExpr):
-        return _snapshot_tag_symbol(
-            expr.tag,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-        )
+        return _tag_value_expr(expr.tag, ctx)
     if isinstance(expr, LiteralExpr):
         return _compile_constant(expr.value)
 
     if isinstance(expr, BinaryExpr):
-        left = _compile_expression_impl(
-            expr.left,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
-        right = _compile_expression_impl(
-            expr.right,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        left = _compile_expression_impl(expr.left, ctx, strict=strict)
+        right = _compile_expression_impl(expr.right, ctx, strict=strict)
         calc_op = expr.op is CALC_OPS.get(_PYTHON_OPS.get(expr.symbol))
         flags = CALC_FLAGS if strict else None
         if isinstance(expr, DoubleBinaryExpr):
@@ -276,13 +241,7 @@ def _compile_expression_impl(
         return _calc_step(expr, f"({left} {expr.symbol} {right})", ctx, strict)
 
     if isinstance(expr, UnaryExpr):
-        inner = _compile_expression_impl(
-            expr.operand,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        inner = _compile_expression_impl(expr.operand, ctx, strict=strict)
         if isinstance(expr, DoubleUnaryExpr):
             inner = _float_without_call(expr.operand, inner) or f"float({inner})"
         flags = CALC_FLAGS if strict else None
@@ -308,13 +267,7 @@ def _compile_expression_impl(
         # _math_func passes a non-finite operand through, as MathFuncExpr.evaluate
         # does.  _permissive_math also gives 0 for a domain error (SC46 in a Math)
         # and for an integer too large for a float (SC43).
-        operand = _compile_expression_impl(
-            expr.operand,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        operand = _compile_expression_impl(expr.operand, ctx, strict=strict)
         if expr.name in DOMAIN_LIMITED_MATH_FUNCS or _may_be_huge(expr.operand):
             ctx.mark_helper("_permissive_math")
             tail = f", {CALC_FLAGS}" if strict else ""
@@ -323,20 +276,8 @@ def _compile_expression_impl(
         return f"_math_func(math.{expr.name}, {operand})"
 
     if isinstance(expr, ShiftFuncExpr):
-        value = _compile_expression_impl(
-            expr.value,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
-        count = _compile_expression_impl(
-            expr.count,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        value = _compile_expression_impl(expr.value, ctx, strict=strict)
+        count = _compile_expression_impl(expr.count, ctx, strict=strict)
         if (
             _may_be_float(expr.value)
             or _may_be_float(expr.count)
@@ -366,15 +307,7 @@ def _compile_expression_impl(
         raise TypeError(f"Unsupported expression type: {type(expr).__name__}")
 
     if isinstance(expr, SumExpr):
-        terms = [
-            _snapshot_tag_symbol(
-                tag,
-                ctx,
-                scalar_snapshots=scalar_snapshots,
-                block_snapshots=block_snapshots,
-            )
-            for tag in expr.block_range
-        ]
+        terms = [_tag_value_expr(tag, ctx) for tag in expr.block_range]
         return f"({' + '.join(terms)})"
 
     if isinstance(expr, RandIntExpr):
@@ -393,28 +326,11 @@ def _compile_expression_impl(
         draw = ""
         if ctx.kernel_runtime:
             # The runner's input drain wrote this scan's draw into the site tag.
-            draw = _snapshot_tag_symbol(
-                expr.tag,
-                ctx,
-                scalar_snapshots=scalar_snapshots,
-                block_snapshots=block_snapshots,
-            )
+            draw = _tag_value_expr(expr.tag, ctx)
             if not expr.reads_bounds:
                 return draw
-        lo = _compile_expression_impl(
-            expr.lo,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
-        hi = _compile_expression_impl(
-            expr.hi,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        lo = _compile_expression_impl(expr.lo, ctx, strict=strict)
+        hi = _compile_expression_impl(expr.hi, ctx, strict=strict)
         if expr.reads_bounds:
             ctx.mark_helper("_bit_int")
             ctx.mark_helper("_term_fail")
@@ -431,15 +347,7 @@ def _compile_expression_impl(
     if isinstance(expr, RangeAggregateExpr):
         return _compile_range_aggregate(
             expr,
-            [
-                _snapshot_tag_symbol(
-                    tag,
-                    ctx,
-                    scalar_snapshots=scalar_snapshots,
-                    block_snapshots=block_snapshots,
-                )
-                for tag in expr.block_range
-            ],
+            [_tag_value_expr(tag, ctx) for tag in expr.block_range],
         )
 
     raise TypeError(f"Unsupported expression type: {type(expr).__name__}")
@@ -1163,8 +1071,6 @@ def _compile_guarded_instruction(
     ctx: CodegenContext,
     indent: int,
     enabled_body: list[str],
-    *,
-    disabled_body: list[str] | None = None,
 ) -> list[str]:
     sp = " " * indent
     settle = _fault_follow_lines(instr, ctx)
@@ -1179,15 +1085,14 @@ def _compile_guarded_instruction(
             "except IndexError:",
             "    pass",
         ]
-    disabled = [*idle, *(disabled_body or ())]
     if getattr(instr, "oneshot", False):
         key = f"_oneshot:{ctx.state_key_for(instr)}"
         if ctx._current_function is not None:
             ctx.mark_function_global(ctx._current_function, "_mem")
         fire = [*run_settle, *enabled_body]
-        oneshot = emit_oneshot(key, enabled_expr, fire=fire, off=disabled, before=idle)
+        oneshot = emit_oneshot(key, enabled_expr, fire=fire, off=idle, before=idle)
         return [f"{sp}{line}" for line in oneshot]
-    body = emit_if_enabled(enabled_expr, [*settle, *enabled_body], otherwise=disabled)
+    body = emit_if_enabled(enabled_expr, [*settle, *enabled_body], otherwise=idle)
     return [f"{sp}{line}" for line in body]
 
 
@@ -1489,26 +1394,13 @@ def _compile_range_write_lines(
 def _compile_address_expr(
     addr: int | Tag | Any,
     ctx: CodegenContext,
-    *,
-    scalar_snapshots: dict[str, str] | None = None,
-    block_snapshots: dict[int, str] | None = None,
 ) -> str:
     if isinstance(addr, int):
         return repr(addr)
     if isinstance(addr, Tag):
-        return _snapshot_tag_symbol(
-            addr,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-        )
+        return _tag_value_expr(addr, ctx)
     if isinstance(addr, Expression):
-        return _compile_expression_impl(
-            addr,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-        )
+        return _compile_expression_impl(addr, ctx)
     raise TypeError(f"Unsupported indirect address expression type: {type(addr).__name__}")
 
 
@@ -1517,11 +1409,10 @@ def _compile_condition_element_read(
     binding: Any,
     addr_expr: str,
     ctx: CodegenContext,
-    block_snapshots: dict[int, str] | None,
 ) -> str:
     """Return a rung condition's read of ``block[addr]``.  Outside the block it reads 0, no flag."""
     index_expr = f"{ctx.use_condition_index_block(binding.block_id)}(int({addr_expr}))"
-    return _element_read_or_default(block, binding, index_expr, ctx, block_snapshots)
+    return _element_read_or_default(block, binding, index_expr, ctx)
 
 
 def _compile_source_element_read(
@@ -1529,7 +1420,6 @@ def _compile_source_element_read(
     binding: Any,
     addr_expr: str,
     ctx: CodegenContext,
-    block_snapshots: dict[int, str] | None,
 ) -> str:
     """Return an instruction's read of ``block[addr]``.
 
@@ -1537,7 +1427,7 @@ def _compile_source_element_read(
     flag and raises an IndexError (``_read_index_*``).
     """
     index_expr = f"{ctx.use_read_index_block(binding.block_id)}(int({addr_expr}))"
-    return _element_read_or_default(block, binding, index_expr, ctx, block_snapshots)
+    return _element_read_or_default(block, binding, index_expr, ctx)
 
 
 def _past_end_keeps(value: Any) -> bool:
@@ -1627,7 +1517,7 @@ def _compile_copy_source(value: Any, ctx: CodegenContext) -> str:
     else:
         addr_expr = _compile_expression_impl(value.expr, ctx)
     index_expr = f"{ctx.use_indirect_block(binding.block_id)}(int({addr_expr}))"
-    return _element_read_or_default(value.block, binding, index_expr, ctx, None)
+    return _element_read_or_default(value.block, binding, index_expr, ctx)
 
 
 def _element_read_or_default(
@@ -1635,14 +1525,9 @@ def _element_read_or_default(
     binding: Any,
     index_expr: str,
     ctx: CodegenContext,
-    block_snapshots: dict[int, str] | None,
 ) -> str:
     """Read the element at *index_expr*, or the type's zero if it is -1."""
-    block_id = id(block)
     default = _TYPE_DEFAULTS[binding.tag_type]
-    if block_snapshots is not None and block_id in block_snapshots:
-        ctx.mark_helper("_cond_elem")
-        return f"_cond_elem({block_snapshots[block_id]}, {index_expr}, {default!r})"
     if ctx.blockless:
         ctx.mark_helper("_cond_tag_elem")
         names = ctx.block_name_tuple_symbol(binding.block_id)
@@ -1655,32 +1540,21 @@ def _compile_indirect_value(
     indirect_ref: IndirectRef,
     ctx: CodegenContext,
     *,
-    scalar_snapshots: dict[str, str] | None = None,
-    block_snapshots: dict[int, str] | None = None,
     condition: bool = False,
 ) -> str:
     binding = ctx.block_bindings.get(id(indirect_ref.block))
     if binding is None:
         raise RuntimeError(f"Missing block binding for indirect ref {indirect_ref.block.name!r}")
-    ptr = _compile_value(
-        indirect_ref.pointer,
-        ctx,
-        scalar_snapshots=scalar_snapshots,
-        block_snapshots=block_snapshots,
-    )
+    ptr = _compile_value(indirect_ref.pointer, ctx)
     if condition:
-        return _compile_condition_element_read(
-            indirect_ref.block, binding, ptr, ctx, block_snapshots
-        )
-    return _compile_source_element_read(indirect_ref.block, binding, ptr, ctx, block_snapshots)
+        return _compile_condition_element_read(indirect_ref.block, binding, ptr, ctx)
+    return _compile_source_element_read(indirect_ref.block, binding, ptr, ctx)
 
 
 def _compile_value(
     value: Any,
     ctx: CodegenContext,
     *,
-    scalar_snapshots: dict[str, str] | None = None,
-    block_snapshots: dict[int, str] | None = None,
     strict: bool = False,
     condition: bool = False,
 ) -> str:
@@ -1693,50 +1567,27 @@ def _compile_value(
     if isinstance(value, ImmediateRef):
         value = value.value
     if isinstance(value, Tag):
-        return _snapshot_tag_symbol(
-            value,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-        )
+        return _tag_value_expr(value, ctx)
     if isinstance(value, IndirectRef):
-        return _compile_indirect_value(
-            value,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            condition=condition,
-        )
+        return _compile_indirect_value(value, ctx, condition=condition)
     if isinstance(value, IndirectExprRef):
         binding = ctx.block_bindings.get(id(value.block))
         if binding is None:
             raise RuntimeError(
                 f"Missing block binding for indirect expression ref {value.block.name!r}"
             )
-        expr = _compile_expression_impl(
-            value.expr,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        expr = _compile_expression_impl(value.expr, ctx, strict=strict)
         if condition:
-            return _compile_condition_element_read(value.block, binding, expr, ctx, block_snapshots)
+            return _compile_condition_element_read(value.block, binding, expr, ctx)
         if strict and _may_be_double(expr):
             # A Math's integer step past 2 ** 53 is a double (_dbl), so the address
             # can be +/-Inf or NaN, which _addr_int makes -1: below every block,
             # the address error and nothing written (core IndirectExprRef.resolve_ctx).
             ctx.mark_helper("_addr_int")
             expr = f"_addr_int({expr})"
-        return _compile_source_element_read(value.block, binding, expr, ctx, block_snapshots)
+        return _compile_source_element_read(value.block, binding, expr, ctx)
     if isinstance(value, Expression):
-        return _compile_expression_impl(
-            value,
-            ctx,
-            scalar_snapshots=scalar_snapshots,
-            block_snapshots=block_snapshots,
-            strict=strict,
-        )
+        return _compile_expression_impl(value, ctx, strict=strict)
     return _compile_constant(value)
 
 
