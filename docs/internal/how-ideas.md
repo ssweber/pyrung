@@ -56,6 +56,16 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Stop it and start it again.** If a restart doesn't help either, a value that survives it may be the reason. Find the fewest such values that must be reset, and name the rungs that write them. Writing them by hand is advice to the person, not something to do for them. (`restart.py`)
 - **What's the least I can change to turn this rung off, or on?** To turn it off, open one contact in series, or one in every parallel branch. Pick the one that needs the fewest inputs changed. (`guard_forcing.py`)
 
+## How long do I wait, and how do I hold things while I do?
+
+- **Wait for something to happen, not for a time.** Know what you're waiting for and stop on the exact scan it comes. Also stop if the machine leaves the step you're in, if nothing is moving any more, or if you hit something you were told to avoid. (`coast.py`)
+- **Let it settle before you judge.** One press can run through several steps, and a sensor may answer late. Look at where it lands, not at the first change. (`coast.py`)
+- **What moves this value, and how long will it take?** Find the one timer, counter, drum or analog ramp that drives it, and work out the time from there. If two of them drive the same value, don't guess. (`advance.py`)
+- **What must stay true while I wait?** Look at the rung for the next step again. Some of its contacts you have to hold, and the rest is what you're waiting for. (`wait_options.py`)
+- **A step can come and go within one scan.** If you don't see it at the end of the scan, look for the rung that used it. (`wait_options.py`)
+- **Hold an input with a temporary rung, not a force.** The rung says when to hold and when to let go, so nothing stays on by accident. If two of them hold the same input, the last one wins, as in any ladder. (`overlay.py`)
+- **Press it like a person would.** If a rung looks for the change, let go first. Then press, and give the program a few scans to react. (`pulse.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -66,3 +76,5 @@ These parts only held the tools together.
 - Copying forces and waiting patches between copies of the PLC (`session_overrides.py`)
 - Turning a path on the step map into candidate moves (`route_options.py`)
 - Picking and packaging the route for the report (`target_route.py`)
+- Packaging the wait for the rest of the search (`wait_options.py`)
+- Building the temporary rungs and putting them on each copy of the PLC (`overlay.py`)
