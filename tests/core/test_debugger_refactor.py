@@ -68,7 +68,7 @@ def test_debugger_control_flow_handlers_are_registered_with_generic_fallback() -
 
     call_handler = debugger._resolve_instruction_handler(CallInstruction("sub", fake_program))
     forloop_handler = debugger._resolve_instruction_handler(
-        ForLoopInstruction(count=1, idx_tag=Int("Idx"), instructions=[])
+        ForLoopInstruction(count=1, idx_tag=Int("Idx"))
     )
     fallback_handler = debugger._resolve_instruction_handler(OutInstruction(Bool("Out")))
 

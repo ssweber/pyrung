@@ -328,10 +328,6 @@ def test_fork_inherits_parent_log_independently():
     assert fork._scan_log.bytes_estimate() > parent_bytes
     assert plc._scan_log.bytes_estimate() == parent_bytes
 
-    # And forking with inherit_log=False still yields the fresh empty log.
-    bare = plc.fork(inherit_log=False)
-    assert bare._scan_log.bytes_estimate() == 0
-
 
 def test_scan_log_direct_construction():
     log = ScanLog(time_mode=TimeMode.FIXED_STEP)

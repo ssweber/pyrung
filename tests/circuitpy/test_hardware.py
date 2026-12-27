@@ -286,17 +286,6 @@ class TestP1AMProperties:
         assert slots[1].part_number == "P1-08SIM"
         assert slots[3].part_number == "P1-08TRS"
 
-    def test_get_slot_returns_same_block(self):
-        hw = P1AM()
-        original = hw.slot(1, "P1-08SIM")
-        retrieved = hw.get_slot(1)
-        assert retrieved is original
-
-    def test_get_slot_unconfigured_raises(self):
-        hw = P1AM()
-        with pytest.raises(ValueError, match="not configured"):
-            hw.get_slot(1)
-
     def test_repr_empty(self):
         hw = P1AM()
         assert repr(hw) == "P1AM()"

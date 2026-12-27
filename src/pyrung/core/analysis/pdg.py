@@ -91,7 +91,6 @@ class CallSite:
     """One call edge anchored to the PDG rung node that contains it."""
 
     node_index: int
-    call_index: int
     caller: str | None
     callee: str
 
@@ -181,18 +180,17 @@ class ProgramGraph:
         """Return every structural call edge with its containing rung node.
 
         Calls nested in loop instructions are already represented by
-        :attr:`RungNode.calls`; this method preserves node and per-node call order.
+        :attr:`RungNode.calls`.  The order is that of the nodes, then of the calls in each.
         """
         if self._call_sites_cache is None:
             self._call_sites_cache = tuple(
                 CallSite(
                     node_index=node_index,
-                    call_index=call_index,
                     caller=node.subroutine,
                     callee=callee,
                 )
                 for node_index, node in enumerate(self.rung_nodes)
-                for call_index, callee in enumerate(node.calls)
+                for callee in node.calls
             )
         return self._call_sites_cache
 

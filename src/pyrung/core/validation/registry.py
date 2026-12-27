@@ -172,7 +172,6 @@ _SPECS: tuple[RuleSpec, ...] = (
 
 RULES: dict[str, RuleSpec] = {spec.code: spec for spec in _SPECS}
 ALL_RULES: frozenset[str] = frozenset(RULES)
-CATEGORIES: frozenset[str] = frozenset(spec.category for spec in _SPECS)
 
 
 def ordered_rules() -> tuple[RuleSpec, ...]:

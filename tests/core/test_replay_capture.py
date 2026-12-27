@@ -90,7 +90,7 @@ def test_execution_capture_is_not_retained_by_a_sealed_epoch() -> None:
     )
     scan_id = parent.state.scan_id
     retained = captures[scan_id]
-    child = parent.fork(inherit_log=True)
+    child = parent.fork()
 
     parent.reboot()
 

@@ -17,7 +17,6 @@ from pyrung.click.tag_map import (
     comment_needs_upgrade,
     old_form_tokens,
     parse_tag_meta,
-    pending_migrations,
     upgrade_comment,
 )
 from pyrung.core.physical import Physical
@@ -57,7 +56,7 @@ OLD_AND_NEW = [
 @pytest.mark.parametrize(("old", "new", "number"), OLD_AND_NEW)
 def test_each_migration_rewrites_its_form(old, new, number):
     assert comment_needs_upgrade(old)
-    assert [m.number for m in pending_migrations(old)] == [number]
+    assert [m.number for m in MIGRATIONS if m.apply(old) != old] == [number]
     assert upgrade_comment(old) == new
     assert not comment_needs_upgrade(new)
     assert upgrade_comment(new) == new
@@ -114,7 +113,6 @@ def test_the_upgraded_comment_gives_the_old_physical():
 def test_an_old_form_no_migration_reads_is_listed_and_left_alone(comment, token):
     assert upgrade_comment(comment) == comment
     assert comment_needs_upgrade(comment)
-    assert pending_migrations(comment) == ()
     assert old_form_tokens(upgrade_comment(comment)) == (token,)
     with pytest.raises(ValueError, match="Upgrade Project"):
         parse_tag_meta(comment)
@@ -166,7 +164,6 @@ def test_a_tag_the_comment_cannot_build_names_the_row(tmp_path, comment):
 def test_a_current_comment_needs_nothing():
     for comment in ("", "plain text", "[link=Run, on_delay=1s] Motor", "[timed=1s, maintained]"):
         assert upgrade_comment(comment) == comment
-        assert pending_migrations(comment) == ()
 
 
 def test_migrations_are_numbered_in_order():

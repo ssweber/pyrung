@@ -1307,9 +1307,6 @@ class PLC:
         else:
             self._time_mode = TimeMode.FIXED_STEP
         self._scan_log = ScanLog(time_mode=self._time_mode)
-        # True while the log holds every scan of this runner's history, its parents' scans
-        # included.  A fork made with inherit_log=False starts a log of its own scans only.
-        self._log_holds_lineage = True
         self._checkpoint_interval = checkpoint_interval
         self._checkpoints: dict[int, SystemState] = {}
         self._forces_last_recorded: dict[str, bool | int | float | str] = {}
@@ -2166,7 +2163,6 @@ class PLC:
         scan_id: int | None = None,
         *,
         history_budget: int | float | None = None,
-        inherit_log: bool = True,
     ) -> PLC:
         """Create an independent runner from retained historical state.
 
@@ -2227,27 +2223,19 @@ class PLC:
         if at_tip:
             # A set_rtc() made after the last scan is only in the live clock.
             rtc_base = (self._rtc_base, self._rtc_base_sim_time)
-        elif target_scan_id >= self._initial_scan_id or self._log_holds_lineage:
+        else:
             # This runner's log gives the clock in effect at each scan.  At a fork's first scan,
             # that is the clock the fork was made with, and the parent's epoch does not hold it.
             rtc_base = (self._replay_rtc_at_state(historical_state, self._scan_log), timestamp)
-        else:
-            rtc_base = (historical_owner.rtc_at(historical_state), timestamp)
         fork._set_rtc_internal(*rtc_base)
-        if inherit_log:
-            # Continue the parent's recording instead of starting a fresh log, so
-            # a chain of execution forks accumulates the whole history —
-            # the returned fork is a continuous recording from the anchor, not just
-            # its final segment.
-            fork._take_scan_log(self._scan_log.clone(up_to=target_scan_id), target_scan_id)
-            fork._causal_lineage = CausalLineage(
-                fork,
-                self._causal_lineage.seal_through(target_scan_id),
-            )
-            fork._causal_initial_tags = dict(self._causal_initial_tags)
-            fork._log_holds_lineage = self._log_holds_lineage
-        else:
-            fork._log_holds_lineage = False
+        # The fork continues the recording of its parent, so a chain of forks holds the whole
+        # history and not only the scans since the last fork.
+        fork._take_scan_log(self._scan_log.clone(up_to=target_scan_id), target_scan_id)
+        fork._causal_lineage = CausalLineage(
+            fork,
+            self._causal_lineage.seal_through(target_scan_id),
+        )
+        fork._causal_initial_tags = dict(self._causal_initial_tags)
         if at_tip and fork._replay_rtc_at_state(seeded, fork._scan_log) != fork._rtc_at_sim_time(
             timestamp
         ):

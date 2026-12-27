@@ -110,7 +110,6 @@ from pyrung.core.validation.readonly_write import (
     validate_readonly_writes,
 )
 from pyrung.core.validation.registry import (
-    CATEGORIES,
     RULES,
     RuleSpec,
     ordered_rules,
@@ -158,7 +157,6 @@ __all__ = [
     "save_check_config",
     "PTR_UNGUARDED_ACCESS",
     "ALL_RULES",
-    "CATEGORIES",
     "RULES",
     "RuleSpec",
     "ordered_rules",

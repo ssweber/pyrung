@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, assert_never
 
 from pyrung.core.tag import Tag, TagType
@@ -140,9 +140,9 @@ class ForLoopInstruction(OneShotMixin, Instruction):
 
     Executes its body N times within one scan.  The body is an ordered mix of
     bare instructions (implicit always-true body rungs) and body rungs.  Body rungs
-    evaluate their own contacts afresh on every iteration.  ``instructions``
-    is the flat view. It lists every body instruction in source order, including the
-    instructions of body rungs, and it lists a nested loop as a single item.
+    evaluate their own contacts afresh on every iteration.  The ``instructions``
+    attribute is the flat view. It lists every body instruction in source order, including
+    the instructions of body rungs, and it lists a nested loop as a single item.
 
     When the loop's rung is false, the body is skipped, as on CLICK.  Its
     ``out()`` coils keep their values and its one-shots do not re-arm.  Only
@@ -162,10 +162,9 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         self,
         count: Tag | IndirectRef | IndirectExprRef | Any,
         idx_tag: Tag,
-        instructions: list[Instruction] | None = None,
         oneshot: bool = False,
         *,
-        body: list[Instruction | Rung] | None = None,
+        body: Sequence[Instruction | Rung] = (),
     ):
         OneShotMixin.__init__(self, oneshot)
         self.count: Value = _COUNT.parse("forloop()", "count", count)
@@ -183,9 +182,7 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         if not isinstance(self.count, ConstArg):
             # A count of 0 runs no iteration, so nothing writes the index.
             self._held_writes = ("idx_tag",)
-        self.body: tuple[Instruction | Rung, ...] = tuple(
-            body if body is not None else (instructions or ())
-        )
+        self.body: tuple[Instruction | Rung, ...] = tuple(body)
         self.instructions = [instruction for instruction, _local in self.iter_body()]
 
     def iterations(self, ctx: ScanContext) -> int:

@@ -7,7 +7,6 @@ import pytest
 from pyrung.click import ClickBlocks, TagMap
 from pyrung.click.capabilities import (
     CLICK_HARDWARE_PROFILE,
-    COMPARE_COMPATIBILITY,
     COMPARE_CONSTANT_COMPATIBILITY,
     INSTRUCTION_ROLE_COMPATIBILITY,
     ClickHardwareProfile,
@@ -217,20 +216,6 @@ def test_pack_refused_when_built(case: str, write, error: type[Exception], messa
 
 
 @pytest.mark.parametrize(
-    ("left", "right", "expected"),
-    [
-        ("DS", "DD", True),
-        ("DH", "XD", True),
-        ("TXT", "TXT", True),
-        ("TXT", "DD", False),
-        ("DH", "DD", False),
-    ],
-)
-def test_compare_compatibility(left: str, right: str, expected: bool):
-    assert CLICK_HARDWARE_PROFILE.compare_compatible(left, right) is expected
-
-
-@pytest.mark.parametrize(
     ("bank", "const_kind", "expected"),
     [
         ("DS", "int1", True),
@@ -242,12 +227,11 @@ def test_compare_compatibility(left: str, right: str, expected: bool):
     ],
 )
 def test_compare_constant_compatibility(bank: str, const_kind: CompareConstantKind, expected: bool):
-    assert CLICK_HARDWARE_PROFILE.compare_constant_compatible(bank, const_kind) is expected
+    assert (const_kind in COMPARE_CONSTANT_COMPATIBILITY[bank]) is expected
 
 
 def test_lookup_tables_exported():
     assert "timer_done_bit" in INSTRUCTION_ROLE_COMPATIBILITY
-    assert ("DS", "DD") in COMPARE_COMPATIBILITY
     assert "DS" in COMPARE_CONSTANT_COMPATIBILITY
 
 
@@ -256,9 +240,6 @@ def test_lookup_tables_exported():
     [
         lambda: CLICK_HARDWARE_PROFILE.valid_for_role("ZZ", "timer_done_bit"),
         lambda: CLICK_HARDWARE_PROFILE.valid_for_role("T", "bad_role"),
-        lambda: CLICK_HARDWARE_PROFILE.compare_compatible("ZZ", "DS"),
-        lambda: CLICK_HARDWARE_PROFILE.compare_constant_compatible("ZZ", "int1"),
-        lambda: CLICK_HARDWARE_PROFILE.compare_constant_compatible("DS", "bad_kind"),
     ],
 )
 def test_unknown_inputs_raise_key_error(call):

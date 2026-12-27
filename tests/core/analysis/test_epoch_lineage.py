@@ -59,26 +59,6 @@ def test_inherited_history_is_clamped_at_a_historical_fork_boundary() -> None:
     assert grandchild.cause(seen, scan=grandchild.state.scan_id) is None
 
 
-def test_fork_without_log_inheritance_keeps_history_local() -> None:
-    program, _command, _seen = _branching_history_program()
-    parent = PLC(program)
-    parent.step()
-    parent.step()
-
-    local = parent.fork(inherit_log=False)
-    boundary_scan = local.state.scan_id
-    assert not local._causal_lineage.sealed_epochs
-    assert local.history.oldest_scan_id == boundary_scan
-    assert local.history.newest_scan_id == boundary_scan
-    assert local.history.contains(boundary_scan)
-    assert not local.history.contains(boundary_scan - 1)
-    with pytest.raises(KeyError):
-        local.history.at(boundary_scan - 1)
-
-    local.step()
-    assert tuple(local.history.scan_ids()) == (boundary_scan, boundary_scan + 1)
-
-
 def test_committed_transitions_cross_epoch_lineage_without_state_replay(monkeypatch) -> None:
     """A+B+C remains one cheap history under each epoch's owning overlay."""
     program, command, _seen = _branching_history_program()
@@ -105,25 +85,6 @@ def test_committed_transitions_cross_epoch_lineage_without_state_replay(monkeypa
     )
     assert latest == Transition(command.name, 2, True, False)
     assert parent == Transition(command.name, 1, False, True)
-
-
-def test_noninherited_fork_uses_its_boundary_as_causal_initial_state() -> None:
-    """A local history never borrows endpoint values from discarded ancestry."""
-    program, command, _seen = _branching_history_program()
-    parent = PLC(program)
-    parent.patch({command.name: True})
-    parent.step()
-
-    local = parent.fork(inherit_log=False)
-    local.patch({command.name: False})
-    local.step()
-
-    assert local.history.previous_transition(command) == Transition(
-        command.name,
-        2,
-        True,
-        False,
-    )
 
 
 @pytest.mark.parametrize("mutation", ["reboot", "restart", "trim"])

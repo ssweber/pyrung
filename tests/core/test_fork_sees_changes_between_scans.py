@@ -114,21 +114,6 @@ def test_a_fork_of_a_fork_runs_on_the_set_clock(scans_before: int) -> None:
 
 
 @pytest.mark.parametrize("scans_before", [0, 1])
-def test_a_fork_without_the_parent_log_runs_on_the_set_clock(scans_before: int) -> None:
-    plc, _hit = _clock_copier(scans_before)
-    plc.set_rtc(SET)
-
-    fork = plc.fork(inherit_log=False)
-    fork.run(3)
-    at_its_first_scan = fork.fork(scans_before)
-    at_its_first_scan.step()
-
-    assert _clock(fork) == SET_CLOCK
-    assert _clock(fork.replay_to(scans_before + 1)) == SET_CLOCK
-    assert _clock(at_its_first_scan) == SET_CLOCK
-
-
-@pytest.mark.parametrize("scans_before", [0, 1])
 def test_the_last_of_two_set_rtc_calls_reaches_the_fork(scans_before: int) -> None:
     plc, hit = _clock_copier(scans_before)
     plc.set_rtc(datetime(2026, 6, 15, 7, 0, 0))

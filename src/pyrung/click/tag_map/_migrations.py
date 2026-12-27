@@ -149,17 +149,6 @@ def comment_needs_upgrade(comment: str) -> bool:
     return bool(old_form_tokens(comment))
 
 
-def pending_migrations(comment: str) -> tuple[CommentMigration, ...]:
-    """Return the migrations that would change *comment*, in the order they run."""
-    pending: list[CommentMigration] = []
-    for migration in MIGRATIONS:
-        upgraded = migration.apply(comment)
-        if upgraded != comment:
-            pending.append(migration)
-            comment = upgraded
-    return tuple(pending)
-
-
 def upgrade_comment(comment: str) -> str:
     """Return *comment* with every migration run in order. A current comment is unchanged."""
     for migration in MIGRATIONS:
@@ -172,6 +161,5 @@ __all__ = [
     "CommentMigration",
     "comment_needs_upgrade",
     "old_form_tokens",
-    "pending_migrations",
     "upgrade_comment",
 ]
