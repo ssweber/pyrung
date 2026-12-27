@@ -1,13 +1,25 @@
 # Ideas from `how()`
 
-`how()` looked for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner was called PILOT. Both were removed after 0.28.0.
+`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0, together with the deep walk behind `cause()` and other code that only they use.
 
-This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise.
+This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise. A file outside that folder may stay in part.
 
 ## How do I go about it?
 
 - **Look, make one move, look again.** Don't plan the whole way and then follow the plan blindly. After each move, start from what the machine shows now. (`pilot.py`)
 - **Try it on a copy first.** Keep the copy only if the move helped. If it didn't, throw the copy away and nothing is lost. (`steer.py`)
+
+## What can I tell from the program alone?
+
+- **Some values are set once at the start and never change.** If a tag is only written on the first scan, or behind a bit that latches and stays on, treat it as fixed. You don't have to think about it again. (`src/pyrung/core/analysis/init_constants.py`)
+- **Cross off the contacts you already know.** If one in series is off, the rung is off, and you can stop there. If it's on, ignore it. What's left is what you still have to find out. (`src/pyrung/core/analysis/partial_eval.py`)
+- **Can this number go bad?** Math on a `Real` can overflow or give "not a number". After that, every comparison with it is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
+- **Does this tag remember anything?** Some come from outside, some keep their value from scan to scan, and some are worked out fresh every scan. You can ignore the old value of the last kind. (`src/pyrung/core/analysis/prove/classify.py`)
+- **What values can it really hold?** Look at everything that writes it. If rungs only ever copy 1, 2 or 5 into it, don't plan for 3. (`src/pyrung/core/analysis/prove/classify.py`)
+- **Which numbers are worth trying?** One on each side of every number the program compares it with. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
+- **A number that only goes one way and gets reset is a counter.** It may be a `math(Parts + 1, Parts)` and not a counter box. (`src/pyrung/core/analysis/prove/absorb.py`)
+- **Is it just a scratch tag?** If the program always writes it before reading it, what it held last scan doesn't matter. (`src/pyrung/core/analysis/prove/elision/slice.py`)
+- **Get the facts from the code that runs.** Don't keep a list by hand of what each instruction reads, writes and compares. A list can go wrong when the code changes. (`src/pyrung/core/relations/`)
 
 ## What would make this turn on?
 
@@ -28,6 +40,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Which numbers let this rung on?** Contacts in series narrow the list, and parallel branches add to it. (`static_expressions.py`)
 - **Go just past the limit.** For `> 50`, take the next value the tag can hold, and stay inside its min and max. Say it is an example, because the need is "above 50", not that number. (`static_expressions.py`)
 - **How far from done am I?** Count the different things still missing. Count something once, even if ten rungs need it. (`trace_tree.py`)
+- **One number has to suit every rung.** If one rung needs more than 10 and another needs less than 50, pick one that fits both, as close as you can to what it is now. (`intrascan_schedule.py`)
 
 ## What may I touch, and what must I leave alone?
 
@@ -38,6 +51,8 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Is this a setting or a constant?** If no rung writes a number and the program only uses it as a reference, such as a state number or a table entry, leave it alone. (`program_facts.py`)
 - **What does it go back to when I let go?** Usually its default. If the program clears a command on every scan, it is the cleared value. (`program_facts.py`)
 - **Does this need a press or a hold?** If a rung looks for the change (`rise()` or `fall()`), being on already isn't enough. (`program_facts.py`)
+- **Some values come from another device.** What a Modbus `receive()` reads isn't written by this program's logic. Treat it as an input, and tell the person that you assumed it. (`drive_setup.py`)
+- **If the program only ever turns it off, somebody else has to turn it on.** That makes it a button or a request, so press it and let the program clear it. (`src/pyrung/core/analysis/steerable.py`)
 
 ## Where is the sequence, and what is it waiting for?
 
@@ -51,6 +66,13 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **If it's already moving, don't press again.** When the rung for the next step already has power, just give it a scan. (`route_options.py`)
 - **Say which way you took, and what the other ways were.** (`target_route.py`)
 
+## What do I try first?
+
+- **Remember what you tried, and where.** A press that did nothing in this step may work in another one. And if two presses together did nothing, that says nothing about each one alone. (`compass.py`)
+- **What do I try first?** What the program is asking for, then a wait it's already partway through, then what worked before, then inputs you worked out yourself. Let it just run only if you can see it moving. (`orientation.py`)
+- **Press them together if the rung needs them together.** (`candidate_admission.py`)
+- **It may be right when the rung reads it.** A bit that's off at the end of the scan can still have been on when your rung looked. (`candidate_admission.py`)
+
 ## I have no idea, so what can I try?
 
 - **Poke each input once and watch.** On a copy, change one input, run one scan, and see if anything you need moved. If no single input does it, try pairs. Compare with a scan where you touched nothing, so you don't take credit for what the program was doing anyway. (`guidance.py`)
@@ -60,6 +82,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Take the force off.** If nothing works with the forces on, release them, but only the ones you must. (`restart.py`)
 - **Stop it and start it again.** If a restart doesn't help either, a value that survives it may be the reason. Find the fewest such values that must be reset, and name the rungs that write them. Writing them by hand is advice to the person, not something to do for them. (`restart.py`)
 - **What's the least I can change to turn this rung off, or on?** To turn it off, open one contact in series, or one in every parallel branch. Pick the one that needs the fewest inputs changed. (`guard_forcing.py`)
+- **What would happen if I changed this?** Run one scan with the change on a copy, and see what comes out different. This is `effect(from_=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
 
 ## How long do I wait, and how do I hold things while I do?
 
@@ -70,18 +93,31 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **A step can come and go within one scan.** If you don't see it at the end of the scan, look for the rung that used it. (`wait_options.py`)
 - **Hold an input with a temporary rung, not a force.** The rung says when to hold and when to let go, so nothing stays on by accident. If two of them hold the same input, the last one wins, as in any ladder. (`overlay.py`)
 - **Press it like a person would.** If a rung looks for the change, let go first. Then press, and give the program a few scans to react. (`pulse.py`)
+- **When will the sensor answer?** Treat a sensor that follows an output like a timer. Its delay or its ramp speed tells you how long to wait. (`src/pyrung/core/harness.py`)
+- **Get through a long wait quickly.** If the next scan would do the same as one you've seen, just repeat it. Slow down and look when something is about to change. (`src/pyrung/core/coast_run.py`)
+- **How many more times will this repeat?** If the same few scans keep coming round and only counts move, work out which turn will be the first to go differently. (`src/pyrung/core/cycle_jump.py`)
+- **Only look when something you're watching changes.** Find out which tags your question depends on, and skip the scans that don't touch them. (`src/pyrung/core/read_trace.py`)
 
-## Am I getting anywhere, and when can I say it's impossible?
+## Did my move count?
 
-- **Is the program already doing it by itself?** Run a copy for a few scans without touching anything. If the value you need is closing in on its own, leave it alone. (`program_step.py`)
-- **Is it only waiting on one input?** If the copy gets stuck, change the one input that's missing and see if the program carries on from there. (`program_step.py`)
-- **What progress could I lose?** Find the count or step number that goes up as the job gets done, and know which rungs reset it. A move that costs you ten finished parts isn't a step forward. (`earned_work.py`)
-- **When can I say it's impossible?** Only when you've checked every rung that could write the tag, and each one needs something that can never happen. If you can't list every writer, say you didn't find a way, not that there isn't one. (`static_proofs.py`)
-- **An alarm timer may never finish while the sensor works.** If the sensor always answers in one second and the alarm needs five, you can't get the alarm without a failed sensor. (`static_proofs.py`)
-- **Can I have both at once?** One tag can't hold two values. Two bits can't both be on if every rung that turns one on leaves the other off. (`multitarget.py`)
-- **Start with what both need.** When you want two things together, look at the inputs each one requires before choosing a way in. (`multitarget.py`)
-- **Which of my holds did I really need?** Once it works, run it again without each one and keep the simpler version if it still gets there. (`trim.py`)
-- **Don't ask for what hands can't do.** Two moves less than a second apart aren't something a person can follow. (`trim.py`)
+- **Did that do anything?** If the machine is right back where it was, the press did nothing, unless a sensor is still on its way or a count went up. (`trial_gates.py`)
+- **Have I been here before?** Landing in a state you've already seen means you're going in circles, unless you finished some work on the way round. (`trial_gates.py`)
+- **Did it move the thing I need?** Some contact you were waiting for should now be right. If none is, and nothing more can happen from here, it's a dead end. (`trial_gates.py`)
+- **Save your place whenever you get closer.** If things get worse, go back to the last saved spot and find out why. (`progress.py`)
+- **Looking further away isn't always worse.** A new step can show ten new things to do and still be the right step. Start the count over from there. (`progress.py`)
+- **Which contact really decided it?** Go by what each contact read when the rung ran, not at the end of the scan. If a contact was never looked at, don't blame it. (`guard_evaluation.py`)
+- **Did the rung I was aiming at get my value?** Check that it read the value your press produced, before anything overwrote it. If it did, the press worked, even if the value is gone now. (`effect_observation.py`)
+- **Is this the same place as before?** Compare the tags, but don't compare a timer's exact count. What matters is whether it's running, whether it's done, and which limits it has passed. (`world_key.py`)
+
+## What did that rung need?
+
+- **Why didn't it fire?** Either a contact was off, or its one-shot was already used up, or it did fire and another rung wrote over it. Each one has a different fix. (`requirement_derivation.py`)
+- **Look at the rungs above, in the same scan.** A contact can be off only because an earlier rung just changed it. Follow it up through the scan before you look at older scans. (`requirement_sources.py`)
+- **If the program sets that contact, go back to when it last changed.** You can't press it yourself, so find the scan that changed it and what that rung needed then. (`requirement_repair.py`)
+- **Stop the timer from starting.** By the time an alarm timer is done, it's too late to fix. Go back to what started it. (`regression_requirements.py`)
+- **A preset somebody set isn't yours to change.** If a timer's preset was set by the program or by a person, work around it. Don't raise it to get what you want. (`requirements.py`)
+- **Don't undo what's already right.** Turn down a move that breaks something you need and already have. If it was wrong before you started, the move isn't to blame. (`requirement_admission.py`)
+- **Say what should happen before you press.** Name the rung that should write the value and the rung that should use it. Then you can tell whether it really worked, or something else moved. (`effects.py`)
 
 ## It went wrong, so what happened?
 
@@ -94,6 +130,16 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Hold the fix only where the trouble is.** Tie it to the step where the alarm fired, not to the whole run. (`corrections.py`)
 - **Which fix do I try first?** One that's part of what really happened, then one that moved just before the trouble, then the one that touches the fewest inputs. Drop any fix that blocks what you need next. (`correction_candidates.py`)
 - **How far did my value get in the scan?** It may never be written, be written and overwritten, or be used by the next rung. If the same rung stops it twice, read that rung before you try again. (`conductivity.py`)
+- **Give a detour a limit.** If you can't tell whether it's a detour or a setback, carry on for a while. If nothing has come of it by then, go back, but don't call it a bad move. (`departure_state.py`)
+- **If your own press made things worse, it's a setback.** That's true even if a count went up in the same scan. (`departure_state.py`)
+- **See what the first scan does by itself.** A program can set things up, or trip something, before you touch anything. Look at that before you blame a press. (`bootstrap.py`)
+
+## What does the recording tell me?
+
+- **A contact that has been on for a while was turned on by something.** Go back to the scan where it came on, and carry on from there. (`src/pyrung/core/analysis/causal/recorded.py`)
+- **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This is the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
+- **For math or a copy, see which numbers moved.** You don't have to undo the math. Look at what it read, what changed since the last scan, and what isn't zero. (`src/pyrung/core/analysis/causal/crossings_recorded.py`)
+- **Give the answer as steps, and prove it by running it again.** The recording is the answer. Replay it on a fresh PLC, and it should end up in the same place. (`src/pyrung/core/analysis/graph.py`)
 
 ## Would my fix have worked?
 
@@ -103,34 +149,6 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **A request that gets cleared may be finished, not lost.** If the rung that used it also set off the reset, that's how it's meant to work. (`recovery_investigation.py`)
 - **If the number wasn't enough, use the moment it failed.** Take the values from the scan where it went wrong, and work out the number again from those. (`refinement.py`)
 - **What if this had been on right here?** On a copy, change one value for one rung in the middle of the scan. If that would have worked, find a real way to have it on by then. That may mean making the press one scan earlier. (`intrascan_research.py`)
-
-## Did my move count?
-
-- **Did that do anything?** If the machine is right back where it was, the press did nothing, unless a sensor is still on its way or a count went up. (`trial_gates.py`)
-- **Have I been here before?** Landing in a state you've already seen means you're going in circles, unless you finished some work on the way round. (`trial_gates.py`)
-- **Did it move the thing I need?** Some contact you were waiting for should now be right. If none is, and nothing more can happen from here, it's a dead end. (`trial_gates.py`)
-- **Save your place whenever you get closer.** If things get worse, go back to the last saved spot and find out why. (`progress.py`)
-- **Looking further away isn't always worse.** A new step can show ten new things to do and still be the right step. Start the count over from there. (`progress.py`)
-- **Which contact really decided it?** Go by what each contact read when the rung ran, not at the end of the scan. If a contact was never looked at, don't blame it. (`guard_evaluation.py`)
-- **Did the rung I was aiming at get my value?** Check that it read the value your press produced, before anything overwrote it. If it did, the press worked, even if the value is gone now. (`effect_observation.py`)
-- **One number has to suit every rung.** If one rung needs more than 10 and another needs less than 50, pick one that fits both, as close as you can to what it is now. (`intrascan_schedule.py`)
-
-## What did that rung need?
-
-- **Why didn't it fire?** Either a contact was off, or its one-shot was already used up, or it did fire and another rung wrote over it. Each one has a different fix. (`requirement_derivation.py`)
-- **Look at the rungs above, in the same scan.** A contact can be off only because an earlier rung just changed it. Follow it up through the scan before you look at older scans. (`requirement_sources.py`)
-- **If the program sets that contact, go back to when it last changed.** You can't press it yourself, so find the scan that changed it and what that rung needed then. (`requirement_repair.py`)
-- **Stop the timer from starting.** By the time an alarm timer is done, it's too late to fix. Go back to what started it. (`regression_requirements.py`)
-- **A preset somebody set isn't yours to change.** If a timer's preset was set by the program or by a person, work around it. Don't raise it to get what you want. (`requirements.py`)
-- **Don't undo what's already right.** Turn down a move that breaks something you need and already have. If it was wrong before you started, the move isn't to blame. (`requirement_admission.py`)
-- **Say what should happen before you press.** Name the rung that should write the value and the rung that should use it. Then you can tell whether it really worked, or something else moved. (`effects.py`)
-
-## What do I try first?
-
-- **Remember what you tried, and where.** A press that did nothing in this step may work in another one. And if two presses together did nothing, that says nothing about each one alone. (`compass.py`)
-- **What do I try first?** What the program is asking for, then a wait it's already partway through, then what worked before, then inputs you worked out yourself. Let it just run only if you can see it moving. (`orientation.py`)
-- **Press them together if the rung needs them together.** (`candidate_admission.py`)
-- **It may be right when the rung reads it.** A bit that's off at the end of the scan can still have been on when your rung looked. (`candidate_admission.py`)
 
 ## How do I stick with a problem?
 
@@ -143,42 +161,18 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Add as little as you can to the next try.** If a press needs help, bring in what that one rung needs before anything else. (`theory_orientation.py`)
 - **It was there for a moment.** If the goal came on and went off again, you're close. Find what took it away. (`attempt_verification.py`)
 
-## When do I give up, and where am I now?
+## Am I getting anywhere, and when can I say it's impossible?
 
+- **Is the program already doing it by itself?** Run a copy for a few scans without touching anything. If the value you need is closing in on its own, leave it alone. (`program_step.py`)
+- **Is it only waiting on one input?** If the copy gets stuck, change the one input that's missing and see if the program carries on from there. (`program_step.py`)
+- **What progress could I lose?** Find the count or step number that goes up as the job gets done, and know which rungs reset it. A move that costs you ten finished parts isn't a step forward. (`earned_work.py`)
+- **When can I say it's impossible?** Only when you've checked every rung that could write the tag, and each one needs something that can never happen. If you can't list every writer, say you didn't find a way, not that there isn't one. (`static_proofs.py`)
+- **An alarm timer may never finish while the sensor works.** If the sensor always answers in one second and the alarm needs five, you can't get the alarm without a failed sensor. (`static_proofs.py`)
+- **Can I have both at once?** One tag can't hold two values. Two bits can't both be on if every rung that turns one on leaves the other off. (`multitarget.py`)
+- **Start with what both need.** When you want two things together, look at the inputs each one requires before choosing a way in. (`multitarget.py`)
+- **Which of my holds did I really need?** Once it works, run it again without each one and keep the simpler version if it still gets there. (`trim.py`)
+- **Don't ask for what hands can't do.** Two moves less than a second apart aren't something a person can follow. (`trim.py`)
 - **Set a limit, and say when you hit it.** Limit the scans, the time and the memory. Waiting on a timer is cheap and trying things is not, so count them differently. If you run out, say so. It doesn't mean there's no way. (`budget.py`)
-- **Is this the same place as before?** Compare the tags, but don't compare a timer's exact count. What matters is whether it's running, whether it's done, and which limits it has passed. (`world_key.py`)
-- **Give a detour a limit.** If you can't tell whether it's a detour or a setback, carry on for a while. If nothing has come of it by then, go back, but don't call it a bad move. (`departure_state.py`)
-- **If your own press made things worse, it's a setback.** That's true even if a count went up in the same scan. (`departure_state.py`)
-- **Some values come from another device.** What a Modbus `receive()` reads isn't written by this program's logic. Treat it as an input, and tell the person that you assumed it. (`drive_setup.py`)
-- **See what the first scan does by itself.** A program can set things up, or trip something, before you touch anything. Look at that before you blame a press. (`bootstrap.py`)
-
-## What can I tell from the program alone?
-
-- **Some values are set once at the start and never change.** If a tag is only written on the first scan, or behind a bit that latches and stays on, treat it as fixed. You don't have to think about it again. (`src/pyrung/core/analysis/init_constants.py`)
-- **Cross off the contacts you already know.** If one in series is off, the rung is off, and you can stop there. If it's on, ignore it. What's left is what you still have to find out. (`src/pyrung/core/analysis/partial_eval.py`)
-- **Can this number go bad?** Math on a `Real` can overflow or give "not a number". After that, every comparison with it is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
-- **Does this tag remember anything?** Some come from outside, some keep their value from scan to scan, and some are worked out fresh every scan. You can ignore the old value of the last kind. (`src/pyrung/core/analysis/prove/classify.py`)
-- **What values can it really hold?** Look at everything that writes it. If rungs only ever copy 1, 2 or 5 into it, don't plan for 3. (`src/pyrung/core/analysis/prove/classify.py`)
-- **Which numbers are worth trying?** One on each side of every number the program compares it with. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
-- **A number that only goes one way and gets reset is a counter.** It may be a `math(Parts + 1, Parts)` and not a counter box. (`src/pyrung/core/analysis/prove/absorb.py`)
-- **Is it just a scratch tag?** If the program always writes it before reading it, what it held last scan doesn't matter. (`src/pyrung/core/analysis/prove/elision/slice.py`)
-
-## What does the recording tell me?
-
-- **A contact that has been on for a while was turned on by something.** Go back to the scan where it came on, and carry on from there. (`src/pyrung/core/analysis/causal/recorded.py`)
-- **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This was the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
-- **For math or a copy, see which numbers moved.** You don't have to undo the math. Look at what it read, what changed since the last scan, and what isn't zero. (`src/pyrung/core/analysis/causal/crossings_recorded.py`)
-- **Give the answer as steps, and prove it by running it again.** The recording is the answer. Replay it on a fresh PLC, and it should end up in the same place. (`src/pyrung/core/analysis/graph.py`)
-
-## What if, and how long?
-
-- **What would happen if I changed this?** Run one scan with the change on a copy, and see what comes out different. This was `effect(from_=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
-- **When will the sensor answer?** Treat a sensor that follows an output like a timer. Its delay or its ramp speed tells you how long to wait. (`src/pyrung/core/harness.py`)
-- **If the program only ever turns it off, somebody else has to turn it on.** That makes it a button or a request, so press it and let the program clear it. (`src/pyrung/core/analysis/steerable.py`)
-- **Get the facts from the code that runs.** Don't keep a list by hand of what each instruction reads, writes and compares. A list can go wrong when the code changes. (`src/pyrung/core/relations/`)
-- **Get through a long wait quickly.** If the next scan would do the same as one you've seen, just repeat it. Slow down and look when something is about to change. (`src/pyrung/core/coast_run.py`)
-- **How many more times will this repeat?** If the same few scans keep coming round and only counts move, work out which turn will be the first to go differently. (`src/pyrung/core/cycle_jump.py`)
-- **Only look when something you're watching changes.** Find out which tags your question depends on, and skip the scans that don't touch them. (`src/pyrung/core/read_trace.py`)
 
 ## Left out
 

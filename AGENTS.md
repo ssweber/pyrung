@@ -151,6 +151,7 @@ src/pyrung/
 - `docs/guides/` — Runner, testing, commissioning, analysis, conformance, architecture, DAP
 - `docs/dialects/` — Click and CircuitPython dialect details
 - `docs/internal/debug-spec.md` — Debug architecture spec
+- `docs/internal/how-ideas.md` — What each tool of `how()` did, kept for after its removal
 
 ## Gotchas
 
