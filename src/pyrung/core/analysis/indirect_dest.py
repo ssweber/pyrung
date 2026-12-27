@@ -1,27 +1,16 @@
-"""Indirect-destination writer attribution — the addressable-region crossing.
+"""The slots that a copy through a pointer can write, as in ``copy(src, block[ptr])``.
 
-An indirect *destination* write ``copy(src, block[ptr])`` names no static slot:
-the destination address is a runtime pointer value, so the ordinary write-target
-extraction (``pdg._extract_write_targets``) either narrows by the pointer's
-*declared* ``choices=`` / ``min``/``max`` or — failing that, over a block too
-large to enumerate — drops the write entirely.  A static reader then sees the
-destination band as *never program-written*, so an alarm-status word looks like
-an input that only an operator writes.
+The program graph lists each element of a small block as a target of such a write.  In a
+large block it lists none, unless the pointer declares its values.  A status word that only
+such a copy writes would then look like an input.
 
-This crossing closes that gap.  It is the DESTINATION twin of the indirect-SOURCE
-reasoning in ``stepping_tags._indirect_constant_table_index`` and
-``produced_domains._domain_from_indirect_source``, and has the same soundness rule: the
-addressable region is bounded by the POINTER's *derivable* value domain, hopping
-an affine ``math(root ± k)`` pointer back to a root register whose domain is
-declared (``choices`` / ``min``/``max``), a literal-write set, or an
-init-constant default.  Over-approximating that domain is sound for attribution —
-a superset of write targets only ever marks more slots program-written, so it never
-invents an input.  Where the pointer domain is not derivable, the region is
-unbounded → **punt** (return ``None``, no attribution).
+:func:`writable_slots` finds the values that the pointer can hold.  It follows
+``math(root + k, ptr)`` back to ``root``.  The values of ``root`` are its declared ones, the
+constants that the program copies into it, or its default if nothing writes it.  The answer can
+hold a slot that the program never writes.  That is safe, because the slot then only counts as
+written.  If the values are not known, the answer is ``None``.
 
-Low layer: imports only instructions / memory_block / tag / expression, never
-``pdg``, which consumes this.  ``pdg`` calls :func:`writable_slots` in a post-pass to
-augment ``writers_of``.
+``pdg`` imports this module, so this module must not import ``pdg``.
 """
 
 from __future__ import annotations

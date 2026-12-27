@@ -28,7 +28,6 @@ from pyrung import (
 )
 from pyrung.click import ClickBlocks
 from pyrung.core.analysis import build_program_graph
-from pyrung.core.analysis.sp_values import _writer_for_tag
 from pyrung.core.analysis.write_sites import (
     _to_text_length,
     instruction_text_tail_targets,
@@ -36,6 +35,7 @@ from pyrung.core.analysis.write_sites import (
     instruction_writes_tag,
     static_write_target_names,
     write_targets_by_certainty,
+    writer_for_tag,
 )
 from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.memory_block import IndirectBlockRange
@@ -110,7 +110,7 @@ def test_pdg_retains_dynamic_range_region_and_address_reads() -> None:
     assert graph.rung_nodes[0].writes == frozenset(
         {"WindowValues1", "WindowValues2", "WindowValues3", "WindowValues4"}
     )
-    assert _writer_for_tag(logic.rungs[0], "WindowValues2") is None
+    assert writer_for_tag(logic.rungs[0], "WindowValues2") is None
     # A range's == builds a comparison, so the test checks identity.
     (target,) = instruction_write_targets(instr)
     assert target is instr.dest.span
@@ -135,7 +135,7 @@ def test_static_copy_fanout_is_shared_by_pdg_and_writer_lookup() -> None:
         {"MessageChars1", "MessageChars2", "MessageChars3"}
     )
     for name in graph.rung_nodes[0].writes:
-        assert _writer_for_tag(logic.rungs[0], name) is instr
+        assert writer_for_tag(logic.rungs[0], name) is instr
 
 
 def test_declared_status_fields_are_shared_by_pdg_and_writer_lookup() -> None:
@@ -155,7 +155,7 @@ def test_declared_status_fields_are_shared_by_pdg_and_writer_lookup() -> None:
     }
     assert graph.rung_nodes[0].writes == expected
     for name in expected:
-        assert _writer_for_tag(logic.rungs[0], name) is instr
+        assert writer_for_tag(logic.rungs[0], name) is instr
 
 
 # ---------------------------------------------------------------------------

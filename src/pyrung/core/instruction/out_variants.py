@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from pyrung.core.crossing import Eq
+from pyrung.core.constraint import Eq
 from pyrung.core.tag import ImmediateRef, Tag
 from pyrung.core.time_mode import _parse_time_unit
 
@@ -36,8 +36,8 @@ from .utils import elapsed_units, parse_preset, resolve_preset_ctx, to_condition
 if TYPE_CHECKING:
     from fractions import Fraction
 
+    from pyrung.core.constraint import Constraint
     from pyrung.core.context import ScanContext
-    from pyrung.core.crossing import Constraint
     from pyrung.core.instruction.advance import Snapshot
     from pyrung.core.time_mode import TimeUnit
 

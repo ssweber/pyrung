@@ -12,15 +12,13 @@ from typing import Any
 class StoreTransform:
     """One concrete conversion applied when a value enters destination storage."""
 
-    kind: str = "identity"
+    kind: str
     lower: int | None = None
     upper: int | None = None
     #: The value that a ``clamp``, ``wrap`` or ``word`` store writes for a NaN.  It is 0,
     #: except for a Copy of a REAL into a DINT.  A CLICK stores -2147483648 there.
     nan: int = 0
 
-
-IDENTITY_STORE = StoreTransform()
 
 #: Largest finite magnitude a CLICK REAL holds (+/-3.4028235E+38).  pyrung
 #: keeps a REAL at 64-bit precision but never outside this range.  A result
@@ -249,7 +247,7 @@ WORD_STORE_FLOOR = -32768
 def store_value(value: Any, storage: StoreTransform) -> Any:
     """Apply *storage* or raise when its descriptor/value is invalid.
 
-    Besides ``identity``, ``real``, ``bool``, ``char``, ``clamp`` and ``wrap``:
+    Besides ``real``, ``bool``, ``char``, ``clamp`` and ``wrap``:
 
     - ``word``: a Copy into a Word from a register.  Past *upper* it clamps.  Below 0
       it keeps the low 16 bits of the value, after stopping the value at
@@ -257,8 +255,6 @@ def store_value(value: Any, storage: StoreTransform) -> Any:
     """
 
     kind = storage.kind
-    if kind == "identity":
-        return value
     if kind == "real":
         return store_real(value)
     if kind == "char":
@@ -317,7 +313,6 @@ __all__ = [
     "CHAR_CODE_MAX",
     "CHAR_HOLDS",
     "CLICK_NAN",
-    "IDENTITY_STORE",
     "REAL_CONSTANT_DIGITS",
     "REAL_MAX",
     "StoreTransform",

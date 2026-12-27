@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 
 from pyrung.core.analysis.pdg import resolve_rung
 from pyrung.core.analysis.return_guards import return_early_guard_exprs
-from pyrung.core.analysis.sp_values import _values_match
 from pyrung.core.instruction.operands import ConstArg, RangeArg, TagArg
 
 if TYPE_CHECKING:
@@ -26,6 +25,23 @@ if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
 
 __all__ = ["compute_steerable"]
+
+
+def _values_match(a: Any, b: Any) -> bool:
+    """Loose equality for tag values (``1 == True``, ``0 == False``).
+
+    Objects whose ``==`` builds a deferred Condition (an ``IndirectRef``
+    leaking out of static extraction) raise on truth-testing; they cannot
+    match a concrete value, so that is a non-match, never a crash.
+    """
+    if a is b:
+        return True
+    try:
+        if a == b:
+            return True
+    except TypeError:
+        return False
+    return False
 
 
 def _literal_write(ro: Any, tag: str) -> Any | None:

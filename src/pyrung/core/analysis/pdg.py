@@ -1887,7 +1887,7 @@ def _build_program_graph(program: Program, reads_in_block: frozenset[int]) -> Pr
                 branch_path=(),
             )
 
-    # Indirect-destination writer attribution (the region crossing): resolve the
+    # Writes through a pointer (``indirect_dest.writable_slots``): resolve the
     # slots an over-cap ``copy(src, block[ptr])`` can statically reach and fold
     # them into the writer node's ``writes`` BEFORE writers_of is built, so a
     # program-authored status band stops masquerading as never-written free words.
@@ -1996,7 +1996,7 @@ def _named_write_dests(instr: Any) -> list[str]:
     """Names of exact single-``Tag`` destinations *instr* writes.
 
     The affine-pointer hop and the root's literal-write domain
-    (:mod:`pyrung.core.analysis.crossings.indirect_dest`) both follow these named,
+    (:mod:`pyrung.core.analysis.indirect_dest`) both follow these named,
     non-indirect writes.  Indirect, range, and expression destinations are
     skipped because they resolve to no single root register.
     """
@@ -2010,7 +2010,7 @@ def _named_write_dests(instr: Any) -> list[str]:
 def _build_writer_instrs(program: Program) -> dict[str, list[Any]]:
     """Map each named-``Tag`` destination to the instructions that write it.
 
-    The indirect-destination region crossing reads this map to hop an affine pointer
+    ``indirect_dest.writable_slots`` reads this map to follow an affine pointer
     (``math(root ± k)``) back to its root and read that root's literal-write
     domain.  Whole-program (main + branches + subroutines + ForLoop bodies)."""
     from pyrung.core.validation._common import walk_instructions
@@ -2032,8 +2032,8 @@ def _collect_indirect_writes(
 
     Returns ``(attribution, unlisted)``.
     *attribution* maps a writer node index to the concrete destination slots the
-    indirect write can *statically* reach, via the indirect-destination region
-    crossing (:func:`crossings.indirect_dest.writable_slots`).  Attribution fires
+    indirect write can *statically* reach
+    (:func:`~pyrung.core.analysis.indirect_dest.writable_slots`).  Attribution fires
     only where the ordinary write-target extraction dropped the write (over-cap
     block, pointer with no declared domain) — precisely the masquerade gap: an
     indirectly-written status band otherwise looks never-program-written.  The
@@ -2050,7 +2050,7 @@ def _collect_indirect_writes(
     ``_UnlistedReach`` narrows each to the addresses its pointer can hold, once the
     graph is built.
     """
-    from pyrung.core.analysis.crossings.indirect_dest import writable_slots
+    from pyrung.core.analysis.indirect_dest import writable_slots
 
     attribution: dict[int, set[str]] = {}
     unlisted: list[_UnlistedWrite] = []

@@ -55,7 +55,6 @@ from pyrung.core import (
 )
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.reverse_edges import back_propagate_value, build_reverse_edge_map
-from pyrung.core.analysis.sp_values import _written_value_for_tag
 from pyrung.core.copy_converters import to_ascii, to_binary, to_text, to_value
 from pyrung.core.instruction.send_receive import receive, send
 from pyrung.core.state import SystemState
@@ -1055,37 +1054,6 @@ def test_reverse_edges_cover_supported_and_conservative_copy_family_shapes() -> 
     )
     assert "RevChars1" not in edge_map
     assert "RevChars2" not in edge_map
-
-
-def test_sp_values_cover_literal_tag_fill_reset_latch_and_calc_priors() -> None:
-    flag = Bool("SpFlag")
-    other_flag = Bool("SpOtherFlag")
-    source = Int("SpSource")
-    dest = Int("SpDest")
-    block = Block("SpBlock", TagType.INT, 1, 2)
-
-    with Program(strict=False) as logic:
-        with rung():
-            latch(flag)
-            reset(other_flag)
-            copy(source, dest)
-            fill(7, block.select(1, 2))
-            math(dest + 1, dest)
-
-    from pyrung.core.crossing import Affine, Literal, StoreTransform
-
-    rung0 = logic.rungs[0]
-    assert _written_value_for_tag(rung0, "SpFlag") == Literal(True)
-    assert _written_value_for_tag(rung0, "SpOtherFlag") == Literal(False)
-    # copy-from-named-tag classifies as an affine pass-through (scale 1, offset 0)
-    # so cause(to=) can trace the value through the copy.
-    assert _written_value_for_tag(rung0, "SpDest") == Affine(
-        source="SpSource",
-        scale=1,
-        offset=0,
-        storage=StoreTransform("clamp", -32768, 32767),
-    )
-    assert _written_value_for_tag(rung0, "SpBlock1") == Literal(7)
 
 
 @pytest.mark.parametrize(

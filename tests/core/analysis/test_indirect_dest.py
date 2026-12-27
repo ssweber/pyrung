@@ -1,23 +1,14 @@
-"""Indirect-destination writer attribution (the region crossing).
+"""The slots that a copy through a pointer writes in a block too large to list.
 
-``copy(src, block[computed_idx])`` names no static slot — the destination address
-is a runtime pointer.  Over a block too large to enumerate with a pointer that
-carries no declared domain, the ordinary write-target extraction drops the write,
-so an indirectly-written status band masquerades as never-program-written free
-words.  :func:`crossings.indirect_dest.writable_slots` closes that gap by bounding
-the addressable region with the pointer's *derivable* domain (declared / affine
-hop to a literal-write root), and ``pdg`` folds the resolved slots into
-``writers_of``.
-
-The forcing function (``test_every_over_cap_indirect_write_is_covered_or_punts``)
-fails if a future over-cap indirect write is neither attributed nor a provable
-punt — it can't silently skip the crossing.
+``indirect_dest.writable_slots`` finds them from the values that the pointer can hold, and the
+program graph adds the copy to the writers of each slot.  The last test fails if the graph
+leaves out a slot that ``writable_slots`` finds.
 """
 
 from __future__ import annotations
 
 from pyrung import Int, Program, blockcopy, copy, fill, math, rung
-from pyrung.core.analysis.crossings.indirect_dest import writable_slots
+from pyrung.core.analysis.indirect_dest import writable_slots
 from pyrung.core.analysis.pdg import _build_writer_instrs, build_program_graph, resolve_rung
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.instruction.operands import PointerArg
@@ -167,7 +158,7 @@ def _never_written_band_program() -> tuple[Program, Block]:
 
     The over-cap indirect write is dropped by ordinary target extraction, so the
     band slots masquerade as *never-program-written* free words (the docstring's
-    scenario).  There is no ``fill`` here — this isolates the region crossing as the
+    scenario).  There is no ``fill`` here — this isolates ``writable_slots`` as the
     *sole* demoter of steerability, distinct from the multi-slot bulk-fill
     housekeeping rule (``_is_bulk_fill_reset`` in steerable.py) that ``_band_program``
     also triggers.
@@ -184,7 +175,7 @@ def _never_written_band_program() -> tuple[Program, Block]:
         with rung():
             math(root + 200, ptr)
         with rung():
-            copy(src, ds[ptr])  # over-cap indirect write, dropped without the crossing
+            copy(src, ds[ptr])  # over-cap indirect write, dropped without writable_slots
         with rung():
             blockcopy(ds.select(201, 300), Block("MIRROR", TagType.INT, 1, 100).select(1, 100))
     return logic, ds
@@ -200,19 +191,19 @@ def test_in_region_slot_leaves_steerable() -> None:
     known = plc._known_tags_by_name
     steer = compute_steerable(graph, known, logic)
 
-    hit = ds._effective_slot_name(216)  # in region (root=16) — crossing recovers a writer
+    hit = ds._effective_slot_name(216)  # in region (root=16) — writable_slots finds it
     miss = ds._effective_slot_name(250)  # NOT in region {200, 216} — sound boundary
-    # The crossing attributes the indirect copy (a live-state write) to the
+    # The indirect copy (a live-state write) is a writer of the
     # in-region slot, so it is no longer a never-written free word.
     assert hit not in steer, "an indirectly-written band slot must leave steerable"
     # A band slot the pointer never addresses stays a genuine never-written lever;
-    # the crossing does not over-reach (the sound over-approximation boundary).
+    # writable_slots does not over-reach (the sound over-approximation boundary).
     assert miss in steer
 
 
 def test_attribution_never_promotes(monkeypatch) -> None:
-    """Fail-safe: attribution only ever adds writers (removes levers); a slot the
-    crossing does not resolve keeps its baseline classification."""
+    """Fail-safe: attribution only ever adds writers (removes levers); a slot that
+    ``writable_slots`` does not find keeps its baseline classification."""
     import pyrung.core.analysis.pdg as pdg_mod
     from pyrung import PLC
 

@@ -23,7 +23,7 @@ from pyrung.core import (
     time_drum,
     time_event_drum,
 )
-from pyrung.core.crossing import Cmp, Eq
+from pyrung.core.constraint import Cmp, Eq
 from pyrung.core.instruction.advance import AdvanceProfile
 from pyrung.core.validation._common import walk_instructions
 

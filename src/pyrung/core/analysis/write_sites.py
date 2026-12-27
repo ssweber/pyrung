@@ -428,3 +428,25 @@ __all__ = [
     "static_write_target_tags",
     "write_targets_by_certainty",
 ]
+
+
+def writer_for_tag(rung_obj: Any, tag_name: str) -> Any | None:
+    """The first instruction with an exact static write to *tag_name*."""
+    if rung_obj is None:
+        return None
+    cache = getattr(rung_obj, "_writer_by_tag_cache", None)
+    if cache is not None and tag_name in cache:
+        return cache[tag_name]
+    result = None
+    for instr in getattr(rung_obj, "_instructions", ()):
+        if instruction_writes_tag(instr, tag_name):
+            result = instr
+            break
+    if cache is None:
+        cache = {}
+        try:
+            rung_obj._writer_by_tag_cache = cache
+        except (AttributeError, TypeError):
+            return result
+    cache[tag_name] = result
+    return result

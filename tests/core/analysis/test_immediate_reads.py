@@ -23,13 +23,10 @@ from pyrung import (
     rung,
 )
 from pyrung.click import ClickBlocks
-from pyrung.core.analysis.crossings.copy import CopyCrossing
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.produced_domains import produced_value_domains
 from pyrung.core.analysis.steerable import _is_bulk_fill_reset, _literal_write
-from pyrung.core.crossing import CrossingContext, Literal
 from pyrung.core.instruction.coils import OutInstruction
-from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.site_memory import _first_tag_name
 from pyrung.core.validation._common import _build_ote_alias_map
 
@@ -96,18 +93,6 @@ def test_bulk_fill_reset_reads_an_immediate_range() -> None:
 
         answers.append(_is_bulk_fill_reset(_program(build).rungs[0], "DS2"))
     assert answers == [True, True]
-
-
-# --- crossings ---------------------------------------------------------------
-
-
-def test_copy_crossing_stores_into_an_immediate_destination() -> None:
-    dest = Int("Dest")
-    results = [
-        CopyCrossing().forward(CopyInstruction(70000, target), "Dest", CrossingContext())
-        for target in _both(dest)
-    ]
-    assert results == [Literal(32767), Literal(32767)]
 
 
 # --- produced domains --------------------------------------------------------

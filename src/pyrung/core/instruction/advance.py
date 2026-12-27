@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from pyrung.core.crossing import AffineCmp, Cmp, Constraint, Eq
+from pyrung.core.constraint import AffineCmp, Cmp, Constraint, Eq
 
 if TYPE_CHECKING:
     from pyrung.core.tag import Tag

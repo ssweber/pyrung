@@ -1261,7 +1261,7 @@ def _true_at_reset_finding(
     reg_left_op = cmp.op if reg_is_left else _FLIP[cmp.op]
     if reg_left_op not in ("<", "<="):  # must read "Acc below threshold"
         return None
-    from pyrung.core.crossing import Eq
+    from pyrung.core.constraint import Eq
 
     if profile.done is None:
         return None

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, assert_never
 
 from pyrung.core.condition import FallingEdgeCondition, RisingEdgeCondition
-from pyrung.core.crossing import Cmp, Constraint, Eq
+from pyrung.core.constraint import Cmp, Constraint, Eq
 from pyrung.core.tag import Tag, TagType
 from pyrung.core.time_mode import TimeUnit, _parse_time_unit
 
