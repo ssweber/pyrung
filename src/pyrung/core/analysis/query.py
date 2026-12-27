@@ -527,7 +527,9 @@ class WaitEscapeFinding:
     def message(self) -> str:
         who = self.subroutine or "main"
         waits = ", ".join(self.wait_inputs)
-        head = f"{who} step {self.step_value} waits on {waits} with no escape"
+        head = (
+            f"{who} step {self.step_value} ({self.step_register}) waits on {waits} with no escape"
+        )
         clauses: list[str] = []
         for esc in self.ranged_escapes:
             clauses.append(

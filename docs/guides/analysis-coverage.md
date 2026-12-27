@@ -24,9 +24,9 @@ Rung numbers are **1-indexed**. The first rung is `1`, matching the `Rung N` lab
 ```python
 for finding in plc.query.wait_edges_without_escape():
     print(finding.message)
-    # Rotate step 1 waits on i_RotateFB with no escape — R9 guards
-    # Rotate_CurStep == 3 and R5 needs Rotate_EnableLimit, which nothing sets
-    # (rests at 0)
+    # Rotate step 1 (Rotate_CurStep) waits on i_RotateFB with no escape:
+    # R9 guards Rotate_CurStep == 3 and R5 needs Rotate_EnableLimit, which
+    # nothing sets (rests at 0)
 ```
 
 A step that only advances when something outside the program arrives is a *wait edge*. If nothing else can fire while the step waits, the machine sits there looking fine. This survey is static, so it needs no history. It reports the absence of an escape the program can fire unaided.

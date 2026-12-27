@@ -29,7 +29,7 @@ def test_finding_message_names_input_range_and_unmet_timeout(tumbler_logic) -> N
     message = wait_edges_without_escape(tumbler_logic)[0].message
 
     # Waits on the feedback the program cannot supply, with no escape.
-    assert "Rotate step 1 waits on i_RotateFB with no escape" in message
+    assert "Rotate step 1 (Rotate_CurStep) waits on i_RotateFB with no escape" in message
     # The mis-ranged R9 error rung.
     assert "R9 guards Rotate_CurStep == 3" in message
     # The R5 timeout, gated on a register nothing sets.
