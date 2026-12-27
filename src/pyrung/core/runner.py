@@ -2077,7 +2077,6 @@ class PLC:
             try:
                 trial._run_single_scan(
                     consume_pause_request=False,
-                    capture_execution=True,
                     capture_sink=lambda _scan_id, capture: captured.append(capture),
                 )
             except Exception:
@@ -3170,7 +3169,7 @@ class PLC:
         self._apply_log_entries_for_scan(replay, target_scan_id, log, lifecycle_by_scan)
         capture = ConditionViewCapture()
         ctx, _dt = replay._prepare_scan(synthesis_observer=capture)
-        execute_program(replay._program, ctx, capture_rungs=True, observer=capture)
+        execute_program(replay._program, ctx, observer=capture)
         # Finish observable scan phases without committing the disposable
         # replay. Scan-end runtime writes remain part of the same root journal,
         # while timelines/history/monitors stay untouched.
@@ -3200,8 +3199,8 @@ class PLC:
                 build_scan_rung_write_projection,
             )
 
+            assert capture.entry_tags is not None and capture.exit_tags is not None
             projection = build_scan_rung_write_projection(
-                self.history,
                 target_scan_id,
                 capture.runs,
                 entry_tags=capture.entry_tags,
@@ -4231,12 +4230,7 @@ class PLC:
             # command lags one scan.  Feedback is an input, read here at the top;
             # the scan boundary is the plant latency.  dt is already in ctx, so
             # the TON/TOF timers ride the native dt knob.
-            self._evaluate_synthesis(
-                ctx,
-                self._synthesis.plant,
-                namespace="plant",
-                observer=synthesis_observer,
-            )
+            self._evaluate_synthesis(ctx, self._synthesis.plant, observer=synthesis_observer)
             # The precedence is ``plant < patches < forces``.  A force overrides both, and
             # the scan drops every later write to a forced tag.
         ctx._read_sink = None
@@ -4260,8 +4254,7 @@ class PLC:
         ctx: ScanContext,
         rungs: list[Rung],
         *,
-        namespace: str,
-        observer: ConditionViewCapture | None = None,
+        observer: ConditionViewCapture | None,
     ) -> None:
         """Evaluate synthesis bracket rungs like a subroutine body.
 
@@ -4270,17 +4263,9 @@ class PLC:
         integer main-rung timeline stays unchanged.
         """
         for rung_index, rung in enumerate(rungs):
-            rung_id = RungId(namespace, rung_index)
-            with ctx.capturing_node(rung_id, retain_all_writes=True):
-                if observer is not None and self._program is not None:
-                    execute_observed_rung(
-                        self._program,
-                        ctx,
-                        rung_index,
-                        rung,
-                        observer=observer,
-                        namespace=namespace,
-                    )
+            with ctx.capturing_node(RungId("plant", rung_index)):
+                if observer is not None:
+                    execute_observed_rung(ctx, rung_index, rung, observer=observer)
                 else:
                     rung.evaluate(ctx)
 
@@ -4598,27 +4583,18 @@ class PLC:
         self,
         *,
         consume_pause_request: bool,
-        capture_execution: bool = False,
         capture_sink: Callable[[int, ConditionViewCapture], None] | None = None,
     ) -> SystemState:
         self._epoch_caches.on_tip_advanced()
         capture = None
-        if capture_execution and self._program is not None:
+        if capture_sink is not None and self._program is not None:
             capture = ConditionViewCapture()
         ctx, dt = self._prepare_scan(
             fast_reads=True,
             synthesis_observer=capture,
         )
         if self._program is not None:
-            if capture is None:
-                execute_program(self._program, ctx, capture_rungs=True)
-            else:
-                execute_program(
-                    self._program,
-                    ctx,
-                    capture_rungs=True,
-                    observer=capture,
-                )
+            execute_program(self._program, ctx, observer=capture)
         else:
             for i, rung in enumerate(self._logic):
                 journal = ctx._begin_capture()
@@ -4635,15 +4611,9 @@ class PLC:
             self._state_tags_read_cache = ctx._state_tags_read = dict(ctx._state_tags_read)
 
         def _retain_capture_before_callbacks() -> None:
-            assert capture is not None
+            assert capture is not None and capture_sink is not None
             capture.exit_tags = self._state.tags
-            if capture_sink is not None:
-                capture_sink(self._state.scan_id, capture)
-            else:
-                self._cached_replay_captures[self._state.scan_id] = capture
-                self._cached_replay_captures.move_to_end(self._state.scan_id)
-                while len(self._cached_replay_captures) > _REPLAY_CAPTURE_CACHE_SCANS:
-                    self._cached_replay_captures.popitem(last=False)
+            capture_sink(self._state.scan_id, capture)
 
         self._commit_scan(
             ctx,

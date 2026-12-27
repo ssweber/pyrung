@@ -11,8 +11,6 @@ from pyrung.core.tag import Tag, TagType
 from .base import (
     _EXECUTOR_CALL,
     _EXECUTOR_FOR_LOOP,
-    _EXECUTOR_LOOP_EXIT,
-    _EXECUTOR_RETURN,
     Instruction,
     LoopBreakSignal,
     LoopContinueSignal,
@@ -345,7 +343,6 @@ class ReturnInstruction(Instruction):
     _writes = ()
     _conditions = ()
     _structural_fields = ()
-    _executor_kind = _EXECUTOR_RETURN
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:  # noqa: ARG002
         if not enabled:
@@ -368,7 +365,6 @@ class BreakInstruction(Instruction):
     _writes = ()
     _conditions = ()
     _structural_fields = ()
-    _executor_kind = _EXECUTOR_LOOP_EXIT
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:  # noqa: ARG002
         if not enabled:
@@ -383,7 +379,6 @@ class ContinueInstruction(Instruction):
     _writes = ()
     _conditions = ()
     _structural_fields = ()
-    _executor_kind = _EXECUTOR_LOOP_EXIT
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:  # noqa: ARG002
         if not enabled:

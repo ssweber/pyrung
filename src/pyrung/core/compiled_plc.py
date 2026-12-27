@@ -176,9 +176,6 @@ class _KernelRuntimeContext:
     def set_memory(self, key: str, value: Any) -> None:
         self._memory[key] = value
 
-    def set_memory_bulk(self, updates: dict[str, Any]) -> None:
-        self._memory.update(updates)
-
     def _get_tag_internal(self, name: str, default: Any = None) -> Any:
         return self._read(name, default)
 
@@ -200,10 +197,6 @@ class _KernelRuntimeContext:
     @property
     def timestamp(self) -> float:
         return self._timestamp
-
-    @property
-    def is_replay_io(self) -> bool:
-        return False
 
     def record_io_submit(self, key: str, record: object) -> None:
         pass
@@ -905,21 +898,11 @@ class CompiledPLC:
     def _should_seed_tag(self, name: str) -> bool:
         return name not in self._block_element_names or name in self._materialized_block_tag_names
 
-    def _committed_tags(self) -> dict[str, Any]:
-        return {
-            name: value
-            for name, value in self._kernel.tags.items()
-            if name not in _DERIVED_TAG_NAMES
-            and (name not in self._block_element_names or name in self._live_block_tags)
-        }
-
     def _commit_tags(self):  # noqa: ANN202
         """Commit the scan's tags by *updating* the previous PMap, not rebuilding it.
 
-        The kernel mutates a plain ``tags`` dict for speed, so the old commit
-        path did ``pmap(self._committed_tags())`` every scan — re-hashing all
-        ~N tags to build a PMap ~identical to the prior one.  A PLC scan changes
-        a handful of tags, so we instead seed an evolver from the previous
+        The kernel mutates a plain ``tags`` dict for speed.  A PLC scan changes
+        a handful of tags, so we seed an evolver from the previous
         commit (``self._state.tags``) and set only the tags whose stored value
         differs (``same_stored_value``) from ``self._prev_committed_tags`` (a
         plain-dict mirror kept for fast ``get``).  Structural sharing makes this

@@ -21,7 +21,6 @@ def test_a_captured_view_reads_the_start_value_of_a_tag_a_later_rung_writes() ->
     captured: list[ConditionViewCapture] = []
     plc._run_single_scan(
         consume_pause_request=False,
-        capture_execution=True,
         capture_sink=lambda _scan_id, capture: captured.append(capture),
     )
     assert plc.current_state.tags["Ptr"] == 21
