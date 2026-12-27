@@ -1,8 +1,33 @@
 # Ideas from `how()`
 
-`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0. So will `effect()`, the deep walk behind `cause()`, the facts that `core/relations/` reads from the generated code, and other code that only they use.
+`how()` looked for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner was called PILOT. Both were removed after 0.28.0. So were `effect()`, the deep walk behind `cause()`, the facts that `core/relations/` read from the generated code, and other code that only they used.
 
-This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise. A file outside that folder may stay in part.
+This page says what happened, and records what each tool did in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise. A file outside that folder may still be there in part.
+
+## What happened
+
+**What we wanted.** You ask how to turn something on, and pyrung works out what to press and how long to wait. Then it proves it by running it.
+
+**What we were really after** was finding out what scales on real programs.
+
+- **Searching every state doesn't.** A sequence with 20 steps took 24 seconds and 2 GB (0.10.0).
+- **Splitting the goal into waypoints doesn't.** We tried that in 0.10.0 too, and dropped it in 0.11.0.
+- **Steering does.** We got much further once we treated the program like a ship. Take a bearing on the goal by tracing backward, make one move, see where you ended up, and take a new bearing. Don't plot the whole trip in advance. The same sequence took 1.4 seconds.
+
+**What went wrong**
+
+- **Judgment can be simulated, but it takes a lot of code, and it's brittle.** "Is this a setback?" and "am I getting anywhere?" are easy for a person. PILOT grew to 61,000 lines, and much of that went into questions like these.
+- **The tools didn't work together.** Several could answer "what would make this true?", but the first one to answer won.
+- **It gave up without a reason.** "I don't need anything" and "I can't read this" looked the same.
+- **We tested the hard cases and missed an easy one.** `Level >= 50.0` on a scaled input broke in 0.11.0, and nobody noticed until 0.28.0.
+
+**What we kept.** Getting `how()` to work made us fix a lot underneath it: the record of which rungs fired, `cause()`, and the map of what each rung reads and writes. `why()` and `cause()` stand on those today.
+
+**If it comes back,** start from the mini PILOT, on the branch `bob/how-mini`. One coordinator asks every tool. It took about 1,300 lines of its own, plus parts of PILOT.
+
+- It reached 60 of 64 ordinary programs, and PILOT reached 55.
+- It isn't better at everything. On the hard programs it reached 120, and PILOT 155. It was also too slow on big state machines.
+- Leave the judgment to whoever is asking. When a program is too tangled, say so.
 
 ## How do I go about it?
 
@@ -82,7 +107,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Take the force off.** If nothing works with the forces on, release them, but only the ones you must. (`restart.py`)
 - **Stop it and start it again.** If a restart doesn't help either, a value that survives it may be the reason. Find the fewest such values that must be reset, and name the rungs that write them. Writing them by hand is advice to the person, not something to do for them. (`restart.py`)
 - **What's the least I can change to turn this rung off, or on?** To turn it off, open one contact in series, or one in every parallel branch. Pick the one that needs the fewest inputs changed. (`guard_forcing.py`)
-- **What would happen if I changed this?** Run one scan with the change on a copy, and see what comes out different. This is `effect(from_=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
+- **What would happen if I changed this?** Run one scan with the change on a copy, and see what comes out different. This was `effect(from_=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
 
 ## How long do I wait, and how do I hold things while I do?
 
@@ -137,7 +162,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 ## What does the recording tell me?
 
 - **A contact that has been on for a while was turned on by something.** Go back to the scan where it came on, and carry on from there. (`src/pyrung/core/analysis/causal/recorded.py`)
-- **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This is the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
+- **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This was the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
 - **For math or a copy, see which numbers moved.** You don't have to undo the math. Look at what it read, what changed since the last scan, and what isn't zero. (`src/pyrung/core/analysis/causal/crossings_recorded.py`)
 - **Give the answer as steps, and prove it by running it again.** The recording is the answer. Replay it on a fresh PLC, and it should end up in the same place. (`src/pyrung/core/analysis/graph.py`)
 
