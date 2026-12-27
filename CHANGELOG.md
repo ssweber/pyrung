@@ -24,8 +24,8 @@
   To see what a change does, step the PLC in a test and look. In the Console, type `patch Start true`, then `step`, then `get Motor`.
 - `cause(tag, to=...)` and `recovers(tag)` are removed, and `assume=` with them. So are the commands `cause Motor:false` and `recovers Motor`, in the Console and in the Chain tab. `cause(tag)` still shows what changed a tag.
   To check that a tag can get a value, write a test that sets the inputs, steps the PLC and reads the tag.
-- `plc.query.stranded_bits()` is removed. The coverage plugin no longer reports stranded bits, and it ignores the `[stranded_chains]` table of a whitelist.
-  Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. The check [`COIL_STUCK_HIGH`](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference) finds a bit that no rung resets.
+- `plc.query.stranded_bits()` is removed. The coverage report has no `stranded_chains` any more. The coverage plugin ignores the `[stranded_chains]` table of a whitelist.
+  Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. To find a bit that no rung resets, run `logic.check(extend_select={"COIL_STUCK_HIGH"})`. See the [rule reference](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference).
 
 ### Added
 
