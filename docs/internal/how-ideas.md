@@ -168,6 +168,17 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **A contact that has been on for a while was turned on by something.** Go back to the scan where it came on, and carry on from there. (`src/pyrung/core/analysis/causal/recorded.py`)
 - **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This was the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
 - **For math or a copy, see which numbers moved.** You don't have to undo the math. Look at what it read, what changed since the last scan, and what isn't zero. (`src/pyrung/core/analysis/causal/crossings_recorded.py`)
+- **Give the answer as steps, and prove it by running it again.** The recording is the answer. Replay it on a fresh PLC, and it should end up in the same place. (`src/pyrung/core/analysis/graph.py`)
+
+## What if, and how long?
+
+- **What would happen if I changed this?** Run one scan with the change on a copy, and see what comes out different. This was `effect(from_=...)`. (`src/pyrung/core/analysis/causal/projected.py`)
+- **When will the sensor answer?** Treat a sensor that follows an output like a timer. Its delay or its ramp speed tells you how long to wait. (`src/pyrung/core/harness.py`)
+- **If the program only ever turns it off, somebody else has to turn it on.** That makes it a button or a request, so press it and let the program clear it. (`src/pyrung/core/analysis/steerable.py`)
+- **Get the facts from the code that runs.** Don't keep a list by hand of what each instruction reads, writes and compares. A list can go wrong when the code changes. (`src/pyrung/core/relations/`)
+- **Get through a long wait quickly.** If the next scan would do the same as one you've seen, just repeat it. Slow down and look when something is about to change. (`src/pyrung/core/coast_run.py`)
+- **How many more times will this repeat?** If the same few scans keep coming round and only counts move, work out which turn will be the first to go differently. (`src/pyrung/core/cycle_jump.py`)
+- **Only look when something you're watching changes.** Find out which tags your question depends on, and skip the scans that don't touch them. (`src/pyrung/core/read_trace.py`)
 
 ## Left out
 
@@ -221,3 +232,5 @@ These parts only held the tools together.
 - Changing one value in the middle of a scan, for "What if this had been on right here?" (`src/pyrung/core/intrascan_counterfactual.py`)
 - Running the steps that build the static facts (`src/pyrung/core/analysis/prove/passes.py`)
 - Working out whether a condition is true for a set of values (`src/pyrung/core/analysis/prove/expr.py`)
+- The lookups that only the deep `cause()` and `effect()` used (`src/pyrung/core/analysis/causal/_rung_writes.py`)
+- Small parts that only the wait code used (`src/pyrung/core/rung_firings.py`, `src/pyrung/core/scan_trace.py`)
