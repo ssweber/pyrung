@@ -157,6 +157,17 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Some values are set once at the start and never change.** If a tag is only written on the first scan, or behind a bit that latches and stays on, treat it as fixed. You don't have to think about it again. (`src/pyrung/core/analysis/init_constants.py`)
 - **Cross off the contacts you already know.** If one in series is off, the rung is off, and you can stop there. If it's on, ignore it. What's left is what you still have to find out. (`src/pyrung/core/analysis/partial_eval.py`)
 - **Can this number go bad?** Math on a `Real` can overflow or give "not a number". After that, every comparison with it is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
+- **Does this tag remember anything?** Some come from outside, some keep their value from scan to scan, and some are worked out fresh every scan. You can ignore the old value of the last kind. (`src/pyrung/core/analysis/prove/classify.py`)
+- **What values can it really hold?** Look at everything that writes it. If rungs only ever copy 1, 2 or 5 into it, don't plan for 3. (`src/pyrung/core/analysis/prove/classify.py`)
+- **Which numbers are worth trying?** One on each side of every number the program compares it with. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
+- **A number that only goes one way and gets reset is a counter.** It may be a `math(Parts + 1, Parts)` and not a counter box. (`src/pyrung/core/analysis/prove/absorb.py`)
+- **Is it just a scratch tag?** If the program always writes it before reading it, what it held last scan doesn't matter. (`src/pyrung/core/analysis/prove/elision/slice.py`)
+
+## What does the recording tell me?
+
+- **A contact that has been on for a while was turned on by something.** Go back to the scan where it came on, and carry on from there. (`src/pyrung/core/analysis/causal/recorded.py`)
+- **What did this change next?** Go forward one rung at a time and ask if it would have gone the other way without the change. This was the recorded form of `effect()`. (`src/pyrung/core/analysis/causal/recorded.py`)
+- **For math or a copy, see which numbers moved.** You don't have to undo the math. Look at what it read, what changed since the last scan, and what isn't zero. (`src/pyrung/core/analysis/causal/crossings_recorded.py`)
 
 ## Left out
 
@@ -205,3 +216,8 @@ These parts only held the tools together.
 - The data structures for a move, a wait and a goal (`navigation_contracts.py`)
 - Turning the search into the steps a person reads (`recording.py`)
 - The data structures the other files share (`types.py`)
+- Finding which rung really wrote a value, for "Did I do that?" (`src/pyrung/core/analysis/observed.py`)
+- Checking whether a one-shot is used up, for "Why didn't it fire?" (`src/pyrung/core/analysis/activation.py`)
+- Changing one value in the middle of a scan, for "What if this had been on right here?" (`src/pyrung/core/intrascan_counterfactual.py`)
+- Running the steps that build the static facts (`src/pyrung/core/analysis/prove/passes.py`)
+- Working out whether a condition is true for a set of values (`src/pyrung/core/analysis/prove/expr.py`)
