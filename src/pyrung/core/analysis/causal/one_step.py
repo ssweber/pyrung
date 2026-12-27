@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from ._rung_writes import RungWrite
     from ._scan_record import ScanRecord
-    from .models import Transition
+    from .transition import Transition
 
 
 @dataclass

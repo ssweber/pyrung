@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from pyrung.core.state import value_changed
 
-from .models import Transition
+from .transition import Transition
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph

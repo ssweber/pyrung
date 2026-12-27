@@ -24,13 +24,13 @@ from itertools import count
 
 logger = logging.getLogger(__name__)
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar, overload
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar
 
 from pyrsistent import PMap, pmap
 
 from pyrung.core import rung_firings
 from pyrung.core._messages import NEEDS_MODBUS_CLIENT, no_such_tag
-from pyrung.core.analysis.causal.models import Transition
+from pyrung.core.analysis.causal.transition import Transition
 from pyrung.core.bounds import BoundsViolation, TagConstraint, build_constraint_index, check_bounds
 from pyrung.core.compiled_plc import CompiledPLC, absent_scalars
 from pyrung.core.condition_trace import ConditionTraceEngine
@@ -84,7 +84,7 @@ from pyrung.core.validation.readonly_write import _any_write_targets
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from pyrung.core.analysis.causal import CausalChain, LiveRungs, StepCause
+    from pyrung.core.analysis.causal import LiveRungs, StepCause
     from pyrung.core.analysis.causal._scan_record import ScanRecord
     from pyrung.core.analysis.causal.crumbs import Crumbs
     from pyrung.core.condition import Condition
@@ -164,16 +164,6 @@ def _edge_memory(state: SystemState) -> dict[str, Any]:
         for key, value in state.memory.items()
         if value and key not in HOOK_MEMORY_KEYS and not key.startswith("_frac:")
     }
-
-
-def _validate_assume(logic: list[Any], assume: dict[str, Any]) -> None:
-    """Raise ``ValueError`` if *assume* targets a readonly tag."""
-    from pyrung.core.analysis.query import find_tag_object
-
-    for name in assume:
-        tag_obj = find_tag_object(logic, name)
-        if tag_obj is not None and tag_obj.readonly:
-            raise ValueError(f"cannot assume value for readonly tag {name!r}")
 
 
 @dataclass(frozen=True)
@@ -1875,20 +1865,7 @@ class PLC:
             self._ensure_pdg()
         return self._pdg_consumed_tags
 
-    @overload
-    def cause(self, tag: Tag | str, scan: int | None = None) -> StepCause | None: ...
-    @overload
-    def cause(
-        self, tag: Tag | str, *, to: Any, assume: dict[str, Any] | None = None
-    ) -> CausalChain: ...
-    def cause(
-        self,
-        tag: Tag | str,
-        scan: int | None = None,
-        *,
-        to: Any = _SENTINEL,
-        assume: dict[str, Any] | None = None,
-    ) -> StepCause | CausalChain | None:
+    def cause(self, tag: Tag | str, scan: int | None = None) -> StepCause | None:
         """Show what differs between the scan in which a tag changed and the scan before it.
 
         The answer holds each rung that leads to the tag and differs between the two scans, with
@@ -1897,44 +1874,15 @@ class PLC:
         scan next to go further back. ``why()`` shows every rung that leads to a tag, as one
         scan ran it.
 
-        With *to*, the method looks ahead from the current state instead, for a path that would
-        drive the tag to that value. It then returns a ``CausalChain`` with ``mode='projected'``,
-        or with ``mode='unreachable'`` and ``blockers``.
-
         Args:
             tag: Tag object or tag name string.
             scan: The scan in which the tag changed. Without it, the method takes the last
                 scan that changed the tag.
-            to: The value to look for a path to.
-            assume: The values that some tags have while the method looks for a path.
-                Raises ``ValueError`` if used without ``to=`` or if
-                any key is a ``readonly`` tag.
 
         Returns:
-            A :class:`~pyrung.core.analysis.causal.StepCause`. Without *to*, the method returns
-            None if the tag did not change in *scan*, or in any scan of the history.
+            A :class:`~pyrung.core.analysis.causal.StepCause`, or None if the tag did not
+            change in *scan*, or in any scan of the history.
         """
-        if assume and to is _SENTINEL:
-            raise ValueError("assume= requires projected mode (provide to=)")
-
-        if to is not _SENTINEL:
-            if assume:
-                _validate_assume(self._logic, assume)
-            from pyrung.core.analysis.causal import projected_cause
-
-            # Each enabler's held_since reads its last change, which may be on any earlier scan.
-            self._settle_compiled_ranges()
-            return projected_cause(
-                logic=self._logic,
-                history=self._history,
-                tag=tag,
-                to_value=to,
-                pdg=self._ensure_pdg(),
-                assume=assume,
-                timelines=self._rung_firing_timelines,
-                program=self._shown_program(),
-            )
-
         from pyrung.core.analysis.causal import step_cause
 
         name = self._normalize_tag_name(tag, method="cause")
@@ -2251,49 +2199,6 @@ class PLC:
             return sum(value_changed(after.get(name), old) for name, old in start.tags.items())
 
         return min(captured[_TRIAL_SCANS // 2 :], key=changes)
-
-    def recovers(self, tag: Tag | str, *, assume: dict[str, Any] | None = None) -> bool:
-        """True if *tag* has a reachable clear path from the current state.
-
-        Convenience predicate: ``cause(tag, to=resting).mode != 'unreachable'``.
-        For the underlying chain (witness or blockers), call ``cause()`` directly.
-
-        Tags marked ``external=True`` always return True — the recovery path
-        exists outside the ladder by declaration.  When *assume* is provided
-        the external shortcut is skipped so the analysis runs with the given
-        overrides.
-
-        Args:
-            tag: Tag object or tag name string.
-            assume: Tag-to-value overrides.  Pins the given tags to
-                specified values during projected analysis.
-        """
-        from pyrung.core.analysis.query import find_tag_object
-        from pyrung.core.tag import Tag as TagClass
-
-        if isinstance(tag, TagClass):
-            tag_obj = tag
-            resting = tag.default
-        else:
-            tag_obj = find_tag_object(self._logic, tag)
-            resting = self._resolve_resting_value(tag)
-
-        # External tags recover by declaration — the external writer
-        # handles it.  Skip when assume is provided so the caller can
-        # exercise the actual recovery path.
-        if not assume and tag_obj is not None and tag_obj.external:
-            return True
-
-        chain = self.cause(tag, to=resting, assume=assume)
-        assert chain is not None  # projected mode never returns None
-        return chain.mode != "unreachable"
-
-    def _resolve_resting_value(self, tag_name: str) -> Any:
-        """Resolve the resting (default) value for a tag name by searching logic."""
-        from pyrung.core.analysis.query import find_tag_object
-
-        tag_obj = find_tag_object(self._logic, tag_name)
-        return tag_obj.default if tag_obj is not None else False
 
     @property
     def dataview(self) -> Any:

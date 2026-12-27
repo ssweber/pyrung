@@ -1244,8 +1244,6 @@ name from `src/plc/tags.py` instead.
 | `dataview i:` | Lists tags: `i:` inputs, `t:` outputs that no other rung reads as a contact, or a search by name. |
 | `upstream ExampleOutput` | Lists the tags that a tag depends on. `downstream` lists the tags that depend on it. |
 | `simplified ExampleOutput` | Writes a tag as one Boolean expression over the inputs. |
-| `cause ExampleOutput:false` | Finds what would have to change for the tag to reach that value. |
-| `recovers ExampleLatch` | Checks whether a latched bit has a path that clears it. |
 
 Separate commands with `;` to run them in order in one call:
 
@@ -1257,8 +1255,8 @@ answer names earlier scans in the same way, so you can go back step by step.
 `why ExampleOutput@12` shows the rungs as they ran in scan 12. Neither command
 says which change was the cause. Read the rungs and decide.
 
-`why`, `cause`, `recovers`, `dataview`, `upstream`, `downstream` and `simplified`
-run no scans in the session.
+`why`, `cause`, `dataview`, `upstream`, `downstream` and `simplified` run no scans
+in the session.
 
 `uv run pyrung live help` lists every command.
 

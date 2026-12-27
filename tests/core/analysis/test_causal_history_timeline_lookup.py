@@ -9,7 +9,7 @@ from pyrung.core.analysis.causal.history import (
     _find_last_transition_scan,
     _find_transition_at_scan,
 )
-from pyrung.core.analysis.causal.models import Transition
+from pyrung.core.analysis.causal.transition import Transition
 from pyrung.core.rung_firings import (
     _ENTRY_LIMIT,
     Arithmetic,

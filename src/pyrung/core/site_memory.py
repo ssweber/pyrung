@@ -1528,32 +1528,3 @@ def scan_edge_frame(ctx: Any, view: Any, frame: Sequence[tuple[str, str]]) -> No
     finally:
         if sink is not None:
             view._read_sink = sink
-
-
-def edge_memory_seeding(logic: Any, values: Mapping[str, Any]) -> dict[str, bool]:
-    """Return edge memory that makes every edge contact on a tag in *values* remember it.
-
-    *logic* is a ``Program`` or a list of rungs.  For each tag name in *values*, every
-    edge site that reads the tag gets ``bool(value)``.  A hypothetical scan then sees the
-    tag move from that value at each of those sites, as if the previous scan had ended
-    on it.
-    """
-    out: dict[str, bool] = {}
-    table = site_table_of(logic)
-    if table is not None:
-        for name, value in values.items():
-            for site in table.sites_reading(name):
-                for key, _default in site.memory:
-                    out[key] = bool(value)
-        return out
-    from pyrung.core.rung import Rung as RungLogic
-
-    for rung in getattr(logic, "rungs", logic):
-        if not isinstance(rung, RungLogic):
-            continue
-        for row in edge_rows(rung).values():
-            for key, edge in row:
-                name = edge._resolved_tag.name
-                if name in values:
-                    out[key] = bool(values[name])
-    return out

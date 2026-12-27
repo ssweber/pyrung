@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pyrung.core._messages import internal_error
 
-from .models import Transition
+from .transition import Transition
 
 if TYPE_CHECKING:
     from pyrung.core.context import RungId

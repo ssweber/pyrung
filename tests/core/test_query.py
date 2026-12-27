@@ -1,12 +1,4 @@
-"""Tests for query namespace and coverage report (Sections G + H).
-
-Covers:
-- G1: plc.recovers(tag) convenience predicate
-- G2: plc.query.cold_rungs() and plc.query.hot_rungs()
-- G3: plc.query.stranded_bits()
-- G7: Survey methods against known programs
-- H1: CoverageReport dataclass with merge()
-"""
+"""Test ``plc.query.cold_rungs()``, ``plc.query.hot_rungs()`` and the merge of coverage reports."""
 
 from __future__ import annotations
 
@@ -31,7 +23,7 @@ from pyrung.core.program import rung
 
 
 def _build_recoverable():
-    """Latch with a reset rung — fault recovers.
+    """Return a program that latches a fault and has a rung to reset it.
 
     Rung 0: Sensor → latch(Fault)
     Rung 1: And(Fault, Reset) → reset(Fault)
@@ -51,25 +43,6 @@ def _build_recoverable():
             out(Alarm)
 
     return logic, Sensor, Fault, Reset, Alarm
-
-
-def _build_stranded():
-    """Latch with no reset rung — fault is stranded.
-
-    Rung 0: Sensor → latch(Fault)
-    Rung 1: Fault → out(Alarm)
-    """
-    Sensor = Bool("Sensor")
-    Fault = Bool("Fault")
-    Alarm = Bool("Alarm")
-
-    with Program() as logic:
-        with rung(Sensor):
-            latch(Fault)
-        with rung(Fault):
-            out(Alarm)
-
-    return logic, Sensor, Fault, Alarm
 
 
 def test_synthesis_rungs_do_not_enter_public_coverage_universe() -> None:
@@ -92,49 +65,7 @@ def test_synthesis_rungs_do_not_enter_public_coverage_universe() -> None:
 
 
 # ---------------------------------------------------------------------------
-# G1: recovers()
-# ---------------------------------------------------------------------------
-
-
-class TestRecovers:
-    """plc.recovers(tag) — convenience predicate over projected cause."""
-
-    def test_recoverable_fault(self) -> None:
-        logic, Sensor, Fault, Reset, _Alarm = _build_recoverable()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True, "Reset": True})
-        runner.step()
-
-        assert runner.recovers(Fault) is True
-
-    def test_stranded_fault(self) -> None:
-        logic, Sensor, Fault, _Alarm = _build_stranded()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True})
-        runner.step()
-
-        assert runner.recovers(Fault) is False
-
-    def test_recovers_with_string(self) -> None:
-        logic, Sensor, Fault, Reset, _Alarm = _build_recoverable()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True, "Reset": True})
-        runner.step()
-
-        assert runner.recovers("Fault") is True
-
-    def test_recovers_already_at_resting(self) -> None:
-        """Tag already at default → projected mode, empty steps → recovers."""
-        logic, _Sensor, Fault, _Reset, _Alarm = _build_recoverable()
-        runner = PLC(logic)
-        runner.step()
-
-        # Fault is False (default), so cause(Fault, to=False) = projected, empty
-        assert runner.recovers(Fault) is True
-
-
-# ---------------------------------------------------------------------------
-# G2: cold_rungs / hot_rungs
+# cold_rungs / hot_rungs
 # ---------------------------------------------------------------------------
 
 
@@ -452,80 +383,7 @@ class TestForkColdHot:
 
 
 # ---------------------------------------------------------------------------
-# G3: stranded_bits
-# ---------------------------------------------------------------------------
-
-
-class TestStrandedBits:
-    """plc.query.stranded_bits() — persistent bits with no clear path."""
-
-    def test_no_stranded_when_recoverable(self) -> None:
-        logic, _Sensor, _Fault, _Reset, _Alarm = _build_recoverable()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True, "Reset": True})
-        runner.step()
-
-        stranded = runner.query.stranded_bits()
-        assert len(stranded) == 0
-
-    def test_stranded_when_no_reset(self) -> None:
-        logic, _Sensor, Fault, _Alarm = _build_stranded()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True})
-        runner.step()
-
-        stranded = runner.query.stranded_bits()
-        assert len(stranded) == 1
-        assert stranded[0].effect.tag_name == "Fault"
-        assert stranded[0].mode == "unreachable"
-
-    def test_stranded_carries_blockers(self) -> None:
-        logic, _Sensor, _Fault, _Alarm = _build_stranded()
-        runner = PLC(logic)
-        runner.patch({"Sensor": True})
-        runner.step()
-
-        chain = runner.query.stranded_bits()[0]
-        assert len(chain.blockers) > 0
-
-    def test_only_latch_tags_considered(self) -> None:
-        """out()-driven tags are self-clearing and not in stranded_bits."""
-        A = Bool("A")
-        X = Bool("X")
-
-        with Program() as logic:
-            with rung(A):
-                out(X)
-
-        runner = PLC(logic)
-        runner.patch({"A": True})
-        runner.step()
-
-        # X is driven by out(), not latch(), so not considered persistent
-        stranded = runner.query.stranded_bits()
-        assert len(stranded) == 0
-
-    def test_multiple_stranded_bits(self) -> None:
-        A = Bool("A")
-        X = Bool("X")
-        Y = Bool("Y")
-
-        with Program() as logic:
-            with rung(A):
-                latch(X)
-                latch(Y)
-
-        runner = PLC(logic)
-        runner.patch({"A": True})
-        runner.step()
-
-        stranded = runner.query.stranded_bits()
-        tags = {c.effect.tag_name for c in stranded}
-        assert tags == {"X", "Y"}
-
-
-# ---------------------------------------------------------------------------
-# H1: CoverageReport merge
+# CoverageReport merge
 # ---------------------------------------------------------------------------
 
 
@@ -533,14 +391,14 @@ class TestCoverageReport:
     """CoverageReport with merge() — set algebra across tests."""
 
     def test_report_from_query(self) -> None:
-        logic, _Sensor, _Fault, _Alarm = _build_stranded()
+        logic, _Sensor, _Fault, _Reset, _Alarm = _build_recoverable()
         runner = PLC(logic)
         runner.patch({"Sensor": True})
         runner.step()
 
         report = runner.query.report()
         assert isinstance(report.cold_rungs, frozenset)
-        assert isinstance(report.stranded_chains, frozenset)
+        assert isinstance(report.hot_rungs, frozenset)
 
     def test_merge_cold_rungs_intersection(self) -> None:
         """Cold rungs merge by intersection — only cold if no test fired it."""
@@ -560,33 +418,18 @@ class TestCoverageReport:
         merged = r1.merge(r2)
         assert merged.hot_rungs == frozenset({"1"})
 
-    def test_merge_stranded_intersection(self) -> None:
-        """Stranded chains merge by intersection on chain identity."""
-        from pyrung.core.analysis.query import CoverageReport
-
-        chain_a = ("Fault", ((-1, "Fault", False, "NO_OBSERVED_TRANSITION"),))
-        chain_b = ("Other", ((-1, "Other", False, "NO_OBSERVED_TRANSITION"),))
-
-        r1 = CoverageReport(stranded_chains=frozenset({chain_a, chain_b}))
-        r2 = CoverageReport(stranded_chains=frozenset({chain_a}))
-        merged = r1.merge(r2)
-        assert merged.stranded_chains == frozenset({chain_a})
-
     def test_merge_monotonic_shrinkage(self) -> None:
         """Each merge can only shrink residuals, never grow them."""
         from pyrung.core.analysis.query import CoverageReport
 
         r1 = CoverageReport(
             cold_rungs=frozenset({"0", "1", "2", "3"}),
-            stranded_chains=frozenset({("X", ()), ("Y", ())}),
         )
         r2 = CoverageReport(
             cold_rungs=frozenset({"2", "3", "4"}),
-            stranded_chains=frozenset({("Y", ()), ("Z", ())}),
         )
         merged = r1.merge(r2)
         assert len(merged.cold_rungs) <= min(len(r1.cold_rungs), len(r2.cold_rungs))
-        assert len(merged.stranded_chains) <= min(len(r1.stranded_chains), len(r2.stranded_chains))
 
     def test_to_dict(self) -> None:
         from pyrung.core.analysis.query import CoverageReport
@@ -594,12 +437,9 @@ class TestCoverageReport:
         r = CoverageReport(
             cold_rungs=frozenset({"2", "0"}),
             hot_rungs=frozenset({"1"}),
-            stranded_chains=frozenset(),
         )
         d = r.to_dict()
-        assert d["cold_rungs"] == ["0", "2"]
-        assert d["hot_rungs"] == ["1"]
-        assert d["stranded_chains"] == []
+        assert d == {"cold_rungs": ["0", "2"], "hot_rungs": ["1"]}
 
     def test_end_to_end_two_tests_merge(self) -> None:
         """Simulate two tests against the same program, merge reports."""
@@ -623,5 +463,3 @@ class TestCoverageReport:
 
         # Test 2 exercised the reset rung (rung 2) → it is not cold in merged
         assert "2" not in merged.cold_rungs
-        # Test 2 showed recovery path → no stranded bits in merged
-        assert len(merged.stranded_chains) == 0

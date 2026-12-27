@@ -526,20 +526,17 @@ class TestCausalVerbs:
         resp, _ = _repl(adapter, out, "cause")
         assert resp["success"] is False
 
-    def test_recovers(self, tmp_path: Path):
+    @pytest.mark.parametrize("line", ["cause Light:false", 'cause "Light":false'])
+    def test_cause_takes_no_value(self, tmp_path: Path, line: str):
         adapter, out = _setup(tmp_path)
-        resp, _ = _repl(adapter, out, "recovers Light")
-        assert resp["success"] is True
-        assert "recovers:" in resp["body"]["result"]
+        resp, _ = _repl(adapter, out, line)
+        assert resp["success"] is False
+        assert "cause takes no value. Write the tag alone or with a scan" in resp["message"]
 
     @pytest.mark.parametrize(
         "line, hint",
         [
-            (
-                "cause Light to=false",
-                "right after the tag, as in cause Motor@5 or cause Motor:false.",
-            ),
-            ("Recovers Light Button", "in quotes. Usage: recovers <tag>"),
+            ("cause Light 5", "right after the tag, as in cause Motor@5. Put a name"),
             ("upstream Light Button", "in quotes. Usage: upstream <tag>"),
             ("downstream Light Button", "in quotes. Usage: downstream <tag>"),
             ("simplified Light Button", "in quotes. Usage: simplified [tag]"),

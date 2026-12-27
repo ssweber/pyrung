@@ -27,7 +27,7 @@ from pyrung.pytest_plugin import (
 
 
 def _build_recoverable():
-    """Latch with a reset rung — fault recovers."""
+    """Return a program that latches a fault and has a rung to reset it."""
     Sensor = Bool("Sensor")
     Fault = Bool("Fault")
     Reset = Bool("Reset")
@@ -42,21 +42,6 @@ def _build_recoverable():
             out(Alarm)
 
     return logic, Sensor, Fault, Reset, Alarm
-
-
-def _build_stranded():
-    """Latch with no reset rung — fault is stranded."""
-    Sensor = Bool("Sensor")
-    Fault = Bool("Fault")
-    Alarm = Bool("Alarm")
-
-    with Program() as logic:
-        with rung(Sensor):
-            latch(Fault)
-        with rung(Fault):
-            out(Alarm)
-
-    return logic, Sensor, Fault, Alarm
 
 
 # ---------------------------------------------------------------------------
@@ -116,8 +101,7 @@ class TestCoverageCollector:
         assert report is not None
         assert report.cold_rungs == long_run(stepped=True).query.report().cold_rungs == {"3"}
 
-        new_cold, _new_stranded = check_whitelist(report, Whitelist(cold_rungs=frozenset({"3"})))
-        assert new_cold == set()
+        assert check_whitelist(report, Whitelist(cold_rungs=frozenset({"3"}))) == set()
 
     def test_collect_report_directly(self) -> None:
         report = CoverageReport(cold_rungs=frozenset({"0"}))
@@ -162,31 +146,6 @@ class TestCoverageCollector:
         # Test 2 exercised the reset rung (rung 2) → not cold in merged
         assert "2" not in merged.cold_rungs
 
-    def test_merge_stranded_intersection(self) -> None:
-        """Stranded bits disappear when one test shows recovery."""
-        # Test 1: stranded program (no reset rung)
-        logic1, *_ = _build_stranded()
-        runner1 = PLC(logic1)
-        runner1.patch({"Sensor": True})
-        runner1.step()
-
-        # Test 2: recoverable program (has reset rung)
-        logic2, *_ = _build_recoverable()
-        runner2 = PLC(logic2)
-        runner2.patch({"Sensor": True, "Reset": True})
-        runner2.step()
-
-        collector = CoverageCollector()
-        collector.collect(runner1)
-        collector.collect(runner2)
-        merged = collector.merge()
-
-        assert merged is not None
-        # Reports come from different programs, so stranded_chains
-        # identities differ — intersection produces empty set
-        stranded_tags = {tag for tag, _ in merged.stranded_chains}
-        assert "Fault" not in stranded_tags
-
 
 # ---------------------------------------------------------------------------
 # H4: Whitelist
@@ -215,7 +174,15 @@ class TestWhitelist:
         wl = load_whitelist(p)
         # Integer entries are coerced to string labels for back-compat.
         assert wl.cold_rungs == frozenset({"22", "91", "104"})
-        assert wl.stranded_tags == frozenset()
+
+    def test_load_ignores_a_table_it_does_not_know(self, tmp_path: Path) -> None:
+        # Older releases read [stranded_chains], so a project may still have the table.
+        p = tmp_path / "whitelist.toml"
+        p.write_text(
+            '[cold_rungs]\nallow = [5]\n\n[stranded_chains]\nallow = ["Fault"]\n',
+            encoding="utf-8",
+        )
+        assert load_whitelist(p) == Whitelist(cold_rungs=frozenset({"5"}))
 
     def test_load_cold_rungs_string_labels(self, tmp_path: Path) -> None:
         p = tmp_path / "whitelist.toml"
@@ -226,61 +193,20 @@ class TestWhitelist:
         wl = load_whitelist(p)
         assert wl.cold_rungs == frozenset({"22", "MySub:3"})
 
-    def test_load_stranded_chains(self, tmp_path: Path) -> None:
-        p = tmp_path / "whitelist.toml"
-        p.write_text(
-            '[stranded_chains]\nallow = ["Sts_SpecialFault", "Sts_Other"]\n',
-            encoding="utf-8",
-        )
-        wl = load_whitelist(p)
-        assert wl.stranded_tags == frozenset({"Sts_SpecialFault", "Sts_Other"})
-
-    def test_load_both_sections(self, tmp_path: Path) -> None:
-        p = tmp_path / "whitelist.toml"
-        p.write_text(
-            '[cold_rungs]\nallow = [5]\n\n[stranded_chains]\nallow = ["Fault"]\n',
-            encoding="utf-8",
-        )
-        wl = load_whitelist(p)
-        assert wl.cold_rungs == frozenset({"5"})
-        assert wl.stranded_tags == frozenset({"Fault"})
-
     def test_check_whitelist_all_covered(self) -> None:
-        report = CoverageReport(
-            cold_rungs=frozenset({"22", "91"}),
-            stranded_chains=frozenset({("Fault", ())}),
-        )
-        wl = Whitelist(cold_rungs=frozenset({"22", "91"}), stranded_tags=frozenset({"Fault"}))
-        new_cold, new_stranded = check_whitelist(report, wl)
-        assert new_cold == set()
-        assert new_stranded == set()
+        report = CoverageReport(cold_rungs=frozenset({"22", "91"}))
+        assert check_whitelist(report, Whitelist(cold_rungs=frozenset({"22", "91"}))) == set()
 
     def test_check_whitelist_new_findings(self) -> None:
-        report = CoverageReport(
-            cold_rungs=frozenset({"22", "91", "200"}),
-            stranded_chains=frozenset({("Fault", ()), ("NewFault", ())}),
-        )
-        wl = Whitelist(cold_rungs=frozenset({"22", "91"}), stranded_tags=frozenset({"Fault"}))
-        new_cold, new_stranded = check_whitelist(report, wl)
-        assert new_cold == {"200"}
-        assert new_stranded == {"NewFault"}
+        report = CoverageReport(cold_rungs=frozenset({"22", "91", "200"}))
+        assert check_whitelist(report, Whitelist(cold_rungs=frozenset({"22", "91"}))) == {"200"}
 
     def test_check_whitelist_empty(self) -> None:
-        report = CoverageReport(
-            cold_rungs=frozenset({"1", "2"}),
-            stranded_chains=frozenset({("X", ())}),
-        )
-        wl = Whitelist()
-        new_cold, new_stranded = check_whitelist(report, wl)
-        assert new_cold == {"1", "2"}
-        assert new_stranded == {"X"}
+        report = CoverageReport(cold_rungs=frozenset({"1", "2"}))
+        assert check_whitelist(report, Whitelist()) == {"1", "2"}
 
     def test_check_whitelist_no_findings(self) -> None:
-        report = CoverageReport()
-        wl = Whitelist(cold_rungs=frozenset({"1"}), stranded_tags=frozenset({"X"}))
-        new_cold, new_stranded = check_whitelist(report, wl)
-        assert new_cold == set()
-        assert new_stranded == set()
+        assert check_whitelist(CoverageReport(), Whitelist(cold_rungs=frozenset({"1"}))) == set()
 
 
 # ---------------------------------------------------------------------------
@@ -331,9 +257,7 @@ class TestPluginIntegration:
         coverage_path = pytester.path / "coverage.json"
         assert coverage_path.exists()
         data = json.loads(coverage_path.read_text(encoding="utf-8"))
-        assert "cold_rungs" in data
-        assert "hot_rungs" in data
-        assert "stranded_chains" in data
+        assert data == {"cold_rungs": [], "hot_rungs": ["1", "2"]}
 
     def test_json_output_disabled(self, pytester: pytest.Pytester) -> None:
         """Empty string disables JSON output."""
@@ -367,23 +291,27 @@ class TestPluginIntegration:
         # No coverage file should be written
         assert not (pytester.path / "pyrung_coverage.json").exists()
 
-    def test_whitelist_pass(self, pytester: pytest.Pytester) -> None:
-        """All findings whitelisted → no failure."""
+    @pytest.mark.parametrize(
+        ("whitelist", "failure"),
+        [('[cold_rungs]\nallow = ["2"]\n', None), ("", "*New cold rungs not in whitelist: 2.*")],
+    )
+    def test_whitelist(
+        self, pytester: pytest.Pytester, whitelist: str, failure: str | None
+    ) -> None:
+        """A cold rung fails the run unless the whitelist allows it."""
         pytester.makeconftest(
             """
             import pytest
-            from pyrung.core import PLC, Bool, Program, rung, latch, out
+            from pyrung.core import PLC, Bool, Program, rung, latch
             pytest_plugins = ["pyrung.pytest_plugin"]
 
             @pytest.fixture
             def plc(pyrung_coverage):
-                Sensor = Bool("Sensor")
-                Fault = Bool("Fault")
                 with Program() as logic:
-                    with rung(Sensor):
-                        latch(Fault)
-                    with rung(Fault):
-                        out(Bool("Alarm"))
+                    with rung(Bool("Sensor")):
+                        latch(Bool("Fault"))
+                    with rung(Bool("Never")):
+                        latch(Bool("Other"))
                 runner = PLC(logic)
                 yield runner
                 pyrung_coverage.collect(runner)
@@ -396,57 +324,13 @@ class TestPluginIntegration:
                 plc.step()
             """
         )
-        # Whitelist covers everything — rung 0 fires (latch), rung 1 fires (out)
-        # so no cold rungs. Stranded bit Fault is the only finding.
         wl = pytester.path / "whitelist.toml"
-        wl.write_text(
-            '[cold_rungs]\nallow = []\n\n[stranded_chains]\nallow = ["Fault"]\n',
-            encoding="utf-8",
-        )
-        result = pytester.runpytest(
-            f"--pyrung-whitelist={wl}",
-            "--pyrung-coverage-json=",
-        )
+        wl.write_text(whitelist, encoding="utf-8")
+        result = pytester.runpytest(f"--pyrung-whitelist={wl}", "--pyrung-coverage-json=")
         result.assert_outcomes(passed=1)
-
-    def test_whitelist_fail(self, pytester: pytest.Pytester) -> None:
-        """New stranded bit not in whitelist → exitstatus 1."""
-        pytester.makeconftest(
-            """
-            import pytest
-            from pyrung.core import PLC, Bool, Program, rung, latch, out
-            pytest_plugins = ["pyrung.pytest_plugin"]
-
-            @pytest.fixture
-            def plc(pyrung_coverage):
-                Sensor = Bool("Sensor")
-                Fault = Bool("Fault")
-                with Program() as logic:
-                    with rung(Sensor):
-                        latch(Fault)
-                    with rung(Fault):
-                        out(Bool("Alarm"))
-                runner = PLC(logic)
-                yield runner
-                pyrung_coverage.collect(runner)
-            """
-        )
-        pytester.makepyfile(
-            """
-            def test_trip(plc):
-                plc.patch({"Sensor": True})
-                plc.step()
-            """
-        )
-        # Whitelist is empty — stranded Fault is a new finding
-        wl = pytester.path / "whitelist.toml"
-        wl.write_text("", encoding="utf-8")
-        result = pytester.runpytest(
-            f"--pyrung-whitelist={wl}",
-            "--pyrung-coverage-json=",
-        )
-        assert result.ret != 0
-        result.stdout.fnmatch_lines(["*stranded bits not in whitelist*"])
+        assert (result.ret != 0) is (failure is not None)
+        if failure:
+            result.stdout.fnmatch_lines([failure])
 
     def test_no_fixture_usage_no_crash(self, pytester: pytest.Pytester) -> None:
         """Plugin loaded but fixture never used → no crash, no output."""

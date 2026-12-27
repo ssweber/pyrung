@@ -654,7 +654,6 @@ def test_replay_capture_nests_parent_child_parent_in_source_order() -> None:
     ] == [(0, 1), (2, 3)]
     assert parent.writes == ((state.name, 3),)
     assert parent.direct_writes == ((state.name, 3),)
-    assert parent.rung_occurrences == (parent, child)
 
 
 def test_replay_capture_preserves_repeated_writes_inside_one_instruction() -> None:

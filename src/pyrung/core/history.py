@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from pyrung.core.state import value_changed
 
 if TYPE_CHECKING:
-    from pyrung.core.analysis.causal.models import Transition
+    from pyrung.core.analysis.causal.transition import Transition
     from pyrung.core.runner import PLC
     from pyrung.core.state import SystemState
 

@@ -138,7 +138,7 @@ def _classify(token: str) -> Slot | None:
             separator=separator,
         )
 
-    # "<tag>", "[tag2 ...]", "<tag>[@scan|:value]"
+    # "<tag>", "[tag2 ...]", "<tag>[@scan]"
     tag_part = base.split("[")[0].split("@")[0].strip()
     if tag_part.lower() in _TAG_WORDS:
         return Slot(
