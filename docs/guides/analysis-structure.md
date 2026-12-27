@@ -2,7 +2,7 @@
 
 What does my program look like? These tools work on the program alone — no runtime, no scans, no state.
 
-See also: [Diagnosis](analysis-diagnosis.md) (snapshot-based debugging), [Causes and recovery](analysis-causal.md) (scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
+See also: [Diagnosis](analysis-diagnosis.md) (snapshot-based debugging), [Causes](analysis-causal.md) (scan history), [Test Coverage](analysis-coverage.md) (test suite surveys).
 
 ## DataView: what does my program touch?
 
@@ -198,5 +198,5 @@ Feedback loops like seal-in latches are left as they are, so the seal-in tag app
 ## Next steps
 
 - [Diagnosis](analysis-diagnosis.md) — snapshot-based debugging with `why()`
-- [Causes and recovery](analysis-causal.md) — `cause()` and `recovers()` over scan history
-- [Test Coverage](analysis-coverage.md) — cold rungs, stranded bits, pytest plugin
+- [Causes](analysis-causal.md) — `cause()` over scan history
+- [Test Coverage](analysis-coverage.md) — cold and hot rungs, pytest plugin
