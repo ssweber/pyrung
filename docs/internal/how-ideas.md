@@ -1,6 +1,6 @@
 # Ideas from `how()`
 
-`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0, together with the deep walk behind `cause()` and other code that only they use.
+`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0. So will `effect()`, the deep walk behind `cause()`, the generated facts in `core/relations/`, and other code that only they use.
 
 This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise. A file outside that folder may stay in part.
 
@@ -13,10 +13,10 @@ This page records what each tool did, in the words of a tech who traces a progra
 
 - **Some values are set once at the start and never change.** If a tag is only written on the first scan, or behind a bit that latches and stays on, treat it as fixed. You don't have to think about it again. (`src/pyrung/core/analysis/init_constants.py`)
 - **Cross off the contacts you already know.** If one in series is off, the rung is off, and you can stop there. If it's on, ignore it. What's left is what you still have to find out. (`src/pyrung/core/analysis/partial_eval.py`)
-- **Can this number go bad?** Math on a `Real` can overflow or give "not a number". After that, every comparison with it is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
+- **Can this number go bad?** Math on a `Real` can overflow or give "not a number". Every comparison with "not a number" is false except `!=`, so a rung can go dead for no reason you can see. This could become a warning in `pyrung check`. (`src/pyrung/core/analysis/prove/non_finite.py`)
 - **Does this tag remember anything?** Some come from outside, some keep their value from scan to scan, and some are worked out fresh every scan. You can ignore the old value of the last kind. (`src/pyrung/core/analysis/prove/classify.py`)
 - **What values can it really hold?** Look at everything that writes it. If rungs only ever copy 1, 2 or 5 into it, don't plan for 3. (`src/pyrung/core/analysis/prove/classify.py`)
-- **Which numbers are worth trying?** One on each side of every number the program compares it with. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
+- **Which numbers are worth trying?** Each number the program compares it with, and one on each side of it. The rest act the same. (`src/pyrung/core/analysis/prove/classify.py`)
 - **A number that only goes one way and gets reset is a counter.** It may be a `math(Parts + 1, Parts)` and not a counter box. (`src/pyrung/core/analysis/prove/absorb.py`)
 - **Is it just a scratch tag?** If the program always writes it before reading it, what it held last scan doesn't matter. (`src/pyrung/core/analysis/prove/elision/slice.py`)
 - **Get the facts from the code that runs.** Don't keep a list by hand of what each instruction reads, writes and compares. A list can go wrong when the code changes. (`src/pyrung/core/relations/`)
@@ -28,8 +28,8 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Hold and wait.** A timer moves by itself, so keep its input on and wait. (`trace.py`)
 - **Keep what you've got.** For a latched bit or a stored value, find the rungs that would overwrite it and keep them off. (`trace.py`)
 - **A subroutine's rung also needs its call.** (`trace.py`)
-- **A sum is above zero if any part is.** It is zero only if every part is. (`trace.py`)
-- **Which rung do I follow when several write this tag?** Skip those that can't write the value. Prefer the one closest to firing. Leave until last those that need the tag to be on already. (`writer_selection.py`)
+- **A sum is above zero if any part is.** It is zero only if every part is. That holds as long as no part can go negative. (`trace.py`)
+- **Which rung do I follow when several write this tag?** Skip those that can't write the value. Prefer the one closest to firing. If two are equally close, leave the one that needs the tag to be on already until last. (`writer_selection.py`)
 - **How close is this rung to firing?** Now, after something else, can't tell, or not from here. (`availability.py`)
 - **A mode bit can stand for a number.** If `Manual` is on only when `Mode` is 3, needing `Manual` means needing `Mode` at 3. That exposes two needs that clash under different names. (`availability.py`)
 - **What number makes this comparison true?** Work `Level >= 50` back through the math to a number on the input. Either side of the comparison can be the one to move. If the program only writes certain values or counts in steps, pick one it can really reach. (`trace_constraints.py`)
@@ -69,14 +69,14 @@ This page records what each tool did, in the words of a tech who traces a progra
 ## What do I try first?
 
 - **Remember what you tried, and where.** A press that did nothing in this step may work in another one. And if two presses together did nothing, that says nothing about each one alone. (`compass.py`)
-- **What do I try first?** What the program is asking for, then a wait it's already partway through, then what worked before, then inputs you worked out yourself. Let it just run only if you can see it moving. (`orientation.py`)
+- **What do I try first?** What the program is asking for, then a wait for a step the program can finish by itself, then what worked before, then inputs you worked out yourself. Let it just run only if you can see it moving, or about to move. (`orientation.py`)
 - **Press them together if the rung needs them together.** (`candidate_admission.py`)
 - **It may be right when the rung reads it.** A bit that's off at the end of the scan can still have been on when your rung looked. (`candidate_admission.py`)
 
 ## I have no idea, so what can I try?
 
 - **Poke each input once and watch.** On a copy, change one input, run one scan, and see if anything you need moved. If no single input does it, try pairs. Compare with a scan where you touched nothing, so you don't take credit for what the program was doing anyway. (`guidance.py`)
-- **Hold everything else still.** When you can't read a rung, freeze every tag that has nothing to do with it, change one input on a copy, and see what the rung does. Only try numbers the tag is declared to allow. (`skiff.py`)
+- **Hold everything else still.** When you can't read a rung, freeze every tag that has nothing to do with it, change one input on a copy, and see what the rung does. Only try numbers the tag is declared to allow, or that the program compares it with. (`skiff.py`)
 - **Just wait and see.** Before touching anything, let a copy run until something moves or settles, then look again. (`last_resort.py`)
 - **Then try one input, and own up to it.** If that works, say that nothing in the program pointed to it. It means you missed something when you read the program. (`last_resort.py`)
 - **Take the force off.** If nothing works with the forces on, release them, but only the ones you must. (`restart.py`)
@@ -168,7 +168,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **What progress could I lose?** Find the count or step number that goes up as the job gets done, and know which rungs reset it. A move that costs you ten finished parts isn't a step forward. (`earned_work.py`)
 - **When can I say it's impossible?** Only when you've checked every rung that could write the tag, and each one needs something that can never happen. If you can't list every writer, say you didn't find a way, not that there isn't one. (`static_proofs.py`)
 - **An alarm timer may never finish while the sensor works.** If the sensor always answers in one second and the alarm needs five, you can't get the alarm without a failed sensor. (`static_proofs.py`)
-- **Can I have both at once?** One tag can't hold two values. Two bits can't both be on if every rung that turns one on leaves the other off. (`multitarget.py`)
+- **Can I have both at once?** One tag can't hold two values. Two bits can't both be on if they aren't now, and every rung that turns either one on leaves the other off. (`multitarget.py`)
 - **Start with what both need.** When you want two things together, look at the inputs each one requires before choosing a way in. (`multitarget.py`)
 - **Which of my holds did I really need?** Once it works, run it again without each one and keep the simpler version if it still gets there. (`trim.py`)
 - **Don't ask for what hands can't do.** Two moves less than a second apart aren't something a person can follow. (`trim.py`)
