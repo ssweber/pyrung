@@ -34,6 +34,18 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **What does it go back to when I let go?** Usually its default. If the program clears a command on every scan, it is the cleared value. (`program_facts.py`)
 - **Does this need a press or a hold?** If a rung looks for the change (`rise()` or `fall()`), being on already isn't enough. (`program_facts.py`)
 
+## Where is the sequence, and what is it waiting for?
+
+- **Which tag is the step number?** Look for a tag whose rungs check its own value and then write a new one. A tag that is only a copy of it, say for a display, isn't a second sequence. (`evidence.py`)
+- **What moves it on?** For each rung that writes it, note the step it leaves, the step it goes to, and the contacts it needs. Next steps that come from a table count too. (`evidence.py`)
+- **Draw the step map and follow it.** With the steps and the moves between them, take the shortest way from where you are to where you want to be. (`pipeline_graph.py`)
+- **Which button gives this command number?** When ten buttons each write a different number to one command tag, work back from the number to the button. If the command also needs a request bit in the same scan, press both together. (`pipeline_graph.py`)
+- **What is it waiting for me to press?** Look for a button that is the only thing missing for the next step. If there is exactly one, that is your move. (`awaited_actions.py`)
+- **Or will it move by itself?** If the program can give that command on its own, such as when a timer finishes, wait and don't press. (`awaited_actions.py`)
+- **Let go before you press again.** A one-shot that has already fired needs a release first. So does another button that is still held and gives a different command. (`route_options.py`)
+- **If it's already moving, don't press again.** When the rung for the next step already has power, just give it a scan. (`route_options.py`)
+- **Say which way you took, and what the other ways were.** (`target_route.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -42,3 +54,5 @@ These parts only held the tools together.
 - The data structure that holds a finished trace (`trace_tree.py`)
 - The question and the settings passed into the trace (`trace_read.py`)
 - Copying forces and waiting patches between copies of the PLC (`session_overrides.py`)
+- Turning a path on the step map into candidate moves (`route_options.py`)
+- Picking and packaging the route for the report (`target_route.py`)
