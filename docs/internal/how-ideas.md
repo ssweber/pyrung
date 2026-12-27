@@ -99,6 +99,17 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **If the number wasn't enough, use the moment it failed.** Take the values from the scan where it went wrong, and work out the number again from those. (`refinement.py`)
 - **What if this had been on right here?** On a copy, change one value for one rung in the middle of the scan. If that would have worked, find a real way to have it on by then. That may mean making the press one scan earlier. (`intrascan_research.py`)
 
+## Did my move count?
+
+- **Did that do anything?** If the machine is right back where it was, the press did nothing, unless a sensor is still on its way or a count went up. (`trial_gates.py`)
+- **Have I been here before?** Landing in a state you've already seen means you're going in circles, unless you finished some work on the way round. (`trial_gates.py`)
+- **Did it move the thing I need?** Some contact you were waiting for should now be right. If none is, and nothing more can happen from here, it's a dead end. (`trial_gates.py`)
+- **Save your place whenever you get closer.** If things get worse, go back to the last saved spot and find out why. (`progress.py`)
+- **Looking further away isn't always worse.** A new step can show ten new things to do and still be the right step. Start the count over from there. (`progress.py`)
+- **Which contact really decided it?** Go by what each contact read when the rung ran, not at the end of the scan. If a contact was never looked at, don't blame it. (`guard_evaluation.py`)
+- **Did the rung I was aiming at get my value?** Check that it read the value your press produced, before anything overwrote it. If it did, the press worked, even if the value is gone now. (`effect_observation.py`)
+- **One number has to suit every rung.** If one rung needs more than 10 and another needs less than 50, pick one that fits both, as close as you can to what it is now. (`intrascan_schedule.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -114,3 +125,5 @@ These parts only held the tools together.
 - Giving each fix an identity and combining them (`correction_candidates.py`)
 - Recording what was learned and handing control back to the search (`recovery_investigation.py`)
 - A narrow check that the program carries on after a fix (`recovery_continuation.py`)
+- Keeping the saved spots and passing the decisions on (`progress.py`)
+- Finding which scans to replay (`effect_observation.py`)
