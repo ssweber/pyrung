@@ -154,8 +154,8 @@ class _ValueSets:
     stays bounded.
 
     An input with declared ``choices`` or ``min``/``max`` holds those values and its
-    default.  With *declared_if_unwritten*, only an input that no instruction writes
-    does.  A ladder write past a declared bound stores, as on a CLICK.  So an
+    default.  With *declared_if_unwritten*, this is true only of an input that no
+    instruction writes.  A ladder write past a declared bound stores, as on a CLICK.  So an
     input that the ladder also writes holds any value.
 
     *listed_reach* gives the addresses of some writes through a pointer, by ``id`` of

@@ -231,7 +231,6 @@ class RungFiringTimelines(Generic[K]):
 
     def _changes(
         self,
-        key: tuple[K, str],
         ranges: Sequence[Any],
         first: int,
         last: int | None,
@@ -343,8 +342,8 @@ class RungFiringTimelines(Generic[K]):
         start = first  # A column Unknown before the window reads Unknown in it too.
         if gone is None or gone >= first:
             held = self._limit if gone is not None else self._counts.get(key, 0)
-            before = held - len(self._changes(key, old, first, gone))
-            changes = self._changes(key, timeline, first, None, gaps)
+            before = held - len(self._changes(old, first, gone))
+            changes = self._changes(timeline, first, None, gaps)
             if before + len(changes) < self._limit:
                 self._unknown_keys.pop(key, None)
                 self._hold(key, before + len(changes))
@@ -497,7 +496,7 @@ class RungFiringTimelines(Generic[K]):
                     # Remove the changes after the cut.  The column reached the limit after the
                     # cut, if at all.
                     held = self._limit if gone is not None else self._counts.get(key, 0)
-                    held -= len(self._changes(key, ranges, max_scan_id + 1, gone))
+                    held -= len(self._changes(ranges, max_scan_id + 1, gone))
                     self._unknown_keys.pop(key, None)
                     self._hold(key, held)
             if kept:

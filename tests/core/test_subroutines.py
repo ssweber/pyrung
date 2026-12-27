@@ -272,3 +272,25 @@ class TestProgramSubroutines:
             pass
 
         assert list(logic.subroutines) == ["solo"]
+
+
+def test_node_firings_holds_the_writes_of_the_subroutine_rungs() -> None:
+    from pyrung.core.context import RungId, ScanContext
+    from pyrung.core.executor import execute_program
+    from pyrung.core.state import SystemState
+
+    Light, SubLight, Count = Bool("Light"), Bool("SubLight"), Int("Count")
+    with Program() as logic:
+        with rung():
+            out(Light)
+            call("my_sub")
+        with subroutine("my_sub"):
+            with rung():
+                out(SubLight)
+            with rung(~Light):
+                copy(5, Count)
+
+    ctx = ScanContext(SystemState())
+    execute_program(logic, ctx)
+
+    assert ctx.node_firings == {RungId("my_sub", 0): {"SubLight": True}}

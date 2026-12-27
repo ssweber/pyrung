@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from math import copysign
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from pyrsistent import PMap
+from pyrsistent import PMap, pmap
 
 from pyrung.core._messages import read_only_system_point
 
@@ -724,7 +724,7 @@ class ScanContext:
         rung) instead of one full ``_tags_pending`` copy per rung.
         Wrap each top-level rung evaluation in this context manager; both
         the non-debug and debug scan paths rely on it to populate the
-        firing log that ``cause()`` reads.
+        firing log that ``why()``, ``cause()`` and ``plc.query`` read.
 
         Scopes nest via a stack: :meth:`_begin_node_capture` opens inner scopes
         for subroutine rungs while this outer scope stays open, so a write
@@ -782,6 +782,15 @@ class ScanContext:
             return attempted_writes, varied
         retained = {name: val for name, val in attempted_writes.items() if name in consumed}
         return retained, varied & retained.keys()
+
+    @property
+    def node_firings(self) -> PMap:
+        """Return what each subroutine rung and each harness rung wrote in this scan.
+
+        The keys are :class:`RungId`.  A rung that wrote nothing is left out, and so are the
+        main rungs.
+        """
+        return pmap({k: pmap(w) for k, w in self._node_firings.items()})
 
     # =========================================================================
     # I/O replay recording and lookup

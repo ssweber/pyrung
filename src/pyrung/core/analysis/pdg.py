@@ -163,6 +163,10 @@ class ProgramGraph:
     _implicit_writes_cache: frozenset[str] | None = field(default=None, init=False, repr=False)
     _always_run_cache: frozenset[str] = field(default=frozenset(), init=False, repr=False)
 
+    @classmethod
+    def from_program(cls, program: Program) -> ProgramGraph:
+        return build_program_graph(program)
+
     def main_node_by_rung(self) -> dict[int, int]:
         """Map main-program rung_index → node index for top-level nodes."""
         if self._main_node_index is None:
