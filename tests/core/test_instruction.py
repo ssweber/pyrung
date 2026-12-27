@@ -1376,10 +1376,8 @@ class TestCalcInstruction:
         fixed = infer_calc_mode(parse_value(words.select(1, 2)), flag)
         pointed = infer_calc_mode(parse_value(words.select(ints[1], ints[2])), flag)
 
-        assert fixed.has_hex_family is True
         assert fixed.mixed_families is True
-        assert pointed.has_hex_family is False
-        assert pointed.mixed_families is False
+        assert (pointed.mode, pointed.mixed_families) == ("decimal", False)
 
     def test_math_constructor_rejects_mode_keyword(self):
         from pyrung.core.instruction import CalcInstruction

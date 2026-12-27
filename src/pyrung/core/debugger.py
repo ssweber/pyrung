@@ -124,11 +124,7 @@ class PLCDebugger:
                         call_stack=(),
                         enabled=enabled,
                         parent_enabled=True,
-                        enabled_state=self._enabled_state_for(
-                            kind="rung",
-                            enabled=enabled,
-                            parent_enabled=True,
-                        ),
+                        enabled_state=self._enabled_state_for(enabled),
                         condition_view=condition_view,
                     )
                     yield from self._iter_rung_steps(
@@ -331,18 +327,8 @@ class PLCDebugger:
             summary=summary,
         )
 
-    def _enabled_state_for(
-        self,
-        *,
-        kind: RungKind,
-        enabled: bool,
-        parent_enabled: bool,
-    ) -> EnabledState:
-        if enabled:
-            return "enabled"
-        if kind == "branch" and not parent_enabled:
-            return "disabled_parent"
-        return "disabled_local"
+    def _enabled_state_for(self, enabled: bool) -> EnabledState:
+        return "enabled" if enabled else "disabled_local"
 
     def _build_step_trace(
         self,
@@ -605,13 +591,7 @@ class PLCDebugger:
             branch_view,
         )
 
-    def _resolve_location(
-        self,
-        node: Any,
-        fallback: SourceSpan,
-        *,
-        fallback_end_to_line: bool,
-    ) -> SourceSpan:
+    def _resolve_location(self, node: Any, fallback: SourceSpan) -> SourceSpan:
         source_file = getattr(node, "source_file", None) or fallback.source_file
         source_line = getattr(node, "source_line", None)
         if source_line is None:
@@ -619,10 +599,7 @@ class PLCDebugger:
 
         end_line = getattr(node, "end_line", None)
         if end_line is None:
-            if fallback_end_to_line:
-                end_line = source_line if source_line is not None else fallback.end_line
-            else:
-                end_line = fallback.end_line
+            end_line = source_line if source_line is not None else fallback.end_line
 
         return SourceSpan(
             source_file=source_file,

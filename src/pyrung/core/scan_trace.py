@@ -1378,7 +1378,7 @@ class _Tracer:
         last_seen = dict(form.last_seen())
         for edge in form.edges:
             key = edge._memory_key
-            bit = self._stop_tag_truth(edge._resolved_tag.name, False)
+            bit = self._stop_tag_truth(edge._resolved_tag.name)
             if bit != last_seen.get(key):
                 raise Decline("stop predicate edge moves")
         self.edge_bits = last_seen
@@ -1392,9 +1392,9 @@ class _Tracer:
         if kind is AnyCondition:
             return any(self._condition_truth(child) for child in condition.conditions)
         if kind is BitCondition:
-            return self._stop_tag_truth(condition._resolved_tag.name, False)
+            return self._stop_tag_truth(condition._resolved_tag.name)
         if kind is NormallyClosedCondition:
-            return not self._stop_tag_truth(condition._resolved_tag.name, False)
+            return not self._stop_tag_truth(condition._resolved_tag.name)
         if kind in (RisingEdgeCondition, FallingEdgeCondition):
             return False  # see judge_stop
         if kind is IntTruthyCondition:
@@ -1412,8 +1412,8 @@ class _Tracer:
             return self._truth(self._apply_compare(left, _STOP_COMPARES[kind], right))
         raise Decline(f"stop condition {kind.__name__}")
 
-    def _stop_tag_truth(self, name: str, default: Any) -> bool:
-        return self._truth(self._pure(_PURE_BUILTINS["bool"], [self._stop_tag(name, default)]))
+    def _stop_tag_truth(self, name: str) -> bool:
+        return self._truth(self._pure(_PURE_BUILTINS["bool"], [self._stop_tag(name, False)]))
 
     def _stop_tag(self, name: str, default: Any) -> _Value:
         position = self._replay._block_pos.get(name)
@@ -1534,8 +1534,6 @@ class ScanTrace:
     edge_bits: dict[str, bool]
     seeds: frozenset[tuple[Any, ...]]
     source: str
-    op_count: int
-    guard_count: int
 
     def holds(self, replay: CompiledPLC, form: StopForm | None) -> bool:
         """Return True if every constant of this trace is as it was when it was traced."""
@@ -1561,7 +1559,7 @@ class ScanTrace:
 
 def _render_loop(tracer: _Tracer) -> ScanTrace:
     """Build the trace that a finished tracer describes, with its plain loop."""
-    loop, source, body = _loop_function(tracer)
+    loop, source = _loop_function(tracer)
     block_writes: dict[str, set[int]] = {}
     for key in tracer.written:
         if key[0] == "block":
@@ -1574,15 +1572,11 @@ def _render_loop(tracer: _Tracer) -> ScanTrace:
         edge_bits=tracer.edge_bits,
         seeds=frozenset(tracer.seeds),
         source=source,
-        op_count=sum(1 for op in body if isinstance(op, _Op)),
-        guard_count=sum(1 for op in body if isinstance(op, _Guard)),
     )
 
 
-def _loop_function(
-    tracer: _Tracer,
-) -> tuple[Callable[..., tuple[int, float]], str, list[_Op | _Guard]]:
-    """Write the loop that a finished tracer describes.  Return it, its source and its body.
+def _loop_function(tracer: _Tracer) -> tuple[Callable[..., tuple[int, float]], str]:
+    """Write the loop that a finished tracer describes.  Return it and its source.
 
     An iteration computes into temporaries and assigns the moving locals last, in one
     statement. A guard or an exception therefore leaves the locals at the last whole scan.
@@ -1670,7 +1664,7 @@ def _loop_function(
     }
     namespace.update({f"K{i}": value for i, value in enumerate(tracer.loop_constants)})
     exec(compile(source, "<scan loop>", "exec"), namespace)  # noqa: S102
-    return namespace["_scan_loop"], source, body
+    return namespace["_scan_loop"], source
 
 
 # The value that a loop function writes in its EXIT when no guard failed.

@@ -241,11 +241,7 @@ class SearchInstruction(OneShotMixin, Instruction):
             self._write_miss(ctx)
             return
 
-        cursor_index = self._resolve_cursor_index(
-            addresses=addresses,
-            reverse_order=resolved_range.reverse_order,
-            ctx=ctx,
-        )
+        cursor_index = self._resolve_cursor_index(addresses, ctx)
         if cursor_index is None:
             self._write_miss(ctx)
             return
@@ -292,9 +288,7 @@ class SearchInstruction(OneShotMixin, Instruction):
     def _write_miss(self, ctx: ScanContext) -> None:
         ctx.set_tags({self.result.tag.name: -1, self.found.tag.name: False})
 
-    def _resolve_cursor_index(
-        self, addresses: list[int], reverse_order: bool, ctx: ScanContext
-    ) -> int | None:
+    def _resolve_cursor_index(self, addresses: list[int], ctx: ScanContext) -> int | None:
         if not self.continuous:
             return 0
 

@@ -10,7 +10,6 @@ reducing object allocation from O(instructions) to O(1) per scan.
 
 from __future__ import annotations
 
-import logging
 import math
 import time
 import warnings
@@ -21,8 +20,6 @@ from contextvars import Token
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import count
-
-logger = logging.getLogger(__name__)
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, TypeVar
 
@@ -3481,7 +3478,6 @@ class PLC:
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=self._battery_present)
         self._reset_runtime_scope(
             tag_values=tag_values,
-            mode_run=True,
             preserve_rtc_continuity=self._battery_present,
         )
         self._input_overrides.clear_patches()
@@ -3742,8 +3738,7 @@ class PLC:
         self,
         *,
         tag_values: Mapping[str, Any],
-        mode_run: bool,
-        preserve_rtc_continuity: bool = True,
+        preserve_rtc_continuity: bool,
     ) -> None:
         self._epoch_caches.on_runtime_scope_reset()
         rtc_after_reset = (
@@ -3754,7 +3749,7 @@ class PLC:
         next_state = SystemState().with_tags(dict(tag_values))
         self._state = self._apply_runtime_memory_flags(
             next_state,
-            mode_run=mode_run,
+            mode_run=True,
             battery_present=self._battery_present,
         )
         self._set_rtc_internal(rtc_after_reset, self._state.timestamp)
@@ -3788,11 +3783,7 @@ class PLC:
             return
         kept_forces = dict(self._forces) if self._keep_forces_on_run else {}
         tag_values = self._rebuild_tags_for_reset(preserve_retentive=True)
-        self._reset_runtime_scope(
-            tag_values=tag_values,
-            mode_run=True,
-            preserve_rtc_continuity=True,
-        )
+        self._reset_runtime_scope(tag_values=tag_values, preserve_rtc_continuity=True)
         self._reset_recording()
         self._input_overrides.replace_forces(kept_forces)
         self._running = True

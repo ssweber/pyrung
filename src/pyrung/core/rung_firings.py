@@ -195,7 +195,7 @@ class RungFiringTimelines(Generic[K]):
         # A scan that only lengthens a range goes on as the scans before it did.
         if not _append_value(timeline, scan_id, value) or self._limit is None:
             return
-        if _continues(value, *(self._seen(key, timeline, scan_id - k) for k in (1, 2, 3))):
+        if _continues(value, *(self._seen(timeline, scan_id - k) for k in (1, 2, 3))):
             return
         count = self._counts.get(key, 0) + 1
         if count >= self._limit:
@@ -212,7 +212,6 @@ class RungFiringTimelines(Generic[K]):
 
     def _seen(
         self,
-        key: tuple[K, str],
         ranges: Sequence[Any],
         scan_id: int,
         gaps: list[tuple[int, int]] | None = None,
@@ -248,7 +247,7 @@ class RungFiringTimelines(Generic[K]):
             )
             for scan_id in range(low, high + 1):
                 value = _value_at(range_, scan_id)
-                lookback = (self._seen(key, ranges, scan_id - k, gaps) for k in (1, 2, 3))
+                lookback = (self._seen(ranges, scan_id - k, gaps) for k in (1, 2, 3))
                 if not _continues(value, *lookback):
                     found.append(scan_id)
         return found

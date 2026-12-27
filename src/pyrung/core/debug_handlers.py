@@ -47,7 +47,6 @@ class GenericInstructionDebugHandler:
         instruction_span = debugger._resolve_location(
             instruction,
             fallback=debugger._instruction_fallback_span(instruction_state.rung),
-            fallback_end_to_line=True,
         )
         debug_substeps = getattr(instruction, "debug_substeps", None)
         if debug_substeps:
@@ -58,7 +57,6 @@ class GenericInstructionDebugHandler:
                 substep_span = debugger._resolve_location(
                     substep,
                     fallback=instruction_span,
-                    fallback_end_to_line=True,
                 )
                 substep_condition_trace = debugger._instruction_substep_condition_trace(
                     runner=execution.runner,
@@ -119,7 +117,6 @@ class CallInstructionDebugHandler:
         instruction_span = debugger._resolve_location(
             instruction,
             fallback=debugger._instruction_fallback_span(instruction_state.rung),
-            fallback_end_to_line=True,
         )
         yield debugger._emit_step(
             execution=execution,
@@ -146,11 +143,7 @@ class CallInstructionDebugHandler:
                     call_stack=next_stack,
                     enabled=sub_enabled,
                     parent_enabled=True,
-                    enabled_state=debugger._enabled_state_for(
-                        kind="subroutine",
-                        enabled=sub_enabled,
-                        parent_enabled=True,
-                    ),
+                    enabled_state=debugger._enabled_state_for(sub_enabled),
                     condition_view=sub_condition_view,
                     branch_path=None,
                 )
@@ -216,11 +209,7 @@ class ForLoopInstructionDebugHandler:
                         depth=execution.depth + 1,
                         enabled=body_enabled,
                         parent_enabled=True,
-                        enabled_state=debugger._enabled_state_for(
-                            kind="loop_body",
-                            enabled=body_enabled,
-                            parent_enabled=True,
-                        ),
+                        enabled_state=debugger._enabled_state_for(body_enabled),
                         condition_view=body_view,
                         branch_path=None,
                     )

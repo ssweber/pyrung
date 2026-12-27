@@ -1124,8 +1124,6 @@ class RandIntExpr(Expression):
             and _integer_operand(hi)
             and lo.value == hi.value
         )
-        #: Whether a bound can evaluate to Inf or NaN (see :meth:`evaluate`).
-        self.checks_bounds = not (_integer_operand(lo) and _integer_operand(hi))
         #: Whether the bounds are read as the site is reached, to detect equal bounds
         #: (or Inf or NaN). This is true for every form except two integer constants.
         self.reads_bounds = not (

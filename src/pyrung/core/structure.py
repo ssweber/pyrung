@@ -330,7 +330,6 @@ class _StructRuntime:
         self.final = bool(final)
         self.public = bool(public)
         self._structure_kind = kind
-        self._original_field_specs = field_specs
         self._field_specs: dict[str, _FieldSpec] = {}
         self._field_order: tuple[str, ...] = tuple(spec.name for spec in field_specs)
         self._blocks: dict[str, Block] = {}

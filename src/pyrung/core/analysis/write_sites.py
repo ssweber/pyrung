@@ -135,7 +135,6 @@ def _to_text_length(instr: CopyInstruction) -> int | None:
                 value,
                 source_tag=source_tag,
                 suppress_zero=converter.suppress_zero,
-                pad=None,
                 exponential=converter.exponential,
                 as_word=bool(converter.hex),
             )

@@ -235,13 +235,13 @@ def test_counter_call_makes_one_counter() -> None:
 
 
 def test_timer_fields_match_the_built_in_timer() -> None:
-    assert Timer("Fill")._original_field_specs == (
+    assert tuple(Timer("Fill")._field_specs.values()) == (
         _FieldSpec("Done", TagType.BOOL, UNSET, retentive=False),
         _FieldSpec("Acc", TagType.INT, UNSET, retentive=False),
         _FieldSpec("EN", TagType.BOOL, UNSET, retentive=False, final=True),
         _FieldSpec("TT", TagType.BOOL, UNSET, retentive=False, final=True),
     )
-    assert Counter("Batch")._original_field_specs == (
+    assert tuple(Counter("Batch")._field_specs.values()) == (
         _FieldSpec("Done", TagType.BOOL, UNSET, retentive=True),
         _FieldSpec("Acc", TagType.DINT, UNSET, retentive=True),
         _FieldSpec("CU", TagType.BOOL, UNSET, retentive=False, final=True),

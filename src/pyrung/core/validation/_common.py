@@ -1028,8 +1028,7 @@ def _conjunction_satisfiable(
     """Check whether a conjunction (AND) of conditions is satisfiable.
 
     Groups leaf conditions by tag and checks per-tag domain feasibility.
-    Strictly stronger than pairwise ``_conditions_contradict`` — catches
-    transitive cases like ``CompareEq(T, 4) + CompareGt(T, 5)``.
+    So ``CompareEq(T, 4)`` with ``CompareGt(T, 5)`` is not satisfiable.
 
     AnyCondition, edge conditions, and indirect comparisons are treated as
     opaque (always satisfiable) — conservative by design.
@@ -1065,68 +1064,6 @@ def _conjunction_satisfiable(
             return False
 
     return True
-
-
-def _conditions_contradict(a: Condition, b: Condition) -> bool:
-    """Check if two leaf conditions are provably contradictory."""
-    # Pattern 1: CompareEq(same_tag, different_literal)
-    if isinstance(a, CompareEq) and isinstance(b, CompareEq):
-        if (
-            _tag_name(a.tag) is not None
-            and _tag_name(a.tag) == _tag_name(b.tag)
-            and not isinstance(a.value, Tag)
-            and not isinstance(b.value, Tag)
-        ):
-            return a.value != b.value
-
-    # Pattern 2: BitCondition vs NormallyClosedCondition
-    if isinstance(a, BitCondition) and isinstance(b, NormallyClosedCondition):
-        na, nb = _tag_name(a.tag), _tag_name(b.tag)
-        if na is not None and na == nb:
-            return True
-    if isinstance(a, NormallyClosedCondition) and isinstance(b, BitCondition):
-        na, nb = _tag_name(a.tag), _tag_name(b.tag)
-        if na is not None and na == nb:
-            return True
-
-    # Pattern 3: CompareEq vs CompareNe (same tag, same literal value)
-    if isinstance(a, CompareEq) and isinstance(b, CompareNe):
-        if (
-            _tag_name(a.tag) is not None
-            and _tag_name(a.tag) == _tag_name(b.tag)
-            and not isinstance(a.value, Tag)
-            and not isinstance(b.value, Tag)
-        ):
-            return a.value == b.value
-    if isinstance(a, CompareNe) and isinstance(b, CompareEq):
-        return _conditions_contradict(b, a)
-
-    # Pattern 4: Range complements
-    # CompareLt(T, N) vs CompareGe(T, N)
-    if isinstance(a, CompareLt) and isinstance(b, CompareGe):
-        if (
-            _tag_name(a.tag) is not None
-            and _tag_name(a.tag) == _tag_name(b.tag)
-            and not isinstance(a.value, Tag)
-            and not isinstance(b.value, Tag)
-        ):
-            return a.value == b.value
-    if isinstance(a, CompareGe) and isinstance(b, CompareLt):
-        return _conditions_contradict(b, a)
-
-    # CompareLe(T, N) vs CompareGt(T, N)
-    if isinstance(a, CompareLe) and isinstance(b, CompareGt):
-        if (
-            _tag_name(a.tag) is not None
-            and _tag_name(a.tag) == _tag_name(b.tag)
-            and not isinstance(a.value, Tag)
-            and not isinstance(b.value, Tag)
-        ):
-            return a.value == b.value
-    if isinstance(a, CompareGt) and isinstance(b, CompareLe):
-        return _conditions_contradict(b, a)
-
-    return False
 
 
 def _flatten_and_conditions(conditions: tuple[Condition, ...]) -> list[Condition]:

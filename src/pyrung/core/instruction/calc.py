@@ -80,8 +80,6 @@ _DEST = TAG.of(
 class CalcModeInference:
     mode: CalcMode
     mixed_families: bool
-    has_hex_family: bool
-    has_decimal_family: bool
 
 
 def _calc_family_for_tag_type(tag_type: TagType) -> CalcMode:
@@ -375,8 +373,6 @@ def infer_calc_mode(source: Value | Span, dest: Tag) -> CalcModeInference:
     return CalcModeInference(
         mode=mode,
         mixed_families=has_hex_family and has_decimal_family,
-        has_hex_family=has_hex_family,
-        has_decimal_family=has_decimal_family,
     )
 
 

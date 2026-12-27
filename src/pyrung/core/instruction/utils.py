@@ -156,7 +156,11 @@ def parse_preset(preset: object, *, label: str) -> Preset:
 
     allowed = (TagType.INT, TagType.DINT, TagType.WORD)
     if isinstance(preset, TagClass):
-        assert_tag_type(preset, allowed, label=label, include_tag_name=True)
+        if preset.type not in allowed:
+            raise TypeError(
+                f"{label} must be {_allowed_type_text(allowed)}; "
+                f"got {preset.type.name} at {preset.name}"
+            )
         return TagArg(preset)
     if isinstance(preset, bool) or not isinstance(preset, int):
         raise TypeError(
@@ -173,18 +177,3 @@ def _allowed_type_text(allowed_types: Iterable[TagType]) -> str:
     if len(names) == 2:
         return f"{names[0]} or {names[1]}"
     return ", ".join(names[:-1]) + f", or {names[-1]}"
-
-
-def assert_tag_type(
-    tag: Tag,
-    allowed_types: Iterable[TagType],
-    *,
-    label: str,
-    include_tag_name: bool = False,
-) -> None:
-    """Assert a single tag is one of the allowed types."""
-    allowed = tuple(allowed_types)
-    if tag.type in allowed:
-        return
-    suffix = f" at {tag.name}" if include_tag_name else ""
-    raise TypeError(f"{label} must be {_allowed_type_text(allowed)}; got {tag.type.name}{suffix}")

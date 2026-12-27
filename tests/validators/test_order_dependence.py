@@ -90,14 +90,6 @@ def test_an_indexed_access_meets_any_access_to_its_bank():
     assert reads_after_write([_row(writes={"DS3"}), _row(reads={"DS4"})], bank_of=banks) == ()
 
 
-def test_shared_reads_are_re_read_by_every_row():
-    rows = [_row(reads={"Go"}), _row(writes={"Go"}), _row()]
-    assert reads_after_write(rows) == ()
-    assert reads_after_write(rows, shared_reads={"Go"}) == (
-        ReadAfterWrite(reader=2, tag="Go", writer=1),
-    )
-
-
 # -- the solve-order table ------------------------------------------------------
 
 

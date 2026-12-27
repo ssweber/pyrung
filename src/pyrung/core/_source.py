@@ -23,16 +23,11 @@ class _WithArgCandidate:
 
 
 @dataclass(frozen=True)
-class _CallEndCandidate:
-    call_name: str | None
-    end_line: int
-
-
-@dataclass(frozen=True)
 class _SourceAstIndex:
     with_end_by_line: dict[int, tuple[_WithEndCandidate, ...]]
     with_args_by_line: dict[int, tuple[_WithArgCandidate, ...]]
-    call_end_by_line: dict[int, tuple[_CallEndCandidate, ...]]
+    #: The last line of the longest call that starts on each line.
+    call_end_by_line: dict[int, int]
 
 
 def _capture_source(depth: int = 2) -> tuple[str | None, int | None]:
@@ -115,12 +110,7 @@ def _capture_with_call_arg_lines(
     return list(best.arg_lines)
 
 
-def _capture_call_end_line(
-    source_file: str | None,
-    start_line: int | None,
-    *,
-    call_name: str | None = None,
-) -> int | None:
+def _capture_call_end_line(source_file: str | None, start_line: int | None) -> int | None:
     """Best-effort lookup of a call-expression end line from source."""
     if source_file is None or start_line is None:
         return None
@@ -131,18 +121,7 @@ def _capture_call_end_line(
     if index is None:
         return None
 
-    candidates = index.call_end_by_line.get(start_line, ())
-    if not candidates:
-        return None
-
-    best = min(
-        candidates,
-        key=lambda candidate: (
-            0 if call_name is None or candidate.call_name == call_name else 1,
-            -candidate.end_line,
-        ),
-    )
-    return best.end_line
+    return index.call_end_by_line.get(start_line)
 
 
 def _build_source_ast_index(source_file: str) -> _SourceAstIndex | None:
@@ -176,7 +155,7 @@ def _source_ast_index(source_file: str, _mtime_ns: int, _size: int) -> _SourceAs
 
     with_end_by_line: dict[int, list[_WithEndCandidate]] = {}
     with_args_by_line: dict[int, list[_WithArgCandidate]] = {}
-    call_end_by_line: dict[int, list[_CallEndCandidate]] = {}
+    call_end_by_line: dict[int, int] = {}
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.With, ast.AsyncWith)):
@@ -217,19 +196,14 @@ def _source_ast_index(source_file: str, _mtime_ns: int, _size: int) -> _SourceAs
             end_line = getattr(node, "end_lineno", None)
             if line is None or end_line is None:
                 continue
-            call_end_by_line.setdefault(int(line), []).append(
-                _CallEndCandidate(
-                    call_name=_context_expr_name(node.func),
-                    end_line=int(end_line),
-                )
-            )
+            call_end_by_line[line] = max(end_line, call_end_by_line.get(line, 0))
 
     return _SourceAstIndex(
         with_end_by_line={line: tuple(candidates) for line, candidates in with_end_by_line.items()},
         with_args_by_line={
             line: tuple(candidates) for line, candidates in with_args_by_line.items()
         },
-        call_end_by_line={line: tuple(candidates) for line, candidates in call_end_by_line.items()},
+        call_end_by_line=call_end_by_line,
     )
 
 

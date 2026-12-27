@@ -103,20 +103,17 @@ def _latest(*rows: int | None) -> int | None:
 
 def reads_after_write(
     rows: Sequence[SolveRow],
-    shared_reads: Iterable[str] = (),
     bank_of: Mapping[str, str] | None = None,
 ) -> tuple[ReadAfterWrite, ...]:
     """Return every read, in solve order, of a tag that an earlier row wrote.
 
-    *rows* are in solve order.  *shared_reads* are tags that every row re-reads
-    on top of its own (a path that a split repeats on each CLICK rung it makes).
+    *rows* are in solve order.
     *bank_of* names the bank of each tag, so that an indexed access to a bank
     meets a named access to one of its tags.  Without it, indexed accesses meet
     only each other.  Each hit names the reading row, the tag (the bank, for an
     indexed read) and the latest earlier row that wrote it.  Hits come in row
     order, then name order.
     """
-    shared = frozenset(shared_reads)
     banks = bank_of or {}
     last_writer: dict[str, int] = {}
     last_indexed: dict[str, int] = {}  # bank -> latest row writing it through an index
@@ -124,7 +121,7 @@ def reads_after_write(
     hits: list[ReadAfterWrite] = []
     for index, row in enumerate(rows):
         found: list[ReadAfterWrite] = []
-        for tag in row.reads | shared:
+        for tag in row.reads:
             bank = banks.get(tag)
             writer = _latest(last_writer.get(tag), None if bank is None else last_indexed.get(bank))
             if writer is not None:

@@ -63,10 +63,6 @@ if TYPE_CHECKING:
 ClickClient = _backends.ClickClient
 _PendingRequest = _backends._PendingRequest
 _RequestResult = _backends._RequestResult
-_create_raw_client = _backends._create_raw_client
-_extract_exception_code = _backends._extract_exception_code
-_run_raw_receive_request = _backends._run_raw_receive_request
-_run_raw_send_request = _backends._run_raw_send_request
 
 
 def _submit_click_send_request(
@@ -699,7 +695,6 @@ def _resolve_remote_start(
     remote_start: str | ModbusAddress,
     operand: TagArg | RangeArg,
     count: int | None,
-    target: str | ModbusTcpTarget | ModbusRtuTarget,
     *,
     is_send: bool,
 ) -> tuple[str | None, int, tuple[int, ...], ModbusAddress | None, int]:
@@ -771,7 +766,7 @@ def send(
 
     target_name, host, port, device_id, timeout_s, raw_target = _resolve_target(target)
     bank, start_addr, addresses, remote_address, register_count = _resolve_remote_start(
-        remote_start, payload, count, target, is_send=True
+        remote_start, payload, count, is_send=True
     )
     check_rules({}, (_SEND_TEXT,), "send()", {"remote_start": remote_start, "source": source})
 
@@ -842,7 +837,7 @@ def receive(
             "address, and no device answers it. Use a device_id from 1 to 247, or a DS tag."
         )
     bank, start_addr, addresses, remote_address, register_count = _resolve_remote_start(
-        remote_start, payload, count, target, is_send=False
+        remote_start, payload, count, is_send=False
     )
     check_rules({}, (_RECEIVE_TEXT,), "receive()", {"remote_start": remote_start, "dest": dest})
 

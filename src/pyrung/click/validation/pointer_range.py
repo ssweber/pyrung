@@ -54,9 +54,7 @@ class _PointerBounds:
             # Loops share an index tag.  A pointer that math() works out from it would mix
             # their ranges and report a correct loop, so the sets leave the index unbounded.
             unwritten | {loop.idx_tag.name for loop in loops},
-            None,
             follow_indirect_reads=True,
-            declared_inputs=True,
             written_first=frozenset(
                 name for name in graph.writers_of if graph.unconditional_write_before_read(name)
             ),

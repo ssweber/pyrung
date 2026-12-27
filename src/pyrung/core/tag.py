@@ -872,7 +872,7 @@ class _TagTypeBase(LiveTag):
 
         from pyrung.core._naming import _resolve_name
 
-        name = _resolve_name(cls.__name__, name, sys._getframe(1), stacklevel=3)
+        name = _resolve_name(cls.__name__, name, sys._getframe(1))
         if retentive is None:
             # A CLICK loads an initial value only at an address that is not retentive.
             retentive = cls._default_retentive and default is None

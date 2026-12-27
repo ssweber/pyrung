@@ -62,8 +62,6 @@ def _resolve_name(
     cls_name: str,
     explicit_name: str | None,
     frame: FrameType,
-    *,
-    stacklevel: int = 2,
 ) -> str:
     """Resolve the tag/block name from an explicit string and/or inference.
 

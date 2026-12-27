@@ -66,14 +66,10 @@ def _add_instruction(
     func_name: str,
     instruction_cls: type[Instruction],
     *args: Any,
-    source_depth: int = 4,
     **kwargs: Any,
 ) -> Any:
     """Build an instruction, capture source metadata, and append it to the rung."""
-    ctx, source_file, source_line = _capture_instruction_context(
-        func_name,
-        source_depth=source_depth,
-    )
+    ctx, source_file, source_line = _capture_instruction_context(func_name, source_depth=4)
     instruction = instruction_cls(*args, **kwargs)
     _attach_instruction(ctx, instruction, source_file, source_line)
     return instruction

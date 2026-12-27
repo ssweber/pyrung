@@ -88,15 +88,11 @@ def _extract_status_tags(instance: DoneAccUDT, *names: str) -> tuple[Tag | None,
     return tuple(result)
 
 
-def _capture_rung_condition_and_source(
-    func_name: str,
-    *,
-    source_depth: int = 3,
-) -> tuple[Any, str | None, int | None]:
+def _capture_rung_condition_and_source(func_name: str) -> tuple[Any, str | None, int | None]:
     """Capture current rung combined condition and source location."""
     ctx = _require_rung_context(func_name)
     ctx._assert_no_pending_required_builder(func_name)
-    source_file, source_line = _capture_source(depth=source_depth)
+    source_file, source_line = _capture_source(depth=3)
     return ctx._rung._get_combined_condition(), source_file, source_line
 
 

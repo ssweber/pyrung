@@ -1774,9 +1774,7 @@ def _program_value_sets(
         instructions,
         graph.tags,
         (),
-        None,
         follow_indirect_reads=follow_indirect_reads,
-        declared_inputs=True,
         declared_if_unwritten=True,
         written_first=frozenset(
             name for name in graph.writers_of if graph.unconditional_write_before_read(name)
