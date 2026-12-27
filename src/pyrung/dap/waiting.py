@@ -166,6 +166,27 @@ def _names_a_tag(runner: Any, name: str) -> bool:
     )
 
 
+def known_name(view: ProgramView, typed: str) -> str | None:
+    """Return the tag that *typed*, a tag name or a CLICK address, names, or None.
+
+    Every command that reads a tag looks it up here.  The lookup knows a slot that a rung
+    reaches through a range or a pointer, also before a scan stores the slot.
+    """
+    for name in (typed, view.name_at(typed)):
+        if name is not None and _names_a_tag(view.runner, name):
+            return name
+    return None
+
+
+def live_value(view: ProgramView, typed: str, missing: Any) -> Any:
+    """Return the value that the next scan reads for *typed*, or *missing* for an unknown name."""
+    value = view.runner.live_value(typed, missing)
+    if value is missing and (name := known_name(view, typed)) is not None:
+        tag = view.runner._tag_known_or_reached(name)
+        value = view.runner.live_value(name, None if tag is None else tag.default)
+    return value
+
+
 def unknown(typed: str, message: str | None = None) -> DAPAdapterError:
     """Return the refusal of a target that names no tag and no address."""
     return DAPAdapterError(message or f"Unknown tag '{typed}'.", code="unknown", targets=[typed])

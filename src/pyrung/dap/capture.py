@@ -42,7 +42,7 @@ from pyrung.dap.recording import (
     pyrung_version,
 )
 from pyrung.dap.start_state import START_PREFIX, StartState, apply_start_values_locked
-from pyrung.dap.waiting import WaitingTable
+from pyrung.dap.waiting import WaitingTable, live_value, view_locked
 
 #: A CLICK keeps a Real to about 7 significant digits.  So ``assert`` treats two Reals
 #: as equal when they are within one part in a million (or 1e-6 near zero).
@@ -657,10 +657,10 @@ def _live_state_locked(adapter: Any, expression: str) -> SystemState:
         references = adapter._expression_references(parse_condition(expression))
     except ExpressionParseError:
         references = set()  # parse_known_condition reports the error
-    missing = object()
+    missing, view = object(), view_locked(adapter)
     for name in references:
         if name not in overlay:
-            value = runner.live_value(name, missing)
+            value = live_value(view, name, missing)
             if value is not missing:
                 overlay[name] = value
     return runner.current_state.with_tags(overlay)

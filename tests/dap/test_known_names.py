@@ -1,0 +1,126 @@
+"""Every debugger command that reads a tag knows the names that ``force`` knows."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pyrung.dap.adapter import DAPAdapter
+from tests.dap.test_console import _send_request, _single_response
+
+#: ``fill()`` reaches Rq1 to Rq3 as a range, and ``copy()`` reaches Tbl1 to Tbl5 with a pointer.
+#: No scan has stored one of them, and no rung reaches Rq5.
+PROGRAM = """\
+from pyrung import PLC, Block, Bool, Int, Program, TagType, copy, fill, rung
+from pyrung.click import ClickBlocks, TagMap
+
+Go = Bool("Go")
+Rq = Block("Rq", TagType.INT, 1, 5)
+Tbl = Block("Tbl", TagType.INT, 1, 5, default_factory=lambda index: index * 3)
+Ptr = Int("Ptr", default=1)
+Dest = Int("Dest")
+
+with Program() as logic:
+    with rung(Go):
+        fill(7, Rq.select(1, 3))
+    with rung(Go):
+        copy(Tbl[Ptr], Dest)
+
+runner = PLC(logic, dt=0.010)
+"""
+
+MAPPED = (
+    PROGRAM
+    + """
+blocks = ClickBlocks()
+mapping = TagMap({Go: blocks.x[1], Rq: blocks.ds.select(1, 5)})
+"""
+)
+
+
+class _Session:
+    def __init__(self, tmp_path: Path, source: str) -> None:
+        self.out = io.BytesIO()
+        self.adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=self.out)
+        self.script = tmp_path / "logic.py"
+        self.script.write_text(source, encoding="utf-8")
+        assert self.request("launch", program=str(self.script))["success"]
+        self.request("configurationDone")
+
+    def request(self, command: str, **arguments: Any) -> dict[str, Any]:
+        return _single_response(
+            _send_request(self.adapter, self.out, seq=1, command=command, arguments=arguments)
+        )
+
+    def ask(self, line: str, context: str = "repl") -> str:
+        response = self.request("evaluate", expression=line, context=context)
+        return response["body"]["result"] if response["success"] else response["message"]
+
+
+@pytest.fixture
+def session(tmp_path: Path) -> _Session:
+    return _Session(tmp_path, PROGRAM)
+
+
+@pytest.fixture
+def mapped(tmp_path: Path) -> _Session:
+    return _Session(tmp_path, MAPPED)
+
+
+def test_a_slot_has_its_default_before_the_first_scan(session: _Session) -> None:
+    assert session.ask("get Rq2 Tbl3") == "Rq2 = 0\nTbl3 = 9"
+    assert session.ask("assert Tbl3 == 9") == "assert ok: Tbl3 = 9"
+    assert session.ask("Tbl3", "watch") == "9"
+    assert session.ask("Tbl[3] == 9, ~Rq2", "watch") == "True"
+    assert session.ask("simplified Tbl3") == (
+        "'Tbl3' is not a terminal tag. Only terminals have simplified forms."
+    )
+
+
+def test_run_until_waits_for_a_slot_that_no_scan_has_stored(session: _Session) -> None:
+    session.ask("force Go true")
+    assert session.ask("run until Rq2 == 7 within 5") == (
+        "Ran 1 scan(s) (0.010s elapsed), now at scan 1, Rq2 == 7 is true"
+    )
+
+
+def test_a_breakpoint_condition_reads_a_slot_that_no_scan_has_stored(session: _Session) -> None:
+    line = 1 + PROGRAM.splitlines().index("    with rung(Go):")
+
+    def scans_run(condition: str) -> str:
+        breakpoints = [{"line": line, "condition": condition}]
+        answer = session.request(
+            "setBreakpoints", source={"path": str(session.script)}, breakpoints=breakpoints
+        )
+        assert answer["body"]["breakpoints"][0]["verified"]
+        return session.ask("run 3").split(",")[0]
+
+    assert scans_run("Tbl3 == 8") == "Ran 3 scan(s)"
+    assert scans_run("Tbl3 == 9") == "Ran 1 scan(s)"
+
+
+@pytest.mark.parametrize("name", ["Rq5", "Nope", "DS2"])
+def test_a_name_that_the_program_does_not_have_is_refused(session: _Session, name: str) -> None:
+    assert session.ask(f"get {name}") == f"Unknown tag '{name}'."
+    assert session.ask(f"simplified {name}") == f"Unknown tag '{name}'."
+    unknown = f"Unknown tag or memory reference: {name}"
+    assert session.ask(f"assert {name} == 0") == unknown
+    assert session.ask(f"run until {name} == 0 within 5") == unknown
+    assert session.ask(f"{name} == 0", "watch") == unknown
+
+
+def test_the_commands_take_a_click_address(mapped: _Session) -> None:
+    mapped.ask("force X001 true")
+    assert mapped.ask("get X001 DS2") == "X001 = True\nDS2 = 0"
+    assert mapped.ask("run until DS2 == 7 within 5").endswith("DS2 == 7 is true")
+    assert mapped.ask("assert DS2 == 7") == "assert ok: DS2 = 7"
+    assert mapped.ask("DS2 > 6, X001", "watch") == "True"
+    assert mapped.ask("why DS2") == mapped.ask("why Rq2")
+    assert mapped.ask("cause DS2") == mapped.ask("cause Rq2")
+    assert mapped.ask("simplified DS2") == mapped.ask("simplified Rq2")
+    assert mapped.ask("monitor DS2") == "Monitor added: Rq2 (id=1)"
+    assert mapped.ask("unmonitor DS2") == "Monitor removed: Rq2"
+    assert mapped.ask("get DS99") == "Unknown tag 'DS99'."

@@ -16,6 +16,7 @@ from pyrung.dap.breakpoints import SourceBreakpoint
 from pyrung.dap.expressions import ExpressionParseError
 from pyrung.dap.expressions import compile as compile_condition
 from pyrung.dap.expressions import parse as parse_condition
+from pyrung.dap.handlers.stack_variables_evaluate import state_with_reference_values
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -162,7 +163,9 @@ def compile_condition_for_breakpoint(adapter: Any, source: str) -> Callable[[Sys
         expr = parse_condition(source)
     except ExpressionParseError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
-    return compile_condition(expr)
+    predicate = compile_condition(expr)
+    references = adapter._expression_references(expr)
+    return lambda state: predicate(state_with_reference_values(adapter, state, references))
 
 
 _HIT_COUNT_RULE = "The hit count must be a whole number of 1 or more."
