@@ -1,6 +1,6 @@
 # Ideas from `how()`
 
-`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0. So will `effect()`, the deep walk behind `cause()`, the generated facts in `core/relations/`, and other code that only they use.
+`how()` looks for the inputs and waits that bring a program to a goal, such as `Motor` on. Its planner is called PILOT. Both will be removed after 0.28.0. So will `effect()`, the deep walk behind `cause()`, the facts that `core/relations/` reads from the generated code, and other code that only they use.
 
 This page records what each tool did, in the words of a tech who traces a program. The code is in the `v0.28.0` tag. File names are under `src/pyrung/core/analysis/pilot/` unless a path says otherwise. A file outside that folder may stay in part.
 
@@ -76,7 +76,7 @@ This page records what each tool did, in the words of a tech who traces a progra
 ## I have no idea, so what can I try?
 
 - **Poke each input once and watch.** On a copy, change one input, run one scan, and see if anything you need moved. If no single input does it, try pairs. Compare with a scan where you touched nothing, so you don't take credit for what the program was doing anyway. (`guidance.py`)
-- **Hold everything else still.** When you can't read a rung, freeze every tag that has nothing to do with it, change one input on a copy, and see what the rung does. Only try numbers the tag is declared to allow, or that the program compares it with. (`skiff.py`)
+- **Hold everything else still.** When you can't read a rung, freeze every tag that has nothing to do with it, change one input on a copy, and see what the rung does. Only try numbers the tag is declared to allow, or numbers at or next to one the program compares it with. (`skiff.py`)
 - **Just wait and see.** Before touching anything, let a copy run until something moves or settles, then look again. (`last_resort.py`)
 - **Then try one input, and own up to it.** If that works, say that nothing in the program pointed to it. It means you missed something when you read the program. (`last_resort.py`)
 - **Take the force off.** If nothing works with the forces on, release them, but only the ones you must. (`restart.py`)
