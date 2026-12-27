@@ -59,15 +59,6 @@ def parse(source: str) -> Expr:
     return parser.parse()
 
 
-def validate(source: str) -> list[str]:
-    """Validate an expression and return parse errors (empty if valid)."""
-    try:
-        parse(source)
-    except ExpressionParseError as exc:
-        return [str(exc)]
-    return []
-
-
 def compile(expr: Expr) -> Callable[[SystemState], bool]:
     """Compile a parsed expression into a predicate callable."""
 

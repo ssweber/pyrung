@@ -6,7 +6,7 @@ import math
 import operator
 import re
 from enum import IntEnum
-from typing import Any, NoReturn, assert_never
+from typing import Any, assert_never
 
 from pyrung.circuitpy.codegen._constants import (
     _DINT_MAX,
@@ -1433,19 +1433,6 @@ def _compile_source_element_read(
 def _past_end_keeps(value: Any) -> bool:
     """Return True for a pointer into a bank whose Copy writes nothing past its end."""
     return isinstance(value, (IndirectRef, IndirectExprRef)) and value.block._past_end_keeps
-
-
-def _refuse(ctx: CodegenContext, error: type[Exception], message: str) -> NoReturn:
-    """Raise *error* for an instruction that stepping raises on, or make the kernel decline.
-
-    `generate_circuitpy()` raises *error*.  Stepping raises it only when the instruction
-    reaches the check.  An instruction on a rung that does not run never reaches it.  A
-    pack or unpack with a pointer outside its bank does not reach it either.  So the
-    runner's kernel raises `NotImplementedError`, and the runner steps those scans.
-    """
-    if ctx.kernel_runtime:
-        raise NotImplementedError(message)
-    raise error(message)
 
 
 def _pointer_check_lines(ref: Any, ctx: CodegenContext, *, past_end_drops: bool) -> list[str]:

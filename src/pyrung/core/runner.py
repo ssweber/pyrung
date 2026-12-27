@@ -910,15 +910,6 @@ class EpochQuery:
     def committed_tag_timelines(self) -> RungFiringTimelines[str]:
         return self.epoch.committed_tag_timelines
 
-    @property
-    def node_firing_timelines(self) -> RungFiringTimelines[RungId]:
-        return self.epoch.node_firing_timelines
-
-    @property
-    def firing_retained_tags(self) -> frozenset[str] | None:
-        """Exact recording-time firing retention policy for this epoch."""
-        return self.epoch.firing_retained_tags
-
     def state_at(self, scan_id: int) -> SystemState:
         return self._runner()._state_at(scan_id)
 

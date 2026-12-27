@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import pytest
+
 from pyrung.core.state import SystemState
 from pyrung.dap.expressions import (
     And,
     Compare,
+    ExpressionParseError,
     Literal,
     Not,
     Or,
     TagRef,
     compile,
     parse,
-    validate,
 )
 
 
@@ -55,13 +57,10 @@ def test_parse_allows_parenthesized_comparisons_with_boolean_operators() -> None
     assert isinstance(or_expr, Or)
 
 
-def test_parse_rejects_unparenthesized_comparisons_with_boolean_operators() -> None:
-    and_errors = validate("Fault & MotorTemp > 100")
-    or_errors = validate("Running | Mode == 1")
-    assert len(and_errors) == 1
-    assert "must be parenthesized" in and_errors[0]
-    assert len(or_errors) == 1
-    assert "must be parenthesized" in or_errors[0]
+@pytest.mark.parametrize("source", ["Fault & MotorTemp > 100", "Running | Mode == 1"])
+def test_parse_rejects_unparenthesized_comparisons_with_boolean_operators(source: str) -> None:
+    with pytest.raises(ExpressionParseError, match="must be parenthesized"):
+        parse(source)
 
 
 def test_parse_all_of_any_of() -> None:
@@ -73,10 +72,9 @@ def test_parse_all_of_any_of() -> None:
     assert len(any_expr.children) == 3
 
 
-def test_validate_reports_parse_errors() -> None:
-    errors = validate("~(A | B)")
-    assert len(errors) == 1
-    assert "~ only supports single tag negation" in errors[0]
+def test_parse_rejects_a_negated_group() -> None:
+    with pytest.raises(ExpressionParseError, match="~ only supports single tag negation"):
+        parse("~(A | B)")
 
 
 def test_compile_evaluates_against_system_state() -> None:

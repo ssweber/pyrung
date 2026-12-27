@@ -150,7 +150,7 @@ def unforce_locked(adapter: Any, target: str) -> UnforceOutcome:
         if exc.code != "unknown" or target not in runner.forces:
             raise
         # The program's Python can force a name that no rung or tag declares.
-        located = Located(target, target, target, None, reached=False)
+        located = Located(target, target, None, reached=False)
     name = located.name
     if name is None or name not in runner.forces:
         return UnforceOutcome(name, located.address, removed=False, waiting=False)

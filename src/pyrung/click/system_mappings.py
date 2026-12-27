@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from pyclickplc.system import AUTOMATIONDIRECT_SYSTEM_NICKNAMES
 
@@ -17,7 +16,6 @@ class SystemClickSlot:
     hardware: Tag
     click_nickname: str
     read_only: bool
-    source: Literal["system"] = "system"
 
 
 def _hardware_tag(address: str) -> Tag:

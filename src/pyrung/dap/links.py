@@ -137,7 +137,7 @@ def _locate_stored(view: ProgramView, typed: str) -> Located:
         if exc.code != "unknown":
             raise
     address = display_address(typed)
-    return Located(typed, address or typed, None if address else typed, address, False)
+    return Located(address or typed, None if address else typed, address, False)
 
 
 def build_link(
