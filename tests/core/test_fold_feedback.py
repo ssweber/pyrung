@@ -355,7 +355,11 @@ class TestFeedbackStaysInTheLoop:
     def test_a_run_with_a_cycle_is_exact_over_a_settled_plant(self) -> None:
         make = lambda: _plant(_approach(0.0, 0.3), _latch_at(1e30), toggle=True)  # noqa: E731
         plc = make()
+        counter = _kernel_scans(plc)
         _run_to(plc)
+        assert (
+            counter.interpreted < 50
+        )  # The cycle keeps the scans in the kernel, outside the loop.
         _assert_exact(plc, make)
 
     def test_a_run_with_a_cycle_is_exact_beside_a_plant_at_rest(self) -> None:
@@ -365,7 +369,11 @@ class TestFeedbackStaysInTheLoop:
 
         make = lambda: _plant(RAMP, _latch_at(1e30), toggle=True, enable=enable)  # noqa: E731
         plc = make()
+        counter = _kernel_scans(plc)
         _run_to(plc)
+        assert (
+            counter.interpreted < 50
+        )  # The cycle keeps the scans in the kernel, outside the loop.
         _assert_exact(plc, make)
 
     def test_a_run_with_a_cycle_is_exact_over_a_plant_that_repeats_with_it(self) -> None:
@@ -376,7 +384,11 @@ class TestFeedbackStaysInTheLoop:
         ramp = _ramp(1.0, -1.0)
         make = lambda: _plant(ramp, _latch_at(1e30), toggle=True, enable=enable)  # noqa: E731
         plc = make()
+        counter = _kernel_scans(plc)
         _run_to(plc)
+        assert (
+            counter.interpreted < 50
+        )  # The cycle keeps the scans in the kernel, outside the loop.
         _assert_exact(plc, make)
 
 
@@ -879,7 +891,11 @@ class TestPointerReadsStayInTheLoop:
     def test_a_settled_plant_beside_a_cycle_is_exact(self) -> None:
         make = _banked(_compare_through, profile=_approach(0.0, 0.3), toggle=True)
         plc = make()
+        counter = _kernel_scans(plc)
         _run_to(plc)
+        assert (
+            counter.interpreted < 50
+        )  # The cycle keeps the scans in the kernel, outside the loop.
         _assert_exact(plc, make)
 
 

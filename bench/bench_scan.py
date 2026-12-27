@@ -1,13 +1,9 @@
-"""Benchmark and profile the history-bearing interpreted scan loop.
+"""Benchmark and profile the scans of a PackML program.
 
-The default case reuses one PackML runner.  ``--pilot`` repeatedly forks a
-warm runner and drives each child through ``run_until(..., jit=False)``, which
-models pilot's short-lived trial forks while keeping the measurement focused on
-real interpreted scans rather than the guarded loop.
+The default case steps one runner in the interpreter, with its history.
 
 Usage:
     uv run python bench/bench_scan.py
-    uv run python bench/bench_scan.py --pilot --scans 200 --forks 40
     uv run python bench/bench_scan.py --engine all
     uv run python bench/bench_scan.py --engine replay --profile --scans 500
     uv run python bench/bench_scan.py --profile --scans 500
@@ -34,8 +30,7 @@ from pyrung.core import PLC, CompiledPLC
 
 
 def _new_runner() -> PLC:
-    # Pilot forks deliberately retain every state so cause() never has to replay
-    # an evicted trial history.  Benchmark the same cache policy here.
+    # Keep every state, so that dropping old ones takes no part in the measurement.
     return PLC(logic, history_budget=math.inf)
 
 
@@ -102,21 +97,6 @@ def _time_kernel(scans: int) -> float:
     return _measure_scans(run, scans)
 
 
-def _time_pilot(scans: int, forks: int) -> float:
-    root = _new_runner()
-    root.run(20)
-    gc.collect()
-    gc.disable()
-    try:
-        start = time.perf_counter()
-        for _ in range(forks):
-            child = root.fork(history_budget=math.inf, inherit_log=False)
-            child.run_until(lambda _state: False, max_cycles=scans, jit=False)
-        return (time.perf_counter() - start) * 1_000_000 / (scans * forks)
-    finally:
-        gc.enable()
-
-
 def _profile(engine: str, scans: int, lines: int) -> None:
     if engine == "interpreted":
         plc = _new_runner()
@@ -149,20 +129,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scans", type=int, default=2_000, help="scans per measured runner")
     parser.add_argument("--repeats", type=int, default=7)
-    parser.add_argument("--pilot", action="store_true", help="benchmark fork + run_until trials")
     parser.add_argument(
         "--engine",
         choices=("interpreted", "compiled", "replay", "kernel", "all"),
         default="interpreted",
         help="execution layer to benchmark",
     )
-    parser.add_argument("--forks", type=int, default=40, help="trial forks per pilot repeat")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--lines", type=int, default=40, help="profile rows to print")
     args = parser.parse_args()
 
-    if args.scans < 1 or args.repeats < 1 or args.forks < 1:
-        parser.error("--scans, --repeats, and --forks must be positive")
+    if args.scans < 1 or args.repeats < 1:
+        parser.error("--scans and --repeats must be positive")
 
     if args.profile:
         if args.engine in ("all", "kernel"):
@@ -170,22 +148,14 @@ def main() -> None:
         _profile(args.engine, args.scans, args.lines)
         return
 
-    if args.pilot:
-        if args.engine not in ("interpreted", "all"):
-            parser.error("--pilot currently benchmarks the interpreted planner path")
-        engines = (("pilot fork + run_until", lambda: _time_pilot(args.scans, args.forks)),)
-    else:
-        timers = {
-            "interpreted": _time_plain,
-            "compiled": _time_compiled,
-            "replay": _time_replay,
-            "kernel": _time_kernel,
-        }
-        names = tuple(timers) if args.engine == "all" else (args.engine,)
-        engines = tuple((name, lambda timer=timers[name]: timer(args.scans)) for name in names)
-
-    for label, measure in engines:
-        samples = [measure() for _ in range(args.repeats)]
+    timers = {
+        "interpreted": _time_plain,
+        "compiled": _time_compiled,
+        "replay": _time_replay,
+        "kernel": _time_kernel,
+    }
+    for label in timers if args.engine == "all" else (args.engine,):
+        samples = [timers[label](args.scans) for _ in range(args.repeats)]
         print(f"{label}: {[round(sample, 1) for sample in samples]} us/scan")
         print(f"median={statistics.median(samples):.1f} us/scan min={min(samples):.1f} us/scan")
 

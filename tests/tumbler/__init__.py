@@ -1,1 +1,1 @@
-# Tumbler fixture reconstitution tests (slow; excluded from `make test`)
+# Tests that run or analyze the generated tumbler dryer program.

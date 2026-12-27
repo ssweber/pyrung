@@ -104,14 +104,6 @@ def test_bulk_fill_reset_reads_an_immediate_range() -> None:
     assert answers == [True, True]
 
 
-class _View:
-    def __init__(self, tags: dict[str, Any]) -> None:
-        self._tags = tags
-
-    def get_tag(self, name: str) -> Any:
-        return self._tags[name]
-
-
 # --- crossings ---------------------------------------------------------------
 
 

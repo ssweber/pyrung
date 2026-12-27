@@ -86,7 +86,7 @@ bounds                     # review runtime min/max/choices violations
 bounds clear               # clear the accumulated violation log
 ```
 
-Every command that names a tag accepts the name in double or single quotes. That includes `assert`, `how`, `run until` and breakpoint conditions. Put `@scan`, `:value` and `~` outside the quotes, as in `cause "Start PB"@5` and `link "Motor Aux" ~"Start PB"`. A recording writes a tag name that holds a space in quotes.
+Every command that names a tag accepts the name in double or single quotes. That includes `assert`, `run until` and breakpoint conditions. Put `@scan`, `:value` and `~` outside the quotes, as in `cause "Start PB"@5` and `link "Motor Aux" ~"Start PB"`. A recording writes a tag name that holds a space in quotes.
 
 `patch` skips a tag that the program doesn't have, and a tag that no rung uses. It applies the rest, and its reply names each tag it skipped. If it would skip every tag in the line, it is an error. Any other error refuses the whole line, and nothing changes. A value that a tag cannot hold is one such error. Two names for one tag, such as `X001` and the tag mapped to it, are another.
 

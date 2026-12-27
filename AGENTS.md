@@ -103,6 +103,7 @@ src/pyrung/
 │       ├── query.py     # Whole-program surveys (cold_rungs, stranded_bits, coverage)
 │       ├── causal/      # why() and cause() over scan history, cause(to=) and recovers()
 │       ├── produced_domains.py # The values that the program can write to each tag
+│       ├── stepping_tags.py # The tags that step through values, such as a step number
 │       └── simplified.py # Resolved Boolean form per terminal
 ├── click/
 │   ├── __init__.py      # Pre-built blocks (x, y, c, ds, dd, etc.), type aliases

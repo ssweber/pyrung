@@ -1150,9 +1150,10 @@ def _filled(cell: Any) -> bool:
 def _predicate_on_twin(predicate: Callable[[Any], bool], plc: Any, twin: Any) -> bool | None:
     """``predicate`` as the twin sees it, or None when the twin cannot answer it.
 
-    Asked on the twin's plain state, as a user's predicate would read it.  The real runner's state is poisoned for the call: a closure over the real runner
-    is detected, not answered.  A predicate that raises is unknown on this scan only
-    (``False`` is not assumed).
+    The predicate reads the twin's plain state, as a user's predicate would.  Any read of the
+    real runner's state raises during the call.  So a predicate that closes over the real
+    runner is found, and it gets no answer.  A predicate that raises has no answer on this
+    scan only.
     """
     real = plc._state
     poison = _PoisonedState()
@@ -1596,11 +1597,6 @@ def absorb(record: dict[str, Any]) -> None:
         by_file = LONG_RUNS_BY_FILE.setdefault(name, [0, 0])
         by_file[0] += runs
         by_file[1] += in_loop
-
-
-def wall_budget(seconds: float) -> float:
-    """A wall-clock test budget, widened while the check steps a twin of every run."""
-    return seconds * 10 if getattr(compiled_run, "_fold_check_installed", False) else seconds
 
 
 def vacuous() -> str | None:

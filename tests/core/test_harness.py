@@ -970,6 +970,33 @@ class TestALinkChangedAcrossUnits:
         assert _whole_state(ran) == _whole_state(stepped)
 
 
+class TestAReplayFromBeforeALinkChange:
+    """A replay of a scan before the change uses the link that the scan ran with."""
+
+    @pytest.mark.parametrize(
+        ("first", "then"), [("5s", "10s"), ("40s", "5s"), ("5s", "40s"), ("60s", "40s")]
+    )
+    def test_a_scan_before_the_change_replays_on_the_plant_it_ran(self, first, then):
+        En = Bool("En", default=True)
+        Fb = Bool("Fb", physical=Physical("S", on_delay=first), link="En")
+        Alarm = Bool("Alarm")
+        with Program(strict=False) as logic:
+            with rung(En):
+                out(Bool("Echo"))
+            with rung(En, ~Fb):
+                latch(Alarm)
+        plc = PLC(logic, dt=0.25)
+        Harness(plc).install()
+        plc.run(4)
+        scan = plc.current_state.scan_id
+        plc._harness.set_overrides({"Fb": Coupling("En", "Fb", Physical("S", on_delay=then), None)})
+
+        projection = plc._replay_rung_write_projection_at(scan)
+
+        assert projection.exit_tags["Fb"] is True
+        assert projection.exit_tags["Alarm"] is False
+
+
 class TestADirectInstallSettles:
     """``Harness(plc).install()`` treats a held enable as one that settled long ago."""
 

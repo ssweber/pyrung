@@ -356,8 +356,12 @@ def _review_put(records: RungFiringTimelines, scan_id: int, event: tuple[str, An
         records.append(0, scan_id, {} if kind == "m" else {"a": value})
 
 
-def _review_trial(seed: int, mode: str, trims: str) -> tuple[Any, ...]:
-    """Ours with its gaps settled, stepping, the events, the last scan and the trim's floor."""
+def _review_trial(seed: int, mode: str, trims: str, spares: tuple[int, int]) -> tuple[Any, ...]:
+    """Return ours with its gaps settled, stepping, the last scan and the trim's floor.
+
+    *spares* counts the random draws to throw away before the trim is picked and before the
+    gaps are settled. With them, a seed draws the trial that found its fault.
+    """
     rng = random.Random(seed)
     count = rng.randint(80, 900)
     events = _review_scans(rng, count)
@@ -371,6 +375,8 @@ def _review_trial(seed: int, mode: str, trims: str) -> tuple[Any, ...]:
             last = min(count, first + rng.randrange(0, 80))
             if all(last < start - 1 or first > end + 1 for start, end in gaps):
                 gaps.append((first, last))
+    for _ in range(spares[0]):
+        rng.random()
     if trims == "r":
         trim_at = rng.choice([None, rng.randint(10, count)])
     else:
@@ -399,6 +405,8 @@ def _review_trial(seed: int, mode: str, trims: str) -> tuple[Any, ...]:
         scan_id += 1
     if not trimmed:
         ours.trim_before(floor)  # The run ended in a gap, and the trim comes after it.
+    for _ in range(spares[1]):
+        rng.random()
     order = list(gaps)
     rng.shuffle(order)
     for first, last in order:
@@ -411,21 +419,26 @@ def _review_trial(seed: int, mode: str, trims: str) -> tuple[Any, ...]:
 
 
 @pytest.mark.parametrize(
-    ("seed", "limit", "mode", "trims"),
+    ("seed", "limit", "mode", "trims", "spares"),
     [
-        pytest.param(44, 1000, "tail", "1", id="44 the trim's floor meets the gap"),
-        pytest.param(231, 1000, "tail", "1", id="231 the trim's floor meets the gap"),
-        pytest.param(952, 40, "random", "1", id="952 the trim's floor meets the gap"),
-        pytest.param(45, 40, "random", "1", id="45 a settle reads the trim's count"),
-        pytest.param(202, 40, "random", "r", id="202 a settle reads the trim's count"),
+        pytest.param(44, 1000, "tail", "1", (0, 0), id="44 the trim's floor meets the gap"),
+        pytest.param(231, 1000, "tail", "1", (0, 0), id="231 the trim's floor meets the gap"),
+        pytest.param(952, 40, "random", "1", (0, 0), id="952 the trim's floor meets the gap"),
+        pytest.param(45, 40, "random", "1", (0, 166), id="45 a settle reads the trim's count"),
+        pytest.param(202, 40, "random", "r", (1, 0), id="202 a settle reads the trim's count"),
     ],
 )
 def test_a_trimmed_column_settles_as_stepping_left_it(
-    seed: int, limit: int, mode: str, trims: str, monkeypatch: pytest.MonkeyPatch
+    seed: int,
+    limit: int,
+    mode: str,
+    trims: str,
+    spares: tuple[int, int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # A settle once joined the cut range at the trim's floor to the scans of the gap.
     monkeypatch.setattr(rung_firings, "_ENTRY_LIMIT", limit)
-    ours, stepped, count, floor = _review_trial(seed, mode, trims)
+    ours, stepped, count, floor = _review_trial(seed, mode, trims, spares)
     if floor:
         for key, ranges in stepped._value_timelines.items():
             assert ours._value_timelines.get(key, []) == ranges, key

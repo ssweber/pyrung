@@ -28,7 +28,6 @@ from pyrung import (
     timed,
     toggle,
 )
-from pyrung.core.crossing import Eq
 from pyrung.core.harness import Coupling
 from pyrung.core.site_memory import _first_tag_name, instruction_memory
 
@@ -203,45 +202,6 @@ def _linked(physical: Physical, *, enabled: bool = False) -> tuple[PLC, Bool, Bo
     plc = PLC(logic, dt=0.010)
     Harness(plc).install()
     return plc, En, Fb
-
-
-def _profile_for(plc: PLC, fb: str, value: bool) -> Any:
-    harness = plc._harness
-    assert harness is not None
-    snapshot = plc.current_state.tags
-    steps = [
-        profile.plan(Eq(fb, frozenset({value})), snapshot)
-        for profile in harness.advance_profiles()
-        if any(channel.name == fb for channel in profile.channels)
-    ]
-    return [step for step in steps if step is not None]
-
-
-def _hold_until(plc: PLC, step: Any, fb: str, value: bool, budget: int = 200) -> int | None:
-    """Step under the plan's holds, and return the scans until ``fb`` has *value* (or ``None``)."""
-    (demand,) = step.holds
-    en = demand.condition.tag.name
-    for scans in range(1, budget + 1):
-        plc.patch({en: demand.value})
-        plc.step()
-        if plc.current_state.tags[fb] is value:
-            return scans
-    return None
-
-
-def _pulse_until(plc: PLC, step: Any, fb: str, value: bool, budget: int = 50) -> int | None:
-    """Give the plan's pulse a rise, then step under its holds until ``fb`` has *value*."""
-    demand = step.pulse
-    en = demand.condition.tag.name
-    if plc.current_state.tags[en] is demand.value:
-        plc.patch({en: not demand.value})
-        plc.step()
-    plc.patch({en: demand.value})
-    for scans in range(1, budget + 1):
-        plc.step()
-        if plc.current_state.tags[fb] is value:
-            return scans
-    return None
 
 
 class TestInstallWithTheEnableOn:

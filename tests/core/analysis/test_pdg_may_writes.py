@@ -681,50 +681,6 @@ def test_a_copy_of_a_number_is_a_write_before_read() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Slice elision: a subroutine's writes before its reads
-# ---------------------------------------------------------------------------
-
-
-def _subroutine_reads_a_kept_element(write: Callable[[], object], kept: Any, mark: Any) -> Program:
-    """Build a program where a rung above the call writes *kept*.
-
-    The subroutine's first rung may overwrite it. X then follows whether *kept* still holds
-    the value.
-    """
-    with Program() as logic:
-        with rung(Bool("SliceCmd", external=True)):
-            copy(mark, kept)
-        with rung():
-            call("Slice")
-        with subroutine("Slice"):
-            with rung():
-                write()
-            with rung(kept != mark):
-                copy(7, Int("SliceX"))
-            with rung():
-                copy(Int("SliceX"), Int("SliceShown"))
-    return logic
-
-
-def _read_through_a_step(formula: Callable[[Any], Any]) -> Callable[[Any, Any], None]:
-    def write(pick: Any, level: Any) -> None:
-        math(formula(pick), Int("PowerIndex"))
-        copy(_FIVE[Int("PowerIndex")], level)
-
-    return write
-
-
-def _write_in_a_loop(pick: Any, level: Any) -> None:
-    with forloop(pick):
-        copy(3, level)
-
-
-# ---------------------------------------------------------------------------
-# Functional dependencies: Y recomputed from X on every scan
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Dead writes
 # ---------------------------------------------------------------------------
 

@@ -8,12 +8,6 @@ from pyrung.core.instruction.send_receive import ModbusTcpTarget, receive
 from pyrung.core.validation.context import ValidationContext
 
 
-def _program_tags(program):
-    from pyrung.core.analysis.pdg import build_program_graph
-
-    return build_program_graph(program).tags
-
-
 def _receive(dest):
     receive(
         target=ModbusTcpTarget("peer", "127.0.0.1", port=502, device_id=1),
