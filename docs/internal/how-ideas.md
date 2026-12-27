@@ -24,6 +24,16 @@ This page records what each tool did, in the words of a tech who traces a progra
 - **Go just past the limit.** For `> 50`, take the next value the tag can hold, and stay inside its min and max. Say it is an example, because the need is "above 50", not that number. (`static_expressions.py`)
 - **How far from done am I?** Count the different things still missing. Count something once, even if ten rungs need it. (`trace_tree.py`)
 
+## What may I touch, and what must I leave alone?
+
+- **Never go through a state I was told to avoid.** Check it on every scan along the way, not just at the end. If the check itself fails on a real scan, stop and say so, because no answer doesn't mean it was safe. (`avoid.py`)
+- **Don't fake a sensor the machine moves itself.** If a sensor follows an output, turn the output on and wait for the sensor. So needing the sensor means needing the output. (`physical.py`)
+- **Pretend the sensor is broken.** Cut that link to see how the program handles a failed sensor. (`physical.py`)
+- **Will holding this get in my way later?** Holding an input can force a wrong value, or block every rung that could write the value you need next. Look before you hold it. (`candidate_policy.py`)
+- **Is this a setting or a constant?** If no rung writes a number and the program only uses it as a reference, such as a state number or a table entry, leave it alone. (`program_facts.py`)
+- **What does it go back to when I let go?** Usually its default. If the program clears a command on every scan, it is the cleared value. (`program_facts.py`)
+- **Does this need a press or a hold?** If a rung looks for the change (`rise()` or `fall()`), being on already isn't enough. (`program_facts.py`)
+
 ## Left out
 
 These parts only held the tools together.
@@ -31,3 +41,4 @@ These parts only held the tools together.
 - Remembering which routes were tried and rejected (`trace.py`)
 - The data structure that holds a finished trace (`trace_tree.py`)
 - The question and the settings passed into the trace (`trace_read.py`)
+- Copying forces and waiting patches between copies of the PLC (`session_overrides.py`)
