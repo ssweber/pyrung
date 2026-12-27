@@ -54,7 +54,6 @@ from pyrung.core import (
     unpack_to_words,
 )
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.reverse_edges import back_propagate_value, build_reverse_edge_map
 from pyrung.core.copy_converters import to_ascii, to_binary, to_text, to_value
 from pyrung.core.instruction.send_receive import receive, send
 from pyrung.core.state import SystemState
@@ -1021,39 +1020,6 @@ def test_instruction_graph_matrix(case: GraphCase) -> None:
         assert tag_name not in graph.writers_of
         assert tag_name in graph.tags
         assert tag_name in graph.unread_fault_writes
-
-
-def test_reverse_edges_cover_supported_and_conservative_copy_family_shapes() -> None:
-    a = Int("RevA")
-    b = Int("RevB")
-    c = Int("RevC")
-    fill_src = Int("RevFillSource")
-    block_a = Block("RevAData", TagType.INT, 1, 2)
-    block_b = Block("RevBData", TagType.INT, 1, 2)
-    chars = Block("RevChars", TagType.CHAR, 1, 2)
-    converted = Int("RevConverted")
-    converted_block = Block("RevConvertedBlock", TagType.INT, 1, 2)
-
-    with Program(strict=False) as logic:
-        with rung():
-            copy(a, b)
-            math(a + 5, c)
-            fill(fill_src, block_a.select(1, 2))
-            blockcopy(block_a.select(1, 2), block_b.select(1, 2))
-            copy(chars[1], converted, convert=to_value)
-            blockcopy(chars.select(1, 2), converted_block.select(1, 2), convert=to_ascii)
-
-    edge_map = build_reverse_edge_map(logic)
-
-    assert ("RevB",) == tuple(target for target, _invert in edge_map["RevA"] if target == "RevB")
-    assert back_propagate_value(edge_map, "RevB", 9)["RevA"] == 9
-    assert back_propagate_value(edge_map, "RevC", 14)["RevA"] == 9
-    assert {"RevAData1", "RevAData2"} <= {target for target, _invert in edge_map["RevFillSource"]}
-    assert ("RevBData1",) == tuple(
-        target for target, _invert in edge_map["RevAData1"] if target == "RevBData1"
-    )
-    assert "RevChars1" not in edge_map
-    assert "RevChars2" not in edge_map
 
 
 @pytest.mark.parametrize(

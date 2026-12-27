@@ -417,19 +417,6 @@ def instruction_writes_tag(instr: Any, tag_name: str) -> bool:
     )
 
 
-__all__ = [
-    "instruction_fault_writes",
-    "instruction_text_tail_targets",
-    "instruction_write_targets",
-    "instruction_writes_tag",
-    "instruction_written_tags",
-    "reads_through_pointer",
-    "static_write_target_names",
-    "static_write_target_tags",
-    "write_targets_by_certainty",
-]
-
-
 def writer_for_tag(rung_obj: Any, tag_name: str) -> Any | None:
     """The first instruction with an exact static write to *tag_name*."""
     if rung_obj is None:
@@ -450,3 +437,17 @@ def writer_for_tag(rung_obj: Any, tag_name: str) -> Any | None:
             return result
     cache[tag_name] = result
     return result
+
+
+__all__ = [
+    "instruction_fault_writes",
+    "instruction_text_tail_targets",
+    "instruction_write_targets",
+    "instruction_writes_tag",
+    "instruction_written_tags",
+    "reads_through_pointer",
+    "static_write_target_names",
+    "static_write_target_tags",
+    "write_targets_by_certainty",
+    "writer_for_tag",
+]

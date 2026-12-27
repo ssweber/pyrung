@@ -1441,22 +1441,3 @@ def test_a_force_on_another_tag_is_left_out() -> None:
     plc.force(JAM, True)
     plc.step()
     assert "forced" not in str(plc.why(MOTOR))
-
-
-# ---------------------------------------------------------------------------
-# Back-propagation
-# ---------------------------------------------------------------------------
-
-
-def test_back_propagation_infers_the_source() -> None:
-    from pyrung.core.analysis.reverse_edges import back_propagate_value, build_reverse_edge_map
-
-    raw, scaled, copied = Int("Raw"), Int("Scaled"), Int("Copied")
-    with Program() as logic:
-        with rung():
-            math(raw + 10, scaled)
-        with rung():
-            copy(raw, copied)
-    edges = build_reverse_edge_map(logic)
-    assert back_propagate_value(edges, "Scaled", 42)["Raw"] == 32
-    assert back_propagate_value(edges, "Copied", 99)["Raw"] == 99

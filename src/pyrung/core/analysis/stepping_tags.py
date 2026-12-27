@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Any, assert_never
 
 from pyrung.core.analysis.affine import extract_forward_affine as _extract_forward_affine
 from pyrung.core.analysis.affine import extract_forward_offset as _extract_forward_offset
+from pyrung.core.analysis.operand_values import value_tag_name
 from pyrung.core.analysis.produced_domains import (
     _declared_domain,
     _literal_write_values,
     written_names,
 )
-from pyrung.core.analysis.reverse_edges import value_tag_name
 from pyrung.core.instruction.operands import ConstArg, ExprArg, PointerArg, TagArg, Value
 from pyrung.core.memory_block import IndirectRef
 

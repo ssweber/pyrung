@@ -10,9 +10,11 @@ import math
 import operator
 from typing import TYPE_CHECKING, Any, assert_never
 
-from pyrung.core.analysis.reverse_edges import literal_value_from_value as _literal_value_from_value
-from pyrung.core.analysis.reverse_edges import tag_name_from_value as _tag_name_from_value
-from pyrung.core.analysis.reverse_edges import value_tag_name
+from pyrung.core.analysis.operand_values import (
+    literal_value_from_value as _literal_value_from_value,
+)
+from pyrung.core.analysis.operand_values import tag_name_from_value as _tag_name_from_value
+from pyrung.core.analysis.operand_values import value_tag_name
 from pyrung.core.instruction.operands import (
     ConstArg,
     ExprArg,

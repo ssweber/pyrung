@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pyrung.core.analysis.reverse_edges import (
+from pyrung.core.analysis.operand_values import (
     literal_value_from_value,
     tag_name_from_value,
     value_tag_name,
