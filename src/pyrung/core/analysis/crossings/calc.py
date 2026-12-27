@@ -1,41 +1,4 @@
-"""Math crossing (Phase 2) — affine inversion, equality and inequality.
-
-:class:`CalcCrossing` inverts an affine Math writer in two shapes:
-
-**Equality** (``dest == value``) reuses ``calc_reverse_edge`` (the codebase's
-single affine inverter, also used by ``build_reverse_edge_map``): same-width
-add/subtract/negate are corrected through the destination wrap and remain exact.
-Wrapped multiplication and mismatched-width integer
-stores fall through because a single arithmetic inverse would omit modular
-aliases. Any other single value falls through too, because rounding can give
-several source values the same result.
-
-**Inequality** (``dest op bound``, ``op`` in ``< <= > >=``) reverses the affine
-forward relation onto its source(s):
-
-- a storage-preserving REAL single-source affine with scale ±1 shifts the bound
-  and flips the operator on a negative scale;
-- wrapping integer destinations fall through because their true preimage is a
-  split modular interval;
-- two-tag forms fall through because freezing a partner at the current snapshot
-  is a guess, not a sound preimage when both operands may move.
-
-Forms that fall through (add no constraint, defer to the caller):
-
-- ``SumExpr`` (aggregate over a block range) — the Phase 3 sign-oracle seam;
-  attributing ``sum != 0`` to "some operand nonzero" needs sign reasoning.
-- ``RangeAggregateExpr`` (max/min/median/mean) — not additive.  No member
-  value follows from the destination.  Forward still reports the exact
-  ``Aggregate(operation=kind)`` relation.
-- non-affine / unrecognised expressions, multiply and two-tag inequalities,
-  ``==``/``!=`` comparison targets, a tag-valued bound, wrapped multiplication
-  aliases, and mismatched-width integer equality preimages.
-
-Equality results are exact only when wrap-corrected over a bijective same-width
-map. Other equality forms defer rather than returning an under-approximating
-candidate. REAL inequality results are inexact (``exact=False``), so a caller has
-to check the bound itself.
-"""
+"""What ``math()`` stores: an affine relation to one tag, or an aggregate over a range."""
 
 from __future__ import annotations
 
@@ -43,24 +6,12 @@ from dataclasses import replace
 from typing import Any
 
 from pyrung.core.analysis.crossings import BaseCrossing, register
-from pyrung.core.analysis.crossings._ranges import (
-    stored_value_possible,
-    wrap_to_type,
-    wraps_on_store,
-)
 from pyrung.core.analysis.reverse_edges import calc_reverse_edge
 from pyrung.core.crossing import (
-    REVERSE_FALLTHROUGH,
     UNKNOWN,
     Affine,
     Aggregate,
-    Cmp,
-    Constraint,
     CrossingContext,
-    Eq,
-    ReverseResult,
-    single,
-    unsatisfiable,
 )
 from pyrung.core.expression import (
     BinaryExpr,
@@ -73,18 +24,6 @@ from pyrung.core.expression import (
 from pyrung.core.instruction.calc import CalcInstruction
 from pyrung.core.instruction.conversions import calc_store_transform
 from pyrung.core.tag import TagType
-
-#: Inequality operator under operand-side negation (``-src op b`` ⟺ ``src f(op) -b``).
-_FLIP_OP = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
-
-
-def _is_bijective_affine(expr: Any) -> bool:
-    """Whether *expr* is an add/sub/negate (bijective under modular wrap)."""
-    if isinstance(expr, UnaryExpr):
-        return expr.symbol in ("+", "-")
-    if isinstance(expr, BinaryExpr):
-        return expr.symbol in ("+", "-")
-    return False
 
 
 def _type_of(name: str | None, ctx: CrossingContext) -> TagType | None:
@@ -110,7 +49,7 @@ def _is_number(value: Any) -> bool:
 
 
 class CalcCrossing(BaseCrossing):
-    """Reverse for affine Math writers (equality targets)."""
+    """The forward claim of ``math()``."""
 
     def forward(self, instr: Any, target_tag: str, ctx: CrossingContext) -> Any:
         claim = self._raw_forward(instr)
@@ -163,83 +102,6 @@ class CalcCrossing(BaseCrossing):
             if expr.symbol == "*":
                 return Affine(source=right_tag, scale=left_lit, offset=0)
         return UNKNOWN
-
-    def reverse(
-        self, instr: Any, rung: Any, target: Constraint, ctx: CrossingContext
-    ) -> ReverseResult:
-        if isinstance(target, Cmp):
-            return self._reverse_cmp(instr, target, ctx)
-        if isinstance(target, Eq) and len(target.values) == 1:
-            return self._reverse_eq(instr, target, ctx)
-        return REVERSE_FALLTHROUGH  # multi-valued / unsupported target -> defer
-
-    def _reverse_eq(self, instr: Any, target: Eq, ctx: CrossingContext) -> ReverseResult:
-        target_value = next(iter(target.values))
-        dest_type = _type_of(target.tag, ctx) or instr.dest.tag.type
-        if dest_type is not None and not stored_value_possible(dest_type, target_value):
-            return unsatisfiable(target.tag)
-
-        expr = instr.expression
-        if isinstance(expr, (SumExpr, RangeAggregateExpr)):
-            return REVERSE_FALLTHROUGH  # Phase 3 sign-oracle seam / non-additive aggregate
-        edge = calc_reverse_edge(expr)
-        if edge is None:
-            return REVERSE_FALLTHROUGH  # non-affine / multi-tag
-        src, invert = edge
-        try:
-            pre = invert(target_value)
-        except (TypeError, ValueError, ZeroDivisionError):
-            return REVERSE_FALLTHROUGH  # non-numeric target -> defer
-        if pre is None:
-            return REVERSE_FALLTHROUGH
-
-        # Wrap-correction: an add/sub/negate is a bijection on the destination's
-        # wrap ring, so when source and destination share a wrapping type the
-        # naive preimage corrects to the unique true source value -> exact.
-        src_type = _type_of(src, ctx)
-        if (
-            _is_bijective_affine(expr)
-            and isinstance(pre, int)
-            and src_type is not None
-            and src_type == dest_type
-            and wraps_on_store(dest_type)
-        ):
-            corrected = wrap_to_type(pre, dest_type)
-            if corrected is not None:
-                return single(Eq(src, frozenset({corrected})), exact=True)
-
-        # Any other single value may not be the whole answer. Wrapping or
-        # rounding can give several source values the same result.
-        return REVERSE_FALLTHROUGH
-
-    def _reverse_cmp(self, instr: Any, target: Cmp, ctx: CrossingContext) -> ReverseResult:
-        """Reverse an inequality ``dest op bound`` onto the Math's source(s)."""
-        op = target.op
-        bound = target.bound
-        if target.bound_is_tag or op not in _FLIP_OP or not _is_number(bound):
-            return REVERSE_FALLTHROUGH  # tag-bound / ==,!= / non-numeric -> defer
-
-        expr = instr.expression
-        if isinstance(expr, (SumExpr, RangeAggregateExpr)):
-            return REVERSE_FALLTHROUGH  # Phase 3 sign-oracle seam / non-additive aggregate
-
-        # A linear inequality is not a sound preimage through modular storage:
-        # e.g. INT(32767 + 1) < 0 although 32767 < -1 is false.
-        if _type_of(target.tag, ctx) is not TagType.REAL:
-            return REVERSE_FALLTHROUGH
-
-        # Single-source affine: dest = scale*src + offset, scale in {1, -1}.
-        fwd = self.forward(instr, target.tag, ctx)
-        if isinstance(fwd, Affine):
-            if fwd.scale == 1:
-                return single(Cmp(fwd.source, op, bound - fwd.offset), exact=False)
-            if fwd.scale == -1:
-                return single(Cmp(fwd.source, _FLIP_OP[op], fwd.offset - bound), exact=False)
-            return REVERSE_FALLTHROUGH  # multiply: non-bijective inequality -> defer
-
-        # Both operands can change before the rung runs. So the present value of one
-        # gives only a guess at the other.
-        return REVERSE_FALLTHROUGH
 
 
 register(CalcInstruction, CalcCrossing())

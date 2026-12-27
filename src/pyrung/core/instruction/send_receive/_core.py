@@ -493,17 +493,6 @@ class ModbusReceiveInstruction(Instruction):
     def is_inert_when_disabled(self) -> bool:
         return False
 
-    @property
-    def external_payload_names(self) -> frozenset[str]:
-        """Destination tags whose values come from the injected I/O result."""
-        match self.dest:
-            case TagArg(tag=tag):
-                return frozenset({tag.name})
-            case RangeArg(span=span):
-                return frozenset(tag.name for tag in span.tags())
-            case _:
-                assert_never(self.dest)
-
     def _is_live(self) -> bool:
         return self.host is not None or self.raw_target is not None
 

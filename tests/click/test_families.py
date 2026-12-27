@@ -9,9 +9,9 @@ import pytest
 
 from pyrung.click.validation.families import FAMILIES, family_of
 from pyrung.click.validation.findings import __all__ as finding_names
-from tests.core.analysis.test_crossings_coverage import _concrete_instruction_classes
+from tests.core.instruction_classes import concrete_instruction_classes
 
-_CLASSES = {cls.__name__: cls for cls in _concrete_instruction_classes()}
+_CLASSES = {cls.__name__: cls for cls in concrete_instruction_classes()}
 
 
 def _family_classes():
