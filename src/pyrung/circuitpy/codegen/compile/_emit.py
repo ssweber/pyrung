@@ -7,45 +7,17 @@ behaviour is written once for both.
 Some emitters spell the same piece differently.  The helpers keep each spelling, so the
 output does not change.  A ``quote`` of ``"double"`` writes a memory key as ``"key"``.
 A ``quote`` of ``"repr"`` writes it as Python's ``repr`` does (``'key'``).
-
-A helper given a ``ctx`` with a recorder also records what its piece reads, writes and
-compares (``pyrung.core.relations``).  With no recorder it writes the same text and
-builds no record.
 """
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Literal, assert_never
+from typing import Literal
 
 from pyrung.circuitpy.codegen._constants import _DINT_MAX, _DINT_MIN, _INT_MAX
 from pyrung.circuitpy.codegen._util import _bool_literal
 from pyrung.circuitpy.codegen.context import CodegenContext
-from pyrung.core.instruction.operands import ConstArg, Preset, TagArg
-from pyrung.core.relations.records import (
-    Compare,
-    Const,
-    Memory,
-    Read,
-    Recorder,
-    Rise,
-    Setting,
-    Step,
-    Store,
-    TagValue,
-    Term,
-    Updated,
-)
 from pyrung.core.tag import Tag
-
-if TYPE_CHECKING:
-    from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstruction
-    from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstruction
-
-    Accumulating = (
-        OnDelayInstruction | OffDelayInstruction | CountUpInstruction | CountDownInstruction
-    )
 from pyrung.core.time_mode import TimeUnit
 
 Quote = Literal["repr", "double"]
@@ -55,51 +27,14 @@ def _key_literal(key: str, quote: Quote) -> str:
     return repr(key) if quote == "repr" else f'"{key}"'
 
 
-def _recorder(ctx: CodegenContext | None) -> Recorder | None:
-    return None if ctx is None else ctx.recorder
-
-
-def _literal(text: str) -> Const | None:
-    """Return *text* as a constant if it is a Python literal, such as ``0`` or ``True``.
-
-    Return None for any other text.
-    """
-    try:
-        return Const(ast.literal_eval(text))
-    except (ValueError, SyntaxError):
-        return None
-
-
-def emit_mem_get(
-    key: str, default: str, *, quote: Quote = "double", ctx: CodegenContext | None = None
-) -> str:
+def emit_mem_get(key: str, default: str, *, quote: Quote = "double") -> str:
     """Return the source that reads instruction memory cell *key*, or *default* if unwritten."""
-    text = f"_mem.get({_key_literal(key, quote)}, {default})"
-    if (rec := _recorder(ctx)) is not None:
-        literal = _literal(default)
-        text = rec.mark(Read(Memory(key), None if literal is None else literal.value), text)
-    return text
+    return f"_mem.get({_key_literal(key, quote)}, {default})"
 
 
-def emit_mem_set(
-    key: str, value: str, *, quote: Quote = "repr", ctx: CodegenContext | None = None
-) -> str:
+def emit_mem_set(key: str, value: str, *, quote: Quote = "repr") -> str:
     """Return the source that stores *value* into instruction memory cell *key*."""
-    if (rec := _recorder(ctx)) is not None:
-        value = rec.mark(Store(Memory(key), _literal(value)), value)
     return f"_mem[{_key_literal(key, quote)}] = {value}"
-
-
-def emit_store(
-    target: str, value: str, *, ctx: CodegenContext | None, dst: str, term: Term | Compare | None
-) -> str:
-    """Return the source that assigns *value* to *target*, the write target of the tag *dst*.
-
-    *term* tells the recorder what the store holds.
-    """
-    if (rec := _recorder(ctx)) is not None:
-        value = rec.mark(Store(dst, term), value)
-    return f"{target} = {value}"
 
 
 def _frac_key(acc: Tag) -> str:
@@ -107,14 +42,12 @@ def _frac_key(acc: Tag) -> str:
     return f"_frac:{acc.name}"
 
 
-def _frac_get(acc: Tag, ctx: CodegenContext | None = None) -> str:
-    return emit_mem_get(_frac_key(acc), "0", ctx=ctx)
+def _frac_get(acc: Tag) -> str:
+    return emit_mem_get(_frac_key(acc), "0")
 
 
-def emit_frac(
-    acc: Tag, value: str, *, quote: Quote = "double", ctx: CodegenContext | None = None
-) -> str:
-    return emit_mem_set(_frac_key(acc), value, quote=quote, ctx=ctx)
+def emit_frac(acc: Tag, value: str, *, quote: Quote = "double") -> str:
+    return emit_mem_set(_frac_key(acc), value, quote=quote)
 
 
 def emit_frac_keep(acc: Tag) -> str:
@@ -125,7 +58,7 @@ def emit_frac_keep(acc: Tag) -> str:
     return emit_frac(acc, _frac_get(acc))
 
 
-def emit_prev(key: str, *, cast: bool = True, ctx: CodegenContext | None = None) -> str:
+def emit_prev(key: str, *, cast: bool = True) -> str:
     """Return the source that reads the bit last stored in instruction memory *key*.
 
     It reads False until the first store.
@@ -133,29 +66,19 @@ def emit_prev(key: str, *, cast: bool = True, ctx: CodegenContext | None = None)
     Edge contacts and counter inputs read the cell without ``bool()`` (``cast=False``).
     Every other emitter wraps it.
     """
-    read = emit_mem_get(key, "False", quote="repr", ctx=ctx)
+    read = emit_mem_get(key, "False", quote="repr")
     return f"bool({read})" if cast else read
 
 
-def emit_rise(
-    now: str,
-    key: str,
-    *,
-    cast: bool = True,
-    paren: bool = False,
-    ctx: CodegenContext | None = None,
-) -> str:
+def emit_rise(now: str, key: str, *, cast: bool = True, paren: bool = False) -> str:
     """Return the source that is true on a scan where *now* is on and *key* holds it off.
 
     The drum writes ``(not ...)`` in brackets (``paren=True``), and the other emitters do not.
     """
-    not_prev = f"not {emit_prev(key, cast=cast, ctx=ctx)}"
+    not_prev = f"not {emit_prev(key, cast=cast)}"
     if paren:
         not_prev = f"({not_prev})"
-    text = f"{now} and {not_prev}"
-    if (rec := _recorder(ctx)) is not None:
-        text = rec.mark(Rise(key), text)
-    return text
+    return f"{now} and {not_prev}"
 
 
 def _indented(lines: Sequence[str]) -> list[str]:
@@ -208,11 +131,11 @@ def _carry_lines(acc: Tag, unit: TimeUnit, ctx: CodegenContext) -> list[str]:
     """
     ctx.timer_unit_ns[acc.name] = unit.ns
     if ctx.kernel_runtime:
-        dt_ns = f"_dt_to_ns({emit_mem_get('_dt', '0.0', ctx=ctx)})"
+        dt_ns = f"_dt_to_ns({emit_mem_get('_dt', '0.0')})"
     else:
-        dt_ns = emit_mem_get("_dt_ns", "0", ctx=ctx)
+        dt_ns = emit_mem_get("_dt_ns", "0")
     return [
-        f"_carry = {_frac_get(acc, ctx)} + {dt_ns}",
+        f"_carry = {_frac_get(acc)} + {dt_ns}",
         f"_int_units = _carry // {unit.ns}",
         f"_new_frac = _carry % {unit.ns}",
     ]
@@ -238,48 +161,26 @@ def emit_tick(
     lines = [f"_acc = int({acc_read})"] if acc_read is not None and not inline else []
     lines += _carry_lines(acc, unit, ctx)
     if frac_first:
-        lines.append(emit_frac(acc, "_new_frac", quote="repr", ctx=ctx))
+        lines.append(emit_frac(acc, "_new_frac", quote="repr"))
     start = f"int({acc_read})" if inline else "_acc"
-    added = _saturate(f"{start} + _int_units", max_acc)
-    if (rec := _recorder(ctx)) is not None:
-        added = rec.mark(Step(acc.name, None, None, max_acc), added)
-    lines.append(f"_acc = {added}")
+    lines.append(f"_acc = {_saturate(f'{start} + _int_units', max_acc)}")
     return lines
 
 
-def emit_count(
-    acc: Tag, acc_read: str, *, up: str | None, down: str | None, ctx: CodegenContext
-) -> list[str]:
+def emit_count(acc_read: str, *, up: str | None, down: str | None) -> list[str]:
     """Return the lines that step Acc in ``_acc`` by one on each counted edge, within DINT range.
 
     *up* and *down* name the edge locals.  An up counter sums the edges in ``_delta``, and a
     down counter (``up=None``) steps ``_acc`` itself.
     """
-
-    def one(delta: int) -> str:
-        if (rec := _recorder(ctx)) is not None:
-            return rec.mark(Step(acc.name, delta, _DINT_MIN, _DINT_MAX), "1")
-        return "1"
-
     lines = [f"_acc = int({acc_read})"]
     if up is None:
-        lines += [f"if {down}:", f"    _acc -= {one(-1)}"]
+        lines += [f"if {down}:", "    _acc -= 1"]
         return [*lines, f"_acc = {_saturate('_acc', _DINT_MAX, _DINT_MIN)}"]
-    lines += ["_delta = 0", f"if {up}:", f"    _delta += {one(1)}"]
+    lines += ["_delta = 0", f"if {up}:", "    _delta += 1"]
     if down is not None:
-        lines += [f"if {down}:", f"    _delta -= {one(-1)}"]
+        lines += [f"if {down}:", "    _delta -= 1"]
     return [*lines, f"_acc = {_saturate('_acc + _delta', _DINT_MAX, _DINT_MIN)}"]
-
-
-def _preset_term(preset: Preset) -> Term:
-    """Return what the recorder names a preset: a tag's value, or the ``preset`` setting."""
-    match preset:
-        case TagArg(tag=tag):
-            return TagValue(tag.name)
-        case ConstArg():
-            return Setting("preset")
-        case _:
-            assert_never(preset)
 
 
 def emit_done(
@@ -288,76 +189,42 @@ def emit_done(
     op: str,
     preset: str,
     *,
-    owner: Accumulating,
-    ctx: CodegenContext,
-    preset_key: str | None,
-    frac: bool = False,
+    frac_of: Tag | None = None,
     paren: bool = True,
 ) -> list[str]:
     """Return the lines that read *preset*, set *done* from ``_acc`` *op* it, and store ``_acc``.
 
-    *done* and *acc* are the write targets of the timer or counter *owner*.  A *preset_key*
-    also stores the preset for the prover.  A timer passes *frac*, and the lines store its
-    Acc's fraction before the compare.  The off delay writes the compare without brackets
-    (``paren=False``).
+    *done* and *acc* are the write targets of the timer or counter.  A timer passes its Acc
+    tag as *frac_of*, and the lines store its fraction before the compare.  The off delay
+    writes the compare without brackets (``paren=False``).
     """
-    acc_name = owner.accumulator.tag.name
     lines = [f"_preset = int({preset})"]
-    if preset_key is not None:
-        lines.append(emit_mem_set(preset_key, "_preset", quote="double"))
-    if frac:
-        lines.append(emit_frac(owner.accumulator.tag, "_new_frac", ctx=ctx))
-    compare = Compare(Updated(acc_name), op, _preset_term(owner.preset))
-    done_value = emit_cmp("_acc", op, "_preset", paren=paren)
+    if frac_of is not None:
+        lines.append(emit_frac(frac_of, "_new_frac"))
     return [
         *lines,
-        emit_store(done, done_value, ctx=ctx, dst=owner.done_bit.tag.name, term=compare),
-        emit_store(acc, "_acc", ctx=ctx, dst=acc_name, term=Updated(acc_name)),
+        f"{done} = {emit_cmp('_acc', op, '_preset', paren=paren)}",
+        f"{acc} = _acc",
     ]
 
 
 def emit_acc_rest(
-    done: str,
-    acc: str,
-    *,
-    owner: Accumulating,
-    ctx: CodegenContext,
-    frac: bool = False,
-    done_value: bool = False,
+    done: str, acc: str, *, frac_of: Tag | None = None, done_value: bool = False
 ) -> list[str]:
     """Return the lines that set *done* to *done_value* and *acc* to 0.
 
-    With *frac*, the lines also clear the fraction of the owner's Acc.
+    With an Acc tag as *frac_of*, the lines also clear its fraction.
     """
-    lines = [emit_frac(owner.accumulator.tag, "0", ctx=ctx)] if frac else []
-    done_text = str(done_value)
-    return [
-        *lines,
-        emit_store(done, done_text, ctx=ctx, dst=owner.done_bit.tag.name, term=Const(done_value)),
-        emit_store(acc, "0", ctx=ctx, dst=owner.accumulator.tag.name, term=Const(0)),
-    ]
+    lines = [] if frac_of is None else [emit_frac(frac_of, "0")]
+    return [*lines, f"{done} = {done_value}", f"{acc} = 0"]
 
 
-def emit_cmp(
-    left: str,
-    op: str,
-    right: str,
-    *,
-    paren: bool = True,
-    ctx: CodegenContext | None = None,
-    terms: tuple[Term, Term] | None = None,
-) -> str:
-    """Return the compare *left* *op* *right*, in brackets unless ``paren=False``.
-
-    *terms* tell the recorder what *left* and *right* hold.
-    """
+def emit_cmp(left: str, op: str, right: str, *, paren: bool = True) -> str:
+    """Return the compare *left* *op* *right*, in brackets unless ``paren=False``."""
     if op not in ("==", "!=", "<", "<=", ">", ">="):
         raise ValueError(f"Unsupported comparison: {op!r}")
     compare = f"{left} {op} {right}"
-    text = f"({compare})" if paren else compare
-    if terms is not None and (rec := _recorder(ctx)) is not None:
-        text = rec.mark(Compare(terms[0], op, terms[1]), text)
-    return text
+    return f"({compare})" if paren else compare
 
 
 def emit_reached(acc: str, preset: str) -> str:

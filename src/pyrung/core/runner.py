@@ -4470,34 +4470,26 @@ class PLC:
         namespace: str,
         observer: ConditionViewCapture | None = None,
     ) -> None:
-        """Evaluate synthesis bracket rungs in their own condition scope.
+        """Evaluate synthesis bracket rungs like a subroutine body.
 
-        The brackets are scanned like a subroutine body. They get a fresh condition
-        scope, and their writes batch into the same ctx and commit as the user rungs.  Each
+        Their writes batch into the same ctx and commit as the user rungs.  Each
         entry records under a synthetic ``RungId`` in the node timeline.  The public
         integer main-rung timeline stays unchanged.
         """
-        if not rungs:
-            return
-        saved_scope = ctx._condition_scope_token
-        ctx._condition_scope_token = object()
-        try:
-            for rung_index, rung in enumerate(rungs):
-                rung_id = RungId(namespace, rung_index)
-                with ctx.capturing_node(rung_id, retain_all_writes=True):
-                    if observer is not None and self._program is not None:
-                        execute_observed_rung(
-                            self._program,
-                            ctx,
-                            rung_index,
-                            rung,
-                            observer=observer,
-                            namespace=namespace,
-                        )
-                    else:
-                        rung.evaluate(ctx)
-        finally:
-            ctx._condition_scope_token = saved_scope
+        for rung_index, rung in enumerate(rungs):
+            rung_id = RungId(namespace, rung_index)
+            with ctx.capturing_node(rung_id, retain_all_writes=True):
+                if observer is not None and self._program is not None:
+                    execute_observed_rung(
+                        self._program,
+                        ctx,
+                        rung_index,
+                        rung,
+                        observer=observer,
+                        namespace=namespace,
+                    )
+                else:
+                    rung.evaluate(ctx)
 
     def _commit_scan(
         self,
@@ -4821,14 +4813,11 @@ class PLC:
         *,
         consume_pause_request: bool,
         capture_execution: bool = False,
-        execution_capture: ConditionViewCapture | None = None,
         capture_sink: Callable[[int, ConditionViewCapture], None] | None = None,
     ) -> SystemState:
         self._epoch_caches.on_tip_advanced()
-        if capture_execution and execution_capture is not None:
-            raise ValueError("provide capture_execution or execution_capture, not both")
-        capture = execution_capture
-        if capture is None and capture_execution and self._program is not None:
+        capture = None
+        if capture_execution and self._program is not None:
             capture = ConditionViewCapture()
         ctx, dt = self._prepare_scan(
             fast_reads=True,

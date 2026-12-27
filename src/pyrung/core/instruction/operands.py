@@ -925,8 +925,8 @@ TextWrite = Literal["copy", "fill", "blockcopy", "receive", "send", "number", "b
 class TextInto:
     """Refuse a write into a Char tag that would store something other than text.
 
-    A Char tag holds only text, and the facts that ``check()`` and ``how()`` read assume
-    it.  Into a Char tag, the rule accepts text, a Char tag and a Char range.  A Copy also
+    A Char tag holds only text, and the facts that ``check()`` reads assume it.
+    Into a Char tag, the rule accepts text, a Char tag and a Char range.  A Copy also
     accepts a number, because :meth:`converter` returns ``to_text()`` for it.  A Fill
     accepts an integer constant the same way.  A Copy's text constant needs one Char tag
     for each character, and a Fill's constant must be one character.  A Receive accepts a

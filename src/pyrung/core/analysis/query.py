@@ -554,9 +554,7 @@ class WaitEscapeFinding:
 
     Read-side verdict: the step advances only when an external input arrives,
     and no timeout/error rung can fire while the machine waits.  Reported as a
-    design decision for the engineer — never auto-fixed.  Doubles as the
-    wait-edge annotation the pilot wants (no self-escape ⇒ trace the producers,
-    don't budget-wait here).
+    design decision for the engineer — never auto-fixed.
 
     ``ranged_escapes`` / ``unmet_escapes`` are the escapes that *look* like
     coverage and aren't — the diagnostic payload, since an engineer skimming

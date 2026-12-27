@@ -11,15 +11,14 @@ aliases. Other singleton proposals also fall through until their full floating
 preimage is represented.
 
 **Inequality** (``dest op bound``, ``op`` in ``< <= > >=``) reverses the affine
-forward relation onto its source(s) — the principled "reverse a constraint
-through an instruction" that pilot's inequality levers consume:
+forward relation onto its source(s):
 
 - a storage-preserving REAL single-source affine with scale ±1 shifts the bound
   and flips the operator on a negative scale;
 - wrapping integer destinations fall through because their true preimage is a
   split modular interval;
 - two-tag forms fall through because freezing a partner at the current snapshot
-  is a steering proposal, not a sound preimage when both operands may move.
+  is a guess, not a sound preimage when both operands may move.
 
 Forms that fall through (add no constraint, defer to the caller):
 
@@ -51,7 +50,6 @@ from pyrung.core.analysis.crossings._ranges import (
 )
 from pyrung.core.analysis.reverse_edges import calc_reverse_edge
 from pyrung.core.crossing import (
-    NO_CROSSING_PROPOSAL,
     REVERSE_FALLTHROUGH,
     UNKNOWN,
     Affine,
@@ -59,7 +57,6 @@ from pyrung.core.crossing import (
     Cmp,
     Constraint,
     CrossingContext,
-    CrossingProposal,
     Eq,
     ReverseResult,
     single,
@@ -110,15 +107,6 @@ def _lit_value(node: Any) -> int | float | None:
 
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _two_tag_addsub(expr: Any) -> tuple[str, str, str] | None:
-    """``(left, symbol, right)`` for a two-tag ``left ± right`` expression."""
-    if not isinstance(expr, BinaryExpr) or expr.symbol not in ("+", "-"):
-        return None
-    left = _tag_name(expr.left)
-    right = _tag_name(expr.right)
-    return (left, expr.symbol, right) if left is not None and right is not None else None
 
 
 class CalcCrossing(BaseCrossing):
@@ -185,47 +173,6 @@ class CalcCrossing(BaseCrossing):
             return self._reverse_eq(instr, target, ctx)
         return REVERSE_FALLTHROUGH  # multi-valued / unsupported target -> defer
 
-    def propose(
-        self, instr: Any, rung: Any, target: Constraint, ctx: CrossingContext
-    ) -> CrossingProposal:
-        """Snapshot-freeze one partner of ``A ± B op bound`` at a time.
-
-        These branches are reactive steering candidates, not the complete
-        preimage when both operands can move. The consumer must execute and
-        verify whichever branch it chooses.
-        """
-        if (
-            not isinstance(target, Cmp)
-            or target.bound_is_tag
-            or target.op not in _FLIP_OP
-            or not _is_number(target.bound)
-        ):
-            return NO_CROSSING_PROPOSAL
-        two = _two_tag_addsub(instr.expression)
-        if two is None:
-            return NO_CROSSING_PROPOSAL
-        left, symbol, right = two
-        left_now = ctx.snapshot.get(left)
-        right_now = ctx.snapshot.get(right)
-        if not _is_number(left_now) or not _is_number(right_now):
-            return NO_CROSSING_PROPOSAL
-
-        if symbol == "+":
-            branches = (
-                (Cmp(left, target.op, target.bound - right_now),),
-                (Cmp(right, target.op, target.bound - left_now),),
-            )
-        else:
-            branches = (
-                (Cmp(left, target.op, target.bound + right_now),),
-                (Cmp(right, _FLIP_OP[target.op], left_now - target.bound),),
-            )
-        return CrossingProposal(
-            branches=branches,
-            reason="snapshot-frozen partner in a two-source calc inequality",
-            verify_required=True,
-        )
-
     def _reverse_eq(self, instr: Any, target: Eq, ctx: CrossingContext) -> ReverseResult:
         target_value = next(iter(target.values))
         dest_type = _type_of(target.tag, ctx) or instr.dest.tag.type
@@ -291,7 +238,7 @@ class CalcCrossing(BaseCrossing):
                 return single(Cmp(fwd.source, _FLIP_OP[op], fwd.offset - bound), exact=False)
             return REVERSE_FALLTHROUGH  # multiply: non-bijective inequality -> defer
 
-        # Freezing one partner at the snapshot produces a steering proposal,
+        # Freezing one partner at the snapshot produces a guess,
         # not a preimage: both operands may move before the writer fires.
         return REVERSE_FALLTHROUGH
 

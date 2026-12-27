@@ -1,7 +1,7 @@
 """Stable single-source affine-expression analysis.
 
-The helpers here intentionally live below the PDG and the static facts so static
-analysis consumers can share one definition without importing each other.
+The helpers here intentionally live below the PDG so static analysis consumers
+can share one definition without importing each other.
 """
 
 from __future__ import annotations

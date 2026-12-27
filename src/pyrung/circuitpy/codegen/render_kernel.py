@@ -31,7 +31,7 @@ from pyrung.circuitpy.codegen._util import (
 from pyrung.circuitpy.codegen.compile import compile_rungs
 from pyrung.circuitpy.codegen.context import CodegenContext, describe_static_range
 from pyrung.core.instruction import ForLoopInstruction, ReturnInstruction
-from pyrung.core.kernel import BlockSpec, CompiledKernel, ForIterationsBeyondCap
+from pyrung.core.kernel import BlockSpec, CompiledKernel
 from pyrung.core.memory_block import Block, BlockRange
 from pyrung.core.program import Program
 from pyrung.core.rung import Rung
@@ -200,7 +200,6 @@ def compile_kernel(
     *,
     force_rung_enable: bool = False,
     blockless: bool = False,
-    proof_metadata: bool = False,
     split_after: int | None = None,
     timings: dict[str, float] | None = None,
 ) -> CompiledKernel:
@@ -219,17 +218,11 @@ def compile_kernel(
         program,
         force_rung_enable=force_rung_enable,
         blockless=blockless,
-        proof_metadata=proof_metadata,
     )
     source = _render_kernel_source(ctx, split_after=split_after)
     rendered = clock()
 
-    namespace: dict[str, Any] = {
-        "_dt_to_ns": dt_to_ns,
-        # A proof_metadata kernel raises this when a For runs past the facts' iteration cap.
-        "_ForIterationsBeyondCap": ForIterationsBeyondCap,
-        "_for_cap_sites": tuple(ctx.for_cap_sites),
-    }
+    namespace: dict[str, Any] = {"_dt_to_ns": dt_to_ns}
     code, reused = _code_of(source)
     compiled = clock()
     exec(code, namespace)  # noqa: S102

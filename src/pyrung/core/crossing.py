@@ -10,15 +10,7 @@ The per-instruction reverse *logic* lives one layer up, in
 cannot live here (instructions sit below analysis; an evidence-bearing handler
 would be an import cycle).
 
-The same contract serves both reverse mechanisms; they differ only in how a
-:class:`Prior` constraint is *resolved*, not in how a crossing is *expressed*:
-
-- **Recorded** — a :class:`Prior` is read out of an observed prior scan
-  (``causal/`` resolves it against history).
-- **Projected** — a :class:`Prior` is chased by recursing the planner on the
-  prior-scan value (walk / static fact seeding).
-
-Soundness (``prove/AGENTS.md``): a reverse may **over**-approximate the allowed
+Soundness: a reverse may **over**-approximate the allowed
 input domain (a superset is safe) but never **under**-approximate.  A crossing
 that cannot invert returns :data:`REVERSE_FALLTHROUGH` — "add no constraint,
 defer to the caller" — which is the sound direction.  A crossing that *can*
@@ -261,49 +253,6 @@ class AffineCmp(Constraint):
     offset: int | float = 0
 
 
-def complement_scalar_constraint(constraint: Constraint) -> Cmp | AffineCmp | None:
-    """Return the exact logical complement of a supported scalar relation.
-
-    Only relations whose complement remains one scalar constraint are
-    supported. Consumers must fail closed for every other algebra member.
-    """
-
-    complements = {
-        "==": "!=",
-        "!=": "==",
-        "<": ">=",
-        "<=": ">",
-        ">": "<=",
-        ">=": "<",
-    }
-    if isinstance(constraint, Cmp):
-        op = complements.get(constraint.op)
-        return (
-            None
-            if op is None
-            else Cmp(
-                constraint.tag,
-                op,
-                constraint.bound,
-                bound_is_tag=constraint.bound_is_tag,
-            )
-        )
-    if isinstance(constraint, AffineCmp):
-        op = complements.get(constraint.op)
-        return (
-            None
-            if op is None
-            else AffineCmp(
-                constraint.tag,
-                op,
-                constraint.bound_tag,
-                scale=constraint.scale,
-                offset=constraint.offset,
-            )
-        )
-    return None
-
-
 @dataclass(frozen=True)
 class Mask(Constraint):
     """``tag & mask == bits`` — a partial constraint on a wide register.
@@ -321,10 +270,8 @@ class Mask(Constraint):
 class Prior(Constraint):
     """``tag@N == scale * source@(N-1) + offset`` — a prior-scan reference.
 
-    The bridge between the recorded and projected mechanisms: a shift register
-    cell (``scale=1, offset=0``), an affine counter predecessor
-    (``offset=±1``), a held value.  The *consumer* resolves it — recorded reads
-    ``source`` from the previous scan; projected recurses the planner on the
+    It stands for a shift register cell (``scale=1, offset=0``), an affine counter
+    predecessor (``offset=±1``) or a held value.  The *consumer* recurses on the
     inverted prior value ``(value - offset) / scale``.
     """
 
@@ -401,28 +348,6 @@ class ReverseResult:
 
 #: The "could not invert" result.  Behaviourally inert — add no constraint.
 REVERSE_FALLTHROUGH = ReverseResult(fallthrough=True)
-
-
-@dataclass(frozen=True)
-class CrossingProposal:
-    """Verify-required predecessor candidates, expressed as constraint DNF.
-
-    A proposal is deliberately separate from :class:`ReverseResult`: its
-    branches may omit concrete preimages and therefore make no sound reverse
-    claim. ``reason`` records the heuristic used, and ``verify_required`` makes
-    the consumer obligation explicit.
-    """
-
-    branches: tuple[tuple[Constraint, ...], ...] = ()
-    reason: str = ""
-    verify_required: bool = True
-
-    @property
-    def empty(self) -> bool:
-        return not self.branches
-
-
-NO_CROSSING_PROPOSAL = CrossingProposal(verify_required=False)
 
 
 # --- constructors (the common shapes, so handlers read declaratively) ---------

@@ -108,7 +108,6 @@ class ConditionView:
         "_tags_snapshot",
         "_memory_snapshot",
         "_resolver",
-        "_scope_token",
         "_read_sink",
         "_tag_source_snapshot",
         "_memory_source_snapshot",
@@ -121,7 +120,6 @@ class ConditionView:
         self._tags: Mapping[str, Any] = ctx._state_tags_read
         self._memory: PMap = ctx._state_memory
         self._resolver = ctx._resolver
-        self._scope_token = ctx._condition_scope_token
         self._read_sink = ctx._read_sink
         # The edge memory as it was before this view's row was scanned, by key.  Each
         # entry also holds the origin and definition of the read.  Only live views use it.
@@ -305,7 +303,6 @@ class ScanContext:
         "_guarded",
         "_forces_applied",
         "_condition_snapshot",
-        "_condition_scope_token",
         "_rung_firings",
         "_rung_firing_varied",
         "_node_firings",
@@ -388,7 +385,6 @@ class ScanContext:
         # The force map that :meth:`_pin_forces` applied, or None if the scan had no force.
         self._forces_applied: dict[str, Any] | None = None
         self._condition_snapshot: ConditionView | None = None
-        self._condition_scope_token = object()
         self._rung_firings: dict[int, dict[str, Any]] = {}
         self._rung_firing_varied: dict[int, frozenset[str]] = {}
         self._node_firings: dict[RungId, dict[str, Any]] = {}

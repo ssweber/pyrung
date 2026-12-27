@@ -426,9 +426,9 @@ def _span(low: int, high: int) -> tuple[int, ...]:
 
 _BOTH = (False, True)
 
-# Every value the runtime can give each system tag it writes, for the static facts.
+# Every value the runtime can give each system tag it writes, for ``produced_domains``.
 # A system tag missing here holds its default until the ladder writes it.  None means
-# too many values to list, so the facts make no claim about a copy of the tag.
+# too many values to list, so a copy of the tag gets no list either.
 RUNTIME_VALUES: dict[str, tuple[Any, ...] | None] = {
     system.sys.always_on.name: (True,),
     **{

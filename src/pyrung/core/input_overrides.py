@@ -14,7 +14,6 @@ from pyrung.core.storage import (
     check_real_value,
     holds_char,
     store_char,
-    store_real,
     store_value,
 )
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME
@@ -52,40 +51,6 @@ def _value_a_type_holds(tag_type: TagType, value: Any, what: str) -> Any:
         check_real_value(value, what, allow_non_finite=True)
     transform = copy_store_transform(tag_type)
     return value if transform is None else store_value(value, transform)
-
-
-def refuses_value(tag: Tag, value: Any) -> bool:
-    """Return True if a patch of *tag* with *value* raises."""
-    try:
-        _value_a_type_holds(tag.type, value, "candidate")
-    except ValueError:
-        return True
-    return False
-
-
-def held_candidates(tag: Tag, values: Iterable[Any]) -> set[Any]:
-    """Return what *tag* holds of the *values* that an analysis would try on it.
-
-    A candidate comes off a rung or a ``choices=`` as written, and the tag may not
-    hold that.  A number is mapped to what its store holds rather than dropped, so
-    the values around a literal keep both sides of a compare: ``I > 3.5`` splits into
-    3 and 4.  A finite REAL past float32 range maps to +/-Inf.  A REAL holds +/-Inf,
-    and it is past that literal too, though a patch refuses the literal itself.
-
-    A value that no store of the type can make sense of is dropped, because no scan
-    can see the tag hold it.  Examples are ``"AB"`` on a CHAR and ``"x"`` on an INT.
-    A number that a REAL holds as an equal float stays as it was given: a ``-1`` on a
-    REAL is not rewritten to ``-1.0`` in what a plan or a witness reports.  Anywhere
-    else the candidate is the stored value, so ``3.0`` on an INT is 3.
-    """
-    held: set[Any] = set()
-    for value in values:
-        if tag.type is TagType.REAL and isinstance(value, bool | int | float):
-            stored = store_real(value)
-            held.add(value if value == stored and not isinstance(value, bool) else stored)
-        elif not refuses_value(tag, value):
-            held.add(_value_a_type_holds(tag.type, value, "candidate"))
-    return held
 
 
 class _RungsWalked(NamedTuple):

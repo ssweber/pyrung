@@ -1132,8 +1132,6 @@ def _execute_call_natural(
 
     subroutine_plan = _resolve_subroutine_plan(instruction)
 
-    saved_scope_token = ctx._condition_scope_token
-    ctx._condition_scope_token = instruction._executor_scope_token
     try:
         for rung_id, sub_rung in subroutine_plan:
             journal, previous_node_id = ctx._begin_node_capture(rung_id)
@@ -1143,8 +1141,6 @@ def _execute_call_natural(
                 ctx._finish_node_capture(rung_id, journal, previous_node_id)
     except SubroutineReturnSignal:
         pass
-    finally:
-        ctx._condition_scope_token = saved_scope_token
 
 
 def _execute_for_loop_natural(
@@ -1294,8 +1290,8 @@ def _execute_rung_body(
     call_stack: tuple[str, ...],
     branch_kind: ExecutionKind = "branch",
 ) -> None:
-    # A branch of a forloop body rung runs as a ``loop_body`` row.  Causal and pilot then
-    # give it the address of the rung that holds the loop, as they do its body rung.
+    # A branch of a forloop body rung runs as a ``loop_body`` row.  Causal analysis then
+    # gives it the address of the rung that holds the loop, as it does its body rung.
     for item_kind, item in rung._execution_plan:
         if item_kind == _EXECUTOR_BRANCH:
             _execute_rung(
@@ -1412,8 +1408,6 @@ def _execute_call_instruction(
 
     observer.begin_subroutine_call(ctx, rung_index, instruction, depth, call_stack)
     next_stack = (*call_stack, instruction.subroutine_name)
-    saved_scope_token = ctx._condition_scope_token
-    ctx._condition_scope_token = instruction._executor_scope_token
     try:
         for rung_id, sub_rung in subroutine_plan:
             # Capture each subroutine rung's own write slice under its
@@ -1442,8 +1436,6 @@ def _execute_call_instruction(
                 ctx._finish_node_capture(rung_id, journal, previous_node_id)
     except SubroutineReturnSignal:
         pass
-    finally:
-        ctx._condition_scope_token = saved_scope_token
 
 
 def _execute_for_loop_instruction(

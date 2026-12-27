@@ -50,7 +50,6 @@ class Condition(ABC):
     # Edge contacts only: the site key that ``bind_sites`` stamps (``e{N}``).  See
     # :mod:`pyrung.core.site_memory`.
     _site_key: str | None = None
-    _site_program_owned: bool = False
     # The binding that stamped ``_site_key``.  It is a ``Program``, or one token shared by
     # every binding that no program owns.  Another binding copies the object first.
     _site_owner: object | None = None

@@ -5,18 +5,10 @@ value or merely reads one the world supplies:
 
 * :func:`compute_steerable` — tags the program does not author, so their value
   arrives from an operator, the field, a patch, or a force.
-* :func:`compute_clear_only` — the ack-cleared subset: the program only ever
-  resets them to rest, so the *active* value must come from outside.
 
-Two callers want this for opposite reasons, and both are right:
-
-* **PILOT** reads it as *"what may I command?"* — a steerable tag is a lever.
-* **The hang-forever survey** reads it as *"what might never happen?"* — a
-  steerable tag is precisely what the program cannot guarantee.  A guard clause
-  on one is a clause the ladder cannot satisfy unaided.
-
-That second reading is why this lives here rather than under ``pilot/``.  A
-validator must not import the planner to ask a static question about the ladder.
+The hang-forever survey reads it as *"what might never happen?"*.  A steerable
+tag is precisely what the program cannot guarantee.  A guard clause on one is a
+clause the ladder cannot satisfy unaided.
 """
 
 from __future__ import annotations
@@ -33,7 +25,7 @@ if TYPE_CHECKING:
 
     from pyrung.core.analysis.pdg import ProgramGraph
 
-__all__ = ["compute_clear_only", "compute_steerable"]
+__all__ = ["compute_steerable"]
 
 
 def _literal_write(ro: Any, tag: str) -> Any | None:
@@ -190,7 +182,7 @@ def _operator_interface(
 
     * **never program-written** — a pure input; its value comes from outside the
       program (operator / field / patch / force).  Steerable in any type, provided
-      it is read somewhere (a wholly-unused declaration is not a lever).
+      it is read somewhere (a wholly-unused declaration is no input).
     * **clear-only (ack-cleared)** — every writer merely clears it to its
       OFF/rest value (``reset()`` on a Bool, ``copy(0, flag)`` on an Int/Word).
       The program never asserts the active value, so that value must come from
@@ -214,7 +206,7 @@ def _operator_interface(
     writers = pdg.writers_of.get(tag, frozenset())
     if not writers:
         # Pure input: chosen entirely outside the program.  Require a reader so a
-        # wholly-unused declaration is not surfaced as a phantom lever.
+        # wholly-unused declaration is not surfaced as a phantom input.
         return bool(pdg.readers_of.get(tag, frozenset()))
     if not pdg.readers_of.get(tag, frozenset()):
         return False
@@ -251,11 +243,7 @@ def compute_steerable(
     program does not author each scan (see :func:`_operator_interface`).  Read-only
     and system tags (``rtc.*``, ``sys.*``) are never steerable.
 
-    Read as *"what may I command?"* this is a lever set.  Read as *"what might
-    never happen?"* it is the set of values the ladder cannot guarantee — the two
-    faces of the same fact.  Callers wanting only genuine program constants that
-    seed lookup-table pointers must subtract those separately
-    (``pilot.program_facts.compute_reference_constants``, a drive-layer concern).
+    These are the values that the ladder cannot guarantee.
     """
     from pyrung.core.system_points import READ_ONLY_SYSTEM_TAG_NAMES
 
@@ -266,30 +254,5 @@ def compute_steerable(
         if getattr(known.get(tag), "readonly", False):
             continue
         if _operator_interface(tag, known.get(tag), pdg, program):
-            out.add(tag)
-    return frozenset(out)
-
-
-def compute_clear_only(
-    pdg: ProgramGraph,
-    known: Mapping[str, Any],
-    program: Any,
-) -> frozenset[str]:
-    """Clear-only (ack-cleared momentary) command tags — the pulse-treatment set.
-
-    A subset of :func:`compute_steerable`: every writer only ever resets the tag to
-    rest (:func:`_clear_only_command`).  The program's own clear declares the idiom
-    is pulse-and-release.  Read-only / system tags are excluded, mirroring
-    :func:`compute_steerable`.
-    """
-    from pyrung.core.system_points import READ_ONLY_SYSTEM_TAG_NAMES
-
-    out: set[str] = set()
-    for tag in set(pdg.readers_of) | set(pdg.writers_of):
-        if tag in READ_ONLY_SYSTEM_TAG_NAMES:
-            continue
-        if getattr(known.get(tag), "readonly", False):
-            continue
-        if _clear_only_command(tag, known.get(tag), pdg, program):
             out.add(tag)
     return frozenset(out)

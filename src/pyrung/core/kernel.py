@@ -29,36 +29,6 @@ _TYPE_DEFAULTS: dict[TagType, bool | int | float | str] = {
     TagType.CHAR: BLANK_CHAR,
 }
 
-PROVE_EFFECTIVE_PRESET_PREFIX = "_prove:effective_preset:"
-
-
-def prove_effective_preset_key(done_name: str) -> str:
-    """Memory key for the preset value observed by a timer/counter instruction."""
-    return f"{PROVE_EFFECTIVE_PRESET_PREFIX}{done_name}"
-
-
-#: The most iterations that the verifier's kernel runs one For for in one scan.  A
-#: 16-bit count runs at most 65535, which is under the cap.  A Dint count is read
-#: whole and signed (``control.for_loop_iterations``).  So a positive Dint count can
-#: run up to 2147483647 iterations, and the search would not return.
-PROVE_FOR_ITERATION_CAP = 1_000_000
-
-
-class ForIterationsBeyondCap(Exception):
-    """Raised when a For in the verifier's kernel is about to run past ``PROVE_FOR_ITERATION_CAP``.
-
-    The kernel that ``compile_kernel(proof_metadata=True)`` builds raises it, and only for a
-    For whose count is read as 32-bit.  The verifier then answers ``Intractable``.
-    """
-
-    def __init__(self, where: str, count: str, tags: tuple[str, ...], iterations: int) -> None:
-        super().__init__(f"forloop({count}) at {where} would run {iterations} times in one scan")
-        self.where = where
-        self.count = count
-        self.iterations = iterations
-        #: The tags the count reads: the count tag, or an indexed count's pointer.
-        self.tags = tags
-
 
 @dataclass(frozen=True)
 class BlockSpec:
@@ -171,7 +141,7 @@ class CompiledKernel:
     has_io_gaps: bool = False
     # Optional leading pass, run *before* the input drain so it reads the previous
     # commit (the synthesis ``plant`` / input-read phase).  ``None`` ⇒ a single
-    # ``step_fn`` covers the whole scan (the common case; deploy/prove/bare replay).
+    # ``step_fn`` covers the whole scan (the common case).
     # Shares the runtime kernel's tags/blocks/memory with ``step_fn`` — same
     # signature — because both are compiled from one program (union templates).
     pre_step_fn: Callable[..., None] | None = None

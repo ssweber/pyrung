@@ -6,10 +6,8 @@ class, then an MRO walk so a subclass inherits a base crossing) and returns its
 :class:`~pyrung.core.crossing.ReverseResult`, or
 :data:`~pyrung.core.crossing.REVERSE_FALLTHROUGH` when nothing is registered.
 
-This is the projected counterpart to the recorded read-diff
-(``causal/crossings_recorded.py``).  It is the neutral analysis layer: it may
-import instruction classes and ``sp_values`` one-way, but **must not import from
-``walk/``** (walk is a consumer above it).
+This is the neutral analysis layer.  It may import instruction classes and
+``sp_values`` one-way.
 
 The registry is populated by importing the submodules — each registers its
 class(es) at import time — so importing this package is enough.  Those imports
@@ -22,11 +20,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pyrung.core.crossing import (
-    NO_CROSSING_PROPOSAL,
     REVERSE_FALLTHROUGH,
     UNKNOWN,
     Affine,
-    CrossingProposal,
     Literal,
     ReverseResult,
 )
@@ -57,12 +53,6 @@ class BaseCrossing:
     def forward(self, instr: Any, target_tag: str, ctx: CrossingContext) -> Any:
         """Forward-classify the value written to one concrete destination."""
         return UNKNOWN
-
-    def propose(
-        self, instr: Any, rung: Any, target: Constraint, ctx: CrossingContext
-    ) -> CrossingProposal:
-        """Return verify-required candidates without making a reverse claim."""
-        return NO_CROSSING_PROPOSAL
 
 
 _REGISTRY: dict[type, BaseCrossing] = {}
@@ -110,19 +100,6 @@ def forward(instr: Any, target_tag: str, ctx: CrossingContext) -> Any:
     if crossing is None:
         return UNKNOWN
     return crossing.forward(instr, target_tag, ctx)
-
-
-def propose(
-    instr: Any,
-    rung: Any,
-    target: Constraint,
-    ctx: CrossingContext,
-) -> CrossingProposal:
-    """Propose predecessor candidates; empty when unregistered/unsupported."""
-    crossing = crossing_for(instr)
-    if crossing is None:
-        return NO_CROSSING_PROPOSAL
-    return crossing.propose(instr, rung, target, ctx)
 
 
 def registered_classes() -> frozenset[type]:

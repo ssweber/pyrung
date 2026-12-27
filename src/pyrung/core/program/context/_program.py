@@ -130,7 +130,7 @@ class Program:
         """Bind a key to every memory-keeping site (see :mod:`pyrung.core.site_memory`)."""
         from pyrung.core.site_memory import bind_sites
 
-        self._site_table = bind_sites(self.rungs, self.subroutines, program_owned=True, owner=self)
+        self._site_table = bind_sites(self.rungs, self.subroutines, owner=self)
         self._invalidate_graph_cache()
 
     def _add_rung(self, rung: RungLogic) -> None:
@@ -224,15 +224,11 @@ class Program:
         """Execute a subroutine by name within a ScanContext."""
         if name not in self.subroutines:
             raise KeyError(f"Subroutine '{name}' not defined")
-        saved_scope_token = ctx._condition_scope_token
-        ctx._condition_scope_token = object()
         try:
             for rung in self.subroutines[name]:
                 rung.evaluate(ctx)
         except SubroutineReturnSignal:
             pass
-        finally:
-            ctx._condition_scope_token = saved_scope_token
 
     @classmethod
     def _current(cls) -> Program | None:

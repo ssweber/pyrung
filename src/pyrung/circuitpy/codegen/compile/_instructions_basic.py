@@ -45,9 +45,7 @@ from pyrung.core.instruction.operands import (
     Value,
 )
 from pyrung.core.instruction.timers import tof_armed_key
-from pyrung.core.kernel import prove_effective_preset_key
 from pyrung.core.memory_block import IndirectExprRef, IndirectRef, block_room, element_names_after
-from pyrung.core.relations.records import Const, TagValue
 from pyrung.core.tag import Tag, TagType
 
 from ._core import _get_condition_snapshot, compile_condition
@@ -61,7 +59,6 @@ from ._emit import (
     emit_mem_set,
     emit_oneshot,
     emit_rise,
-    emit_store,
     emit_tick,
     emit_truth,
 )
@@ -99,10 +96,7 @@ def _compile_status_bit_lines(
     for attr, val_expr in values.items():
         status: TagArg | None = getattr(instr, attr)
         if status is not None:
-            lvalue = _compile_lvalue(status.tag, ctx)
-            lines.append(
-                f"{sp}{emit_store(lvalue, val_expr, ctx=ctx, dst=status.tag.name, term=None)}"
-            )
+            lines.append(f"{sp}{_compile_lvalue(status.tag, ctx)} = {val_expr}")
     return lines
 
 
@@ -206,19 +200,10 @@ def _compile_on_delay_instruction(
         ctx.mark_function_global(ctx._current_function, "_mem")
     sp = " " * indent
     reset_expr = _reset_expr(instr, ctx)
-    rest = emit_acc_rest(done_write, acc_write, owner=instr, ctx=ctx, frac=True)
+    rest = emit_acc_rest(done_write, acc_write, frac_of=acc)
     run = [
         *emit_tick(acc, instr.unit, ctx, acc_read=acc_read),
-        *emit_done(
-            done_write,
-            acc_write,
-            ">=",
-            preset,
-            owner=instr,
-            ctx=ctx,
-            preset_key=_preset_key(instr, ctx),
-            frac=True,
-        ),
+        *emit_done(done_write, acc_write, ">=", preset, frac_of=acc),
     ]
     otherwise = rest if reset_expr is None else []
     run = emit_if_enabled(enabled_expr, run, otherwise=otherwise, fold=False)
@@ -257,31 +242,21 @@ def _compile_off_delay_instruction(
     sp8 = " " * (indent + 8)
     sp12 = " " * (indent + 12)
     tick = emit_tick(acc, instr.unit, ctx, acc_read=None)
-    done = emit_done(
-        done_write,
-        acc_write,
-        "<",
-        preset,
-        owner=instr,
-        ctx=ctx,
-        preset_key=_preset_key(instr, ctx),
-        frac=True,
-        paren=False,
-    )
-    on = emit_acc_rest(done_write, acc_write, owner=instr, ctx=ctx, frac=True, done_value=True)
-    moved = emit_cmp("_acc", "!=", "0", paren=False, ctx=ctx, terms=(TagValue(acc.name), Const(0)))
+    done = emit_done(done_write, acc_write, "<", preset, frac_of=acc, paren=False)
+    on = emit_acc_rest(done_write, acc_write, frac_of=acc, done_value=True)
+    moved = emit_cmp("_acc", "!=", "0", paren=False)
     # A TOF never enabled rests at Done False, Acc 0 (see tof_armed_key).
     lines = [
-        f"{sp}_tof_armed = {emit_mem_get(armed_key, 'False', ctx=ctx)}",
+        f"{sp}_tof_armed = {emit_mem_get(armed_key, 'False')}",
         f"{sp}if {enabled_expr}:",
         f"{sp4}if not _tof_armed:",
-        f"{sp8}{emit_mem_set(armed_key, 'True', quote='double', ctx=ctx)}",
+        f"{sp8}{emit_mem_set(armed_key, 'True', quote='double')}",
         *(f"{sp4}{line}" for line in on),
         f"{sp}else:",
         f"{sp4}_acc = int({acc_read})",
         f"{sp4}if _tof_armed or {done_read} or {moved}:",
         f"{sp8}if not _tof_armed:",
-        f"{sp12}{emit_mem_set(armed_key, 'True', quote='double', ctx=ctx)}",
+        f"{sp12}{emit_mem_set(armed_key, 'True', quote='double')}",
         *(f"{sp8}{line}" for line in (*tick, *done)),
     ]
     # TOF status bits: EN = enabled, TT = not enabled and done (timing while off)
@@ -294,20 +269,7 @@ def _compile_off_delay_instruction(
     return lines
 
 
-def _preset_key(
-    instr: OnDelayInstruction | OffDelayInstruction | CountUpInstruction | CountDownInstruction,
-    ctx: CodegenContext,
-) -> str | None:
-    """Return the memory key that holds a timer's or counter's preset for the prover.
-
-    Return None unless the kernel is built with ``proof_metadata``.
-    """
-    return prove_effective_preset_key(instr.done_bit.tag.name) if ctx.proof_metadata else None
-
-
-def _count_edge_lines(
-    name: str, key: str, input_expr: str, indent: int, ctx: CodegenContext
-) -> list[str]:
+def _count_edge_lines(name: str, key: str, input_expr: str, indent: int) -> list[str]:
     """Bind *name* to a counter input's rising edge and update its memory.
 
     The memory is the input as the counter last scanned it.  It is written on every scan
@@ -318,8 +280,8 @@ def _count_edge_lines(
     now = f"{name}_now"
     return [
         f"{sp}{now} = bool({input_expr})",
-        f"{sp}{name} = {emit_rise(now, key, cast=False, ctx=ctx)}",
-        f"{sp}{emit_mem_set(key, now, ctx=ctx)}",
+        f"{sp}{name} = {emit_rise(now, key, cast=False)}",
+        f"{sp}{emit_mem_set(key, now)}",
     ]
 
 
@@ -337,28 +299,20 @@ def _compile_count_up_instruction(
         ctx.mark_function_global(ctx._current_function, "_mem")
     site = ctx.state_key_for(instr)
     up_key = f"{COUNT_UP_MEMORY}:{site}"
-    lines: list[str] = _count_edge_lines("_cu_edge", up_key, enabled_expr, indent, ctx)
+    lines: list[str] = _count_edge_lines("_cu_edge", up_key, enabled_expr, indent)
     down_expr: str | None = None
     if instr.down_condition is not None:
         down_expr = _get_condition_snapshot(instr, "down_condition", ctx) or compile_condition(
             instr.down_condition, ctx
         )
         lines.extend(
-            _count_edge_lines("_cd_edge", f"{COUNT_DOWN_MEMORY}:{site}", down_expr, indent, ctx)
+            _count_edge_lines("_cd_edge", f"{COUNT_DOWN_MEMORY}:{site}", down_expr, indent)
         )
-    rest = emit_acc_rest(done_write, acc_write, owner=instr, ctx=ctx)
+    rest = emit_acc_rest(done_write, acc_write)
     down_edge = None if down_expr is None else "_cd_edge"
     run = [
-        *emit_count(instr.accumulator.tag, acc_read, up="_cu_edge", down=down_edge, ctx=ctx),
-        *emit_done(
-            done_write,
-            acc_write,
-            ">=",
-            preset,
-            owner=instr,
-            ctx=ctx,
-            preset_key=_preset_key(instr, ctx),
-        ),
+        *emit_count(acc_read, up="_cu_edge", down=down_edge),
+        *emit_done(done_write, acc_write, ">=", preset),
     ]
     sp = " " * indent
     lines.extend(f"{sp}{line}" for line in _rest_or_run(_reset_expr(instr, ctx), rest, run))
@@ -385,19 +339,11 @@ def _compile_count_down_instruction(
     if ctx._current_function is not None:
         ctx.mark_function_global(ctx._current_function, "_mem")
     down_key = f"{COUNT_DOWN_MEMORY}:{ctx.state_key_for(instr)}"
-    lines: list[str] = _count_edge_lines("_cd_edge", down_key, enabled_expr, indent, ctx)
-    rest = emit_acc_rest(done_write, acc_write, owner=instr, ctx=ctx)
+    lines: list[str] = _count_edge_lines("_cd_edge", down_key, enabled_expr, indent)
+    rest = emit_acc_rest(done_write, acc_write)
     run = [
-        *emit_count(instr.accumulator.tag, acc_read, up=None, down="_cd_edge", ctx=ctx),
-        *emit_done(
-            done_write,
-            acc_write,
-            "<=",
-            preset,
-            owner=instr,
-            ctx=ctx,
-            preset_key=_preset_key(instr, ctx),
-        ),
+        *emit_count(acc_read, up=None, down="_cd_edge"),
+        *emit_done(done_write, acc_write, "<=", preset),
     ]
     sp = " " * indent
     lines.extend(f"{sp}{line}" for line in _rest_or_run(_reset_expr(instr, ctx), rest, run))

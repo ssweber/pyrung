@@ -39,7 +39,6 @@ from pyrung.core.instruction.operands import (
     Span,
     TagArg,
 )
-from pyrung.core.kernel import prove_effective_preset_key
 from pyrung.core.memory_block import BlockRange, IndirectBlockRange
 from pyrung.core.tag import TagType
 
@@ -647,15 +646,11 @@ def _drum_end_lines(
     ]
     tick = _drum_tick_lines(instr, ctx)
     if isinstance(instr, TimeDrumInstruction):
-        lines = [
+        return [
             *emit_choose("_step", "_limit", [expr for expr in preset_exprs if expr is not None]),
             *tick,
+            f"_end_met = {emit_reached('_acc', '_limit')}",
         ]
-        if ctx.proof_metadata:
-            preset_key = prove_effective_preset_key(instr.completion_flag.tag.name)
-            lines.append(emit_mem_set(preset_key, "_limit"))
-        lines.append(f"_end_met = {emit_reached('_acc', '_limit')}")
-        return lines
 
     lines = []
     timed_steps = sum(expr is not None for expr in preset_exprs)

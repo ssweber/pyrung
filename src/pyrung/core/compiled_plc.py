@@ -233,7 +233,6 @@ class CompiledPLC:
         compiled: CompiledKernel | None = None,
         keep_forces_on_run: bool = False,
         exact_anchor: bool = False,
-        tags_rungs_reach: TagsRungsReach | None = None,
         program_graph: Callable[[], ProgramGraph] | None = None,
     ) -> None:
         """Start from *initial_state*, or from a fresh state.
@@ -242,9 +241,6 @@ class CompiledPLC:
         tag it knows, so a tag that the state lacks is one that stepping has not written
         yet, and it stays absent.  Without *exact_anchor*, every tag the program knows is
         seeded with its default.
-
-        Pass *tags_rungs_reach* when the caller has already walked the rungs of *program*.
-        The walk is the slow part of a build that is given *compiled*.
 
         Pass *program_graph* when the caller already has the graph of the user's own rungs.
         A scan under a force asks it which rungs write the forced tags.  Without it, the
@@ -280,11 +276,7 @@ class CompiledPLC:
             rtc_now_getter=self._rtc_at_sim_time,
             rtc_setter=self._apply_rtc,
         )
-        self._tags_rungs_reach = (
-            tags_rungs_reach
-            if tags_rungs_reach is not None
-            else TagsRungsReach(program.rungs, program)
-        )
+        self._tags_rungs_reach = TagsRungsReach(program.rungs, program)
         self._input_overrides = InputOverrideManager(
             is_read_only=self._system_runtime.is_read_only,
             is_system_point=self._system_runtime.is_system_point,

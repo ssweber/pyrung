@@ -245,7 +245,7 @@ class Tag:
         if initial is None:
             initial = zero
         if self.type == TagType.CHAR:
-            # check() and how() read a Char tag's default as the one character it holds.
+            # check() reads a Char tag's default as the one character it holds.
             initial = char_default(initial, f"Char tag {self.name!r}")
         if self.type == TagType.REAL:
             check_real_value(initial, f"Tag {self.name!r}: default")

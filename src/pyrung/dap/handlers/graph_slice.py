@@ -258,9 +258,9 @@ def on_pyrung_slice(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     # The call-site form matches DataView, so this slice, the query and the console agree.
     # The graph panel computes its own slice in JS and does not call this handler.
     if direction in ("upstream", "both"):
-        upstream_tags = graph.upstream_slice(tag_name, follow_calls="call_site")
+        upstream_tags = graph.upstream_slice(tag_name)
     if direction in ("downstream", "both"):
-        downstream_tags = graph.downstream_slice(tag_name, follow_calls="call_site")
+        downstream_tags = graph.downstream_slice(tag_name)
 
     # Include the queried tag itself in the result set
     all_tags = upstream_tags | downstream_tags | {tag_name}

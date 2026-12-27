@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pyrung.core.analysis.produced_domains import produced_value_domains
 from pyrung.core.tag import Tag, TagType
 
 if TYPE_CHECKING:
@@ -40,21 +41,6 @@ def declared_value_domain(
         ):
             return tuple(range(lo, hi + 1))
     return None
-
-
-def produced_value_domains(
-    program: Program,
-    graph: ProgramGraph,
-) -> dict[str, tuple[Any, ...]]:
-    """Return finite domains justified solely by understood program producers.
-
-    The producer fixed point remains part of fact classification for now, but
-    this stable analysis facade prevents consumers from depending on that private
-    module boundary. The local import avoids an analysis/prove import cycle.
-    """
-    from pyrung.core.analysis.prove.classify import collect_produced_value_domains
-
-    return collect_produced_value_domains(program, graph)
 
 
 def closed_value_domains(

@@ -1090,7 +1090,7 @@ def projected_cause(
         pinned: Tags whose held value the walk is committed to (e.g. the
             one-hot state family).  A candidate writer whose guard has a FALSE
             leaf on a pinned tag is counterfactual and is rejected.  Empty by
-            default — callers that know the held state (the pilot) supply it.
+            default.
 
     Returns:
         A ``CausalChain``.  Never returns ``None``.

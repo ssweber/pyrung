@@ -12,8 +12,6 @@ from .advance import (
     AdvanceProfile,
     ConditionDemand,
     monotone_profile,
-    recorded_completion_controls,
-    recorded_prepare,
 )
 from .base import Instruction
 from .operands import Preset, TagArg, operand_object
@@ -190,7 +188,6 @@ class OnDelayInstruction(Instruction):
             restore_is_pulse=isinstance(
                 self.reset_condition, (RisingEdgeCondition, FallingEdgeCondition)
             ),
-            completion_controls=recorded_completion_controls(self),
         )
 
 
@@ -327,5 +324,4 @@ class OffDelayInstruction(Instruction):
             advance=ConditionDemand(self.enable_condition, False),
             done_at_boundary=False,
             restore=ConditionDemand(self.enable_condition, True),
-            prepare=recorded_prepare(self),
         )

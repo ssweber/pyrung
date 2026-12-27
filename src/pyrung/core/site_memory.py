@@ -2,8 +2,7 @@
 
 A CLICK keeps one memory cell for each *place* in the program: a one-shot coil, a
 drum's jump leg, an edge contact.  This module names those places once per
-program. The interpreter, the compiled kernel, the static facts and hot reload all
-use the same names.
+program. The interpreter, the compiled kernel and hot reload all use the same names.
 
 :func:`bind_sites` walks a program in solve order and returns a
 :class:`SiteTable`:
@@ -360,14 +359,12 @@ class _Binder:
         namespace: str,
         *,
         only_unbound: bool,
-        program_owned: bool = False,
         owner: object | None = None,
         keepers: Mapping[str, Any] | None = None,
         reserved: frozenset[str] = frozenset(),
     ) -> None:
         self.namespace = namespace
         self.only_unbound = only_unbound
-        self.program_owned = program_owned
         self.owner: object = owner if owner is not None else _UNOWNED
         # Used only when only_unbound is set. ``keepers`` maps each key to the one object
         # allowed to keep it. ``reserved`` holds every key that some object of the list
@@ -489,7 +486,6 @@ class _Binder:
                     assert not self.foreign(instr)
                     key = self._fresh_key("i", self.instruction_count)
                     instr._state_key = key
-                    instr._site_program_owned = self.program_owned
                     instr._site_owner = self.owner
                 own = (*contacts, *body_contacts.get(id(instr), ()))
                 self._record_instruction(instr, key, scope, row, own)
@@ -564,7 +560,6 @@ class _Binder:
                     cond = copy.copy(cond)
                 key = self._fresh_key("e", self.edge_count)
                 cond._site_key = key
-                cond._site_program_owned = self.program_owned
                 cond._site_owner = self.owner
             self.claimed.add(id(cond))
             line = cond.source_line if cond.source_line is not None else line_hint
@@ -742,7 +737,6 @@ def bind_sites(
     subroutines: Mapping[str, Sequence[Rung]] | None = None,
     *,
     namespace: str = USER_NAMESPACE,
-    program_owned: bool = False,
     owner: object | None = None,
     _keepers: Mapping[str, Any] | None = None,
     _reserved: frozenset[str] = frozenset(),
@@ -752,8 +746,8 @@ def bind_sites(
     Each instruction gets a ``_state_key`` (``i{N}``) and each edge condition gets a
     ``_site_key`` (``e{N}``). Outside the user program, both have a ``namespace:``
     prefix.  Main rungs come first, then subroutines in definition order.  Binding the
-    same rungs again produces the same keys.  *program_owned* marks the keys as a
-    ``Program``'s. *owner* is the owner of this binding, which is the ``Program``.
+    same rungs again produces the same keys.  *owner* is the owner of this binding,
+    which is the ``Program``.
 
     This function never re-stamps keys on another owner's objects. If an edge was keyed
     by another binding, it copies the edge before it keys it. If the tree of a rung in
@@ -764,7 +758,6 @@ def bind_sites(
     binder = _Binder(
         namespace,
         only_unbound=_keepers is not None,
-        program_owned=program_owned,
         owner=owner,
         keepers=_keepers,
         reserved=_reserved,

@@ -173,8 +173,8 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         self.count: Value = _COUNT.parse("forloop()", "count", count)
         self.idx_tag = idx_tag
         # Only a For whose count can be Inf or NaN sets SC43.  Only a For whose count
-        # reads an indexed element can set SC44.  The analyses (PDG, static facts) then
-        # see a flag written only where it can be.
+        # reads an indexed element can set SC44.  The program graph then sees a flag
+        # written only where it can be.
         fault_writes: tuple[str, ...] = ()
         if _count_may_be_non_finite(self.count):
             fault_writes = ("fault.out_of_range",)
@@ -331,7 +331,6 @@ class CallInstruction(Instruction):
         # Filled lazily by the shared executor after Program construction is
         # complete.  The tuple binds both traversal order and stable RungIds.
         self._executor_subroutine_plan: tuple[tuple[Any, Any], ...] | None = None
-        self._executor_scope_token = object()
 
     def execute(self, ctx: ScanContext, enabled: bool) -> None:
         if not enabled:

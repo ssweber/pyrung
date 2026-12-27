@@ -54,7 +54,6 @@ class Instruction(ABC):
     end_line: int | None = None
     debug_substeps: tuple[DebugInstructionSubStep, ...] | None = None
     _state_key: str | None = None
-    _site_program_owned: bool = False
     # The binding that stamped ``_state_key`` (see ``Condition._site_owner``).
     _site_owner: object | None = None
     # The edge sites of this instruction's helper legs, as ``(memory key, tag)`` pairs.
