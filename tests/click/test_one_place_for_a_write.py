@@ -35,7 +35,6 @@ from pyclickplc.server import ClickServer, _ClickDeviceContext
 
 from pyrung.click import ClickBlocks, ClickDataProvider, TagMap
 from pyrung.core import PLC, Block, Bool, CompiledPLC, Int, Program, Tag, TagType, copy, out, rung
-from pyrung.core.analysis.pilot.drive_setup import prepare_drive
 from pyrung.core.instruction import Instruction
 from pyrung.core.state import SystemState
 from pyrung.dap import console, execution_flow
@@ -283,13 +282,6 @@ def _read_why_trial(world: _Session) -> str:
     return str(trial.runs[0].view.get_tag("Speed"))
 
 
-def _read_pilot(world: _Session) -> str:
-    """Read Speed as how() sees the scan it starts from."""
-    with world.adapter._state_lock:
-        setup = prepare_drive(world.runner, unlink=None)
-    return str(setup.diag_snapshot["Speed"])
-
-
 READERS: dict[str, Callable[[_Session], str]] = {
     "modbus": _read_over_modbus,
     "Tag.value": _read_tag_value,
@@ -298,7 +290,6 @@ READERS: dict[str, Callable[[_Session], str]] = {
     "Tags pane": _read_tags_pane,
     "watch": _read_watch,
     "console get": _read_console_get,
-    "PILOT": _read_pilot,
 }
 
 

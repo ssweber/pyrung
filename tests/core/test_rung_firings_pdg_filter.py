@@ -217,7 +217,7 @@ def test_pdg_filter_preserves_fired_status_when_all_writes_filtered() -> None:
 
     To hit this path with the Bool-keep rule, every written tag must
     be a non-Bool that no rung reads.  ``query.cold_rungs`` /
-    ``hot_rungs`` and ``cause()``'s PDG fallback both need to
+    ``hot_rungs`` need to
     distinguish "didn't fire" from "fired but filtered."
     """
     Enable = Bool("Enable")
@@ -239,11 +239,8 @@ def test_pdg_filter_preserves_fired_status_when_all_writes_filtered() -> None:
     assert 0 in firings, "rung should still be listed as fired"
     assert len(firings[0]) == 0, "all writes were filtered out"
 
-    # cause() still finds the writer via the PDG fallback.
-    chain = runner._deep_cause("TerminalA")
-    assert chain is not None
-    assert len(chain.steps) >= 1
-    assert chain.steps[0].rung_index == 0
+    # cause() still names the writer.
+    assert "r1: copy(SourceA(1), TerminalA)" in str(runner.cause("TerminalA"))
 
 
 def test_pdg_filter_consumed_set_survives_reboot() -> None:

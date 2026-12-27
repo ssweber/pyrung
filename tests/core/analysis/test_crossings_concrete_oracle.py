@@ -3,7 +3,7 @@
 The crossing registry is static analysis.  Its independent oracle is the
 interpreter: execute one isolated rung, then inspect that occurrence's entry
 view and attempted-write journal.  This module deliberately does not import
-``pilot.program_step``, ``trace_back``, or any projected reader.
+any projected reader.
 
 The helpers are intentionally small and live beside the tests while the
 crossing contract settles.  They can move to shared test infrastructure once

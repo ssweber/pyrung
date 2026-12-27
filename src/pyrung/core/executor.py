@@ -367,7 +367,6 @@ class _InstructionRunBuilder:
     body: list[object | None]
     parent_body: list[object | None]
     parent_slot: int
-    rung_id: RungId
 
 
 @dataclass
@@ -600,21 +599,17 @@ NOOP_OBSERVER: ExecutionObserver = _NoopExecutionObserver()
 class ConditionViewCapture(_NoopExecutionObserver):
     """Selected-replay observer for a faithful recursive execution journal.
 
-    Used by an on-demand replay (``PLC._replay_node_views_at`` /
-    ``_replay_node_reads_at``) to reconstruct the exact interpreted execution
-    selected by a historical query. ``body`` is authoritative: reads, writes,
-    instructions, branch/call rungs, and loop iterations retain their recursive
+    Used by an on-demand replay (``PLC._replay_capture_at``) to reconstruct the exact
+    interpreted execution selected by a historical query. ``body`` is authoritative: reads,
+    writes, instructions, branch/call rungs, and loop iterations retain their recursive
     execution order. Event ordinals are global within this captured scan.
 
-    ``views`` and ``reads`` remain compact compatibility projections. ``runs``
-    remains a flat entry-order view over the recursive rung nodes. No ordered
+    ``runs`` is a flat entry-order view over the recursive rung nodes. No ordered
     structures are allocated on ordinary scans; context callbacks are installed
     only while this observer drives the selected interpreted replay.
     """
 
     __slots__ = (
-        "views",
-        "reads",
         "_body",
         "_body_stack",
         "_runs",
@@ -631,8 +626,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
     def __init__(
         self,
     ) -> None:
-        self.views: dict[RungId, ConditionView] = {}
-        self.reads: dict[RungId, set[str]] = {}
         self._body: list[object | None] = []
         self._body_stack: list[list[object | None]] = []
         self._runs: list[RungRun | None] = []
@@ -694,14 +687,7 @@ class ConditionViewCapture(_NoopExecutionObserver):
             source if source is not None else origin,
         )
         self._ordinal += 1
-        body = self._event_body()
-        body.append(occurrence)
-        if (
-            domain == "tag"
-            and self._active_instructions
-            and body is self._active_instructions[-1].body
-        ):
-            self.reads.setdefault(self._active_instructions[-1].rung_id, set()).add(name)
+        self._event_body().append(occurrence)
 
     def _record_write(
         self,
@@ -806,11 +792,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         if view is not None:
             self._active_runs[-1].view = view
             view._read_sink = self._record_read
-        if kind == "branch" or kind == "loop_body":
-            return
-        if view is not None:
-            key = ctx._current_node_id or RungId(None, rung_index)
-            self.views[key] = view
 
     def begin_instruction(
         self,
@@ -822,8 +803,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
         enabled: bool,
         call_stack: tuple[str, ...],
     ) -> None:
-        key = ctx._current_node_id or RungId(None, rung_index)
-        self.reads.setdefault(key, set())
         parent_body = self._event_body()
         parent_slot = len(parent_body)
         parent_body.append(None)
@@ -836,7 +815,6 @@ class ConditionViewCapture(_NoopExecutionObserver):
                 body=body,
                 parent_body=parent_body,
                 parent_slot=parent_slot,
-                rung_id=key,
             )
         )
         self._body_stack.append(body)

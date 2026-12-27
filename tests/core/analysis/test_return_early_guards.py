@@ -3,13 +3,8 @@
 A return leaves the subroutine wherever it sits: in the rung's own items, in
 a branch at any depth, or in a forloop body.  Everything after it is skipped,
 the later rungs and the rest of its own rung, branches included, and an
-``out()`` it skips holds its value instead of following its contacts.  The
-program dependence graph used to see only a return in a rung's own items and
-guard only top-level nodes of later rungs, so a return in a branch, or a
-writer in a branch, dropped the guard's input from the writer's upstream
-slice.  A coil no rung reads was taken for a function of its contacts however
-often its rung was skipped (behind a return, in a subroutine not called every
-scan, in a forloop body).
+``out()`` it skips holds its value instead of following its contacts.  So the
+guard's input belongs to the upstream slice of every writer that it can skip.
 """
 
 from __future__ import annotations
@@ -34,8 +29,6 @@ from pyrung.core import (
     rung,
     subroutine,
 )
-from pyrung.core.analysis.prove import Intractable
-from pyrung.core.analysis.prove.classify import _classify_dimensions
 
 Btn = Bool("Btn", external=True)
 G = Bool("G", external=True)
@@ -418,8 +411,7 @@ def test_call_after_a_return_carries_the_guard() -> None:
 
 
 def test_out_before_a_return_in_its_rung_is_not_guarded() -> None:
-    # out(X) runs before the return in its own rung, so it follows C as a
-    # level and X stays combinational.
+    # out(X) runs before the return in its own rung, so it follows C.
     with Program(strict=False) as logic:
         with rung():
             call("work")
@@ -437,10 +429,6 @@ def test_out_before_a_return_in_its_rung_is_not_guarded() -> None:
     assert writer.guard_reads == frozenset()
     later = next(n for n in graph.rung_nodes if "Y2" in n.writes)
     assert later.guard_reads == frozenset({"C"})
-    dims = _classify_dimensions(logic)
-    assert not isinstance(dims, Intractable)
-    _stateful, _nd, combinational, *_ = dims
-    assert "X" in combinational
 
 
 def test_guarded_write_is_not_scan_local_outside_its_subroutine() -> None:

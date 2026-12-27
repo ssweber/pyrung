@@ -36,8 +36,6 @@ from pyrung import (
     time_drum,
     time_event_drum,
 )
-from pyrung.core.analysis.pilot.overlay import PilotRung, fork_with_pilot_rungs
-from pyrung.core.coast_run import coast_until
 from pyrung.core.runner import PLC
 from pyrung.core.system_points import system
 from tests.core.scan_loop_counts import NEVER, ScansOutsideLoop
@@ -516,41 +514,6 @@ class TestAnInputWrittenOnceStaysInTheLoop:
             _comparison_on(P)
 
         _assert_exact(body, patch={"P": 200})
-
-
-class TestHoldAboveTheProgram:
-    """A pilot rung runs before the program, so a hold is a write above every rung."""
-
-    @staticmethod
-    def _held(advance: Callable[[PLC], None]) -> PLC:
-        def body() -> None:
-            _comparison_on(P)
-            with rung():
-                copy(5000, P)
-
-        plc = PLC(_program(body)(), dt=0.01)
-        plc.patch({"P": 5000})
-        plc.step()
-        held = fork_with_pilot_rungs(plc, (PilotRung("P", 200, ~Hit),))
-        advance(held)
-        return held
-
-    def test_a_held_operand_with_a_writer_below_the_reader(self) -> None:
-        def stepped(plc: PLC) -> None:
-            plc.run_until(NEVER, max_cycles=700, jit=False)
-
-        def folded(plc: PLC) -> None:
-            plc.run_until(NEVER, max_cycles=700, jit=True)
-
-        def coast(plc: PLC) -> None:
-            coast_until(plc, lambda _s: False, budget=700)
-
-        ref = self._held(stepped)
-        assert ref.state.tags["Hit"] is True
-        for advance in (folded, coast):
-            plc = self._held(advance)
-            assert plc.state.scan_id == ref.state.scan_id
-            assert _state(plc) == _state(ref)
 
 
 class TestAWriterThatWakes:

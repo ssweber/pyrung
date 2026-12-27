@@ -12,7 +12,6 @@ from pyrung.core.analysis.crossings import (
     BaseCrossing,
     crossing_for,
     forward,
-    propose,
     register,
     registered_classes,
     reverse,
@@ -112,13 +111,6 @@ def test_unregistered_forward_is_unknown() -> None:
     assert forward(_Dummy(), "Dest", _ctx()) is UNKNOWN
 
 
-def test_unregistered_proposal_is_empty_and_not_a_reverse_claim() -> None:
-    proposal = propose(_Dummy(), None, eq_target("X", 1), _ctx())
-    assert proposal.empty
-    assert proposal.branches == ()
-    assert proposal.verify_required is False
-
-
 def test_register_and_exact_lookup() -> None:
     register(_Dummy, _DummyCrossing())
     try:
@@ -146,7 +138,6 @@ def test_base_crossing_defaults_are_sound() -> None:
     base = BaseCrossing()
     assert base.reverse(_Dummy(), None, eq_target("X", 1), _ctx()).fallthrough is True
     assert base.forward(_Dummy(), "X", _ctx()) is UNKNOWN
-    assert base.propose(_Dummy(), None, eq_target("X", 1), _ctx()).empty
 
 
 def test_target_aware_forward_preserves_destination_identity() -> None:

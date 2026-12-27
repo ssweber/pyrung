@@ -65,34 +65,18 @@ def _say(adapter: DAPAdapter, out: io.BytesIO, text: str) -> dict[str, Any]:
     return next(msg for msg in _drain(out) if msg.get("type") == "response")
 
 
-def test_how_resolves_a_label_of_such_a_slot(tmp_path: Path) -> None:
+def test_run_until_resolves_a_label_of_such_a_slot(tmp_path: Path) -> None:
     adapter, out = _launched(tmp_path)
-    answer = _say(adapter, out, "how Rq2 == seven")
+    answer = _say(adapter, out, "run until Rq2 == seven within 5")
     assert answer["success"] is True, answer
 
 
-def test_how_resolves_a_label_of_such_a_slot_by_its_own_name(tmp_path: Path) -> None:
+def test_run_until_resolves_a_label_of_such_a_slot_by_its_own_name(tmp_path: Path) -> None:
     adapter, out = _launched(
         tmp_path,
         _NAMED_OUTSIDE_THE_RUNGS.replace("recipe.slot(2, ", 'recipe.slot(2, name="Recipe", '),
     )
-    answer = _say(adapter, out, "how Recipe == seven")
-    assert answer["success"] is True, answer
-
-
-def test_how_knows_such_a_slot(tmp_path: Path) -> None:
-    adapter, out = _launched(tmp_path)
-    answer = _say(adapter, out, "how Rq2 == 7")
-    assert "Unknown tag" not in str(answer)
-
-
-_NOT_NAMED = _NAMED_OUTSIDE_THE_RUNGS.replace("alias = recipe[2]\n", "")
-
-
-def test_how_knows_a_slot_no_code_names(tmp_path: Path) -> None:
-    adapter, out = _launched(tmp_path, _NOT_NAMED)
-    answer = _say(adapter, out, "how Rq2 == seven")
-    assert "Unknown tag" not in str(answer)
+    answer = _say(adapter, out, "run until Recipe == seven within 5")
     assert answer["success"] is True, answer
 
 

@@ -11,8 +11,7 @@ so no band member is clear-only or steerable.
 
 from __future__ import annotations
 
-import pytest
-
+from pyrung import PLC
 from pyrung.core.analysis.pdg import build_program_graph
 from pyrung.core.analysis.steerable import compute_steerable
 

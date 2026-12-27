@@ -6,6 +6,7 @@ It must show the same entries as stepping, or a window.
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -505,7 +506,7 @@ def test_a_read_history_cannot_answer_shows_a_window(
         assert entry in expected
 
 
-ADVICE = "ask first about a scan nearer the start of that range for cause"
+ADVICE = "ask first about a scan nearer the start of that range"
 
 
 def test_the_refusal_says_what_works_from_the_console(
@@ -524,14 +525,16 @@ def test_the_refusal_says_what_works_from_the_console(
 def test_the_refusal_says_what_works_from_the_chain_panel(
     stepped: Session, compiled: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner_module, "SETTLE_SCAN_LIMIT", 500)
+    monkeypatch.setattr(runner_module, "SETTLE_SCAN_LIMIT", 800)
 
-    refused = compiled.chain("effect:T1_Done@3005")
-    assert "nearer its end for effect" in str(refused)
-    # A later scan first, and on towards the one asked about.
-    compiled.chain("effect:T1_Done@3700")
-    compiled.chain("effect:T1_Done@3300")
-    answered = compiled.chain("effect:T1_Done@3005")
-    expected = stepped.chain("effect:T1_Done@3005")
+    assert ADVICE in str(compiled.chain("cause:Lamp@3005"))
+    for scan in (700, 1400, 2100, 2800):
+        compiled.chain(f"cause:Lamp@{scan}")
+    answered, expected = (session.chain("cause:Lamp@3005") for session in (compiled, stepped))
     assert answered["success"] is True
-    assert answered["body"] == expected["body"]
+    # The two sessions load the same program from files of different names.
+    body, wanted = (
+        re.sub(r"'source_file': '[^']*'", "", str(response["body"]))
+        for response in (answered, expected)
+    )
+    assert body == wanted

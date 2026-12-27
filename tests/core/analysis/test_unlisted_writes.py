@@ -28,8 +28,7 @@ from pyrung import (
 )
 from pyrung.click import ClickBlocks
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.prove import passes
-from pyrung.core.analysis.prove.classify import collect_produced_value_domains
+from pyrung.core.analysis.produced_domains import produced_value_domains
 from pyrung.core.analysis.steerable import compute_steerable
 from pyrung.core.instruction import Instruction
 from pyrung.core.tag import TagType
@@ -103,13 +102,7 @@ def test_a_reached_element_has_no_domain_and_no_copy_takes_one() -> None:
             copy(big[5], shown)
         with rung(shown > 50):
             out(Bool("ShownHigh"))
-    ctx = passes._PassContext(program=prog, dt=0.01)
-    prior = passes._run_prior_pipeline(ctx)
-    assert "Big5" not in prior.stateful_dims
-    assert "Big5" not in prior.nondeterministic_dims
-    assert "Big5" in ctx._unclassified_written
-    assert prior.stateful_dims.get("Shown") != (0, 3, 50)
-    produced = collect_produced_value_domains(prog, build_program_graph(prog))
+    produced = produced_value_domains(prog, build_program_graph(prog))
     assert "Big5" not in produced
     assert "Shown" not in produced
 
@@ -189,10 +182,9 @@ def test_a_rung_comparison_bounds_what_a_pointer_reaches() -> None:
 def test_an_element_out_of_reach_keeps_its_domain() -> None:
     def shown(read_at: int) -> Any:
         prog = _acknowledge(read_at)
-        prior = passes._run_prior_pipeline(passes._PassContext(program=prog, dt=0.01))
-        return prior.stateful_dims.get("Shown")
+        return produced_value_domains(prog, build_program_graph(prog)).get("Shown")
 
-    assert shown(5) == (0, 3, 50)
+    assert shown(5) == (0, 3)
     assert shown(3009) is None
 
 
@@ -331,8 +323,8 @@ def test_a_tag_mapped_onto_a_bank_slot_is_reached() -> None:
 
     def facts() -> tuple[Any, ...]:
         prog._cached_graph = None
-        prior = passes._run_prior_pipeline(passes._PassContext(program=prog, dt=0.01))
-        return tuple(prior.stateful_dims.get(name) for name in ("Shown", "Shown2"))
+        domains = produced_value_domains(prog, build_program_graph(prog))
+        return tuple(domains.get(name) for name in ("Shown", "Shown2"))
 
     before = facts()
     assert before == (None, None)
@@ -344,26 +336,6 @@ def test_a_tag_mapped_onto_a_bank_slot_is_reached() -> None:
     assert plc.current_state.tags["MappedCmd"] == 100
     assert plc.current_state.tags["Logi5"] == 100
     assert facts() == before
-
-
-def test_a_rest_value_holds_no_claim_on_an_element_a_pointer_may_write() -> None:
-    from pyrung.core.analysis.pilot import program_facts
-
-    big = Block("Big", TagType.INT, 1, 2000)
-    element = big[5]
-    with Program(strict=False) as prog:
-        with rung(Bool("Go", external=True)):
-            copy(7, element)
-        with rung(element == 7):
-            out(Bool("Seven"))
-        with rung():
-            copy(0, element)
-        with rung(WRITE):
-            copy(SOURCE, big[AT])
-        with rung(element > 50):
-            out(Bool("High"))
-    graph = build_program_graph(prog)
-    assert program_facts.scan_transient_rest("Big5", graph, prog) == (False, None)
 
 
 def test_a_tag_mapped_onto_two_slots_is_reached_at_either() -> None:

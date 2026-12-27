@@ -161,8 +161,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         default=False,
         help=(
-            "Check every run_until()/run_for() on the guarded loop and every coast "
-            "against a stepped twin, scan by scan (tests/fold_check.py)."
+            "Check every run_until()/run_for() on the guarded loop against a stepped twin, "
+            "scan by scan (tests/fold_check.py)."
         ),
     )
     group.addoption(

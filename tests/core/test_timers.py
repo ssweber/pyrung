@@ -52,8 +52,6 @@ def test_timer_clone_accepts_done_and_acc_nickname_overrides():
 
 
 def test_timer_clone_nickname_overrides_flow_through_runtime_and_analysis(runner_factory):
-    from pyrung.core.analysis.pilot.advance import build_advance_index
-
     enable = Bool("CustomTimerEnable")
     timer = Timer(
         "CustomTimer",
@@ -64,9 +62,8 @@ def test_timer_clone_nickname_overrides_flow_through_runtime_and_analysis(runner
         with rung(enable):
             on_delay(timer, preset=10)
 
-    advance = build_advance_index(logic)
-    assert advance.resolve("HeatingComplete").profile.accumulator is timer.Acc
-    assert advance.resolve("HeatingElapsedMs").profile.done is timer.Done
+    profile = logic.rungs[0]._instructions[0].advance_profile()
+    assert (profile.accumulator, profile.done) == (timer.Acc, timer.Done)
 
     runner = runner_factory(logic, dt=0.010)
     runner.patch({enable: True})

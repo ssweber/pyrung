@@ -1,4 +1,4 @@
-"""branch() in a forloop body rung: build, run on every backend, analysis and how()."""
+"""branch() in a forloop body rung: build, run on every backend, and analysis."""
 
 from __future__ import annotations
 
@@ -8,14 +8,12 @@ from pyrung.core import (
     PLC,
     Bool,
     CompiledPLC,
-    Counter,
     Int,
     Program,
     Timer,
     branch,
     break_loop,
     continue_loop,
-    count_up,
     forloop,
     latch,
     math,
@@ -243,17 +241,3 @@ def test_a_body_branch_above_its_writer_is_not_order_dependent():
                     with branch(go):
                         latch(Y1)
     assert validate_order_dependence(logic).findings == ()
-
-
-def test_how_counts_a_counter_on_a_body_branch():
-    # The counter counts on the loop rung, the body rung and the branch together.
-    enable, gate, sel, rst = Bool("Enable"), Bool("Gate"), Bool("Sel"), Bool("Rst")
-    ctr = Counter("BranchCtr")
-    with Program(strict=False) as logic:
-        with rung(enable):
-            with forloop(3):
-                with rung(gate):
-                    with branch(sel):
-                        count_up(ctr, 30).reset(rst)
-    plan = PLC(logic).how(ctr.Done)
-    assert plan.status.name == "REACHED"

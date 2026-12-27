@@ -136,20 +136,6 @@ def test_fork_keeps_overrides():
     assert forked._harness.declared() == harness.declared()
 
 
-def test_pilot_plans_with_the_overridden_wiring():
-    from pyrung.core.analysis.pilot.physical import install_harness
-
-    plc = _plc()
-    harness = _installed(plc)
-    harness.set_overrides(
-        {"Aux": None, "Spare": Coupling("Motor", "Spare", Physical("Spare", on_delay="0ms"))}
-    )
-    work = plc.fork()
-    assert install_harness(work) == frozenset({"Spare"})
-    assert work._harness is not None
-    assert work._harness.overrides == harness.overrides
-
-
 def test_pending_while_the_dwell_counts():
     plc = _plc()
     harness = _installed(plc)

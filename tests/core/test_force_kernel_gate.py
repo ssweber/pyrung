@@ -13,8 +13,7 @@ import pytest
 
 from pyrung import Block, Bool, Int, Program, TagType, Timer, copy, latch, on_delay, out, rung
 from pyrung.click import ModbusTcpTarget, receive
-from pyrung.core import CompiledPLC, jit_stats, system
-from pyrung.core.analysis.pilot.session_overrides import replace_forces
+from pyrung.core import CompiledPLC, jit_stats
 from pyrung.core.compiled_run import INTERPRETED_PREFIX
 from pyrung.core.input_overrides import forces_meet_rung_writes
 from pyrung.core.instruction.send_receive import _core as _sr
@@ -134,31 +133,6 @@ def test_a_released_force_gives_the_kernel_back_after_the_next_checkpoint() -> N
     plc._replay_slabs.clear()
     for scan in (300, 449, 450, 451, 700, 1899):
         assert dict(plc.history.at(scan).tags) == stepped[scan]
-
-
-def test_a_held_system_tag_keeps_the_run_interpreted() -> None:
-    """PILOT's probe can hold a system tag that ``force()`` refuses.
-
-    The runtime clears ``rtc.apply_date`` at the end of each scan.  The interpreted scan
-    drops that write to the held tag, and the kernel would land it.
-    """
-    apply_date = system.rtc.apply_date.name
-
-    def session() -> PLC:
-        plc = _session({})
-        replace_forces(plc, {apply_date: True})
-        return plc
-
-    plc = session()
-    assert forces_meet_rung_writes((apply_date,), plc._ensure_pdg())
-    with jit_stats.collect() as stats:
-        plc.run_until(Never, max_cycles=SCANS)
-    assert not stats.scans.get("compiled")
-    twin = session()
-    for _ in range(SCANS):
-        twin.step()
-    assert dict(plc.state.tags) == dict(twin.state.tags)
-    assert plc.state.tags[apply_date] is True
 
 
 Slots = Block("FkgSlot", TagType.INT, 1, 10)
@@ -282,18 +256,9 @@ def test_a_forced_receive_destination_replays_as_it_was_stepped(
     graph = plc._ensure_pdg()
     for tag in (Level, RxBusy, RxOk):
         assert forces_meet_rung_writes((tag.name,), graph)
-    # A live target gets no kernel.  Give the session one, as a how() fork has.
-    plc._modbus_stubbed = True
-    plc._compiled_replay_kernel = None
-    kernel = plc._compiled_replay_supported_kernel()
-    assert kernel is not None
-    assert plc._replay_kernel_from(5) is None
     plc._recent_state_cache.clear()
     plc._replay_slabs.clear()
     for scan in range(1, 7):
         assert dict(plc.replay_to(scan).state.tags) == recorded[scan]
         assert dict(plc.history.at(scan).tags) == recorded[scan]
-    # The kernel writes the recorded answer after its scan, over the force.  It refuses.
-    with pytest.raises(RuntimeError, match="FkgLevel forced"):
-        plc._compiled_fork_at(5, kernel)
     assert len(futures) == 1

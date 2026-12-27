@@ -100,10 +100,8 @@ _CHECKPOINT_INTERVAL_DEFAULT = 200
 # not a license to materialize the entire gap into memory.
 _REPLAY_SLAB_SCANS = 1600
 _REPLAY_SLAB_MAX_ANCHORS = 1
-# Exact causal walks commonly revisit a small set of historical scans while
-# explaining several changed tags.  Keep that immutable interpreted evidence
-# by execution epoch; one slot thrashes when a counterfactual investigation
-# alternates among the same source/action/landing scans.
+# Questions about several tags often read the same few scans.  Keep what the
+# interpreter captured for them, so that a second question does not run the scan again.
 _REPLAY_CAPTURE_CACHE_SCANS = 16
 
 _RECORDS = ("_rung_firing_timelines", "_committed_tag_timelines", "_node_firing_timelines")
@@ -649,6 +647,10 @@ class _DebugNamespace:
         scan inspection is not supported.
         """
         return self._plc._inspect(rung_id)
+
+    def rung_firings(self, scan_id: int | None = None) -> PMap:
+        """Return rung firings for the given scan (default: playhead)."""
+        return self._plc.rung_firings(scan_id)
 
     def last_event(self) -> tuple[int, int, RungTraceEvent] | None:
         """Return the latest debug-trace event."""
@@ -3330,7 +3332,7 @@ class PLC:
         The run-up from the nearest checkpoint to ``target - 1`` uses the
         fast compiled kernel (``replay.step()``); only the target scan, all
         rungs, runs interpreted with the capturing observer.  Returns the
-        populated capture (``.views`` + ``.reads``), or ``None`` (never
+        populated capture, or ``None`` (never
         raises) when there is nothing to replay: no Program (logic-list PLCs
         have no subroutines), the scan predates the first executed scan, or
         the scan is beyond the tip.  A small cache holds the last captures.  It belongs

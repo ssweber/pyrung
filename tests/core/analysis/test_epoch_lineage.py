@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytest
-from pyrsistent import pmap, pvector
+from pyrsistent import pmap
 
-from pyrung import PLC, Bool, Program, latch, rung, system
-from pyrung.core.analysis.causal import CausalChain, EnablingCondition, Transition
-from pyrung.core.condition import AnyCondition
+from pyrung import PLC, Bool, Program, latch, rung
+from pyrung.core.analysis.causal import Transition
 from pyrung.core.context import RungId
 
 

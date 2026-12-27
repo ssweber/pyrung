@@ -236,7 +236,7 @@ class TestFoldPauseBreakpoint:
         assert plc.state.scan_id == 3
 
     def test_condition_pause_interrupts_fold(self) -> None:
-        """Simulates the stall-detection pattern from the PILOT spec."""
+        """A pause on a contact that drops ends the run before the timer is done."""
         Enable = Bool("Enable", external=True)
         Tmr = Timer("Tmr")
         with Program() as prog:
@@ -4254,20 +4254,6 @@ class TestReadsOutsideTheCrossings:
         folded = _assert_fold_is_exact(self._timer_only, run)
         assert folded.state.scan_id < 5_000
 
-    def test_a_coast_traces_an_undeclared_predicate(self) -> None:
-        from pyrung.core.coast_run import coast_until
-
-        def run(plc: PLC, jit: bool) -> None:
-            def pred(s: Any) -> bool:
-                return s.tags.get("Tmr_Acc", 0) >= 5_000
-
-            if jit:
-                coast_until(plc, pred, budget=5_000)
-            else:
-                plc.run_until(pred, max_cycles=5_000, jit=False)
-
-        _assert_fold_is_exact(self._timer_only, run)
-
     @staticmethod
     def _folding_kept(shape: str) -> Program:
         from pyrung import copy
@@ -4413,7 +4399,6 @@ class TestFoldedHistoryQueries:
         first, last = folded._unrecorded_scans[0]
         for scan in (first, (first + last) // 2, last):
             assert str(folded.cause("C_Acc", scan)) == str(stepped.cause("C_Acc", scan))
-            assert str(folded.effect("C_Acc", scan)) == str(stepped.effect("C_Acc", scan))
         tip = folded.state.scan_id
         assert str(folded.cause("C_Acc", tip)) == str(stepped.cause("C_Acc", tip))
         assert str(folded.cause("Hit")) == str(stepped.cause("Hit"))
@@ -4447,7 +4432,6 @@ class TestFoldedHistoryQueries:
             twin = stepped.fork(at)
             for plc in (child, grandchild):
                 assert str(plc.cause("C_Acc", first)) == str(twin.cause("C_Acc", first))
-                assert str(plc.effect("C_Acc", first)) == str(twin.effect("C_Acc", first))
         # Forked from inside a window, the child holds that window's earlier
         # scans and none after it, and settling the epoch settles it for its forks too.
         child = folded.fork(mid)

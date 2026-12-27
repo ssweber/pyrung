@@ -3,8 +3,8 @@
 ``copy()`` keeps the NaN it copies. ``math()`` computes a new NaN object each scan, with
 CLICK's bits, and each patch is a new NaN object too. Every reader of history must count
 none of them as a change. A NaN with other bits is a change.
-``cause()`` and ``effect()`` must follow a NaN that one rung writes and a later rung reads,
-the same way they follow a number.
+``cause()`` must follow a NaN that one rung writes and a later rung reads, the same way it
+follows a number.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import pytest
 from pyrung import PLC, Bool, Int, Program, Real, copy, math, rung
 from pyrung.core import scan_trace
 from pyrung.core.analysis.causal.projected import _values_equal
-from pyrung.core.coast_run import coast_until
 from pyrung.core.state import nan_bits, value_changed
 from pyrung.core.storage import CLICK_NAN
 from pyrung.dap.handlers.history_seek import _window_entry
@@ -97,11 +96,12 @@ def test_diff_monitors_and_the_dap_window_see_no_change() -> None:
     assert plc.history.previous_transition("Source").scan_id == 1
 
 
+@pytest.mark.usefixtures("loop_from_first_scan")
 def test_the_loop_runs_a_nan_that_stays() -> None:
     plc = _plc()
     plc.step()
     before = scan_trace.TOTALS["loop scans"]
-    coast_until(plc, lambda _state: False, budget=500, predicate_reads=frozenset())
+    plc.run_until(Steps < 0, max_cycles=500)
     assert scan_trace.TOTALS["loop scans"] > before
     for tag in TAGS:
         assert plc.history.previous_transition(tag).scan_id == 1, tag
@@ -137,26 +137,11 @@ def _as_number(chain: Any) -> str:
 
 
 @pytest.mark.parametrize("tag", ["Mid", "Copied"])
-def test_effect_follows_a_nan_as_it_follows_a_number(tag: str) -> None:
-    expected = _same_scan_plc(2.0).effect(tag, 3)
-    chain = _same_scan_plc(NAN).effect(tag, 3)
-    assert expected is not None and chain is not None
+def test_cause_names_the_rungs_it_names_for_a_number(tag: str) -> None:
+    expected = _same_scan_plc(2.0).cause(tag)
+    chain = _same_scan_plc(NAN).cause(tag)
+    assert expected is not None
     assert _as_number(chain) == str(expected)
-
-
-def test_cause_lists_the_rungs_it_lists_for_a_number() -> None:
-    expected = _same_scan_plc(2.0).cause("Copied")
-    chain = _same_scan_plc(NAN).cause("Copied")
-    assert _as_number(chain) == str(expected)
-
-
-@pytest.mark.parametrize("tag", ["Mid", "Copied"])
-def test_cause_names_the_write_that_stored_the_nan(tag: str) -> None:
-    expected = _same_scan_plc(2.0)._deep_cause(tag)
-    chain = _same_scan_plc(NAN)._deep_cause(tag)
-    assert expected is not None and chain is not None
-    assert expected.effect.occurrence_ordinal is not None
-    assert chain.effect.occurrence_ordinal == expected.effect.occurrence_ordinal
 
 
 QUIET = struct.unpack("<d", struct.pack("<Q", 0x7FF8000000000000))[0]
@@ -214,14 +199,15 @@ def _copy_plc() -> PLC:
     return plc
 
 
+@pytest.mark.usefixtures("loop_from_first_scan")
 def test_a_client_s_nan_with_other_bits_ends_the_loop_s_trace() -> None:
     # copy(Written, Held) with Held already NaN.  A client then writes a NaN with other bits.
     looped, stepped = _copy_plc(), _copy_plc()
-    coast_until(looped, lambda _state: False, budget=100, predicate_reads=frozenset())
+    looped.run_until(Steps < 0, max_cycles=100)
     for plc in (looped, stepped):
         plc.patch({"Written": NEGATIVE})
     traces = scan_trace.TOTALS["traces"]
-    coast_until(looped, lambda _state: False, budget=50, predicate_reads=frozenset())
+    looped.run_until(Steps < 0, max_cycles=50)
     for _ in range(150):
         stepped.step()
     # The trace was made while Written held the other NaN, so the loop traces again.

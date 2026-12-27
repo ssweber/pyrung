@@ -231,17 +231,13 @@ def test_the_txts_past_the_range_are_write_targets():
     assert write_targets_by_certainty(instruction) == (targets, ())
 
 
-def test_cause_and_how_follow_the_txts_past_the_range():
+def test_cause_follows_the_txts_past_the_range():
     with Program(strict=False) as program:
         with rung(x[1]):
             fill(1.5, txt.select(1, 4))
         with rung(txt[12] == "0"):
             out(y[1])
-        with rung(txt[12] == "5"):
-            out(y[2])
     plc = PLC(program)
-    assert plc.how(y[1]).reachable
-    assert not plc.how(y[2]).reachable
     plc.patch({x[1]: True})
     plc.step()
     chain = plc.cause(y[1])

@@ -64,31 +64,6 @@ class TestCommandGrammar:
             assert kinds & completable, f"{verb}: usage {cg.usage!r} derived {cg.slots!r}"
 
 
-class TestHowGrammar:
-    """`how` is the declared (not derived) case — the prose can't express it."""
-
-    def test_targets_are_a_comma_separated_repeat(self, grammar: dict):
-        target = grammar["how"].slots[0]
-        assert target.kind == "expression"
-        assert target.required is True
-        assert target.repeat is True
-        assert target.separator == ","
-        assert target.keyword == ""
-
-    def test_avoid_is_a_keyword_clause_and_a_comma_repeat(self, grammar: dict):
-        avoid = next(s for s in grammar["how"].slots if s.keyword == "avoid")
-        assert avoid.kind == "expression"
-        assert avoid.required is False
-        assert avoid.repeat is True
-        assert avoid.separator == ","
-
-    def test_avoid_is_the_only_keyword_clause(self, grammar: dict):
-        assert {slot.keyword for slot in grammar["how"].slots if slot.keyword} == {"avoid"}
-
-    def test_every_how_slot_takes_an_expression(self, grammar: dict):
-        assert all(s.kind == "expression" for s in grammar["how"].slots)
-
-
 class TestParseUsage:
     def test_nested_brackets_are_one_token(self):
         slots = parse_usage("x", "x [avoid <expression>[, <expression>...]]")
@@ -118,5 +93,5 @@ class TestParseUsage:
     def test_declared_slots_win_over_usage(self):
         from pyrung.dap.console import _REGISTRY
 
-        assert _REGISTRY["how"].slots is not None
-        assert command_grammar()["how"].slots == _REGISTRY["how"].slots
+        assert _REGISTRY["patch"].slots is not None
+        assert command_grammar()["patch"].slots == _REGISTRY["patch"].slots

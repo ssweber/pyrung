@@ -1,7 +1,7 @@
 """A PLC answers the same as one built first, whatever another PLC or an analysis asked of a block.
 
 A block makes a tag for each slot that anything asks for, and keeps it. Scans through a
-pointer, how(), a coverage report and the static facts all ask. None of that may change what
+pointer, a coverage report and ``check()`` all ask. None of that may change what
 a PLC built later knows, holds or answers.
 """
 
@@ -13,12 +13,10 @@ from typing import Any
 
 import pytest
 
-from pyrung.core import PLC, Block, Bool, Char, Int, Program, TagType, copy, out, rung
+from pyrung.core import PLC, Block, Bool, Int, Program, TagType, copy, out, rung
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.prove import _build_prior_facts
 from pyrung.core.harness import Coupling, link_problem
 from pyrung.core.physical import Physical
-from pyrung.dap.expressions import parse, to_conditions
 from pyrung.pytest_plugin import CoverageCollector
 
 
@@ -40,10 +38,6 @@ def _pointer_scans(program: Program, _lamp: Bool) -> None:
         other.step()
 
 
-def _how(program: Program, lamp: Bool) -> None:
-    PLC(program, dt=0.01).how(lamp, max_scans=200)
-
-
 def _coverage(program: Program, _lamp: Bool) -> None:
     other = PLC(program, dt=0.01)
     other.patch({"IqPtr": 3})
@@ -51,8 +45,8 @@ def _coverage(program: Program, _lamp: Bool) -> None:
     CoverageCollector().collect(other)
 
 
-def _static_facts(program: Program, _lamp: Bool) -> None:
-    _build_prior_facts(program)
+def _check(program: Program, _lamp: Bool) -> None:
+    program.check()
 
 
 def _program_graph(program: Program, _lamp: Bool) -> None:
@@ -61,9 +55,8 @@ def _program_graph(program: Program, _lamp: Bool) -> None:
 
 ACTIVITIES = [
     pytest.param(_pointer_scans, id="pointer-scans"),
-    pytest.param(_how, id="how"),
     pytest.param(_coverage, id="coverage"),
-    pytest.param(_static_facts, id="static-facts"),
+    pytest.param(_check, id="check"),
     pytest.param(_program_graph, id="program-graph"),
 ]
 
@@ -96,7 +89,7 @@ def test_a_slot_the_users_code_indexed_is_known_to_every_plc() -> None:
     program, slots, lamp = _pointer_program()
     named = slots[4]
     first = PLC(program, dt=0.01)
-    _how(program, lamp)
+    _pointer_scans(program, lamp)
     later = PLC(program, dt=0.01)
     assert first._known_tags_by_name["Iq4"] is later._known_tags_by_name["Iq4"] is named
 
@@ -115,7 +108,7 @@ def test_a_slot_another_plc_made_a_tag_of_can_still_be_reset(
 ) -> None:
     program, slots, lamp = _pointer_program()
     slots.slot(2, retentive=True, name="Kept")
-    _how(program, lamp)
+    _pointer_scans(program, lamp)
     assert 2 in slots._tag_cache
 
     reset(slots)
@@ -195,34 +188,10 @@ def test_a_slot_whose_override_is_reset_gets_its_own_factory_answer(
     assert _slot_2_after_a_reset(scanned) == 102
 
 
-def _text_compare_program() -> tuple[Program, Block]:
-    text = Block("Tx", TagType.CHAR, 1, 6)
-    pointer = Int("TxPtr", default=5)
-    got = Char("TxGot")
-    lamp = Bool("TxLamp")
-    with Program(strict=False) as program:
-        with rung(text[1] == "A"):
-            out(lamp)
-        with rung():
-            copy(text[pointer], got)
-    return program, text
-
-
-def test_a_text_compare_the_debugger_builds_leaves_a_later_plc_alone() -> None:
-    program, text = _text_compare_program()
-    first = PLC(program, dt=0.01)
-    to_conditions(parse('Tx1 == "ABC"'), PLC(program, dt=0.01).tags)
-    later = PLC(program, dt=0.01)
-
-    assert text._indexed == {1}
-    assert later._known_tags_by_name.keys() == first._known_tags_by_name.keys()
-    assert set(later.current_state.tags) == set(first.current_state.tags)
-
-
 def test_a_link_to_a_slot_only_a_pointer_reaches_is_judged_the_same_on_every_plc() -> None:
     program, _slots, lamp = _pointer_program()
     first = PLC(program, dt=0.01)
-    _how(program, lamp)
+    _pointer_scans(program, lamp)
     later = PLC(program, dt=0.01)
     coupling = Coupling("IqLamp", "Iq3", Physical("Switch", on_delay="20ms"), None)
     assert link_problem(later, coupling) == link_problem(first, coupling)
@@ -248,7 +217,7 @@ def _whole(plc: Any) -> dict[str, Any]:
 def test_a_plc_built_later_steps_as_one_built_first() -> None:
     program, _slots, lamp = _pointer_program()
     first = PLC(program, dt=0.01)
-    _how(program, lamp)
+    _pointer_scans(program, lamp)
     later = PLC(program, dt=0.01)
     for plc in (first, later):
         plc.patch({"IqPtr": 6})

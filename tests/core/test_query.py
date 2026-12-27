@@ -81,11 +81,10 @@ def test_synthesis_rungs_do_not_enter_public_coverage_universe() -> None:
             out(Output)
 
     plc = PLC(program)
-    from pyrung.core.synthesis import Synthesis, copy_hold_rung
+    from pyrung.core.instruction.coils import LatchInstruction
+    from pyrung.core.synthesis import Synthesis, _rung_holding
 
-    plc._synthesis = Synthesis(
-        holds=[copy_hold_rung(value=True, dest=Enable)],
-    )
+    plc._synthesis = Synthesis(plant=[_rung_holding(None, LatchInstruction(Enable))])
     plc.step()
 
     assert plc.query.hot_rungs() == ["1"]

@@ -9,11 +9,8 @@ from pyrung.core.harness import Harness
 from pyrung.core.physical import Physical
 from pyrung.dap.internal_tags import is_internal_tag_name, visible_tag_names, visible_tags
 
-#: Every prefix pyrung generates (synthesis.py, harness.py).
+#: Every prefix that harness.py generates.
 GENERATED = [
-    "__on1__Light",
-    "__off12__Light",
-    "__set1__Speed",
     "__cpl_ond__Fb",
     "__cpl_on__Fb",
     "__cpl_on_Ts__Fb",
@@ -38,15 +35,12 @@ USER = [
     "__a__b",
     "__spare__1",
     "__init__",
-    "__on__Light",
-    "__onA__Light",
-    "__set__Speed",
-    "__frz0__Light",
+    "__on1__Light",
     "__cpl_x__Fb",
     "__pls_offx__Fb",
     "__tmd_off__Fb",
     "__cpl_on__",
-    "x__on1__Light",
+    "x__cpl_on__Light",
 ]
 
 
@@ -61,7 +55,7 @@ def test_user_names_are_not_internal(name: str):
 
 
 def test_visible_helpers_keep_order_and_values():
-    names = ["B", "__on1__B", "__init__", "__cpl_on__Fb", "A"]
+    names = ["B", "__cpl_ond__B", "__init__", "__cpl_on__Fb", "A"]
     assert visible_tag_names(names) == ["B", "__init__", "A"]
     assert visible_tags({name: index for index, name in enumerate(names)}) == {
         "B": 0,

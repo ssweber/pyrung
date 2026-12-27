@@ -1,26 +1,14 @@
 """Test that a call in a forloop body, or from another subroutine, is a call site.
 
 Whether a subroutine's writes happen at all depends on the guard of every call on a path
-into it. Three things used to go wrong. The caller map behind input-liveness pruning skipped
-calls in forloop bodies. For a subroutine that another subroutine calls, the map attached to
-each write in it only the conditions of the subroutine's own call site. The upstream slice
-of the PDG stopped one caller up.
-
-An indirect comparison (``DS[P] != 0``, or a loop counting ``DS[P]``) lowers to an atom that
-names neither the pointer nor the elements. The inputs of the guard were then pruned as dead,
-although a concrete PLC reaches ``And(Y3, ~Btn)``. Scan 1 runs the call with ``Btn`` on.
-Scan 2 skips it with ``Btn`` off, and ``Y2`` holds.
+into it. The shared caller map holds the conditions of each call, and the upstream slice of
+the program graph climbs to every caller.
 
 The shared caller map keeps only the conditions that hold on every scan that runs the call.
 The contacts of a body rung count only where no iteration can change them. Sometimes the
 conditions do not decide the call: a body-rung contact that an iteration can change, a oneshot
-loop, or a ``break_loop()``. Then the subroutine is marked inexact, and the validators and
-pilot guards do not claim anything from it.
-
-A condition that the lowering does not understand (``(DQ + 0) != 0``) also becomes an opaque
-atom. The inputs it reads stay live the same way.
-
-Every shape reads ``Y2`` in a main rung, so that Y2 is state on its own account.
+loop, or a ``break_loop()``. Then the subroutine is marked inexact, and the validators do
+not claim anything from it.
 """
 
 from __future__ import annotations
@@ -52,7 +40,6 @@ from pyrung.core import (
     subroutine,
 )
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.pilot.corrections import _producer_caller_scope
 from pyrung.core.analysis.simplified import _build_guard_ctx
 from pyrung.core.condition import CompareNe
 from pyrung.core.instruction.control import ForLoopInstruction
@@ -517,11 +504,9 @@ def test_upstream_slice_climbs_every_caller(shape_name: str) -> None:
     logic, _space = _SHAPES[shape_name]()
     graph = build_program_graph(logic)
     assert "G" in graph.upstream_slice("Y3")
-    assert "G" not in graph.upstream_slice("Y3", follow_calls=False)
 
 
-# The prover does not model forloop body rungs, break_loop() or
-# continue_loop() yet, so it must say so.
+# The conditions of these calls do not decide whether the call runs.
 _UNMODELED_SHAPES = {
     "break_before_call": _break_before_call,
     "continue_before_call": _continue_before_call,
@@ -570,7 +555,6 @@ def test_undecided_loop_calls_are_inexact(shape_name: str) -> None:
     logic, _space = shapes[shape_name]()
     assert _inexact_entry_subroutines(logic) == {"work"}
     assert "work" not in _build_guard_ctx(logic).caller_guards
-    assert _producer_caller_scope(logic, "work") == (None, False, False)
 
 
 def test_inexact_entry_reaches_nested_callees() -> None:
@@ -666,7 +650,7 @@ _DINT_COUNTS: dict[str, tuple[Callable[[], Program], bool]] = {
     "min_only": (lambda: _dint_count_loop(Dint("Dc", external=True, min=0)), False),
     "max_only": (lambda: _dint_count_loop(Dint("Dc", external=True, max=5)), False),
     "declared_internal": (lambda: _dint_count_loop(Dint("Dc", min=0, max=5), 3), True),
-    # The prover does not read what the program writes. Only a declaration makes a Dint exact.
+    # The check does not read what the program writes. Only a declaration makes a Dint exact.
     "produced": (lambda: _dint_count_loop(Dint("Dc"), 3, 7), False),
     "produced_under_a_wide_declaration": (
         lambda: _dint_count_loop(Dint("Dc", min=-5, max=_CAP * 2), 3, 7),
@@ -832,9 +816,6 @@ def test_invariant_body_contact_call_is_exact() -> None:
     plain = _plain_guarded_call()
     assert repr(_build_guard_ctx(logic).caller_guards["work"]) == repr(
         _build_guard_ctx(plain).caller_guards["work"]
-    )
-    assert repr(_producer_caller_scope(logic, "work")) == repr(
-        _producer_caller_scope(plain, "work")
     )
     (chain,) = _scope_reach_chains(logic)["work"]
     assert [condition.tag.name for condition in chain] == ["G"]

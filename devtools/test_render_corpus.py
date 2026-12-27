@@ -25,16 +25,16 @@ def test_two_renders_compare_equal_and_a_change_is_found(tmp_path: Path) -> None
     assert (first / render_corpus.SUMS).read_bytes() == (second / render_corpus.SUMS).read_bytes()
     rendered = sorted(path.name for path in (first / ONLY).iterdir())
     assert "code.py" in rendered
-    assert sum(name.startswith("kernel_") and name.endswith(".py") for name in rendered) == 9
-    assert sum(name.endswith(".meta") for name in rendered) == 9
-    assert "def _kernel_step_pre(" in (first / ONLY / "kernel_b0_p0_f0_s1.py").read_text()
+    assert sum(name.startswith("kernel_") and name.endswith(".py") for name in rendered) == 5
+    assert sum(name.endswith(".meta") for name in rendered) == 5
+    assert "def _kernel_step_pre(" in (first / ONLY / "kernel_b0_f0_s1.py").read_text()
 
-    changed = second / ONLY / "kernel_b1_p0_f0.py"
+    changed = second / ONLY / "kernel_b1_f0.py"
     changed.write_bytes(changed.read_bytes() + b"\n")
     (second / ONLY / "code.py").unlink()
     assert render_corpus.compare(first, second) == [
         f"only in {first}: {ONLY}/code.py",
-        f"differs: {ONLY}/kernel_b1_p0_f0.py",
+        f"differs: {ONLY}/kernel_b1_f0.py",
     ]
 
 

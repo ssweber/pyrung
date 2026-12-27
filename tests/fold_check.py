@@ -5,9 +5,8 @@ You enable the check with ``--fold-check`` (``make test-fold``).  The entry poin
 twin is built from the same tip state, forces, pending patches and synthesis overlay; after
 the run, the twin steps the same number of scans one by one, and every state the run itself
 produced (executed scans and landings, as cached) must equal the twin's state at that scan,
-tags, memory and timestamp exactly.  A driver with a stop predicate also hands it to the twin,
-on its plain state and not through the read trace, which is what is being checked: if it is
-true on the twin at a scan before the one where the run stopped, the run overshot and
+tags, memory and timestamp exactly.  A driver with a stop predicate also hands it to the twin.
+If it is true on the twin at a scan before the one where the run stopped, the run overshot and
 :class:`FoldMismatch` says so.  A predicate that reads the real runner instead of its
 argument (it would answer about the wrong runner on a twin) or that raises on the twin is not
 asked, and is counted.  A mismatch raises :class:`FoldMismatch` inside the test that ran it,
@@ -274,7 +273,7 @@ def _talks_to_a_device(plc: Any) -> bool:
     )
     from pyrung.core.validation._common import walk_instructions
 
-    if plc._modbus_stubbed or plc._reconstructs_history or plc._program is None:
+    if plc._reconstructs_history or plc._program is None:
         return False
     return any(
         isinstance(instr, ModbusSendInstruction | ModbusReceiveInstruction) and instr._is_live()
@@ -1151,9 +1150,7 @@ def _filled(cell: Any) -> bool:
 def _predicate_on_twin(predicate: Callable[[Any], bool], plc: Any, twin: Any) -> bool | None:
     """``predicate`` as the twin sees it, or None when the twin cannot answer it.
 
-    Asked on the twin's plain state, as a user's predicate would read it, and not through
-    the read trace: the twin is the truth a trace that misreads a predicate has to answer
-    to.  The real runner's state is poisoned for the call: a closure over the real runner
+    Asked on the twin's plain state, as a user's predicate would read it.  The real runner's state is poisoned for the call: a closure over the real runner
     is detected, not answered.  A predicate that raises is unknown on this scan only
     (``False`` is not assumed).
     """

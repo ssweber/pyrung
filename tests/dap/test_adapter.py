@@ -4203,9 +4203,8 @@ def test_live_trace_body_includes_tag_hints(tmp_path: Path):
     assert plain_hints == {"min": -32768, "max": 32767, "rangeDefault": True}
 
 
-#: Tags that pyrung adds itself (a bracket's rule bit, a harness coupling's timer)
-#: and user tags that only look like them.
-_INTERNAL_TAGS = ("__on1__N", "__cpl_ond__Fb")
+#: Tags that pyrung adds itself for a harness coupling, and user tags that only look like them.
+_INTERNAL_TAGS = ("__cpl_on__Fb", "__cpl_ond__Fb")
 _LOOKALIKE_TAGS = ("N", "__Mine", "__a__b", "__spare__1", "__init__")
 
 
@@ -4996,23 +4995,6 @@ def test_pyrung_causal_recorded_cause(tmp_path: Path):
     assert rung["crumbs"] == {"Button": {"scan": 2, "kind": "changed"}}
 
 
-def test_pyrung_causal_recorded_effect(tmp_path: Path):
-    adapter, out_stream = _causal_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter, out_stream, seq=10, command="pyrungCausal", arguments={"query": "effect:Button"}
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["command"] == "effect"
-    assert body["ok"] is True
-    chain = body["chain"]
-    assert chain["mode"] == "recorded"
-    chain_tags = {chain["effect"]["tag"]} | {s["transition"]["tag"] for s in chain["steps"]}
-    assert {"Relay", "Light"} <= chain_tags
-
-
 def test_pyrung_causal_branch_reads_trunk_contact_on_trunk_row(tmp_path: Path):
     """cause() shows the contact A as the branch read it, before the reset of A.
 
@@ -5158,7 +5140,8 @@ def test_pyrung_causal_empty_query_fails(tmp_path: Path):
     assert response["success"] is False
 
 
-def test_pyrung_causal_unknown_command_fails(tmp_path: Path):
+@pytest.mark.parametrize("query", ["bogus:Relay", "effect:Relay", "how:Relay"])
+def test_pyrung_causal_unknown_command_fails(tmp_path: Path, query: str):
     adapter, out_stream = _causal_adapter(tmp_path)
 
     messages = _send_request(
@@ -5166,10 +5149,11 @@ def test_pyrung_causal_unknown_command_fails(tmp_path: Path):
         out_stream,
         seq=10,
         command="pyrungCausal",
-        arguments={"query": "bogus:Relay"},
+        arguments={"query": query},
     )
     response = _single_response(messages)
     assert response["success"] is False
+    assert "Use cause, recovers or why." in response["message"]
 
 
 def test_pyrung_causal_missing_colon_fails(tmp_path: Path):
@@ -5338,124 +5322,3 @@ def test_pyrung_causal_why_empty_tag_fails(tmp_path: Path):
     )
     response = _single_response(messages)
     assert response["success"] is False
-
-
-def _how_script() -> str:
-    return (
-        "from pyrung.core import Bool, PLC, Program, rung, out, latch\n"
-        "\n"
-        "start = Bool('Start', external=True)\n"
-        "running = Bool('Running')\n"
-        "done = Bool('Done')\n"
-        "\n"
-        "with Program() as prog:\n"
-        "    with rung(start):\n"
-        "        latch(running)\n"
-        "    with rung(running):\n"
-        "        out(done)\n"
-        "\n"
-        "runner = PLC(prog, dt=0.010)\n"
-    )
-
-
-def _how_adapter(tmp_path: Path):
-    out_stream = io.BytesIO()
-    adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out_stream)
-    script = _write_script(tmp_path, "logic_how.py", _how_script())
-    _send_request(adapter, out_stream, seq=1, command="launch", arguments={"program": str(script)})
-    _drain_messages(out_stream)
-    _send_request(adapter, out_stream, seq=2, command="evaluate", arguments={"expression": "step"})
-    _drain_messages(out_stream)
-    return adapter, out_stream
-
-
-def test_pyrung_causal_how_single(tmp_path: Path):
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter, out_stream, seq=10, command="pyrungCausal", arguments={"query": "how:Running"}
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["command"] == "how"
-    assert body["ok"] is True
-    assert "path" in body
-
-
-def test_pyrung_causal_how_multi_tag(tmp_path: Path):
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "how:Running,Done"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True, response
-    body = response["body"]
-    assert body["ok"] is True, body
-    assert "Running" in body["path"] and "Done" in body["path"], body
-
-
-def test_pyrung_causal_how_empty_tag_fails(tmp_path: Path):
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter, out_stream, seq=10, command="pyrungCausal", arguments={"query": "how:"}
-    )
-    response = _single_response(messages)
-    assert response["success"] is False
-
-
-def test_pyrung_causal_how_expression(tmp_path: Path):
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "how:Running == true"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["command"] == "how"
-    assert body["ok"] is True
-
-
-def test_pyrung_causal_how_expression_comparison(tmp_path: Path):
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "how:Running == false"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True
-    body = response["body"]
-    assert body["command"] == "how"
-
-
-def test_pyrung_causal_how_compound_comparisons(tmp_path: Path):
-    """Comma-separated comparison conjuncts are a multi-target conjunction."""
-    adapter, out_stream = _how_adapter(tmp_path)
-
-    messages = _send_request(
-        adapter,
-        out_stream,
-        seq=10,
-        command="pyrungCausal",
-        arguments={"query": "how:Running == true, Done == true"},
-    )
-    response = _single_response(messages)
-    assert response["success"] is True, response
-    body = response["body"]
-    assert body["ok"] is True, body
-    assert "Running" in body["path"] and "Done" in body["path"], body

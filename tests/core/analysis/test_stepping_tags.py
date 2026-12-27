@@ -1,9 +1,9 @@
-"""Test prover coverage of range aggregates (sum / max / min / median / mean) inside math()."""
+"""Test which tags count as stepping, and which tags an expression reads."""
 
 from __future__ import annotations
 
 from pyrung.core import Block, Int, TagType
-from pyrung.core.analysis.prove.classify import _expr_reads_tag
+from pyrung.core.analysis.stepping_tags import _expr_reads_tag
 from pyrung.core.expression import sqrt
 
 

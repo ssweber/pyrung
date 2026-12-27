@@ -359,10 +359,9 @@ class ScanContext:
         # ``RungId`` as the node firing timeline — one source of truth.
         self._current_node_id: RungId | None = None
         # Optional exact read sink. During one selected interpreted replay it
-        # receives the observed value, origin, and pending-definition token;
-        # compatibility read-footprint projections are derived from that same
-        # event stream. ``None`` on normal scans, so the hot path pays only a
-        # nullable callback check.
+        # receives the observed value, origin, and pending-definition token.
+        # ``None`` on normal scans, so the hot path pays only a nullable
+        # callback check.
         self._read_sink: ReadOccurrenceSink | None = None
         # Optional immediate write sink paired with ``_read_sink`` during one
         # selected interpreted replay. Normal scans pay only this nullable

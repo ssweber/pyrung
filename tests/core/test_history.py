@@ -14,7 +14,6 @@ from datetime import datetime
 import pytest
 
 from pyrung.core import PLC, Bool, Int, Program, TimeMode, copy, out, rung
-from pyrung.core.analysis.causal._rung_writes import build_scan_rung_write_projection
 from pyrung.core.state import SystemState
 from tests.patching import patch_names
 
@@ -149,40 +148,11 @@ def test_previous_transition_validates_compressed_candidate_against_committed_bo
     boundary = runner.history.previous_transition(ProcessStep)
     assert boundary is not None
     assert boundary.scan_id == 2
-    assert boundary.occurrence_ordinal is None
     assert (boundary.from_value, boundary.to_value) == (99, 98)
     assert runner.history.previous_transition(ProcessStep, to=98) == boundary
     # The first writer's 99 -> 10 occurrence is real execution evidence, but
     # it was overwritten before commit and is not an observed History boundary.
     assert runner.history.previous_transition(ProcessStep, to=10) is None
-
-    # The walk that how() uses preserves the committed boundary while attributing it to the
-    # final writer. Exact immediate values live only in the ephemeral replay
-    # projection built after the compressed query has selected scan 2.
-    exact = runner._deep_cause(ProcessStep, scan=boundary.scan_id)
-    assert exact is not None
-    assert (
-        exact.effect.scan_id,
-        exact.effect.from_value,
-        exact.effect.to_value,
-    ) == (2, 99, 98)
-    assert exact.effect.occurrence_ordinal is not None
-    assert exact.steps[0].rung_index == 2
-
-    runs = runner._replay_rung_runs_at(boundary.scan_id)
-    projection = build_scan_rung_write_projection(
-        runner.history,
-        boundary.scan_id,
-        runs,
-    )
-    assert projection is not None
-    occurrence = projection.write_at_ordinal(exact.effect.occurrence_ordinal)
-    assert occurrence is not None
-    assert (
-        occurrence.transition.from_value,
-        occurrence.transition.to_value,
-        occurrence.rung_id.rung_index,
-    ) == (10, 98, 2)
 
 
 def test_previous_transition_uses_recorded_external_input_changes() -> None:
@@ -426,9 +396,8 @@ def test_fork_reuses_parent_tag_index_without_program_rewalk(
 
     The index is derived only from the immutable program shared by every
     fork, and the AST walk dominates fork cost on large programs (~95 ms
-    on a 6,000-tag PackML project) — PILOT uses many forks for verified actions
-    and isolated probes, so a re-walk per fork turns drive wall-clock from
-    seconds into hours.
+    on a 6,000-tag PackML project), so a test that forks often must not pay for
+    it on each fork.
     """
     from pyrung import Bool, Program, out, rung
     from pyrung.core import runner as runner_mod
@@ -649,9 +618,10 @@ def test_cache_retention_evicts_by_time() -> None:
     for _ in range(100):
         plc.step()
 
-    assert plc._state_in_cache(100)
-    assert plc._state_in_cache(55)
-    assert not plc._state_in_cache(40)
+    cached = plc._recent_state_cache
+    assert 100 in cached
+    assert 55 in cached
+    assert 40 not in cached
     # Still addressable via replay (no history= set)
     assert plc.history.at(40).scan_id == 40
 
@@ -728,15 +698,8 @@ def test_fork_inf_budget_never_evicts() -> None:
     fork.patch({"A": True})
     fork.step()
 
-    chain = fork._deep_cause("B")
-    assert chain is not None
-    for step in chain.steps:
-        assert step.fidelity == "full"
-
-    assert fork._state_in_cache(fork._initial_scan_id)
-    assert all(
-        fork._state_in_cache(sid) for sid in range(fork._initial_scan_id, fork.state.scan_id + 1)
-    )
+    held = {fork._initial_scan_id, *fork._recent_state_cache}
+    assert set(range(fork._initial_scan_id, fork.state.scan_id + 1)) <= held
 
 
 def test_fork_inf_budget_inherited_by_subfork() -> None:

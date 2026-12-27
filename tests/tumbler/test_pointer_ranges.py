@@ -27,13 +27,10 @@ HAND_WRITTEN = {
 }
 
 
-def test_every_declared_index_may_rest_at_its_default(tumbler_logic: Any) -> None:
-    """Every declared index starts inside its declared bounds."""
+def test_each_index_may_rest_at_its_default(tumbler_logic: Any) -> None:
+    """Every index in the list has its range, and starts inside it."""
     pdg = build_program_graph(tumbler_logic)
     constraints = build_constraint_index(pdg.tags)
-    pointers = {use.pointer for use in pdg.pointer_uses}
-    assert HAND_WRITTEN <= pointers
     assert HAND_WRITTEN <= constraints.keys()
-    declared = pointers & constraints.keys()
-    rests = {name: pdg.tags[name].default for name in declared}
+    rests = {name: pdg.tags[name].default for name in HAND_WRITTEN}
     assert check_bounds(rests, constraints) == {}

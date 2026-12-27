@@ -229,41 +229,6 @@ def _hold_until(plc: PLC, step: Any, fb: str, value: bool, budget: int = 200) ->
     return None
 
 
-class TestPlansThroughTheCoils:
-    """how() reads each coupling's AdvanceProfile.  Stepping under its holds reaches the value."""
-
-    @pytest.mark.parametrize("value", [True, False])
-    def test_a_debounce_holds_its_enable_until_the_feedback_follows(self, value: bool) -> None:
-        plc, En, _Fb = _linked(Physical("Dev", on_delay="50ms", off_delay="30ms"))
-        if not value:
-            plc.patch({En: True})
-            plc.run(10)
-            assert plc.current_state.tags["Fb"] is True
-        (step,) = _profile_for(plc, "Fb", value)
-        assert [(d.condition.tag.name, d.value) for d in step.holds] == [("En", value)]
-        # The plant reads the enable a scan late, and the off side compares a scan
-        # after the fall.
-        assert _hold_until(plc, step, "Fb", value) == (6 if value else 5)
-
-    @pytest.mark.parametrize("value", [True, False])
-    def test_a_flasher_holds_its_enable_until_the_feedback_comes(self, value: bool) -> None:
-        plc, En, _Fb = _linked(Physical("Enc", flasher_on="30ms", flasher_off="20ms"))
-        if not value:
-            plc.patch({En: True})
-            plc.run(2)
-            assert plc.current_state.tags["Fb"] is True
-        (step,) = _profile_for(plc, "Fb", value)
-        assert [(d.condition.tag.name, d.value) for d in step.holds] == [("En", True)]
-        # On the scan after the enable, and off after a whole first on phase.
-        assert _hold_until(plc, step, "Fb", value) == (2 if value else 3)
-
-    def test_a_flasher_with_a_dwell_of_0_offers_no_way_on(self) -> None:
-        plc, _En, _Fb = _linked(Physical("Enc", flasher_on="0ms", flasher_off="20ms"))
-        assert _profile_for(plc, "Fb", True) == []
-        (step,) = _profile_for(plc, "Fb", False)
-        assert _hold_until(plc, step, "Fb", True, budget=50) is None
-
-
 def _pulse_until(plc: PLC, step: Any, fb: str, value: bool, budget: int = 50) -> int | None:
     """Give the plan's pulse a rise, then step under its holds until ``fb`` has *value*."""
     demand = step.pulse
@@ -277,72 +242,6 @@ def _pulse_until(plc: PLC, step: Any, fb: str, value: bool, budget: int = 50) ->
         if plc.current_state.tags[fb] is value:
             return scans
     return None
-
-
-class TestPlansThroughTimedAndToggle:
-    """A timed or toggle feedback comes on a rise of its enable.  Stepping the plan reaches it.
-
-    An enable that is off is held on.  One that is on is pulsed, which takes a fall first.
-    """
-
-    @pytest.mark.parametrize(
-        "physical",
-        [Physical("Horn", timed="50ms"), Physical("Lamp", toggle=True)],
-        ids=["timed", "toggle"],
-    )
-    def test_an_enable_that_is_off_is_held_on(self, physical: Physical) -> None:
-        plc, _En, _Fb = _linked(physical)
-        (step,) = _profile_for(plc, "Fb", True)
-        assert step.pulse is None
-        assert [(d.condition.tag.name, d.value) for d in step.holds] == [("En", True)]
-        assert _hold_until(plc, step, "Fb", True) == 2
-
-    @pytest.mark.parametrize(
-        "physical",
-        [Physical("Horn", timed="50ms"), Physical("Lamp", toggle=True)],
-        ids=["timed", "toggle"],
-    )
-    def test_an_enable_that_is_on_is_pulsed(self, physical: Physical) -> None:
-        plc, _En, _Fb = _linked(physical, enabled=True)
-        (step,) = _profile_for(plc, "Fb", True)
-        assert (step.pulse.condition.tag.name, step.pulse.value, step.holds) == ("En", True, ())
-        assert _pulse_until(plc, step, "Fb", True) == 2
-
-    def test_a_toggle_that_is_on_is_pulsed_off(self) -> None:
-        plc, En, _Fb = _linked(Physical("Lamp", toggle=True))
-        plc.patch({En: True})
-        plc.run(3)
-        assert plc.current_state.tags["Fb"] is True
-        (step,) = _profile_for(plc, "Fb", False)
-        assert (step.pulse.condition.tag.name, step.pulse.value) == ("En", True)
-        assert _pulse_until(plc, step, "Fb", False) == 2
-
-    def test_a_timed_pulse_ends_by_itself(self) -> None:
-        plc, En, _Fb = _linked(Physical("Horn", timed="50ms"))
-        plc.patch({En: True})
-        plc.run(2)
-        (step,) = _profile_for(plc, "Fb", False)
-        assert (step.pulse, step.holds) == (None, ())
-        scans = 0
-        while plc.current_state.tags["Fb"]:
-            plc.step()
-            scans += 1
-        assert scans == 4
-
-    def test_a_maintained_timed_feedback_holds_its_enable_off(self) -> None:
-        plc, En, _Fb = _linked(Physical("Horn", timed="50ms", maintained=True))
-        plc.patch({En: True})
-        plc.run(10)
-        (step,) = _profile_for(plc, "Fb", False)
-        assert [(d.condition.tag.name, d.value) for d in step.holds] == [("En", False)]
-        assert _hold_until(plc, step, "Fb", False) == 2
-
-    @pytest.mark.parametrize("on_time", ["0ms", "10ms"])
-    def test_an_on_time_of_a_scan_or_less_offers_no_way_on(self, on_time: str) -> None:
-        plc, _En, _Fb = _linked(Physical("Horn", timed=on_time))
-        assert _profile_for(plc, "Fb", True) == []
-        plc.patch({"En": True})
-        assert not any(_scan(plc, 10))
 
 
 class TestInstallWithTheEnableOn:

@@ -31,6 +31,13 @@ from pyrung.core.instruction import Instruction
 from pyrung.core.state import SystemState
 
 
+def _runs(plc: PLC, scan_id: int) -> tuple[RungRun, ...]:
+    """Return the rungs that ran on *scan_id*, in the order they ran."""
+    capture = plc._replay_capture_at(scan_id)
+    assert capture is not None
+    return capture.runs
+
+
 def test_execution_capture_is_opt_in_and_preserves_zero_net_reassertion() -> None:
     state = Int("CaptureState")
 
@@ -146,9 +153,10 @@ def test_replay_capture_uses_shared_state_slab_and_restores_force_map(
 
     monkeypatch.setattr(source, "replay_to", _boom_replay_to)
 
-    views = source._replay_node_views_at(2)
+    (run,) = _runs(source, 2)
 
-    assert views[RungId(None, 0)].get_tag("Enable") is True
+    assert run.view is not None
+    assert run.view.get_tag("Enable") is True
 
 
 def test_sparse_replay_lands_as_stepped_across_recorded_events() -> None:
@@ -380,7 +388,7 @@ def test_replay_capture_reuses_source_pdg(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr("pyrung.core.analysis.pdg.build_program_graph", _unexpected_rebuild)
 
-    assert source._replay_node_views_at(1)
+    assert _runs(source, 1)
 
 
 def test_replay_capture_does_not_commit_disposable_replay(
@@ -402,7 +410,7 @@ def test_replay_capture_does_not_commit_disposable_replay(
 
     monkeypatch.setattr(PLC, "_commit_scan", _unexpected_commit)
 
-    runs = source._replay_rung_runs_at(1)
+    runs = _runs(source, 1)
 
     assert len(runs) == 1
     assert runs[0].enabled is True
@@ -428,20 +436,12 @@ def test_replay_capture_preserves_repeated_subroutine_occurrences() -> None:
     plc = PLC(program)
     plc.step()
 
-    runs = [
-        run
-        for run in plc._replay_rung_runs_at(plc.state.scan_id)
-        if run.rung_id == RungId("Shared", 0)
-    ]
+    runs = [run for run in _runs(plc, plc.state.scan_id) if run.rung_id == RungId("Shared", 0)]
 
     assert len(runs) == 2
     assert [run.caller_rung for run in runs] == [0, 0]
     assert [run.view.get_tag(source.name) for run in runs] == [1, 2]
     assert [dict(run.writes)[result.name] for run in runs] == [1, 2]
-    # The compact compatibility view intentionally remains last-occurrence.
-    assert (
-        plc._replay_node_views_at(plc.state.scan_id)[RungId("Shared", 0)].get_tag(source.name) == 2
-    )
 
 
 def test_replay_capture_orders_multiple_instructions_and_their_events() -> None:
@@ -455,7 +455,7 @@ def test_replay_capture_orders_multiple_instructions_and_their_events() -> None:
 
     plc = PLC(program)
     plc.step()
-    run = plc._replay_rung_runs_at(plc.state.scan_id)[0]
+    run = _runs(plc, plc.state.scan_id)[0]
 
     assert [type(item) for item in run.body] == [InstructionRun, InstructionRun]
     first, second = run.body
@@ -506,7 +506,7 @@ def test_replay_capture_sources_a_continued_read_from_the_write_above() -> None:
 
     plc = PLC(program)
     plc.step()
-    first, continued = plc._replay_rung_runs_at(plc.state.scan_id)
+    first, continued = _runs(plc, plc.state.scan_id)
 
     state_writes = [write for write in first.write_occurrences if write.name == state.name]
     assert [write.after for write in state_writes] == [1, 0]
@@ -531,7 +531,7 @@ def test_replay_capture_sources_a_continued_read_from_the_rung_above() -> None:
 
     plc = PLC(program)
     plc.step()
-    source_run, mutating_run, continued = plc._replay_rung_runs_at(plc.state.scan_id)
+    source_run, mutating_run, continued = _runs(plc, plc.state.scan_id)
 
     source_write = next(write for write in source_run.write_occurrences if write.name == state.name)
     mutating_writes = [
@@ -565,7 +565,7 @@ def test_replay_capture_links_memory_read_to_exact_memory_write() -> None:
 
     plc = PLC(program)
     plc.step()
-    instruction_run = plc._replay_rung_runs_at(plc.state.scan_id)[0].body[0]
+    instruction_run = _runs(plc, plc.state.scan_id)[0].body[0]
 
     assert isinstance(instruction_run, InstructionRun)
     memory_write = next(
@@ -598,7 +598,7 @@ def test_replay_capture_marks_default_read_without_a_dynamic_definition() -> Non
 
     plc = PLC(program)
     plc.step()
-    instruction_run = plc._replay_rung_runs_at(plc.state.scan_id)[0].body[0]
+    instruction_run = _runs(plc, plc.state.scan_id)[0].body[0]
 
     assert isinstance(instruction_run, InstructionRun)
     missing_read = next(
@@ -624,7 +624,7 @@ def test_replay_capture_nests_parent_child_parent_in_source_order() -> None:
 
     plc = PLC(program)
     plc.step()
-    parent = plc._replay_rung_runs_at(plc.state.scan_id)[0]
+    parent = _runs(plc, plc.state.scan_id)[0]
 
     assert [type(item) for item in parent.body] == [
         InstructionRun,
@@ -678,7 +678,7 @@ def test_replay_capture_preserves_repeated_writes_inside_one_instruction() -> No
 
     plc = PLC(program)
     plc.step()
-    run = plc._replay_rung_runs_at(plc.state.scan_id)[0]
+    run = _runs(plc, plc.state.scan_id)[0]
     instruction_run = run.body[0]
 
     assert isinstance(instruction_run, InstructionRun)
@@ -745,7 +745,7 @@ def test_replay_capture_loop_iteration_owns_index_before_child() -> None:
 
     plc = PLC(program)
     plc.step()
-    rung_run = plc._replay_rung_runs_at(plc.state.scan_id)[0]
+    rung_run = _runs(plc, plc.state.scan_id)[0]
     loop_run = rung_run.body[0]
 
     assert isinstance(loop_run, InstructionRun)
@@ -791,6 +791,3 @@ def test_replay_capture_retains_condition_reads_outside_instruction_reads() -> N
     assert run.direct_read_occurrences[0].value is True
     instruction_run = next(item for item in run.body if isinstance(item, InstructionRun))
     assert instruction_run.direct_read_occurrences == ()
-    assert enable.name not in plc._replay_node_reads_at(plc.state.scan_id).get(
-        RungId(None, 0), set()
-    )

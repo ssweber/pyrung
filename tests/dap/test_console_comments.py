@@ -187,7 +187,7 @@ def _outcome(folder: Path, line: str) -> tuple[Any, ...]:
 
 def test_the_guides_have_lines_with_a_comment():
     verbs = {line.split()[0] for line in _guide_lines()}
-    assert {"force", "patch", "mode", "speed", "rtc", "how", "check", "replay"} <= verbs
+    assert {"force", "patch", "mode", "speed", "rtc", "check", "replay"} <= verbs
     assert {"scan_times", "assert", "reload", "dataview", "autoreload", "modbus:"} <= verbs
 
 
@@ -254,7 +254,7 @@ def test_the_comment_goes(line: str, stripped: str):
         'reload {"forces":{"Tank # 1":true,"B":" # "}}',
         'run until Msg == "a # b" within 5',
         'run until (Msg=="a # b")|("Tank # 1") within 5',
-        'how "Tank # 1", ~"Tank # 2" avoid Msg != "a # b"',
+        'why "Tank # 1" "Tank # 2"',
         'replay "runs/try # 2.rec" --harness off',
     ],
 )

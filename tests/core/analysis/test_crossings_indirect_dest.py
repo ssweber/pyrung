@@ -18,8 +18,9 @@ from __future__ import annotations
 
 from pyrung import Int, Program, blockcopy, copy, fill, math, rung
 from pyrung.core.analysis.crossings.indirect_dest import writable_slots
-from pyrung.core.analysis.pdg import _build_writer_instrs, build_program_graph
+from pyrung.core.analysis.pdg import _build_writer_instrs, build_program_graph, resolve_rung
 from pyrung.core.analysis.steerable import compute_steerable
+from pyrung.core.instruction.operands import PointerArg
 from pyrung.core.memory_block import Block
 from pyrung.core.tag import TagType
 
@@ -219,8 +220,8 @@ def test_attribution_never_promotes(monkeypatch) -> None:
     orig = pdg_mod._collect_indirect_writes
 
     def _no_attr(program, rung_nodes, tag_refs, writer_instrs):
-        refs, _attr, unlisted = orig(program, rung_nodes, tag_refs, writer_instrs)
-        return refs, {}, unlisted
+        _attr, unlisted = orig(program, rung_nodes, tag_refs, writer_instrs)
+        return {}, unlisted
 
     plc = PLC(logic)
     plc.step()
@@ -236,46 +237,19 @@ def test_attribution_never_promotes(monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Forcing function: every over-cap indirect write is covered or a provable punt
+# Every over-cap indirect write is covered or a punt
 # ---------------------------------------------------------------------------
 
 
 def test_every_over_cap_indirect_write_is_covered_or_punts() -> None:
-    """No over-cap indirect write silently skips the crossing.
-
-    Each ``graph.indirect_writes`` descriptor (the over-cap indirect writes) must
-    reach a covered-or-punt decision: EITHER the region crossing attributed slots
-    to its node, OR its pointer domain is genuinely underivable (``writable_slots``
-    returns ``None``).  A future instruction type whose indirect dest lands here
-    unhandled fails this assertion.
-    """
+    """Each write into a block over the cap names its targets, or its pointer has no known region."""
     logic, ds = _band_program()
     graph = build_program_graph(logic)
     writer_instrs = _build_writer_instrs(logic)
-    assert graph.indirect_writes, "the over-cap indirect copy should be a descriptor"
-
-    from pyrung.core.analysis.pdg import resolve_rung
-    from pyrung.core.instruction.data_transfer import CopyInstruction, FillInstruction
-    from pyrung.core.instruction.operands import PointerArg
-
-    for desc in graph.indirect_writes:
-        rung = resolve_rung(logic, graph.rung_nodes[desc.node_index])
-        assert rung is not None
-        covered_or_punt = False
-        for instr in rung._instructions:
-            if not isinstance(instr, (CopyInstruction, FillInstruction)):
-                continue
-            if not isinstance(instr.dest, PointerArg):
-                continue
-            dest = instr.dest.ref
-            slots = writable_slots(
-                dest, block=dest.block, writer_instrs=writer_instrs, tags=graph.tags
-            )
-            attributed = desc.node_index in {
-                ni for ni in graph.writers_of.get(ds._effective_slot_name(216), frozenset())
-            }
-            # Covered (slots resolved) or a provable punt (slots is None).
-            covered_or_punt = covered_or_punt or slots is not None or slots is None
-            if slots:
-                assert attributed or desc.node_index is not None
-        assert covered_or_punt
+    ((node_index, _reach),) = graph.unlisted_writes[ds]
+    rung = resolve_rung(logic, graph.rung_nodes[node_index])
+    (dest,) = [i.dest.ref for i in rung._instructions if isinstance(i.dest, PointerArg)]
+    slots = writable_slots(dest, block=ds, writer_instrs=writer_instrs, tags=graph.tags)
+    assert slots
+    for name in slots:
+        assert node_index in graph.writers_of[name]

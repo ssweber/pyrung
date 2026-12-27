@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from pyrung.dap.adapter import DAPAdapter
-from pyrung.dap.cancel import CancelToken, ConsoleCancelled
+from pyrung.dap.cancel import CancelToken
 from pyrung.dap.live import _build_command_epilog, list_sessions, send_command
 from pyrung.dap.protocol import read_message
 
@@ -100,8 +100,7 @@ def live_session(tmp_path: Path):
 def slow_verb():
     """Register a `slowtest` verb that blocks under the state lock until cancelled.
 
-    Stands in for `how` -- it polls the cancel token the same way, without
-    needing a program big enough for the planner to take a measurable while.
+    It polls the cancel token as `run` does, but it can only end by a stop.
     """
     from pyrung.dap import console as console_mod
 
@@ -112,7 +111,8 @@ def slow_verb():
         started.set()
         deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
-            adapter._cancel.check("slowtest")
+            if adapter._cancel.requested:
+                return console_mod.ConsoleResult("ended early (stopped)")
             time.sleep(0.01)
         return console_mod.ConsoleResult("completed")
 
@@ -134,7 +134,7 @@ def test_cli_help_includes_capture_commands():
 @pytest.mark.parametrize(
     ("arguments", "line"),
     [
-        pytest.param(["how", "Running & ~Fault"], "how Running & ~Fault", id="how"),
+        pytest.param(["why", "Running", "Fault"], "why Running Fault", id="why"),
         pytest.param(
             ["run", "until", "Light == 1", "within", "5"],
             "run until Light == 1 within 5",
@@ -287,24 +287,13 @@ class TestClientServer:
 
 
 class TestCancelToken:
-    def test_check_is_quiet_until_requested(self):
+    def test_a_request_holds_until_the_reset(self):
         token = CancelToken()
-        token.check()
         assert token.requested is False
-
-    def test_check_raises_after_request(self):
-        token = CancelToken()
         token.request()
         assert token.requested is True
-        with pytest.raises(ConsoleCancelled, match="how cancelled"):
-            token.check("how")
-
-    def test_reset_clears_the_flag(self):
-        token = CancelToken()
-        token.request()
         token.reset()
         assert token.requested is False
-        token.check()
 
 
 class TestStopCommand:
@@ -334,8 +323,8 @@ class TestStopCommand:
 
         worker.join(5.0)
         assert not worker.is_alive(), "cancelled command did not unwind"
-        assert result["ok"] is False
-        assert "slowtest cancelled" in result["text"]
+        assert result["ok"] is True
+        assert result["text"] == "ended early (stopped)"
 
     def test_session_usable_after_cancel(self, live_session: Any, slow_verb: threading.Event):
         _adapter, _out, session_name = live_session
@@ -615,8 +604,8 @@ class TestStopFromEitherChannel:
         worker.join(5.0)
         assert not worker.is_alive()
         response = _response(_drain_messages(out_stream), 50)
-        # The same text as `pyrung live` answers, which is "ERROR: slowtest cancelled".
-        assert (response["success"], response["message"]) == (False, "slowtest cancelled")
+        # The same text as `pyrung live` answers.
+        assert response["body"]["result"] == "ended early (stopped)"
         assert adapter._cancel.requested is False
 
 

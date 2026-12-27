@@ -44,7 +44,6 @@ from pyrung import (
     time_drum,
 )
 from pyrung.click import ClickBlocks
-from pyrung.core.coast_run import coast_until
 from pyrung.core.harness import Coupling, Harness
 from pyrung.core.physical import Physical
 from pyrung.core.runner import PLC
@@ -148,14 +147,10 @@ def _kernel_scans(plc: PLC) -> ScansOutsideLoop:
     return ScansOutsideLoop(plc)
 
 
-def _coast(plc: PLC, predicate: Any, budget: int = 3_000, **kwargs: Any) -> tuple[bool, dict]:
-    stats: dict[str, int] = {}
-    reached = coast_until(plc, predicate, budget=budget, stats=stats, **kwargs)
-    return reached, stats
-
-
-def _hit(state: Any) -> bool:
-    return bool(state.tags.get("Hit"))
+def _run_to(plc: PLC, condition: Any = Hit, budget: int = 3_000) -> bool:
+    """Run to *condition*, and return whether it held at the last scan."""
+    predicate = plc._compile_condition_predicate(condition, method="run_until")
+    return bool(predicate(plc.run_until(condition, max_cycles=budget)))
 
 
 class TestRunOverAnalogFeedback:
@@ -357,25 +352,23 @@ class TestFeedbackStaysInTheLoop:
         assert counter["n"] < 50
         _assert_exact(plc, make)
 
-    def test_a_coast_runs_over_a_settled_plant(self) -> None:
+    def test_a_run_with_a_cycle_is_exact_over_a_settled_plant(self) -> None:
         make = lambda: _plant(_approach(0.0, 0.3), _latch_at(1e30), toggle=True)  # noqa: E731
         plc = make()
-        _reached, stats = _coast(plc, _hit, budget=3_000, predicate_reads=frozenset({"Hit"}))
-        assert stats["stretched_scans"] > 2_500
+        _run_to(plc)
         _assert_exact(plc, make)
 
-    def test_a_coast_runs_beside_a_plant_at_rest(self) -> None:
+    def test_a_run_with_a_cycle_is_exact_beside_a_plant_at_rest(self) -> None:
         def enable() -> None:
             with rung(Bool("Never")):
                 out(Enable)
 
         make = lambda: _plant(RAMP, _latch_at(1e30), toggle=True, enable=enable)  # noqa: E731
         plc = make()
-        _reached, stats = _coast(plc, _hit, budget=3_000, predicate_reads=frozenset({"Hit"}))
-        assert stats["stretched_scans"] > 2_500
+        _run_to(plc)
         _assert_exact(plc, make)
 
-    def test_a_coast_runs_over_a_plant_that_repeats_with_it(self) -> None:
+    def test_a_run_with_a_cycle_is_exact_over_a_plant_that_repeats_with_it(self) -> None:
         def enable() -> None:
             with rung(Tog):
                 out(Enable)
@@ -383,28 +376,28 @@ class TestFeedbackStaysInTheLoop:
         ramp = _ramp(1.0, -1.0)
         make = lambda: _plant(ramp, _latch_at(1e30), toggle=True, enable=enable)  # noqa: E731
         plc = make()
-        _reached, stats = _coast(plc, _hit, budget=3_000, predicate_reads=frozenset({"Hit"}))
-        assert stats["stretched_scans"] > 2_500
+        _run_to(plc)
         _assert_exact(plc, make)
 
 
-class TestCoastOverAMovingPlant:
-    """With a plant that is still moving under a cycle, the coast lands where stepping lands."""
+class TestACycleBesideAMovingPlant:
+    """With a plant that still moves beside a cycle, a run lands where stepping lands."""
 
     @pytest.mark.parametrize(("profile", "threshold"), PROFILES)
-    def test_coast_lands_on_the_crossing(self, profile: Any, threshold: float) -> None:
+    def test_run_until_lands_on_the_crossing_beside_a_cycle(
+        self, profile: Any, threshold: float
+    ) -> None:
         make = lambda: _plant(profile, _latch_at(threshold), toggle=True)  # noqa: E731
         expected = _first_hit(make)
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
     def test_the_plant_is_exact_with_no_crossing(self) -> None:
         make = lambda: _plant(RAMP, _latch_at(1e30), toggle=True)  # noqa: E731
         plc = make()
-        _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
+        _run_to(plc)
         assert plc.state.tags["Temp"] == pytest.approx(0.01 * (plc.state.scan_id - 1))
         _assert_exact(plc, make)
 
@@ -416,21 +409,9 @@ class TestCoastOverAMovingPlant:
         make = lambda: _plant(ODD_RAMP, _latch_at(2.0), toggle=True, enable=enable)  # noqa: E731
         expected = _first_hit(make)
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
-
-    def test_an_opaque_predicate_on_the_feedback(self) -> None:
-        make = lambda: _plant(RAMP, _latch_at(1e30), toggle=True)  # noqa: E731
-        stepped = make()
-        while not stepped.state.tags.get("Temp", 0.0) >= 5.0:
-            stepped.step()
-        plc = make()
-        reached, _stats = _coast(plc, lambda s: s.tags.get("Temp", 0.0) >= 5.0)
-        assert reached
-        assert plc.state.scan_id == stepped.state.scan_id
-        assert _tags(plc) == _tags(stepped)
 
     def test_a_callback_beside_the_plant_cannot_hide_its_crossing(self) -> None:
         def make() -> PLC:
@@ -440,8 +421,7 @@ class TestCoastOverAMovingPlant:
 
         expected = _first_hit(make)
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
@@ -535,19 +515,6 @@ ACCUMULATOR_PLANTS = [
 class TestPlantOnAnAccumulator:
     """A plant on an accumulator has no constant rate, so the run never extrapolates it."""
 
-    @pytest.mark.parametrize(("source", "feedback", "profile", "threshold"), ACCUMULATOR_PLANTS)
-    def test_a_coast_reaches_the_crossing(
-        self, source: Any, feedback: str, profile: Any, threshold: float
-    ) -> None:
-        make = _on_an_accumulator(source, feedback, profile, threshold)
-        expected = _first_hit(make)
-        assert expected is not None
-        plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
-        assert plc.state.scan_id == expected
-        _assert_exact(plc, make)
-
     @pytest.mark.parametrize(
         ("source", "feedback"),
         [
@@ -561,8 +528,7 @@ class TestPlantOnAnAccumulator:
         expected = _first_hit(make)
         assert expected is not None
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
@@ -611,15 +577,14 @@ class TestAPlantLinkedToAnAccumulator:
         make = self._make(link, source, threshold)
         assert _first_hit(make) == first
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == first
         _assert_exact(plc, make)
 
     def test_the_plant_is_exact_after_the_link_passes(self) -> None:
         make = self._make("C_Acc:300", _counter, 1e30)
         plc = make()
-        _coast(plc, _hit, budget=2_600, predicate_reads=frozenset({"Hit"}))
+        _run_to(plc, budget=2_600)
         reference = _stepped(make, plc.state.scan_id)
         assert _tags(plc) == _tags(reference)
         assert plc.state.tags["Temp"] != 0.0
@@ -629,8 +594,8 @@ class TestAPlantLinkedToAnAccumulator:
         assert _tags(plc) == _tags(reference)
 
 
-class TestDeclaredPredicateOnTheFeedback:
-    """A declared read of a plant, with no comparison, gives the run only the value to go by."""
+class TestAStopConditionOnTheFeedback:
+    """Only the stop condition compares the plant here. No rung does."""
 
     @staticmethod
     def _past_five(state: Any) -> bool:
@@ -643,24 +608,18 @@ class TestDeclaredPredicateOnTheFeedback:
         while not self._past_five(stepped.state):
             stepped.step()
         plc = make()
-        reached, _stats = _coast(plc, self._past_five, predicate_reads=frozenset({"Temp"}))
-        assert reached
+        assert _run_to(plc, _temp(RAMP) >= 5.0)
         assert plc.state.scan_id == stepped.state.scan_id
         assert _tags(plc) == _tags(stepped)
 
-    def test_a_declared_read_of_the_feedback(self) -> None:
+    def test_it_stays_in_the_loop_up_to_the_crossing(self) -> None:
         make = lambda: _plant(RAMP, _latch_at(1e30))  # noqa: E731
         stepped = make()
         while not self._past_five(stepped.state):
             stepped.step()
         plc = make()
         counter = _kernel_scans(plc)
-        reached, _stats = _coast(
-            plc,
-            self._past_five,
-            predicate_reads=frozenset({"Temp"}),
-        )
-        assert reached
+        assert _run_to(plc, _temp(RAMP) >= 5.0)
         assert plc.state.scan_id == stepped.state.scan_id
         assert counter["n"] < 50
         assert _tags(plc) == _tags(stepped)
@@ -781,12 +740,11 @@ class TestPlantReadThroughAPointer:
         _assert_exact(plc, make)
 
     @pytest.mark.parametrize("reader", POINTER_READERS)
-    def test_a_coast_does_not_carry_it_past_the_read(self, reader: Any) -> None:
+    def test_a_cycle_does_not_carry_it_past_the_read(self, reader: Any) -> None:
         make = _banked(reader, toggle=True)
         expected = _first_hit(make)
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
@@ -918,11 +876,10 @@ class TestPointerReadsStayInTheLoop:
     def test_a_plant_at_rest(self) -> None:
         self._folds(_banked(_compare_through, enable=False))
 
-    def test_a_settled_plant_under_a_coast(self) -> None:
+    def test_a_settled_plant_beside_a_cycle_is_exact(self) -> None:
         make = _banked(_compare_through, profile=_approach(0.0, 0.3), toggle=True)
         plc = make()
-        _reached, stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert stats["stretched_scans"] > 2_500
+        _run_to(plc)
         _assert_exact(plc, make)
 
 
@@ -1018,16 +975,6 @@ class TestOutputReadThroughAPointer:
         make = _behind_a_pointer(writer, plant=plant, kind=kind)
         plc = make()
         plc.run_for(30.0)
-        _assert_exact(plc, make)
-
-    @pytest.mark.parametrize(("writer", "plant", "kind"), REBUILT_THROUGH_A_POINTER)
-    def test_a_coast_stops_on_the_crossing(self, writer: Any, plant: bool, kind: TagType) -> None:
-        make = _behind_a_pointer(writer, plant=plant, kind=kind)
-        expected = _first_hit(make, budget=4_000)
-        plc = make()
-        reached, _stats = _coast(plc, _hit, budget=4_000, predicate_reads=frozenset({"Hit"}))
-        assert reached
-        assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
     def test_a_mapped_accumulator(self) -> None:
@@ -1160,12 +1107,6 @@ class TestAReadoutThroughAPointer:
         assert plain.state.scan_id == expected
         _assert_exact(plain, make)
 
-        coasted = make()
-        reached, _stats = _coast(coasted, _hit, budget=2_000, predicate_reads=frozenset({"Hit"}))
-        assert reached
-        assert coasted.state.scan_id == expected
-        _assert_exact(coasted, make)
-
 
 SECOND = system.rtc.second
 
@@ -1292,13 +1233,12 @@ class TestAClockCopyThroughAPointer:
         _assert_exact(plc, make)
 
     @pytest.mark.parametrize("body", CLOCK_ON_A_MAPPED_NAME)
-    def test_a_coast_stops_on_the_crossing(self, body: Any) -> None:
+    def test_run_until_stops_on_the_crossing_beside_a_cycle(self, body: Any) -> None:
         make = _clock_behind_a_pointer(body, cycle=True)
         expected = _first_hit(make)
         assert expected is not None
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
@@ -1367,7 +1307,7 @@ class TestOutputsThatStayUnread:
         self._folds(reader)
 
 
-class TestBoolFeedbackUnderACoast:
+class TestBoolFeedbackFromAColdStart:
     """A bool plant runs on real timers, so a cold start must watch the timers as they appear."""
 
     @staticmethod
@@ -1412,10 +1352,10 @@ class TestBoolFeedbackUnderACoast:
         expected = _first_hit(make)
         assert expected is not None
         plc = make()
-        reached, stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        counter = _kernel_scans(plc)
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
-        assert stats["stretched_scans"] > 0
+        assert counter["n"] < expected
         _assert_exact(plc, make)
 
     def test_a_dwell_from_a_cold_start_lands_on_the_reader(self) -> None:
@@ -1424,8 +1364,7 @@ class TestBoolFeedbackUnderACoast:
         expected = _first_hit(make)
         assert expected is not None
         plc = make()
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
-        assert reached
+        assert _run_to(plc)
         assert plc.state.scan_id == expected
         _assert_exact(plc, make)
 
@@ -1450,7 +1389,7 @@ class TestSlotFirstTouchedInsideTheRun:
     def _run(
         body: Callable[[Any, Timer, Bool], None], watched: int, first: dict[str, Any] | None = None
     ) -> None:
-        # Use a fresh block, and run the coast on it before any other PLC uses it. An earlier
+        # Use a fresh block, and run the loop on it before any other PLC uses it. An earlier
         # PLC on the block would seed the slot.
         bank = Block(f"FreshBank{next(_FRESH)}", TagType.INT, 1, 400)
         Delay = Timer("Delay")
@@ -1471,7 +1410,7 @@ class TestSlotFirstTouchedInsideTheRun:
 
         plc = make()
         present_at_start = set(plc.state.tags)
-        reached, _stats = _coast(plc, _hit, predicate_reads=frozenset({"Hit"}))
+        reached = _run_to(plc)
         expected = _first_hit(make)
         assert expected is not None
         assert bank[watched].name not in present_at_start

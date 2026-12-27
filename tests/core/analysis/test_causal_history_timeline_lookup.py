@@ -7,7 +7,6 @@ from pyrsistent import pmap
 
 from pyrung.core.analysis.causal.history import (
     _find_last_transition_scan,
-    _find_transition,
     _find_transition_at_scan,
 )
 from pyrung.core.analysis.causal.models import Transition
@@ -203,15 +202,6 @@ def test_rejected_arithmetic_tail_checks_next_scan_before_older_range() -> None:
     )
     assert 50 not in scan_history.read_scan_ids
 
-    transition_history = _CandidateOrderingHistory()
-    assert _find_transition(
-        transition_history,  # type: ignore[arg-type]
-        "Ready",
-        timelines=timelines,
-        pdg=_PDG(),  # type: ignore[arg-type]
-    ) == Transition("Ready", 98, False, True)
-    assert 50 not in transition_history.read_scan_ids
-
 
 def test_fired_only_interior_is_searched_conservatively() -> None:
     """An opaque range cannot turn a real committed transition into a miss."""
@@ -238,12 +228,6 @@ def test_fired_only_interior_is_searched_conservatively() -> None:
         )
         == transition_scan
     )
-    assert _find_transition(
-        history,  # type: ignore[arg-type]
-        "Ready",
-        timelines=timelines,
-        pdg=_PDG(),  # type: ignore[arg-type]
-    ) == Transition("Ready", transition_scan, False, True)
     # The opaque range is searched backward on demand; no occurrence values
     # were expanded into the compressed timeline.
     assert opaque.start_scan_id < transition_scan < opaque.end_scan_id
@@ -275,13 +259,6 @@ def test_scan_log_candidate_is_validated_against_committed_boundary() -> None:
         )
         == 1
     )
-    assert _find_transition(
-        history,  # type: ignore[arg-type]
-        "Ready",
-        pdg=_PDGWriterless(),  # type: ignore[arg-type]
-        scan_log=scan_log,  # type: ignore[arg-type]
-        initial_tags={"Ready": False},
-    ) == Transition("Ready", 1, False, True)
 
 
 def test_find_last_transition_scan_uses_observed_writers_for_indirect_tag() -> None:
@@ -365,33 +342,6 @@ def test_find_last_transition_scan_later_source_wins_for_indirect_tag() -> None:
     )
     assert earlier_history.read_scan_ids == [30, 29, 50, 49]
 
-    later_transition_history = _HistoryCandidateReads(
-        allowed_reads=frozenset({49, 50, 69, 70}),
-        indirect_reset_scan=70,
-    )
-    assert _find_transition(
-        later_transition_history,  # type: ignore[arg-type]
-        "Indirect",
-        timelines=timelines,
-        pdg=_PDGWriterless(),  # type: ignore[arg-type]
-        scan_log=_FakeScanLog((70, True, False)),  # type: ignore[arg-type]
-        initial_tags={"Indirect": False},
-    ) == Transition("Indirect", 70, True, False)
-    assert later_transition_history.read_scan_ids == [70, 69, 50, 49]
-
-    earlier_transition_history = _HistoryCandidateReads(
-        allowed_reads=frozenset({29, 30, 49, 50}),
-    )
-    assert _find_transition(
-        earlier_transition_history,  # type: ignore[arg-type]
-        "Indirect",
-        timelines=timelines,
-        pdg=_PDGWriterless(),  # type: ignore[arg-type]
-        scan_log=_FakeScanLog((30, False, True)),  # type: ignore[arg-type]
-        initial_tags={"Indirect": False},
-    ) == Transition("Indirect", 50, False, True)
-    assert earlier_transition_history.read_scan_ids == [30, 29, 50, 49]
-
 
 def _indirect_timelines() -> RungFiringTimelines[int]:
     timelines: RungFiringTimelines[int] = RungFiringTimelines()
@@ -400,20 +350,6 @@ def _indirect_timelines() -> RungFiringTimelines[int]:
     for scan_id in range(50, 101):
         timelines.append(0, scan_id, pmap({"Indirect": True}))
     return timelines
-
-
-def test_find_transition_uses_observed_writers_for_indirect_tag() -> None:
-    """_find_transition (most-recent) routes a writerless indirect tag onto the
-    observed-writer timeline branch and validates only candidate boundaries."""
-    timelines = _indirect_timelines()
-    history = _HistoryCandidateReads()
-    assert _find_transition(
-        history,  # type: ignore[arg-type]
-        "Indirect",
-        timelines=timelines,
-        pdg=_PDGWriterless(),  # type: ignore[arg-type]
-    ) == Transition("Indirect", 50, False, True)
-    assert history.read_scan_ids == [50, 49]
 
 
 def test_find_transition_at_scan_uses_observed_writers_for_indirect_tag() -> None:

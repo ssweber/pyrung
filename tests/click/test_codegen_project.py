@@ -157,8 +157,8 @@ class TestProjectBasic:
         assert "current_state" not in files["tests/test_smoke.py"]
         assert f"{_SUBROUTINES_DIR}/__init__.py" not in files
 
-    def test_release_scaffolding_and_experimental_how_guidance(self, tmp_path: Path):
-        """A generated project requires this release and describes ``how`` failures narrowly."""
+    def test_release_scaffolding_and_guidance(self, tmp_path: Path):
+        """A generated project requires this release, and its guide names only commands that exist."""
         Button = Bool("Button")
         Light = Bool("Light")
 
@@ -200,9 +200,7 @@ class TestProjectBasic:
         assert "(`Ctrl+U`)" in guidance
         assert "Its file name may differ from the title" in normalized_guidance
         assert "The export adds the final `return()` itself" in normalized_guidance
-        assert "`how` is experimental" in normalized_guidance
-        assert "the target may still be reachable" in normalized_guidance
-        assert normalized_guidance.count("still be reachable") == 1
+        assert "| `how " not in guidance and "| `effect " not in guidance
         # The list of rewritten files, the reading order and the Math pointer.
         assert normalized_guidance.count("click-cheatsheet.md") == 3
         assert "- Main program: 1 rung" in guidance

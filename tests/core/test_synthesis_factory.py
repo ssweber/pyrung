@@ -9,13 +9,10 @@ from __future__ import annotations
 
 from pyrung import Bool, Int
 from pyrung.core.condition import BitCondition, CompareEq
-from pyrung.core.instruction.coils import LatchInstruction, ResetInstruction
-from pyrung.core.instruction.data_transfer import CopyInstruction
 from pyrung.core.instruction.out_variants import DebounceInstruction, FlasherInstruction
 from pyrung.core.synthesis import (
     Synthesis,
     bool_feedback_rungs,
-    copy_hold_rung,
     pulse_feedback_rungs,
 )
 
@@ -86,41 +83,9 @@ def test_pulse_feedback_rungs_are_one_flasher_coil() -> None:
     assert (coil.on_preset.value, coil.off_preset.value, coil.unit.name) == (1, 40, "Ts")
 
 
-def test_copy_hold_rung_steady_vs_guarded() -> None:
-    Cmd = Bool("Cmd")
-    steady = copy_hold_rung(value=True, dest=Cmd)
-    assert not steady._conditions  # unconditional steady hold
-    (instr,) = steady._instructions
-    assert isinstance(instr, LatchInstruction)
-    assert instr.target.tag is Cmd
-
-    guarded = copy_hold_rung(value=False, dest=Cmd, guard=CompareEq(Cmd, 0))
-    assert guarded._conditions  # gated by the guard
-    (instr,) = guarded._instructions
-    assert isinstance(instr, ResetInstruction)
-    assert instr.target.tag is Cmd
-
-
-def test_copy_hold_rung_keeps_copy_for_non_bool_destinations() -> None:
-    State = Int("State")
-    rung = copy_hold_rung(value=1, dest=State)
-    (instr,) = rung._instructions
-    assert isinstance(instr, CopyInstruction)
-    assert instr.source.value == 1
-    assert instr.dest.tag is State
-
-
-def test_false_bool_hold_resets_default_true_target_off() -> None:
-    Cmd = Bool("Cmd", default=True)
-    rung = copy_hold_rung(value=False, dest=Cmd)
-    (instr,) = rung._instructions
-    assert isinstance(instr, ResetInstruction)
-
-
 def test_synthesis_container() -> None:
     syn = Synthesis()
     assert syn.is_empty()
-    assert list(syn.all_rungs()) == []
 
     Fb = Bool("Fb")
     syn.plant.extend(
@@ -132,6 +97,5 @@ def test_synthesis_container() -> None:
             off_delay_ms=0,
         )
     )
-    syn.holds.append(copy_hold_rung(value=True, dest=Bool("Cmd")))
     assert not syn.is_empty()
-    assert len(list(syn.all_rungs())) == 2  # 1 hold + 1 plant
+    assert len(syn.plant) == 1

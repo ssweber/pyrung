@@ -65,7 +65,6 @@ def _hit() -> None:
 
 
 def _a_square_squared() -> Program:
-    """The math's target is not compared.  Nothing is carried back to it, only to what it feeds."""
     squared = Dint("Squared")
     return _rungs(
         (lambda: copy(_I, _DI),),
@@ -94,8 +93,7 @@ def _a_pointer_too() -> Program:
     )
 
 
-# A carried source's other way to the comparison goes through something the carried set
-# does not look at: the source reaches more than its own comparisons with a literal.
+# The source reaches the coil through more than its own comparison with a literal.
 ANOTHER_WAY_THERE = pytest.mark.parametrize(
     ("build", "value"),
     [

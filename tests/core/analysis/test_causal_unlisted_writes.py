@@ -1,4 +1,4 @@
-"""why(), cause() and effect() follow a write through a pointer that lists no targets.
+"""why() and cause() follow a write through a pointer that lists no targets.
 
 A write through a pointer with no declared bounds, into a block of more than 1000
 elements, names none of its targets in ``writers_of``.  A recording shows which
@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from pyrung import PLC, Block, Bool, Int, Program, copy, out, rung
-from pyrung.core.analysis.causal import CausalChain, LiveRungs
+from pyrung.core.analysis.causal import LiveRungs
 from pyrung.core.state import SystemState
 from pyrung.core.tag import TagType
 from tests.patching import patch_names
@@ -47,8 +47,10 @@ def _write_once(prog: Program, **pointer: int) -> PLC:
     return plc
 
 
-def _writers(chain: CausalChain, tag_name: str) -> list[int]:
-    return [s.rung_index for s in chain.steps if s.transition.tag_name == tag_name]
+def _cause_writers(plc: PLC, tag_name: str) -> list[str]:
+    """Return the rungs that cause() says stored the tag's last value."""
+    lines = str(plc.cause(tag_name)).splitlines()
+    return [each.split()[1] for each in lines if f" to {tag_name} -- " in each]
 
 
 def _lines(answer: LiveRungs) -> list[str]:
@@ -149,7 +151,7 @@ def test_why_leaves_the_plc_as_it_was() -> None:
 
 
 # ---------------------------------------------------------------------------
-# cause() and effect()
+# cause()
 # ---------------------------------------------------------------------------
 
 
@@ -157,30 +159,16 @@ def test_cause_names_a_pointer_write_through_an_index_sum() -> None:
     prog, _big = _program(listed=True, dest=lambda big: big[AT + OFF])
     plc = _write_once(prog, Off=0)
 
-    for chain in (plc._deep_cause("Big5"), plc._deep_cause(HIGH)):
-        assert chain is not None
-        assert _writers(chain, "Big5") == [1]
-        assert "Big5" not in {r.tag_name for r in chain.roots}
+    assert _cause_writers(plc, "Big5") == ["r2:"]
 
 
-def test_effect_follows_a_pointer_write() -> None:
-    for listed in (False, True):
-        prog, _big = _program(listed=listed)
-        chain = _write_once(prog).effect("Source")
-        assert chain is not None
-        assert [s.transition.tag_name for s in chain.steps] == ["Big5", "High"]
-
-
-def test_cause_does_not_call_a_tag_a_pointer_may_write_never_written() -> None:
+def test_cause_says_a_patch_came_from_outside() -> None:
     prog, _big = _program()
     plc = _write_once(prog)
     plc.patch({"Big5": 7})
     plc.step()
 
-    chain = plc._deep_cause("Big5")
-    assert chain is not None
-    assert not chain.steps
-    assert [(r.tag_name, r.kind) for r in chain.roots] == [("Big5", "unattributed")]
+    assert "no rung stored this value, so it came from outside" in str(plc.cause("Big5"))
 
 
 def test_cause_does_not_credit_a_pointer_write_to_a_tag_of_another_block() -> None:
@@ -197,9 +185,7 @@ def test_cause_does_not_credit_a_pointer_write_to_a_tag_of_another_block() -> No
     plc.patch({"At": 1500, "Source": 100, "Write": True, "Other5": 99})
     plc.step()
 
-    chain = plc._deep_cause("Other5")
-    assert chain is not None
-    assert not chain.steps
+    assert "no rung stored this value, so it came from outside" in str(plc.cause("Other5"))
 
 
 def test_cause_finds_a_pointer_write_into_a_tag_mapped_onto_two_banks() -> None:
@@ -224,9 +210,7 @@ def test_cause_finds_a_pointer_write_into_a_tag_mapped_onto_two_banks() -> None:
     plc.step()
     assert plc.current_state.tags["Twice"] == 100
 
-    chain = plc._deep_cause("Twice")
-    assert chain is not None
-    assert _writers(chain, "Twice") == [1]
+    assert "copy(Source(0->100), First[At(0->100)]) to Twice" in str(plc.cause("Twice"))
 
 
 def test_a_patched_pointer_reaches_past_what_the_program_stores_in_it() -> None:
@@ -239,17 +223,7 @@ def test_a_patched_pointer_reaches_past_what_the_program_stores_in_it() -> None:
     assert not build_program_graph(prog).unlisted_writers_of("Big5")
     plc = _write_once(prog, Ptr=5)
 
-    chain = plc._deep_cause("Big5")
-    assert chain is not None
-    assert _writers(chain, "Big5") == [1]
-
-
-# ---------------------------------------------------------------------------
-# A rung that does not conduct: where its write would aim in the next scan
-# ---------------------------------------------------------------------------
-
-
-FAR = Bool("Far")
+    assert _cause_writers(plc, "Big5") == ["r2:"]
 
 
 # ---------------------------------------------------------------------------
@@ -282,21 +256,10 @@ def _aimed_away_run() -> PLC:
     return plc
 
 
-def test_cause_calls_an_element_the_program_never_aims_at_never_written() -> None:
+def test_cause_credits_no_rung_that_aims_elsewhere() -> None:
     plc = _aimed_away_run()
 
-    chain = plc._deep_cause("Big5")
-    assert chain is not None
-    assert not chain.steps
-    assert [(r.tag_name, r.kind) for r in chain.roots] == [("Big5", "never_written")]
-
-
-# ---------------------------------------------------------------------------
-# why() roots: contact order and repeats
-# ---------------------------------------------------------------------------
-
-MID = Bool("Mid")
-X = Bool("X", external=True)
+    assert "no rung stored this value, so it came from outside" in str(plc.cause("Big5"))
 
 
 # ---------------------------------------------------------------------------
@@ -312,9 +275,7 @@ def test_cause_does_not_credit_a_pointer_write_whose_rung_did_not_run() -> None:
     plc.patch({"At": 5, "Source": 100, "Big5": 100})
     plc.step()
 
-    chain = plc._deep_cause("Big5")
-    assert chain is not None
-    assert not _writers(chain, "Big5")
+    assert "no rung stored this value, so it came from outside" in str(plc.cause("Big5"))
 
 
 def test_cause_does_not_credit_a_pointer_write_that_stored_elsewhere() -> None:
@@ -325,6 +286,4 @@ def test_cause_does_not_credit_a_pointer_write_that_stored_elsewhere() -> None:
     plc.step()
     assert plc.current_state.tags["Big7"] == 100
 
-    chain = plc._deep_cause("Big5")
-    assert chain is not None
-    assert not _writers(chain, "Big5")
+    assert "no rung stored this value, so it came from outside" in str(plc.cause("Big5"))
