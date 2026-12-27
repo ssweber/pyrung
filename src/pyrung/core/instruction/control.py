@@ -162,8 +162,8 @@ class ForLoopInstruction(OneShotMixin, Instruction):
         self,
         count: Tag | IndirectRef | IndirectExprRef | Any,
         idx_tag: Tag,
-        oneshot: bool = False,
         *,
+        oneshot: bool = False,
         body: Sequence[Instruction | Rung] = (),
     ):
         OneShotMixin.__init__(self, oneshot)

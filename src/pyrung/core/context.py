@@ -785,7 +785,7 @@ class ScanContext:
 
     @property
     def node_firings(self) -> PMap:
-        """Return what each subroutine rung and each harness rung wrote in this scan.
+        """What each subroutine rung and each harness rung wrote in this scan.
 
         The keys are :class:`RungId`.  A rung that wrote nothing is left out, and so are the
         main rungs.

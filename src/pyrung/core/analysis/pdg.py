@@ -180,7 +180,8 @@ class ProgramGraph:
         """Return every structural call edge with its containing rung node.
 
         Calls nested in loop instructions are already represented by
-        :attr:`RungNode.calls`.  The order is that of the nodes, then of the calls in each.
+        :attr:`RungNode.calls`.  The calls come in the order of the nodes, and within a
+        node in the order of its calls.
         """
         if self._call_sites_cache is None:
             self._call_sites_cache = tuple(
