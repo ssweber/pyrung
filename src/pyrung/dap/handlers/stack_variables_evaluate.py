@@ -362,8 +362,8 @@ def _resolve_reference_name(adapter: Any, state: SystemState, name: str) -> str 
             return candidate
         if (known := known_name(view, candidate)) is not None:
             return known
-        if name_in_program(view, candidate) is not None:
-            # The program has this name, so the next alias would be another tag.
+        if candidate != reference and name_in_program(view, candidate) is not None:
+            # The program has this alias, so the next one would be another tag.
             return None
     return None
 
