@@ -710,7 +710,7 @@ class _Scan:
             names: set[str] = set()
             for name in reached:
                 for index in self._nodes_in.get(name, ()):
-                    names |= nodes[index].writes | self._pointed.get(index, set())
+                    names |= nodes[index].all_writes | self._pointed.get(index, set())
                     reached += [each for each in nodes[index].calls if each not in reached]
             self._written[subroutine] = names
         return self._written[subroutine]

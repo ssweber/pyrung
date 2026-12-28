@@ -17,7 +17,9 @@ from pyrung import (
     return_early,
     shift,
     subroutine,
+    system,
 )
+from pyrung import math as ladder_math
 from pyrung.core import (
     PLC,
     Block,
@@ -873,6 +875,23 @@ def _nested_calls(count: int) -> None:
             latch(Bool("Deep"))
     with rung(Bool("Go")):
         call("level0")
+
+
+def test_a_skipped_call_counts_the_fault_flags_it_can_set() -> None:
+    fault = system.fault.division_error
+    with Program(strict=False) as prog:
+        _nested_calls(11)
+        with subroutine("work"):
+            with rung():
+                ladder_math(10 / Int("Zero"), Int("Res"))
+        with rung(~fault):
+            latch(Bool("T"))
+        with rung():
+            call("work")
+        with rung(~fault):
+            reset(Bool("T"))
+
+    assert prog.simplified()["T"].expr is None
 
 
 @pytest.mark.parametrize(
