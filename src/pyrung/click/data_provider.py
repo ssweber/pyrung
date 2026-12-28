@@ -160,12 +160,21 @@ class ClickDataProvider:
             return normalized
         return None
 
-    def names_a_slot(self, name: str) -> bool:
-        """Return True if a slot of any bank has the nickname *name*.
+    def slot_default(self, name: str) -> tuple[bool, Any]:
+        """Return whether a slot has the name *name*, and the slot's default.
 
-        ``address_of`` leaves out the banks that this provider does not serve, such as TD.
+        This also finds a nickname in a bank that the provider does not serve, such as TD.
         """
-        return self._slot_named(name, self._named_banks) is not None
+        address = self.address_of(name)
+        if address is not None:
+            slot = self._lookup_slot(address)
+            return True, None if slot is None else slot.default
+        address = self._slot_named(name, self._named_banks)
+        if address is None:
+            return False, None
+        bank_name, index = parse_address(address)
+        bank = next(bank for bank in self._named_banks if bank.name == bank_name)
+        return True, bank._tag_at(index).default
 
     @staticmethod
     def _slot_named(name: str, banks: Iterable[Block]) -> str | None:

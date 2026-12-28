@@ -182,7 +182,7 @@ def on_set_data_breakpoints(adapter: Any, args: dict[str, Any]) -> HandlerResult
                 }
                 continue
             if name_in_program(view_locked(adapter), tag_name) is None:
-                # VS Code can keep a data breakpoint on a tag that has a new name now.
+                # VS Code can keep a data breakpoint on a tag that was renamed.
                 responses[response_index] = {
                     "verified": False,
                     "message": f"Unknown tag '{tag_name}'.",

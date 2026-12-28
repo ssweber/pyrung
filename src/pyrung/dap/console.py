@@ -1304,7 +1304,9 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
 def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
+    typed = unquote_name(_one_word(adapter, expression))
+    # A reload can remove a monitored tag, so a name that is gone is fine here.
+    tag_name = name_in_program(view_locked(adapter), typed) or typed
     target_id = None
     for mid, meta in adapter._monitor_meta.items():
         if meta.tag == tag_name:
