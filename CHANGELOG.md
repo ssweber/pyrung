@@ -33,12 +33,12 @@ Read Breaking changes before you upgrade. Upgrade the VS Code extension together
 - `plc.query.stranded_bits()` is removed. The coverage report has no `stranded_chains` any more. The coverage plugin ignores the `[stranded_chains]` table of a whitelist.
   Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. To find a bit that no rung resets, run `logic.check(extend_select={"COIL_STUCK_HIGH"})`. See the [rule reference](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference).
 - A recording that holds a removed command now stops at that line. So does the test that pytest makes from the recording. A recording also stops at a `why` or `monitor` line with a misspelled name.
-  Delete the lines that start with `how`, `effect` or `recovers`, and lines such as `cause Motor:false`. Correct the names. The guide in a project that pyrung generated still shows these commands, so import the project again to update it.
+  Delete the lines that start with `how`, `effect` or `recovers`, and lines such as `cause Motor:false`. Correct the names. The guide in a project that pyrung generated still shows these commands. To update it, import the project again. The import also writes `src/plc/` again, so save a copy of that folder first if you edited it.
 - `simplified()` gives another answer for some tags, because some forms in 0.28.0 were wrong. A form can also be missing. `form.expr` is then `None`, and `form.permissives` raises a `ValueError`.
   If a test compares a form or its permissives, check the new answer against your rungs and correct the test. Check `form.expr is not None` before you use a form. `form.reason` says why there is no form.
 - The text of `why()` and of the messages of `plc.query.wait_edges_without_escape()` changed.
   If a test compares that text, correct the test.
-- Public names that nothing in pyrung used are removed. The ones that you may have used are `fork(inherit_log=)`, `P1AM.get_slot()`, `ForLoopInstruction(instructions=)`, `CausalChain`, `compare_compatible()`, `pending_migrations()` and `SystemState.next_scan()`.
+- Some public names are removed, because nothing in pyrung uses them any more. The ones that you may have used are `fork(inherit_log=)`, `P1AM.get_slot()`, `ForLoopInstruction(instructions=)`, `CausalChain`, `compare_compatible()`, `pending_migrations()` and `SystemState.next_scan()`.
   Remove them from your code. A fork now always has the history of its parent, up to the scan that you fork from. On a P1AM, keep the block that `slot()` returns, because `get_slot()` returned the same block. Pass the body of a `ForLoopInstruction` as `body=`.
 
 ### Added
