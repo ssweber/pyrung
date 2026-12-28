@@ -531,7 +531,9 @@ class TestCausalVerbs:
         adapter, out = _setup(tmp_path)
         resp, _ = _repl(adapter, out, line)
         assert resp["success"] is False
-        assert "cause takes no value. Write the tag alone or with a scan" in resp["message"]
+        assert resp["message"].startswith(
+            "cause takes no value. Write the tag alone or with a scan"
+        )
 
     @pytest.mark.parametrize(
         "line, hint",
