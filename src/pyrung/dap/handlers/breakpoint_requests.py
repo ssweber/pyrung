@@ -13,10 +13,7 @@ from typing import Any
 from pyrung.core.state import SystemState
 from pyrung.dap.args import parse_args
 from pyrung.dap.breakpoints import SourceBreakpoint
-from pyrung.dap.expressions import ExpressionParseError
-from pyrung.dap.expressions import compile as compile_condition
-from pyrung.dap.expressions import parse as parse_condition
-from pyrung.dap.handlers.stack_variables_evaluate import state_with_reference_values
+from pyrung.dap.handlers.stack_variables_evaluate import condition_predicate, parse_known_condition
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -159,13 +156,10 @@ def requested_breakpoints(adapter: Any, args: dict[str, Any]) -> list[dict[str, 
 
 
 def compile_condition_for_breakpoint(adapter: Any, source: str) -> Callable[[SystemState], bool]:
-    try:
-        expr = parse_condition(source)
-    except ExpressionParseError as exc:
-        raise adapter.DAPAdapterError(str(exc)) from exc
-    predicate = compile_condition(expr)
-    references = adapter._expression_references(expr)
-    return lambda state: predicate(state_with_reference_values(adapter, state, references))
+    """Compile a breakpoint's condition.  It reads names and choice labels as the Watch does."""
+    state = adapter._effective_evaluate_state_locked()
+    parsed = parse_known_condition(adapter, state, source, for_later=True)
+    return condition_predicate(adapter, parsed)
 
 
 _HIT_COUNT_RULE = "The hit count must be a whole number of 1 or more."

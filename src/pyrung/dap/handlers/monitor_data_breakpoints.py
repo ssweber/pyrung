@@ -12,6 +12,7 @@ from typing import Any
 
 from pyrung.core.state import SystemState
 from pyrung.dap.args import parse_args
+from pyrung.dap.waiting import asked_name, name_in_program, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -180,6 +181,13 @@ def on_set_data_breakpoints(adapter: Any, args: dict[str, Any]) -> HandlerResult
                     "message": f"Unsupported dataId: {data_id}",
                 }
                 continue
+            if name_in_program(view_locked(adapter), tag_name) is None:
+                # VS Code can keep a data breakpoint on a tag that was renamed.
+                responses[response_index] = {
+                    "verified": False,
+                    "message": f"Unknown tag '{tag_name}'.",
+                }
+                continue
 
             handle = runner.monitor(
                 tag_name,
@@ -211,10 +219,10 @@ def on_pyrung_add_monitor(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     tag = parsed.tag
     if not isinstance(tag, str) or not tag.strip():
         raise adapter.DAPAdapterError("pyrungAddMonitor.tag is required")
-    tag_name = tag.strip()
 
     with adapter._state_lock:
         runner = adapter._require_runner_locked()
+        tag_name = asked_name(view_locked(adapter), tag.strip())
         monitor_id_ref: dict[str, int] = {"id": 0}
         handle = runner.monitor(
             tag_name,

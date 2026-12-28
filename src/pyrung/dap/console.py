@@ -25,7 +25,14 @@ from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_e
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
 from pyrung.dap.grammar import Slot
-from pyrung.dap.waiting import known_name, live_value, view_locked
+from pyrung.dap.waiting import (
+    ProgramView,
+    asked_name,
+    known_name,
+    live_value,
+    name_in_program,
+    view_locked,
+)
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -916,16 +923,17 @@ def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
     except ValueError as exc:  # e.g. too many unrecorded scans to settle
         raise adapter.DAPAdapterError(str(exc)) from exc
     if answer is None:
-        reason = why_no_change(runner, tag, scan)
+        reason = why_no_change(view_locked(adapter), tag, scan)
         return ConsoleResult(reason, body={"cause": None, "reason": reason})
     answer.question = _cause_question
     return ConsoleResult(str(answer), body={"cause": answer.to_dict()})
 
 
-def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
+def why_no_change(view: ProgramView, tag: str, scan: int | None) -> str:
     """Say why ``cause()`` has no answer about *tag*."""
+    runner = view.runner
     system = tag in SYSTEM_TAGS_BY_NAME
-    if not system and runner._tag_known_or_reached(tag) is None:
+    if not system and name_in_program(view, tag) is None:
         return f"The program has no tag named {tag}."
     # committed state: the history records a tag only if a scan stored it.
     stored = tag in WRITABLE_SYSTEM_TAG_NAMES or tag in runner.current_state.tags
@@ -981,7 +989,8 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         tags, scan = why_question(name_words(expression)[1:])
         if not tags:
             raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...][@scan]")
-        tags = [_tag_named(adapter, tag) for tag in tags]
+        view = view_locked(adapter)
+        tags = [asked_name(view, tag) for tag in tags]
         answer = adapter._require_runner_locked().why(*tags, scan=scan)
     except ValueError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
@@ -1272,7 +1281,7 @@ def _first_names(names: list[str], limit: int = 20) -> str:
 
 @register("monitor", usage="monitor <tag>", group="data")
 def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
+    tag_name = asked_name(view_locked(adapter), unquote_name(_one_word(adapter, expression)))
     runner = adapter._require_runner_locked()
     monitor_id_ref: dict[str, int] = {"id": 0}
     handle = runner.monitor(
@@ -1295,7 +1304,9 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
 def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
+    typed = unquote_name(_one_word(adapter, expression))
+    # A reload can remove a monitored tag, so a name that is gone is fine here.
+    tag_name = name_in_program(view_locked(adapter), typed) or typed
     target_id = None
     for mid, meta in adapter._monitor_meta.items():
         if meta.tag == tag_name:

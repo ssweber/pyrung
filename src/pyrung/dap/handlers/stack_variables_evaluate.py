@@ -27,7 +27,7 @@ from pyrung.dap.expressions import (
 from pyrung.dap.expressions import compile as compile_condition
 from pyrung.dap.expressions import parse as parse_condition
 from pyrung.dap.internal_tags import visible_tags
-from pyrung.dap.waiting import known_name, view_locked
+from pyrung.dap.waiting import default_of, known_name, name_in_program, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -217,15 +217,25 @@ def evaluate_watch_expression_locked(adapter: Any, expression: str) -> Any:
     return condition_predicate(adapter, parsed)(state)
 
 
-def parse_known_condition(adapter: Any, state: SystemState, expression: str) -> Expr:
-    """Parse a condition, and refuse it when it names a tag that the program doesn't have."""
+def parse_known_condition(
+    adapter: Any, state: SystemState, expression: str, *, for_later: bool = False
+) -> Expr:
+    """Parse a condition, and refuse it when it names a tag that the program doesn't have.
+
+    With *for_later*, a name is also fine when the program does not say what it holds.  A
+    breakpoint can wait for a client to store a value, and the condition reads 0 until then.
+    """
     try:
         parsed = parse_condition(expression)
     except ExpressionParseError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
 
     for name in sorted(adapter._expression_references(parsed)):
-        if not adapter._state_has_reference(state, name):
+        if adapter._state_has_reference(state, name):
+            continue
+        view = view_locked(adapter)
+        aliases = _reference_alias_candidates(adapter, state, name) if for_later else []
+        if not for_later or all(name_in_program(view, n) is None for n in (name, *aliases)):
             raise adapter.DAPAdapterError(f"Unknown tag or memory reference: {name}")
     return parsed
 
@@ -238,19 +248,19 @@ def condition_predicate(adapter: Any, parsed: Expr) -> Callable[[SystemState], b
     """
     references = adapter._expression_references(parsed)
     runner = adapter._require_runner_locked()
-    resolved = _with_choice_values(adapter, parsed, runner.tags, runner.current_state)
+    resolved = _with_choice_values(adapter, parsed, runner.current_state)
     predicate = compile_condition(resolved)
     return lambda state: predicate(state_with_reference_values(adapter, state, references))
 
 
-def _with_choice_values(adapter: Any, expr: Expr, tags: Any, state: SystemState) -> Expr:
+def _with_choice_values(adapter: Any, expr: Expr, state: SystemState) -> Expr:
     if isinstance(expr, Compare) and expr.right is not None and isinstance(expr.right.value, str):
         typed = expr.right.value
         name = _resolve_reference_name(adapter, state, expr.tag.name) or expr.tag.name
-        value = resolve_choice_label(tags, name, typed)
+        tag = view_locked(adapter).declared_tag(name)
+        value = resolve_choice_label({name: tag}, name, typed)
         if value is not None:
             return Compare(tag=expr.tag, op=expr.op, right=Literal(value=value))
-        tag = tags.get(name)
         if getattr(tag, "choices", None) and tag.type is not TagType.CHAR:
             # Only a Char holds text, so on any other tag the word must be one of its labels.
             labels = ", ".join(str(label) for label in tag.choices.values())
@@ -259,13 +269,9 @@ def _with_choice_values(adapter: Any, expr: Expr, tags: Any, state: SystemState)
             )
         return expr
     if isinstance(expr, And):
-        return And(
-            children=[_with_choice_values(adapter, child, tags, state) for child in expr.children]
-        )
+        return And(children=[_with_choice_values(adapter, child, state) for child in expr.children])
     if isinstance(expr, Or):
-        return Or(
-            children=[_with_choice_values(adapter, child, tags, state) for child in expr.children]
-        )
+        return Or(children=[_with_choice_values(adapter, child, state) for child in expr.children])
     return expr
 
 
@@ -324,8 +330,7 @@ def state_value_for_reference(adapter: Any, state: SystemState, name: str) -> An
     # The PLC works out a system point, and a slot holds its default until a scan stores it.
     runner = adapter._require_runner_locked()
     is_system, value = runner._system_runtime.resolve(resolved, state)
-    tag = None if is_system else runner._tag_known_or_reached(resolved)
-    return value if tag is None else tag.default
+    return value if is_system else default_of(view_locked(adapter), resolved)
 
 
 def state_with_reference_values(
@@ -333,17 +338,16 @@ def state_with_reference_values(
     state: SystemState,
     references: set[str],
 ) -> SystemState:
-    """Return *state* with a value under each name in *references* that the program has.
+    """Return *state* with a value under each name in *references*.
 
-    A condition then finds an alias, a CLICK address and a slot that no scan has stored.
+    A condition then finds an alias, a CLICK address and a slot that no scan has stored.  A
+    name whose value nothing gives reads 0.
     """
-    values = {
-        reference: state_value_for_reference(adapter, state, reference)
-        for reference in references
-        if reference not in state.tags
-        and reference not in state.memory
-        and _resolve_reference_name(adapter, state, reference) is not None
-    }
+    values = {}
+    for reference in references:
+        if reference not in state.tags and reference not in state.memory:
+            value = state_value_for_reference(adapter, state, reference)
+            values[reference] = 0 if value is None else value
     return state.with_tags(values) if values else state
 
 
@@ -358,6 +362,9 @@ def _resolve_reference_name(adapter: Any, state: SystemState, name: str) -> str 
             return candidate
         if (known := known_name(view, candidate)) is not None:
             return known
+        if candidate != reference and name_in_program(view, candidate) is not None:
+            # The program has this alias, so the next one would be another tag.
+            return None
     return None
 
 

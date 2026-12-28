@@ -74,6 +74,13 @@ class ProgramView:
             # A bank slot whose factory refuses the address names no tag.
             return None
 
+    def declared_tag(self, name: str) -> Any:
+        """Return the tag or slot *name* that the program uses or gives an address, or None."""
+        tag = self.runner._tag_known_or_reached(name)
+        if tag is not None or not self.mapped or self.provider is None:
+            return tag
+        return self.provider.declared_tag(name)
+
 
 def view_locked(adapter: Any) -> ProgramView:
     """Return the session's runner and provider."""
@@ -169,22 +176,60 @@ def _names_a_tag(runner: Any, name: str) -> bool:
 def known_name(view: ProgramView, typed: str) -> str | None:
     """Return the tag that *typed*, a tag name or a CLICK address, names, or None.
 
-    The commands that read a tag's value and the ones that ask why it has the value look it up
-    here.  The lookup knows a slot that a rung reaches through a range or a pointer, also
-    before a scan stores the slot.
+    Every command that reads a tag or asks about one looks it up here.  The lookup knows the
+    tags that rungs use, and a slot that a rung reaches through a range or a pointer.  It
+    also knows every tag, slot and nickname that the program gives an address.
     """
-    for name in (typed, view.name_at(typed)):
+    at_address = view.name_at(typed)
+    for name in (typed, at_address):
         if name is not None and _names_a_tag(view.runner, name):
             return name
-    return None
+    if at_address is not None and view.tag_named(typed) is None:
+        return at_address
+    return typed if view.declared_tag(typed) is not None else None
+
+
+def default_of(view: ProgramView, name: str) -> Any:
+    """Return what *name*, from :func:`known_name`, holds until a scan or a client stores it."""
+    tag = view.declared_tag(name)
+    return None if tag is None else tag.default
+
+
+def name_in_program(view: ProgramView, typed: str) -> str | None:
+    """Return the tag or address that *typed* names, or None for a typo.
+
+    This adds two kinds of name to :func:`known_name`.  The program shows that they exist,
+    but not what they hold: a field of a structure, and any CLICK address if the program has
+    a TagMap.
+    """
+    name = known_name(view, typed)
+    if name is not None:
+        return name
+    if view.mapped and (address := display_address(typed)) is not None:
+        return address
+    try:
+        view.runner._refuse_unknown_names((typed,))
+    except KeyError:
+        return None
+    return typed
+
+
+def asked_name(view: ProgramView, typed: str) -> str:
+    """Return the tag that a question or a monitor on *typed* is about, or refuse a typo.
+
+    "No rung writes it" is a true answer about a tag that no rung uses.
+    """
+    name = name_in_program(view, typed)
+    if name is None:
+        raise unknown(typed)
+    return name
 
 
 def live_value(view: ProgramView, typed: str, missing: Any) -> Any:
     """Return the value that the next scan reads for *typed*, or *missing* for an unknown name."""
     value = view.runner.live_value(typed, missing)
     if value is missing and (name := known_name(view, typed)) is not None:
-        tag = view.runner._tag_known_or_reached(name)
-        value = view.runner.live_value(name, None if tag is None else tag.default)
+        value = view.runner.live_value(name, default_of(view, name))
     return value
 
 

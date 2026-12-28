@@ -17,6 +17,7 @@ from pyrung.core._messages import read_only_system_point
 from pyrung.core.memory_block import Block
 from pyrung.core.runner import PLC
 from pyrung.core.system_points import system
+from pyrung.core.tag import Tag
 
 
 @dataclass(frozen=True)
@@ -110,13 +111,14 @@ class ClickDataProvider:
             self._get_runner = runner
         self._fallback = fallback if fallback is not None else MemoryDataProvider()
         self._mapped_slots = self._build_reverse_index(tag_map)
+        self._tag_map = tag_map
+        self._declared: dict[str, Tag] | None = None
         self._addresses_by_name: dict[str, str] = {}
         for address, slot in self._mapped_slots.items():
             self._addresses_by_name.setdefault(slot.logical_name, address)
+        self._named_banks = [blk for blk in blocks or () if isinstance(blk, Block)]
         self._banks: dict[str, Block] = {
-            blk.name: blk
-            for blk in (blocks if blocks is not None else ())
-            if isinstance(blk, Block) and blk.name in _BLOCK_BANKS
+            blk.name: blk for blk in self._named_banks if blk.name in _BLOCK_BANKS
         }
         self._bank_slots: dict[str, _MappedRuntimeSlot | None] = {}
         self._on_stop = on_stop
@@ -149,10 +151,9 @@ class ClickDataProvider:
         address = self._addresses_by_name.get(name)
         if address is not None:
             return address
-        for bank in self._banks.values():
-            for index in (*bank._slot_config, *bank._mapped_tags):
-                if bank._effective_slot_name(index) == name:
-                    return format_address_display(bank.name, index)
+        address = self._slot_named(name, self._banks.values())
+        if address is not None:
+            return address
         try:
             normalized, bank_name, index = self._normalize(name)
         except ValueError:
@@ -160,6 +161,36 @@ class ClickDataProvider:
         bank = self._banks.get(bank_name)
         if bank is not None and bank._effective_slot_name(index) == name:
             return normalized
+        return None
+
+    def declared_tag(self, name: str) -> Tag | None:
+        """Return the tag, slot or nickname that the TagMap or *blocks* names *name*, or None.
+
+        No rung has to use it.  This also finds a nickname in a bank that the provider does
+        not serve, such as TD.
+        """
+        if self._declared is None:
+            self._declared = {entry.logical.name: entry.logical for entry in self._tag_map.tags()}
+            for entry in self._tag_map.blocks():
+                slots = map(entry.logical._tag_at, entry.logical_addresses)
+                self._declared.update((slot.name, slot) for slot in slots)
+        tag = self._declared.get(name)
+        if tag is not None:
+            return tag
+        address = self.address_of(name) or self._slot_named(name, self._named_banks)
+        if address is None:
+            return None
+        bank_name, index = parse_address(address)
+        return next(
+            (bank._tag_at(index) for bank in self._named_banks if bank.name == bank_name), None
+        )
+
+    @staticmethod
+    def _slot_named(name: str, banks: Iterable[Block]) -> str | None:
+        for bank in banks:
+            for index in (*bank._slot_config, *bank._mapped_tags):
+                if bank._effective_slot_name(index) == name:
+                    return format_address_display(bank.name, index)
         return None
 
     @staticmethod

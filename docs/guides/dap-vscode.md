@@ -55,6 +55,7 @@ Condition expressions use the pyrung DSL, for example:
 - `Fault`
 - `~Fault`
 - `MotorTemp > 100`
+- `State == HELD` (a choice label)
 - `Fault, Pump`
 - `Running | (Mode == 1)`
 - `And(Fault, Pump)`
