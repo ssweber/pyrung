@@ -157,6 +157,7 @@ Pump = PumpType(name="Pump")
 Go = Bool("Go")
 Spare = Int("Spare", default=4, choices={4: "IDLE", 9: "HELD"})
 Rq = Block("Rq", TagType.INT, 1, 5, default_factory=lambda index: index * 3)
+Rq.slot(4, choices={12: "IDLE", 9: "HELD"})
 
 with Program() as logic:
     with rung(Go):
@@ -166,8 +167,8 @@ with Program() as logic:
 runner = PLC(logic, dt=0.010)
 blocks = ClickBlocks()
 mapping = TagMap({Go: blocks.x[1], Spare: blocks.ds[7], Rq: blocks.ds.select(21, 25)})
-blocks.ds.slot(90, name="SlotDS")
-blocks.td.slot(2, name="HoldTimer_Acc")
+blocks.ds.slot(90, name="SlotDS", choices={0: "IDLE", 9: "HELD"})
+blocks.td.slot(2, name="HoldTimer_Acc", choices={0: "IDLE", 9: "HELD"})
 blocks.ctd.slot(2, name="Batch_Acc")
 blocks.sc.slot(100, name="Port_Ready")
 blocks.sd.slot(1000, name="My_Word")
@@ -265,13 +266,23 @@ def test_a_breakpoint_waits_for_a_value_that_a_modbus_client_writes(
     assert session.ask("run 3").endswith("(breakpoint)")
 
 
-def test_the_watch_reads_a_label_of_a_tag_that_no_rung_uses(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "typed", ["Spare", "DS7", "Rq4", "Rq[4]", "DS24", "SlotDS", "DS90", "HoldTimer_Acc"]
+)
+def test_the_watch_reads_a_label_of_a_tag_that_no_rung_uses(tmp_path: Path, typed: str) -> None:
     session = _Session(tmp_path, UNUSED)
-    assert session.ask("Spare == IDLE", "watch") == "True"
-    assert session.ask("DS7 == HELD", "watch") == "False"
-    assert session.ask("Spare == HELDD", "watch") == (
-        "HELDD is not a choice of Spare. Its choices are IDLE, HELD."
+    assert session.ask(f"{typed} == IDLE", "watch") == "True"
+    assert session.ask(f"{typed} == HELD", "watch") == "False"
+    assert session.ask(f"{typed} == HELDD", "watch").startswith(
+        f"HELDD is not a choice of {typed}. Its choices are IDLE, HELD"
     )
+
+
+def test_a_field_does_not_read_a_tag_with_the_name_of_the_field(tmp_path: Path) -> None:
+    source = UNUSED.replace('Int("Spare",', 'Int("Speed",')
+    session = _Session(tmp_path, source)
+    assert session.ask("Speed", "watch") == "4"
+    assert session.ask("Pump.Speed", "watch") == "Unknown tag or memory reference: Pump.Speed"
 
 
 def test_a_data_breakpoint_on_an_unknown_tag_is_refused(tmp_path: Path) -> None:

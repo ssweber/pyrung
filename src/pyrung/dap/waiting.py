@@ -74,11 +74,12 @@ class ProgramView:
             # A bank slot whose factory refuses the address names no tag.
             return None
 
-    def slot_default(self, name: str) -> tuple[bool, Any]:
-        """Return whether the program gives a slot the name *name*, and the slot's default."""
-        if not self.mapped or self.provider is None:
-            return False, None
-        return self.provider.slot_default(name)
+    def declared_tag(self, name: str) -> Any:
+        """Return the tag or slot *name* that the program uses or gives an address, or None."""
+        tag = self.runner._tag_known_or_reached(name)
+        if tag is not None or not self.mapped or self.provider is None:
+            return tag
+        return self.provider.declared_tag(name)
 
 
 def view_locked(adapter: Any) -> ProgramView:
@@ -183,17 +184,15 @@ def known_name(view: ProgramView, typed: str) -> str | None:
     for name in (typed, at_address):
         if name is not None and _names_a_tag(view.runner, name):
             return name
-    if view.tag_named(typed) is not None:
-        return typed
-    if at_address is not None:
+    if at_address is not None and view.tag_named(typed) is None:
         return at_address
-    return typed if view.slot_default(typed)[0] else None
+    return typed if view.declared_tag(typed) is not None else None
 
 
 def default_of(view: ProgramView, name: str) -> Any:
     """Return what *name*, from :func:`known_name`, holds until a scan or a client stores it."""
-    tag = view.tag_named(name)
-    return view.slot_default(name)[1] if tag is None else tag.default
+    tag = view.declared_tag(name)
+    return None if tag is None else tag.default
 
 
 def name_in_program(view: ProgramView, typed: str) -> str | None:

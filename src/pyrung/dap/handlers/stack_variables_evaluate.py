@@ -257,7 +257,7 @@ def _with_choice_values(adapter: Any, expr: Expr, state: SystemState) -> Expr:
     if isinstance(expr, Compare) and expr.right is not None and isinstance(expr.right.value, str):
         typed = expr.right.value
         name = _resolve_reference_name(adapter, state, expr.tag.name) or expr.tag.name
-        tag = view_locked(adapter).tag_named(name)
+        tag = view_locked(adapter).declared_tag(name)
         value = resolve_choice_label({name: tag}, name, typed)
         if value is not None:
             return Compare(tag=expr.tag, op=expr.op, right=Literal(value=value))
@@ -362,6 +362,9 @@ def _resolve_reference_name(adapter: Any, state: SystemState, name: str) -> str 
             return candidate
         if (known := known_name(view, candidate)) is not None:
             return known
+        if name_in_program(view, candidate) is not None:
+            # The program has this name, so the next alias would be another tag.
+            return None
     return None
 
 
