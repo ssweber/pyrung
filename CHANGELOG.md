@@ -18,9 +18,9 @@
 
 ## v0.29.0 (2026-12-28)
 
-This release removes `how()` and the other tools that searched for a way to reach a goal. They were often wrong or gave up on ordinary programs. `why()` and `cause()` stay, and `why()` now says why it shows each rung. `simplified()` no longer shows a wrong form.
+This release removes `how()`, `effect()`, `recovers()`, `cause(to=...)` and `stranded_bits()`. They tried to work out what a program would do. On ordinary programs, `how()` too often gave up or was wrong. To find out what a program does, step the PLC in a test. `why()` and `cause()` stay, and `why()` now says why it shows each rung. `simplified()`, which shows the contacts that turn an output on, now shows a form only when it is right.
 
-Read Breaking changes before you upgrade. Upgrade the VS Code extension together with pyrung.
+Read Breaking changes before you upgrade. Upgrade the VS Code extension together with pyrung. If you use ClickNick, wait for a version that uses 0.29.0.
 
 ### Breaking changes
 
@@ -32,10 +32,14 @@ Read Breaking changes before you upgrade. Upgrade the VS Code extension together
   To check that a tag can get a value, write a test that sets the inputs, steps the PLC and reads the tag.
 - `plc.query.stranded_bits()` is removed. The coverage report has no `stranded_chains` any more. The coverage plugin ignores the `[stranded_chains]` table of a whitelist.
   Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. To find a bit that no rung resets, run `logic.check(extend_select={"COIL_STUCK_HIGH"})`. See the [rule reference](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference).
-- A `simplified()` form can be missing. `form.expr` is then `None`, and `form.permissives` raises a `ValueError`. 0.28.0 gave every form an expression.
-  Check `form.expr is not None` before you use either one. `form.reason` says why there is no form.
-- Public names that nothing in pyrung used are removed. They include `fork(inherit_log=)`, `P1AM.get_slot()`, `pending_migrations()`, `CATEGORIES`, `COMPARE_COMPATIBILITY`, `compare_compatible()`, `StuckBitGroup.common_prefix`, `resolve_tag_ctx()`, `SystemState.next_scan()`, `CommentMigration.applies()` and `ForLoopInstruction(instructions=)`. Names that only served `how()`, such as `AdvanceStep` and `always_execute()`, are gone too.
-  Remove them from your code. A fork now always has the history of its parent. On a P1AM, keep the block that `slot()` returns, because `get_slot()` returned the same block. Pass the body of a `ForLoopInstruction` as `body=`.
+- A recording that holds a removed command now stops at that line. So does the test that pytest makes from the recording. A recording also stops at a `why` or `monitor` line with a misspelled name.
+  Delete the lines that start with `how`, `effect` or `recovers`, and lines such as `cause Motor:false`. Correct the names. The guide in a project that pyrung generated still shows these commands, so import the project again to update it.
+- `simplified()` gives another answer for some tags, because some forms in 0.28.0 were wrong. A form can also be missing. `form.expr` is then `None`, and `form.permissives` raises a `ValueError`.
+  If a test compares a form or its permissives, check the new answer against your rungs and correct the test. Check `form.expr is not None` before you use a form. `form.reason` says why there is no form.
+- The text of `why()` and of the messages of `plc.query.wait_edges_without_escape()` changed.
+  If a test compares that text, correct the test.
+- Public names that nothing in pyrung used are removed. The ones that you may have used are `fork(inherit_log=)`, `P1AM.get_slot()`, `ForLoopInstruction(instructions=)`, `CausalChain`, `compare_compatible()`, `pending_migrations()` and `SystemState.next_scan()`.
+  Remove them from your code. A fork now always has the history of its parent, up to the scan that you fork from. On a P1AM, keep the block that `slot()` returns, because `get_slot()` returned the same block. Pass the body of a `ForLoopInstruction` as `body=`.
 
 ### Added
 
@@ -47,9 +51,9 @@ Read Breaking changes before you upgrade. Upgrade the VS Code extension together
 
 ### Fixed
 
-- `simplified()` no longer shows a wrong form. It now counts a subroutine's rungs where the call is, and it no longer leaves out a reset, an early return or an earlier latch. You may see no form where 0.28.0 showed one, for example for a number or for a bit that `copy()` writes. The text then says why. See [When there is no form](https://pyrung.com/pyrung/guides/analysis-structure/#when-there-is-no-form).
-- Every debugger command that reads a tag now takes the same names. These are a tag, a block address such as `Rq2`, and a CLICK address such as `DS2`. No rung has to use the tag, and no scan has to run first. Before, `get`, `why` and `run until` each missed some of them.
-- `why`, `monitor`, data breakpoints and breakpoint conditions in the debugger now refuse a name that the program does not have (they accepted a typing mistake). `replay` stops at a `why` or `monitor` line with such a name.
+- `simplified()` no longer shows a wrong form. It now reads a subroutine's rungs at the point of the call, and it no longer leaves out a reset, an early return or an earlier latch. A number has no form, and neither does a bit that a timer, a counter or `copy()` writes. The text then says why. See [When there is no form](https://pyrung.com/pyrung/guides/analysis-structure/#when-there-is-no-form).
+- The debugger now finds more names. `get`, `run until`, `assert`, watches and breakpoint conditions find a block address such as `Rq2` before a scan has stored it. If the program has a `TagMap`, they also find a CLICK address such as `DS2`, and a mapped tag that no rung uses. `why`, `cause`, `monitor` and `simplified` now find a CLICK address too.
+- `why`, `monitor`, data breakpoints and breakpoint conditions in the debugger now refuse a name that is in no rung, no structure and no `TagMap` (they accepted a typing mistake).
 - A condition on a breakpoint, a logpoint or a data breakpoint now finds a choice label, such as `State == HELD` (it was never true).
 - `send()` and `receive()` to a CLICK address now wait as long as `timeout_ms` says for each try (they always waited 1000 ms).
 

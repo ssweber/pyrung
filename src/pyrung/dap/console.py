@@ -915,12 +915,12 @@ def _now_at_scan(adapter: Any) -> int:
 
 @register("cause", usage="cause <tag>[@scan]", group="analysis")
 def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
-    tag, scan = _parse_tag_spec("cause", _one_word(adapter, expression))
-    tag = _tag_named(adapter, tag)
     runner = adapter._require_runner_locked()
     try:
+        tag, scan = _parse_tag_spec("cause", _one_word(adapter, expression))
+        tag = _tag_named(adapter, tag)
         answer = runner.cause(tag, scan=scan)
-    except ValueError as exc:  # e.g. too many unrecorded scans to settle
+    except ValueError as exc:  # e.g. a value after the tag, or too many unrecorded scans
         raise adapter.DAPAdapterError(str(exc)) from exc
     if answer is None:
         reason = why_no_change(view_locked(adapter), tag, scan)
