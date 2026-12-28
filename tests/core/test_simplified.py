@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from collections.abc import Callable
 
 import pytest
@@ -12,8 +13,10 @@ from pyrung.core import (
     PLC,
     Block,
     Bool,
+    Char,
     Int,
     Program,
+    Real,
     TagType,
     Timer,
     branch,
@@ -728,6 +731,109 @@ def test_no_form_when_the_rungs_read_two_values_of_one_tag() -> None:
     )
 
 
+def test_no_form_with_a_pointer_on_the_right_of_a_compare() -> None:
+    DS, Ptr, X, Seen = Block("DS", TagType.INT, 1, 2000), Int("Ptr"), Int("X"), Bool("Seen")
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(X == DS[Ptr]):
+            out(Seen)
+        with rung():
+            copy(7, DS[2])
+        with rung(Seen, X != DS[Ptr]):
+            out(T)
+
+    text = "T has no simplified form. A form can't show the condition X != DS[Ptr] in main rung 3."
+    assert _reason(body) == text
+
+
+def test_no_form_for_a_bit_that_a_pointer_can_reach() -> None:
+    """No rung writes Ptr, but a patch can aim it at C5."""
+    C, Ptr = Block("C", TagType.BOOL, 1, 2000), Int("Ptr")
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(A):
+            out(C[5])
+        with rung():
+            copy(1, C[Ptr])
+
+    assert _reason(body, "C5") == "C5 has no simplified form. copy() writes it in main rung 2."
+
+
+def test_a_pointer_write_leaves_the_other_forms() -> None:
+    DS, Ptr = Block("DS", TagType.INT, 1, 3000), Int("Ptr")
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(A):
+            out(T)
+        with rung(A):
+            copy(1, DS[Ptr + 1])
+
+    assert _reason(body, "DS1") == "DS1 has no simplified form. copy() writes it in main rung 2."
+    with Program(strict=False) as prog:
+        body(Bool("A"), Bool("T"))
+    assert str(simplified_forms(prog)["T"]) == "T = A"
+
+
+def _chain(count: int) -> None:
+    """Each coil reads the one above, so the form of the last one grows with *count*."""
+    for i in range(1, count):
+        with rung(AnyOf(Bool(f"P{i - 1}"), Bool(f"M{i}")), Bool(f"I{i}")):
+            out(Bool(f"P{i}"))
+    with rung(Bool(f"P{count - 1}")):
+        out(Bool("End"))
+
+
+def _latches(count: int) -> None:
+    for i in range(count):
+        with rung(Bool(f"Fault{i}")):
+            latch(Bool("Alarm"))
+
+
+def _calls(count: int) -> None:
+    for i in range(count):
+        with rung(Bool(f"Call{i}")):
+            call(f"station{i}")
+        with subroutine(f"station{i}", strict=False):
+            with rung(Bool(f"I{i}")):
+                out(Bool("Motor"))
+
+
+def _nested_calls(count: int) -> None:
+    """Each subroutine calls the next one twice, so the scan runs the last one 2**count times."""
+    for i in range(count):
+        with subroutine(f"level{i}", strict=False):
+            for side in "ab":
+                with rung(Bool(f"Go{i}{side}")):
+                    call(f"level{i + 1}")
+    with subroutine(f"level{count}", strict=False):
+        with rung(Bool("In")):
+            latch(Bool("Deep"))
+    with rung(Bool("Go")):
+        call("level0")
+
+
+@pytest.mark.parametrize(
+    ("body", "count", "tag", "text"),
+    [
+        (_chain, 600, "End", "End = P599"),
+        (_latches, 500, "Alarm", "Alarm has no simplified form. It is too long to show."),
+        (_calls, 260, "Motor", "Motor has no simplified form. It is too long to show."),
+        (_nested_calls, 11, "Deep", "Deep has no simplified form. It is too long to show."),
+    ],
+)
+def test_a_long_form_is_not_shown_and_leaves_the_others(
+    body: Callable[[int], None], count: int, tag: str, text: str
+) -> None:
+    with Program(strict=False) as prog:
+        body(count)
+        with rung(Bool("A")):
+            out(Bool("T"))
+
+    forms = simplified_forms(prog)
+    assert str(forms[tag]) == text
+    assert str(forms["T"]) == "T = A"
+
+
 def test_a_coil_below_the_other_writers_still_gives_a_form() -> None:
     A, B, T = Bool("A"), Bool("B"), Bool("T")
     with Program(strict=False) as prog:
@@ -766,6 +872,55 @@ def test_the_negation_of_an_edge_and_of_a_number() -> None:
     forms = simplified_forms(prog)
     assert str(forms["X"]) == "X = ~rise(A)"
     assert str(forms["Y"]) == "Y = N == 0"
+
+
+def test_the_negation_of_an_order_compare() -> None:
+    """NaN is not under 5.0 and not at or over 5.0, so a Real keeps the compare."""
+    Level, Count = Real("Level"), Int("Count")
+    P, Q, X, Y, Z = Bool("P"), Bool("Q"), Bool("X"), Bool("Y"), Bool("Z")
+    with Program() as prog:
+        with rung(Level < 5.0):
+            out(P)
+        with rung(Count < 5):
+            out(Q)
+        with rung(~P):
+            out(X)
+        with rung(~Q):
+            out(Y)
+        with rung(P):
+            latch(Z)
+        with rung(Level < 5.0):
+            reset(Z)
+
+    forms = simplified_forms(prog)
+    assert str(forms["X"]) == "X = ~(Level < 5.0)"
+    assert str(forms["Y"]) == "Y = Count >= 5"
+    assert str(forms["Z"]) == "Z = False"
+    plc = PLC(prog)
+    plc.patch({"Level": math.nan})
+    plc.step()
+    assert plc.current_state.tags["X"] is True
+
+
+def test_a_form_leaves_out_what_adds_nothing() -> None:
+    A, B = Bool("A"), Bool("B")
+    with Program(strict=False) as prog:
+        with rung(A, ~A):
+            out(Bool("Never"))
+        with rung(AnyOf(A, AllOf(~A, B))):
+            out(Bool("Either"))
+
+    forms = simplified_forms(prog)
+    assert str(forms["Never"]) == "Never = False"
+    assert str(forms["Either"]) == "Either = Or(A, B)"
+
+
+def test_a_form_shows_an_operand_as_the_program_writes_it() -> None:
+    with Program() as prog:
+        with rung(Int("X") == Int("N") + 1, Char("Key") == "A"):
+            out(Bool("T"))
+
+    assert str(simplified_forms(prog)["T"]) == "T = X == (N + 1), Key == 'A'"
 
 
 # ---------------------------------------------------------------------------

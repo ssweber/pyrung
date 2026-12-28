@@ -18,12 +18,13 @@ from pyrung.core.analysis.pdg import (
     _extract_instruction_writes,
     _extract_reads_from_condition,
     _items_hold_return,
+    _visit_indirect_refs,
     build_program_graph,
 )
 from pyrung.core.analysis.sp_tree import SPLeaf, SPNode, SPSeries
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.condition import AllCondition, AnyCondition
-from pyrung.core.expression import Expression
+from pyrung.core.expression import Expression, TagExpr, may_be_float
 from pyrung.core.instruction.base import Instruction
 from pyrung.core.instruction.coils import (
     LatchInstruction,
@@ -40,16 +41,15 @@ from pyrung.core.instruction.counters import CountDownInstruction, CountUpInstru
 from pyrung.core.instruction.timers import OffDelayInstruction, OnDelayInstruction
 from pyrung.core.memory_block import IndirectBlockRange, IndirectExprRef, IndirectRef
 from pyrung.core.rung import dsl_call
-from pyrung.core.tag import TagType
+from pyrung.core.tag import Tag, TagType
 from pyrung.core.validation._common import rung_label
-from pyrung.core.validation.render import render_condition
+from pyrung.core.validation.render import operand_name, render_condition
 
 if TYPE_CHECKING:
     from pyrung.core.analysis.pdg import ProgramGraph
     from pyrung.core.condition import Condition
     from pyrung.core.program import Program
     from pyrung.core.rung import Rung
-    from pyrung.core.tag import Tag
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +68,8 @@ class Atom:
     """
 
     tag: str
-    # "xic"|"xio"|"rise"|"not_rise"|"fall"|"not_fall"|"truthy"|"eq"|"ne"|"lt"|"le"|"gt"|"ge"
+    # "xic"|"xio"|"rise"|"fall"|"truthy"|"eq"|"ne"|"lt"|"le"|"gt"|"ge", or "not_" and one of
+    # "rise", "fall", "lt", "le", "gt" and "ge"
     form: str
     operand: Any = None
     operand_is_tag: bool = False
@@ -83,6 +84,8 @@ class Atom:
     # The pointer element an indirect comparison reads (``DS[Ptr] == 5``).  Its atom's
     # tag is only the comparison's class name.
     indirect_ref: Any = field(default=None, compare=False, hash=False, repr=False)
+    # Whether a side can be NaN.  Then ``~(R < 5.0)`` is not ``R >= 5.0``.
+    may_be_nan: bool = field(default=False, compare=False, hash=False, repr=False)
 
     def _key(self) -> tuple[str, str, Any, bool, int | float, int | float]:
         return (
@@ -173,8 +176,6 @@ class PermissiveSet(Set[str]):
         self._names = names
 
     def __contains__(self, item: object) -> bool:
-        from pyrung.core.tag import Tag
-
         if isinstance(item, Tag):
             return item.name in self._names
         return isinstance(item, str) and item in self._names
@@ -248,8 +249,6 @@ _INDIRECT_COMPARE_FORMS = {
 
 def _operand_label(value: Any) -> Any:
     """Render a comparison operand for display."""
-    from pyrung.core.tag import Tag
-
     if isinstance(value, Tag):
         if value.readonly:
             return value.default
@@ -259,9 +258,14 @@ def _operand_label(value: Any) -> Any:
 
 def _operand_is_tag(value: Any) -> bool:
     """Whether *value* remains a live tag reference after lowering."""
-    from pyrung.core.tag import Tag
-
     return isinstance(value, Tag) and not value.readonly
+
+
+def _may_be_nan(value: Any) -> bool:
+    """Return whether one side of a comparison can be NaN, which only a Real can be."""
+    if isinstance(value, (bool, int, float, str)):
+        return value != value
+    return may_be_float(TagExpr(value) if isinstance(value, Tag) else value)
 
 
 def _condition_to_expr(condition: Any) -> Expr:
@@ -320,6 +324,7 @@ def _condition_to_expr(condition: Any) -> Expr:
             _COMPARE_FORMS[cls_name],
             _operand_label(condition.value),
             operand_is_tag=_operand_is_tag(condition.value),
+            may_be_nan=_may_be_nan(condition.tag) or _may_be_nan(condition.value),
         )
 
     if cls_name in _INDIRECT_COMPARE_FORMS:
@@ -329,9 +334,16 @@ def _condition_to_expr(condition: Any) -> Expr:
             _operand_label(condition.value),
             operand_is_tag=_operand_is_tag(condition.value),
             indirect_ref=condition.indirect_ref,
+            may_be_nan=True,
         )
 
     return Atom(cls_name, "xic", unsupported=condition)
+
+
+def _reads_through_a_pointer(condition: Condition) -> bool:
+    found: list[Any] = []
+    _visit_indirect_refs(condition, found.append, set(), found.append)
+    return bool(found)
 
 
 @lru_cache(maxsize=4096)
@@ -387,7 +399,7 @@ def _ote_resolvable(graph: ProgramGraph) -> frozenset[str]:
         if role != TagRole.PIVOT:
             continue
         writer_indices = graph.writers_of.get(tag_name, frozenset())
-        if not writer_indices or graph.unlisted_writers_of(tag_name):
+        if not writer_indices or graph.pointer_writers_of(tag_name):
             continue
         if all(tag_name in graph.rung_nodes[ni].ote_writes for ni in writer_indices):
             resolvable.add(tag_name)
@@ -399,9 +411,15 @@ def _ote_resolvable(graph: ProgramGraph) -> frozenset[str]:
 # ---------------------------------------------------------------------------
 
 
-#: The most tags that one form resolves.  A chain of XORs can double the form at each tag.
-_MAX_PIVOTS = 1000
-#: The most pairs of terms that ``_never_both`` compares before it gives up.
+#: The most contacts and compares in one form, and the most levels of ``And`` and ``Or``.
+#: They bound the time as well, because a chain of XORs can double the form at each tag.
+_MAX_ATOMS = 200
+_MAX_LEVELS = 50
+_TOO_LONG = "It is too long to show."
+#: The most rungs that repeated calls may run again, and the most calls inside each other.
+_MAX_RERUNS = 2000
+_MAX_CALLS = 50
+#: The most pairs of terms that one check for "never on together" compares.
 _MAX_PAIRS = 2000
 
 
@@ -425,32 +443,54 @@ _OFF = _Signal(Const(False))
 def _join(kind: type[And] | type[Or], signals: Iterable[_Signal]) -> _Signal:
     """Return *signals* in series (``And``) or in parallel (``Or``)."""
     neutral, deciding = (_ON, _OFF) if kind is And else (_OFF, _ON)
-    terms: list[_Signal] = []
+    parts: list[_Signal] = []
     for signal in signals:
         if signal.expr == deciding.expr and not signal.problem:
             return deciding
         if signal.expr != neutral.expr or signal.problem:
-            terms.append(signal)
-    if not terms:
+            parts.append(signal)
+    if not parts:
         return neutral
-    if len(terms) == 1:
-        return terms[0]
+    if len(parts) == 1:
+        return parts[0]
     reads: dict[str, int] = {}
-    problem = next((term.problem for term in terms if term.problem), "")
-    for term in terms:
-        for name, writes in term.reads.items():
+    problem = next((part.problem for part in parts if part.problem), "")
+    for part in parts:
+        for name, writes in part.reads.items():
             if reads.setdefault(name, writes) != writes and not problem:
                 problem = (
                     f"It depends on {name} at two points of the scan, and a rung can write "
                     f"{name} between them."
                 )
+    terms: list[Expr] = []
+    for part in parts:
+        terms.extend(part.expr.terms if isinstance(part.expr, kind) else (part.expr,))
+    expr: Expr = kind(tuple(terms))
+    if not problem and _cancel(terms):
+        return deciding
+    if not problem and _is_too_long(expr):
+        expr = simplify(expr)
+        problem = _TOO_LONG if _is_too_long(expr) else ""
     return _Signal(
-        kind(tuple(term.expr for term in terms)),
-        pivot_count=sum(term.pivot_count for term in terms),
-        depth=max(term.depth for term in terms),
+        Const(True) if problem else expr,
+        pivot_count=sum(part.pivot_count for part in parts),
+        depth=max(part.depth for part in parts),
         reads=reads,
         problem=problem,
     )
+
+
+def _is_too_long(expr: Expr) -> bool:
+    atoms = 0
+
+    def walk(node: Expr, levels: int) -> bool:
+        nonlocal atoms
+        if isinstance(node, (Atom, Const)):
+            atoms += 1
+            return atoms > _MAX_ATOMS
+        return levels > _MAX_LEVELS or any(walk(term, levels + 1) for term in node.terms)
+
+    return walk(expr, 1)
 
 
 def _both(*signals: _Signal) -> _Signal:
@@ -467,27 +507,27 @@ def _not(signal: _Signal) -> _Signal:
 
 def _never_both(a: _Signal, b: _Signal) -> bool:
     """Return whether *a* and *b* are provably never on together."""
-    if _both(a, b).problem:
+    return not _both(a, b).problem and _exclude(a.expr, b.expr, [_MAX_PAIRS])
+
+
+def _exclude(x: Expr, y: Expr, budget: list[int]) -> bool:
+    """Return whether *x* and *y* are never on together, or False when *budget* runs out."""
+    budget[0] -= 1
+    if budget[0] < 0:
         return False
-    pairs = 0
-
-    def exclude(x: Expr, y: Expr) -> bool:
-        nonlocal pairs
-        pairs += 1
-        if pairs > _MAX_PAIRS:
-            return False
-        if Const(False) in (x, y):
-            return True
-        if isinstance(x, Atom) and isinstance(y, Atom):
-            return _atoms_exclude(x, y)
-        for p, q in ((x, y), (y, x)):
-            if isinstance(p, Or):
-                return all(exclude(term, q) for term in p.terms)
-        return any(
-            exclude(term, q) for p, q in ((x, y), (y, x)) if isinstance(p, And) for term in p.terms
-        )
-
-    return exclude(a.expr, b.expr)
+    if Const(False) in (x, y):
+        return True
+    if isinstance(x, Atom) and isinstance(y, Atom):
+        return _atoms_exclude(x, y)
+    for p, q in ((x, y), (y, x)):
+        if isinstance(p, Or):
+            return all(_exclude(term, q, budget) for term in p.terms)
+    return any(
+        _exclude(term, q, budget)
+        for p, q in ((x, y), (y, x))
+        if isinstance(p, And)
+        for term in p.terms
+    )
 
 
 def _atoms_exclude(x: Atom, y: Atom) -> bool:
@@ -506,14 +546,13 @@ def _atoms_exclude(x: Atom, y: Atom) -> bool:
 
 def _without(signal: _Signal, known: _Signal) -> _Signal:
     """Return *signal* without the alternatives that can't be on while *known* is on."""
-    if not isinstance(signal.expr, Or):
+    if not isinstance(signal.expr, Or) or _both(signal, known).problem:
         return signal
-    terms = tuple(
-        term
-        for term in _flatten_or(signal.expr)
-        if not _never_both(replace(signal, expr=term), known)
-    )
-    return replace(signal, expr=Or(terms)) if terms else _OFF
+    budget = [_MAX_PAIRS]
+    terms = tuple(term for term in signal.expr.terms if not _exclude(term, known.expr, budget))
+    if not terms:
+        return _OFF
+    return replace(signal, expr=terms[0] if len(terms) == 1 else Or(terms))
 
 
 #: The status bit that follows the rung of each timer and counter.
@@ -535,7 +574,7 @@ class _Scan:
     A contact on a tag whose writers are all ``out()`` becomes the expression that the tag
     holds at that point.  Any other contact stays in the expression.  It stands for the
     value that the rung reads there.  An expression that would need two values of one tag
-    has a ``problem``.
+    has a ``problem``, and so does one that is too long to show.
     """
 
     def __init__(self, program: Program, graph: ProgramGraph, *, resolve: bool) -> None:
@@ -547,13 +586,14 @@ class _Scan:
         self._resolvable = _ote_resolvable(graph) if resolve else frozenset()
         self._node_of = {id(rung): node for node, rung in _build_rung_map(program).items()}
         self._pointed: dict[int, set[str]] = {}
-        for name in graph.unlisted_written():
-            for node in graph.unlisted_writers_of(name):
+        for name in graph.tags:
+            for node in graph.pointer_writers_of(name):
                 self._pointed.setdefault(node, set()).add(name)
         #: On while the scan has not left the current subroutine or main early.
         self._live = _ON
         self._place = ""
         self._calls: list[str] = []
+        self._reruns = 0
         #: The ids of the rungs and coils that have run.
         self._ran: set[int] = set()
         #: How the last writes of a tag share a parent (see ``_drive``).
@@ -571,6 +611,7 @@ class _Scan:
     def _run_row(self, rung: Rung, node: int, parent: _Signal) -> None:
         """Run a rung, a branch or a body rung of a loop under the power of its *parent*."""
         again = id(rung) in self._ran
+        self._reruns += again
         self._ran.add(id(rung))
         conditions = rung._conditions[rung._branch_condition_start :]
         own = _both(*(self._contact(condition, again) for condition in conditions))
@@ -589,7 +630,7 @@ class _Scan:
             )
         atom = _condition_to_expr(condition)
         assert isinstance(atom, Atom)
-        if atom.unsupported is not None or atom.indirect_ref is not None:
+        if atom.unsupported is not None or _reads_through_a_pointer(condition):
             shown = render_condition(condition)
             problem = f"A form can't show the condition {shown} in {self._place}."
             return _Signal(atom, problem=problem)
@@ -600,7 +641,9 @@ class _Scan:
         name = atom.tag
         if atom.form in ("xic", "xio") and name in self._resolvable and name in self.held:
             value = self.held[name]
-            if not value.problem and value.pivot_count < _MAX_PIVOTS:
+            # A tag that is too long to resolve makes this form too long as well.  The scan
+            # that resolves nothing then gives the short form.
+            if value.problem in ("", _TOO_LONG):
                 value = replace(value, pivot_count=value.pivot_count + 1, depth=value.depth + 1)
                 return value if atom.form == "xic" else _not(value)
         reads = _extract_reads_from_condition(condition, {})
@@ -632,6 +675,15 @@ class _Scan:
                 self._run_loop(instr, node)
 
     def _call(self, name: str, power: _Signal) -> None:
+        if power == _OFF:
+            return
+        if self._reruns > _MAX_RERUNS or len(self._calls) > _MAX_CALLS:
+            pointed = set().union(*self._pointed.values())
+            for tag_name in self._graph.writers_of.keys() | pointed:
+                self._writes[tag_name] += 1
+                self.held[tag_name] = replace(_ON, problem=_TOO_LONG)
+            self._siblings.clear()
+            return
         if name in self._calls:
             power = replace(power, problem=f"Subroutine '{name}' calls itself.")
         if self._calls.count(name) < 2:
@@ -664,12 +716,12 @@ class _Scan:
                     for name in self._graph.rung_nodes[node].writes
                     if self._graph.tag_positions(name, [target.block])
                 }
+        written = _Signal(Const(True), problem=f"{dsl_call(instr)} writes it in {self._place}.")
         for name in (names | faults) - {besides}:
             self._writes[name] += 1
             self._siblings.pop(name, None)
             if power != _OFF:
-                problem = f"{dsl_call(instr)} writes it in {self._place}."
-                self.held[name] = replace(_ON, problem=problem)
+                self.held[name] = written
 
     def _drive(self, tag: Tag, coil: Instruction, parent: _Signal, own: _Signal) -> None:
         """Write *tag* with a coil.  An enable bit of a timer or a counter works as an ``out()``."""
@@ -704,6 +756,7 @@ class _Scan:
             self._siblings[name] = live, parent, own
 
 
+_ORDERS = ("lt", "le", "gt", "ge")
 _FLIPS = {"xic": "xio", "rise": "not_rise", "fall": "not_fall", "eq": "ne", "lt": "ge", "le": "gt"}
 _NEGATED = _FLIPS | {negated: form for form, negated in _FLIPS.items()}
 
@@ -716,6 +769,10 @@ def _negate(expr: Expr) -> Expr:
     if isinstance(expr, Atom):
         if expr.form == "truthy":
             return replace(expr, form="eq", operand=0)
+        if expr.may_be_nan and expr.form in _ORDERS:
+            return replace(expr, form=f"not_{expr.form}")
+        if expr.form.startswith("not_"):
+            return replace(expr, form=expr.form.removeprefix("not_"))
         return replace(expr, form=_NEGATED[expr.form])
 
     # De Morgan for compound expressions
@@ -758,7 +815,7 @@ def simplify(expr: Expr) -> Expr:
     """Simplify a Boolean expression via algebraic rules.
 
     Runs to a fixed point: flatten, dedup, identity, annihilation,
-    absorption, single-child unwrap.
+    x with ~x, absorption, single-child unwrap.
     """
     for _ in range(20):
         reduced = _simplify_once(expr)
@@ -776,7 +833,7 @@ def _simplify_once(expr: Expr) -> Expr:
         terms = _flatten_and(expr)
         terms = _dedup(terms)
         terms = _remove_identity(terms, Const(True))
-        if any(isinstance(t, Const) and not t.value for t in terms):
+        if Const(False) in terms or _cancel(terms):
             return Const(False)
         terms = _absorb(terms, Or)
         if not terms:
@@ -789,7 +846,7 @@ def _simplify_once(expr: Expr) -> Expr:
         terms = _flatten_or(expr)
         terms = _dedup(terms)
         terms = _remove_identity(terms, Const(False))
-        if any(isinstance(t, Const) and t.value for t in terms):
+        if Const(True) in terms or _cancel(terms):
             return Const(True)
         terms = _absorb(terms, And)
         if not terms:
@@ -838,21 +895,38 @@ def _remove_identity(terms: list[Expr], identity: Const) -> list[Expr]:
     return [t for t in terms if t != identity]
 
 
+def _cancel(terms: Iterable[Expr]) -> bool:
+    """Return whether *terms* hold a contact or a compare together with its negation."""
+    atoms = {term for term in terms if isinstance(term, Atom)}
+    return any(_negate(atom) in atoms for atom in atoms)
+
+
 def _absorb(
     terms: list[Expr],
     inner_type: type[Or] | type[And],
 ) -> list[Expr]:
-    """Absorption: Or(a, And(a, b)) → a; And(a, Or(a, b)) → a."""
-    atom_keys = {_expr_key(t) for t in terms if isinstance(t, (Atom, Const))}
-    if not atom_keys:
+    """Shorten the inner terms with the atoms beside them.
+
+    Or(a, And(a, b)) is a, and Or(a, And(~a, b)) is Or(a, b).  The same holds with And and Or
+    swapped.
+    """
+    atoms = [t for t in terms if isinstance(t, Atom)]
+    if not atoms:
         return terms
+    beside = {_expr_key(atom) for atom in atoms}
+    negated = {_expr_key(_negate(atom)) for atom in atoms}
 
     result: list[Expr] = []
     for t in terms:
         if isinstance(t, inner_type):
-            child_keys = {_expr_key(c) for c in t.terms}
-            if child_keys & atom_keys:
+            keys = [_expr_key(child) for child in t.terms]
+            if not beside.isdisjoint(keys):
                 continue
+            if not negated.isdisjoint(keys):
+                kept = [
+                    child for child, key in zip(t.terms, keys, strict=True) if key not in negated
+                ]
+                t = _simplify_once(inner_type(tuple(kept)))
         result.append(t)
     return result
 
@@ -889,10 +963,12 @@ def _render(expr: Expr, parent: type | None) -> str:
             return f"{expr.form}({expr.tag})"
         if expr.form in ("not_rise", "not_fall"):
             return f"~{_NEGATED[expr.form]}({expr.tag})"
+        if expr.form.startswith("not_"):
+            return f"~({_render(_negate(expr), parent=None)})"
         if expr.form == "truthy":
             return f"{expr.tag} != 0"
         if expr.form in _OP_SYMBOLS:
-            operand = str(expr.operand)
+            operand = str(expr.operand) if expr.operand_is_tag else operand_name(expr.operand)
             if expr.operand_is_tag and (expr.operand_scale != 1 or expr.operand_offset != 0):
                 operand = f"({expr.operand_scale!r} * {expr.operand} + {expr.operand_offset!r})"
             return f"{expr.tag} {_OP_SYMBOLS[expr.form]} {operand}"
@@ -944,11 +1020,15 @@ def simplified_forms(program: Program) -> dict[str, TerminalForm]:
     for name, role in sorted(graph.tag_roles.items()):
         if role != TagRole.TERMINAL:
             continue
-        tag = graph.tags[name]
-        values = [scan.held.get(name, _ON if tag.default else _OFF) for scan in scans]
+        # The graph has no tag for a slot that only a pointer reaches.
+        tag = graph.tags.get(name)
+        unwritten = _ON if tag is not None and tag.default else _OFF
+        values = [scan.held.get(name, unwritten) for scan in scans]
         value = next((value for value in values if not value.problem), values[0])
         reason = value.problem
-        if tag.type != TagType.BOOL:
+        if tag is None:
+            reason = reason or "Only a pointer reaches it."
+        elif tag.type != TagType.BOOL:
             reason = f"Its type is {tag.type.name.capitalize()}, and only a Bool has a form."
         results[name] = TerminalForm(
             tag=name,

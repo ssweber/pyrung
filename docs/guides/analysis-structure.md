@@ -190,7 +190,7 @@ Sibling branches that both drive a tag (an `out()`, then a `latch()` below it) p
 
 ### Tags that stay in the form
 
-A latched tag stays in the form as itself. So does a tag that a rung reads above its `out()`, such as `SealIn` in the example. In the form, it stands for the value that the rung reads.
+When a rung reads a latched tag, the form shows that tag as itself. It does the same for a tag that the rung reads above the tag's `out()`, such as `SealIn` in the example. The name in the form stands for the value that the rung reads.
 
 ### When there is no form
 
