@@ -4933,12 +4933,15 @@ def _causal_script() -> str:
         "button = Bool('Button')\n"
         "relay = Bool('Relay')\n"
         "light = Bool('Light')\n"
+        "motor = Bool('Mot@or')\n"
         "\n"
         "with Program(strict=False) as prog:\n"
         "    with rung(button):\n"
         "        latch(relay)\n"
         "    with rung(relay):\n"
         "        out(light)\n"
+        "    with rung(light):\n"
+        "        out(motor)\n"
         "\n"
         "runner = PLC(prog)\n"
     )
@@ -5230,8 +5233,8 @@ def test_pyrung_causal_why_refuses_a_scan_it_cannot_show(tmp_path: Path, query: 
 
 @pytest.mark.parametrize("query", ['why:"Mot@or"', 'why:"Mot@or"@1', 'why:Light@1,"Mot@or"'])
 def test_pyrung_causal_why_reads_a_quoted_name(tmp_path: Path, query: str):
-    # The program has no such tag, so the refusal shows the name that pyrung read.
-    assert _ask_causal(tmp_path, query)["message"] == "Unknown tag 'Mot@or'."
+    effects = _ask_causal(tmp_path, query)["body"]["chain"]["effects"]
+    assert effects[-1]["tag"] == "Mot@or"
 
 
 def test_console_why_carries_the_answer_as_data(tmp_path: Path):

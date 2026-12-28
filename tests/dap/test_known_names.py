@@ -143,24 +143,99 @@ def test_the_commands_take_a_click_address(mapped: _Session) -> None:
     assert mapped.ask("get DS99") == "Unknown tag 'DS99'."
 
 
-#: No rung uses Spare or Rq5, and DS50 is an address with no tag.
-UNUSED = MAPPED.replace(
-    "mapping = TagMap({", 'Spare = Bool("Spare")\nmapping = TagMap({Spare: blocks.c[7], '
-)
+#: No rung uses Spare, Pump_Speed or a nickname on TD2, CTD2, SC100 and SD1000.  DS50 is an
+#: address with no tag.
+UNUSED = """\
+from pyrung import PLC, UDT, Bool, Int, Program, out, rung
+from pyrung.click import ClickBlocks, TagMap
+
+class PumpType(UDT):
+    Run: Bool
+    Speed: Int
+
+Pump = PumpType(name="Pump")
+
+Go = Bool("Go")
+Spare = Int("Spare", default=4)
+
+with Program() as logic:
+    with rung(Go):
+        out(Pump.Run)
+
+runner = PLC(logic, dt=0.010)
+blocks = ClickBlocks()
+mapping = TagMap({Go: blocks.x[1], Spare: blocks.ds[7]})
+blocks.td.slot(2, name="HoldTimer_Acc")
+blocks.ctd.slot(2, name="Batch_Acc")
+blocks.sc.slot(100, name="Port_Ready")
+blocks.sd.slot(1000, name="My_Word")
+"""
+
+UNUSED_NAMES = [
+    ("Spare", "Spare"),
+    ("DS7", "Spare"),
+    ("DS50", "DS50"),
+    ("Pump_Speed", "Pump_Speed"),
+    ("HoldTimer_Acc", "HoldTimer_Acc"),
+    ("Batch_Acc", "Batch_Acc"),
+    ("Port_Ready", "Port_Ready"),
+    ("My_Word", "My_Word"),
+    ("TD2", "TD2"),
+]
 
 
-@pytest.mark.parametrize(
-    ("typed", "name"), [("Spare", "Spare"), ("C7", "Spare"), ("DS50", "DS50"), ("Rq5", "Rq5")]
-)
+@pytest.mark.parametrize(("typed", "name"), [*UNUSED_NAMES, ("sys.first_scan", "sys.first_scan")])
 def test_why_and_monitor_take_a_tag_that_no_rung_uses(
     tmp_path: Path, typed: str, name: str
 ) -> None:
     session = _Session(tmp_path, UNUSED)
     answer = session.ask(f"why {typed}")
-    assert answer.startswith(f"{name} = ") and "no rung writes it" in answer
+    assert answer.startswith(name) and "[why]" in answer
     assert session.request("pyrungCausal", query=f"why:{typed}")["success"]
+    assert "no tag named" not in session.ask(f"cause {typed}")
     assert session.ask(f"monitor {typed}") == f"Monitor added: {name} (id=1)"
     assert session.request("pyrungAddMonitor", tag=typed)["body"]["tag"] == name
+
+
+@pytest.mark.parametrize("typed", [typed for typed, _name in UNUSED_NAMES])
+def test_a_condition_takes_a_tag_that_no_rung_uses(tmp_path: Path, typed: str) -> None:
+    session = _Session(tmp_path, UNUSED)
+    line = 1 + UNUSED.splitlines().index("    with rung(Go):")
+    source = {"path": str(session.script)}
+    breakpoints = [{"line": line, "condition": f"{typed} == 9"}]
+    answer = session.request("setBreakpoints", source=source, breakpoints=breakpoints)
+    assert answer["body"]["breakpoints"][0]["verified"]
+    session.ask("monitor Spare")
+    breakpoints = [{"dataId": "tag:Spare", "condition": f"{typed} == 9"}]
+    answer = session.request("setDataBreakpoints", breakpoints=breakpoints)
+    assert answer["body"]["breakpoints"][0]["verified"]
+
+
+@pytest.mark.parametrize("typed", ["Spare", "DS7", "DS50"])
+def test_a_breakpoint_waits_for_a_value_that_a_modbus_client_writes(
+    tmp_path: Path, typed: str
+) -> None:
+    session = _Session(tmp_path, UNUSED)
+    line = 1 + UNUSED.splitlines().index("    with rung(Go):")
+    source = {"path": str(session.script)}
+    breakpoints = [{"line": line, "condition": f"{typed} == 9"}]
+    session.request("setBreakpoints", source=source, breakpoints=breakpoints)
+    assert session.ask("run 2").startswith("Ran 2 scan(s)")
+    session.adapter._click_provider.write("DS50" if typed == "DS50" else "DS7", 9)
+    assert session.ask("run 3").endswith("(breakpoint)")
+
+
+def test_a_mapped_tag_that_no_rung_uses_has_its_default(tmp_path: Path) -> None:
+    session = _Session(tmp_path, UNUSED)
+    assert session.ask("get Spare DS7") == "Spare = 4\nDS7 = 4"
+    assert session.ask("Spare", "watch") == "4"
+    assert session.ask("assert DS7 == 4") == "assert ok: DS7 = 4"
+
+
+def test_a_data_breakpoint_on_an_unknown_tag_is_refused(tmp_path: Path) -> None:
+    session = _Session(tmp_path, UNUSED)
+    answer = session.request("setDataBreakpoints", breakpoints=[{"dataId": "tag:Nope"}])
+    assert answer["body"]["breakpoints"] == [{"verified": False, "message": "Unknown tag 'Nope'."}]
 
 
 LABELS = """\
@@ -176,7 +251,7 @@ runner = PLC(logic, dt=0.010)
 """
 
 
-class TestConditionsReadAsTheWatchDoes:
+class TestConditionsKnowTheLabels:
     def _break(self, session: _Session, condition: str, **more: Any) -> dict[str, Any]:
         line = 1 + LABELS.splitlines().index("    with rung():")
         return session.request(

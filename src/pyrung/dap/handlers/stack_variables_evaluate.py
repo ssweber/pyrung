@@ -27,7 +27,7 @@ from pyrung.dap.expressions import (
 from pyrung.dap.expressions import compile as compile_condition
 from pyrung.dap.expressions import parse as parse_condition
 from pyrung.dap.internal_tags import visible_tags
-from pyrung.dap.waiting import known_name, view_locked
+from pyrung.dap.waiting import known_name, name_in_program, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -217,15 +217,25 @@ def evaluate_watch_expression_locked(adapter: Any, expression: str) -> Any:
     return condition_predicate(adapter, parsed)(state)
 
 
-def parse_known_condition(adapter: Any, state: SystemState, expression: str) -> Expr:
-    """Parse a condition, and refuse it when it names a tag that the program doesn't have."""
+def parse_known_condition(
+    adapter: Any, state: SystemState, expression: str, *, for_later: bool = False
+) -> Expr:
+    """Parse a condition, and refuse it when it names a tag that the program doesn't have.
+
+    With *for_later*, a name with no value yet is fine.  A breakpoint can wait for one,
+    because a Modbus client can store the value later.
+    """
     try:
         parsed = parse_condition(expression)
     except ExpressionParseError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
 
     for name in sorted(adapter._expression_references(parsed)):
-        if not adapter._state_has_reference(state, name):
+        if adapter._state_has_reference(state, name):
+            continue
+        view = view_locked(adapter)
+        aliases = _reference_alias_candidates(adapter, state, name) if for_later else []
+        if not for_later or all(name_in_program(view, n) is None for n in (name, *aliases)):
             raise adapter.DAPAdapterError(f"Unknown tag or memory reference: {name}")
     return parsed
 
@@ -324,7 +334,7 @@ def state_value_for_reference(adapter: Any, state: SystemState, name: str) -> An
     # The PLC works out a system point, and a slot holds its default until a scan stores it.
     runner = adapter._require_runner_locked()
     is_system, value = runner._system_runtime.resolve(resolved, state)
-    tag = None if is_system else runner._tag_known_or_reached(resolved)
+    tag = None if is_system else view_locked(adapter).tag_named(resolved)
     return value if tag is None else tag.default
 
 

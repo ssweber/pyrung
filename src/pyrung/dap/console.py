@@ -25,7 +25,14 @@ from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_e
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
 from pyrung.dap.grammar import Slot
-from pyrung.dap.waiting import asked_name, known_name, live_value, view_locked
+from pyrung.dap.waiting import (
+    ProgramView,
+    asked_name,
+    known_name,
+    live_value,
+    name_in_program,
+    view_locked,
+)
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -916,16 +923,17 @@ def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
     except ValueError as exc:  # e.g. too many unrecorded scans to settle
         raise adapter.DAPAdapterError(str(exc)) from exc
     if answer is None:
-        reason = why_no_change(runner, tag, scan)
+        reason = why_no_change(view_locked(adapter), tag, scan)
         return ConsoleResult(reason, body={"cause": None, "reason": reason})
     answer.question = _cause_question
     return ConsoleResult(str(answer), body={"cause": answer.to_dict()})
 
 
-def why_no_change(runner: Any, tag: str, scan: int | None) -> str:
+def why_no_change(view: ProgramView, tag: str, scan: int | None) -> str:
     """Say why ``cause()`` has no answer about *tag*."""
+    runner = view.runner
     system = tag in SYSTEM_TAGS_BY_NAME
-    if not system and runner._tag_known_or_reached(tag) is None:
+    if not system and name_in_program(view, tag) is None:
         return f"The program has no tag named {tag}."
     # committed state: the history records a tag only if a scan stored it.
     stored = tag in WRITABLE_SYSTEM_TAG_NAMES or tag in runner.current_state.tags

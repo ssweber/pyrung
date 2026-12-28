@@ -156,9 +156,10 @@ def requested_breakpoints(adapter: Any, args: dict[str, Any]) -> list[dict[str, 
 
 
 def compile_condition_for_breakpoint(adapter: Any, source: str) -> Callable[[SystemState], bool]:
-    """Compile a breakpoint's condition the way the Watch reads the same text."""
+    """Compile a breakpoint's condition.  It reads names and choice labels as the Watch does."""
     state = adapter._effective_evaluate_state_locked()
-    return condition_predicate(adapter, parse_known_condition(adapter, state, source))
+    parsed = parse_known_condition(adapter, state, source, for_later=True)
+    return condition_predicate(adapter, parsed)
 
 
 _HIT_COUNT_RULE = "The hit count must be a whole number of 1 or more."

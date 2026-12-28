@@ -113,10 +113,9 @@ class ClickDataProvider:
         self._addresses_by_name: dict[str, str] = {}
         for address, slot in self._mapped_slots.items():
             self._addresses_by_name.setdefault(slot.logical_name, address)
+        self._named_banks = [blk for blk in blocks or () if isinstance(blk, Block)]
         self._banks: dict[str, Block] = {
-            blk.name: blk
-            for blk in (blocks if blocks is not None else ())
-            if isinstance(blk, Block) and blk.name in _BLOCK_BANKS
+            blk.name: blk for blk in self._named_banks if blk.name in _BLOCK_BANKS
         }
         self._bank_slots: dict[str, _MappedRuntimeSlot | None] = {}
         self._on_stop = on_stop
@@ -149,10 +148,9 @@ class ClickDataProvider:
         address = self._addresses_by_name.get(name)
         if address is not None:
             return address
-        for bank in self._banks.values():
-            for index in (*bank._slot_config, *bank._mapped_tags):
-                if bank._effective_slot_name(index) == name:
-                    return format_address_display(bank.name, index)
+        address = self._slot_named(name, self._banks.values())
+        if address is not None:
+            return address
         try:
             normalized, bank_name, index = self._normalize(name)
         except ValueError:
@@ -160,6 +158,21 @@ class ClickDataProvider:
         bank = self._banks.get(bank_name)
         if bank is not None and bank._effective_slot_name(index) == name:
             return normalized
+        return None
+
+    def names_a_slot(self, name: str) -> bool:
+        """Return True if a slot of any bank has the nickname *name*.
+
+        ``address_of`` leaves out the banks that this provider does not serve, such as TD.
+        """
+        return self._slot_named(name, self._named_banks) is not None
+
+    @staticmethod
+    def _slot_named(name: str, banks: Iterable[Block]) -> str | None:
+        for bank in banks:
+            for index in (*bank._slot_config, *bank._mapped_tags):
+                if bank._effective_slot_name(index) == name:
+                    return format_address_display(bank.name, index)
         return None
 
     @staticmethod

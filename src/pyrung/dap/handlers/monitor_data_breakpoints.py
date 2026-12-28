@@ -12,7 +12,7 @@ from typing import Any
 
 from pyrung.core.state import SystemState
 from pyrung.dap.args import parse_args
-from pyrung.dap.waiting import asked_name, view_locked
+from pyrung.dap.waiting import asked_name, name_in_program, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -179,6 +179,13 @@ def on_set_data_breakpoints(adapter: Any, args: dict[str, Any]) -> HandlerResult
                 responses[response_index] = {
                     "verified": False,
                     "message": f"Unsupported dataId: {data_id}",
+                }
+                continue
+            if name_in_program(view_locked(adapter), tag_name) is None:
+                # VS Code can keep a data breakpoint on a tag that has a new name now.
+                responses[response_index] = {
+                    "verified": False,
+                    "message": f"Unknown tag '{tag_name}'.",
                 }
                 continue
 

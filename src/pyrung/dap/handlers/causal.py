@@ -129,5 +129,5 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     if answer is None:
         from pyrung.dap.console import why_no_change
 
-        body["reason"] = why_no_change(runner, tag, pq.scan)
+        body["reason"] = why_no_change(view, tag, pq.scan)
     return body, []
