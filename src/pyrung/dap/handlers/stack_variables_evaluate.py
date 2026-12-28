@@ -27,6 +27,7 @@ from pyrung.dap.expressions import (
 from pyrung.dap.expressions import compile as compile_condition
 from pyrung.dap.expressions import parse as parse_condition
 from pyrung.dap.internal_tags import visible_tags
+from pyrung.dap.waiting import known_name, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -217,7 +218,7 @@ def evaluate_watch_expression_locked(adapter: Any, expression: str) -> Any:
 
 
 def parse_known_condition(adapter: Any, state: SystemState, expression: str) -> Expr:
-    """Parse a condition, and refuse it when it names a tag that *state* doesn't hold."""
+    """Parse a condition, and refuse it when it names a tag that the program doesn't have."""
     try:
         parsed = parse_condition(expression)
     except ExpressionParseError as exc:
@@ -239,7 +240,7 @@ def condition_predicate(adapter: Any, parsed: Expr) -> Callable[[SystemState], b
     runner = adapter._require_runner_locked()
     resolved = _with_choice_values(adapter, parsed, runner.tags, runner.current_state)
     predicate = compile_condition(resolved)
-    return lambda state: predicate(_state_with_reference_aliases(adapter, state, references))
+    return lambda state: predicate(state_with_reference_values(adapter, state, references))
 
 
 def _with_choice_values(adapter: Any, expr: Expr, tags: Any, state: SystemState) -> Expr:
@@ -320,33 +321,30 @@ def state_value_for_reference(adapter: Any, state: SystemState, name: str) -> An
         return state.tags.get(resolved)
     if resolved in state.memory:
         return state.memory.get(resolved)
-    return None
+    # The PLC works out a system point, and a slot holds its default until a scan stores it.
+    runner = adapter._require_runner_locked()
+    is_system, value = runner._system_runtime.resolve(resolved, state)
+    tag = None if is_system else runner._tag_known_or_reached(resolved)
+    return value if tag is None else tag.default
 
 
-def _state_with_reference_aliases(
+def state_with_reference_values(
     adapter: Any,
     state: SystemState,
     references: set[str],
 ) -> SystemState:
-    tag_aliases: dict[str, Any] = {}
-    memory_aliases: dict[str, Any] = {}
-    for reference in references:
-        if reference in state.tags or reference in state.memory:
-            continue
-        resolved = _resolve_reference_name(adapter, state, reference)
-        if resolved is None:
-            continue
-        if resolved in state.tags:
-            tag_aliases[reference] = state.tags.get(resolved)
-            continue
-        if resolved in state.memory:
-            memory_aliases[reference] = state.memory.get(resolved)
+    """Return *state* with a value under each name in *references* that the program has.
 
-    if tag_aliases:
-        state = state.with_tags(tag_aliases)
-    if memory_aliases:
-        state = state.with_memory(memory_aliases)
-    return state
+    A condition then finds an alias, a CLICK address and a slot that no scan has stored.
+    """
+    values = {
+        reference: state_value_for_reference(adapter, state, reference)
+        for reference in references
+        if reference not in state.tags
+        and reference not in state.memory
+        and _resolve_reference_name(adapter, state, reference) is not None
+    }
+    return state.with_tags(values) if values else state
 
 
 def _resolve_reference_name(adapter: Any, state: SystemState, name: str) -> str | None:
@@ -354,12 +352,12 @@ def _resolve_reference_name(adapter: Any, state: SystemState, name: str) -> str 
     if not reference:
         return None
 
-    if reference in state.tags or reference in state.memory:
-        return reference
-
-    for candidate in _reference_alias_candidates(adapter, state, reference):
+    view = view_locked(adapter)
+    for candidate in (reference, *_reference_alias_candidates(adapter, state, reference)):
         if candidate in state.tags or candidate in state.memory:
             return candidate
+        if (known := known_name(view, candidate)) is not None:
+            return known
     return None
 
 

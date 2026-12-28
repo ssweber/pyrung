@@ -141,8 +141,10 @@ Convert the form to a string for human-readable output:
 
 ```python
 str(form)
-# 'MotorOut = Or(And(RunPermit, ~EStop, Or(StartBtn, Running)), MaintOverride)'
+# 'MotorOut = Or(And(RunPermit, ~EStop, Or(StartBtn, SealIn)), MaintOverride)'
 ```
+
+The form gives the value that one scan from power-up leaves in the tag. A latched tag can stay on in later scans, when its form is off.
 
 ### Assert inferred permissives
 
@@ -186,9 +188,17 @@ and they do not add contacts or otherwise change execution.
 
 Sibling branches that both drive a tag (an `out()`, then a `latch()` below it) produce `And(parent, Or(local₁, local₂))`, not the flattened form `Or(And(parent, local₁), And(parent, local₂))`. The series/parallel structure of the original program carries through resolution. Shared preconditions appear once, with the distinguishing triggers nested inside.
 
-### Cycles (seal-in)
+### Tags that stay in the form
 
-Feedback loops like seal-in latches are left as they are, so the seal-in tag appears in the output as itself, not expanded.
+When a rung reads a latched tag, the form shows that tag as itself. It does the same for a tag that the rung reads above the tag's `out()`, such as `SealIn` in the example. The name in the form stands for the value that the rung reads.
+
+### When there is no form
+
+When pyrung can't be sure of the form, `form.expr` is `None` and the text says why. `form.permissives` then raises a `ValueError`.
+
+```text
+Speed has no simplified form. Its type is Int, and only a Bool has a form.
+```
 
 ## Ladder lints
 

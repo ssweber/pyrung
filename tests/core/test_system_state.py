@@ -131,26 +131,18 @@ class TestSystemStateTransitions:
         assert original.memory.get("timer_acc") is None
         assert new_state.memory["timer_acc"] == 500
 
-    def test_next_scan_increments_scan_id(self):
-        """next_scan() increments scan_id and updates timestamp."""
+    def test_committed_is_the_state_of_the_next_scan(self):
+        """committed() counts the scan, adds its time and takes its tags and memory."""
         from pyrung.core import SystemState
 
         state = SystemState()
-        next_state = state.next_scan(dt=0.1)
+        next_state = state.committed(pmap({"X": True}), pmap({"Y": 42}), 0.1)
 
         assert next_state.scan_id == 1
         assert next_state.timestamp == pytest.approx(0.1)
-        assert state.scan_id == 0  # Original unchanged
-
-    def test_next_scan_preserves_tags_and_memory(self):
-        """next_scan() preserves existing tags and memory."""
-        from pyrung.core import SystemState
-
-        state = SystemState().with_tags({"X": True}).with_memory({"Y": 42})
-        next_state = state.next_scan(dt=0.1)
-
-        assert next_state.tags["X"] is True
-        assert next_state.memory["Y"] == 42
+        assert next_state.tags == {"X": True}
+        assert next_state.memory == {"Y": 42}
+        assert state == SystemState()  # Original unchanged
 
 
 class TestStructuralSharing:
@@ -350,7 +342,7 @@ class TestEvolving:
         assert type(Sub(scan_id=1).set(scan_id=2)) is Sub
         assert type(Sub().with_tags({"a": 1})) is Sub
         assert type(Sub().with_memory({"a": 1})) is Sub
-        assert type(Sub().next_scan(0.1)) is Sub
+        assert type(Sub().committed(pmap(), pmap(), 0.1)) is Sub
 
 
 class TestMappingSurface:

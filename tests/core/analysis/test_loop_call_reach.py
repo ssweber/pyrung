@@ -40,7 +40,6 @@ from pyrung.core import (
     subroutine,
 )
 from pyrung.core.analysis.pdg import build_program_graph
-from pyrung.core.analysis.simplified import _build_guard_ctx
 from pyrung.core.condition import CompareNe
 from pyrung.core.instruction.control import ForLoopInstruction
 from pyrung.core.tag import TagType
@@ -554,7 +553,6 @@ def test_undecided_loop_calls_are_inexact(shape_name: str) -> None:
     shapes = {**_SHAPES, **_UNMODELED_SHAPES}
     logic, _space = shapes[shape_name]()
     assert _inexact_entry_subroutines(logic) == {"work"}
-    assert "work" not in _build_guard_ctx(logic).caller_guards
 
 
 def test_inexact_entry_reaches_nested_callees() -> None:
@@ -572,17 +570,6 @@ def test_inexact_entry_reaches_nested_callees() -> None:
 def test_exact_loop_call_guard() -> None:
     logic, _space = _loop_rung_guard()
     assert not _inexact_entry_subroutines(logic)
-    assert repr(_build_guard_ctx(logic).caller_guards["work"]) == repr(
-        _build_guard_ctx(_plain_guarded_call()).caller_guards["work"]
-    )
-
-
-def _plain_guarded_call():
-    with Program(strict=False) as logic:
-        with rung(G):
-            call("work")
-        _coil_work()
-    return logic
 
 
 def test_wide_count_is_necessary_but_not_exact() -> None:
@@ -673,7 +660,6 @@ def test_a_dint_count_is_exact_when_declared_small(case: str) -> None:
     (entry,) = _build_caller_map(logic)["work"]
     assert len(entry[4]) == 1
     assert (not _inexact_entry_subroutines(logic)) is exact
-    assert ("work" in _build_guard_ctx(logic).caller_guards) is exact
 
 
 def test_a_small_dint_count_reports_a_stuck_coil_as_an_int_does() -> None:
@@ -813,10 +799,6 @@ def test_invariant_body_contact_call_is_exact() -> None:
     (entry,) = _build_caller_map(logic)["work"]
     assert [condition.tag.name for condition in entry[4]] == ["G"]
     assert not _inexact_entry_subroutines(logic)
-    plain = _plain_guarded_call()
-    assert repr(_build_guard_ctx(logic).caller_guards["work"]) == repr(
-        _build_guard_ctx(plain).caller_guards["work"]
-    )
     (chain,) = _scope_reach_chains(logic)["work"]
     assert [condition.tag.name for condition in chain] == ["G"]
 

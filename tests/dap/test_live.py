@@ -211,6 +211,14 @@ class TestClientServer:
         assert ok is True
         assert "execution:" in text
 
+    def test_simplified_says_why_a_tag_has_no_form(self, live_session: Any):
+        _adapter, _out, session_name = live_session
+        ok, text = send_command(session_name, "simplified Counter")
+        assert ok is True
+        assert text.strip() == (
+            "Counter has no simplified form. Its type is Int, and only a Bool has a form."
+        )
+
     def test_send_step_command(self, live_session: Any):
         _adapter, _out, session_name = live_session
         ok, text = send_command(session_name, "step 2")

@@ -26,7 +26,9 @@
   To check that a tag can get a value, write a test that sets the inputs, steps the PLC and reads the tag.
 - `plc.query.stranded_bits()` is removed. The coverage report has no `stranded_chains` any more. The coverage plugin ignores the `[stranded_chains]` table of a whitelist.
   Delete that table. To check that a latched bit can clear, write a test that turns it on, presses its reset and reads the bit. To find a bit that no rung resets, run `logic.check(extend_select={"COIL_STUCK_HIGH"})`. See the [rule reference](https://pyrung.com/pyrung/guides/ladder-lints/#rule-reference).
-- Public names that nothing in pyrung used are removed. They include `fork(inherit_log=)`, `P1AM.get_slot()`, `pending_migrations()`, `CATEGORIES`, `COMPARE_COMPATIBILITY`, `compare_compatible()`, `StuckBitGroup.common_prefix`, `resolve_tag_ctx()` and `ForLoopInstruction(instructions=)`. Names that only served `how()`, such as `AdvanceStep` and `always_execute()`, are gone too.
+- A `simplified()` form can be missing. `form.expr` is then `None`, and `form.permissives` raises a `ValueError`. 0.28.0 gave every form an expression.
+  Check `form.expr is not None` before you use either one. `form.reason` says why there is no form.
+- Public names that nothing in pyrung used are removed. They include `fork(inherit_log=)`, `P1AM.get_slot()`, `pending_migrations()`, `CATEGORIES`, `COMPARE_COMPATIBILITY`, `compare_compatible()`, `StuckBitGroup.common_prefix`, `resolve_tag_ctx()`, `SystemState.next_scan()`, `CommentMigration.applies()` and `ForLoopInstruction(instructions=)`. Names that only served `how()`, such as `AdvanceStep` and `always_execute()`, are gone too.
   Remove them from your code. A fork now always has the history of its parent. On a P1AM, keep the block that `slot()` returns, because `get_slot()` returned the same block. Pass the body of a `ForLoopInstruction` as `body=`.
 
 ### Added
@@ -36,6 +38,12 @@
 ### Changed
 
 - The messages of `plc.query.wait_edges_without_escape()` now name the tag that holds the step, as in `main step 3 (Step) waits on DoorClosed with no escape`.
+
+### Fixed
+
+- `simplified()` no longer shows a wrong form. It now counts a subroutine's rungs where the call is, and it no longer leaves out a reset, an early return or an earlier latch. You may see no form where 0.28.0 showed one, for example for a number or for a bit that `copy()` writes. The text then says why. See [When there is no form](https://pyrung.com/pyrung/guides/analysis-structure/#when-there-is-no-form).
+- `get`, `run until`, `assert`, watches and breakpoint conditions in the debugger now take a block address that no scan has stored yet, such as `Rq2`. They also take a CLICK address, such as `DS2`, as `force` does. So do `why`, `cause`, `monitor`, `unmonitor` and `simplified`.
+- `send()` and `receive()` to a CLICK address now wait as long as `timeout_ms` says for each try (they always waited 1000 ms).
 
 ## v0.28.0 (2026-12-26)
 

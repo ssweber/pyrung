@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import socket
+import time
 from concurrent.futures import Future
 
 import pytest
 
 from pyrung.core import PLC, Block, Bool, Int, Program, TagType, rung
-from pyrung.core.instruction.send_receive import ModbusTcpTarget
+from pyrung.core.instruction.send_receive import ModbusTcpTarget, receive, send
 
 _TARGET = ModbusTcpTarget("test", "127.0.0.1", port=502, device_id=1)
 _TARGET_17 = ModbusTcpTarget("test17", "127.0.0.1", port=502, device_id=17)
@@ -414,6 +416,7 @@ def test_run_click_send_request_sparse_writes_are_split_by_gap(monkeypatch: pyte
     result = click_send_receive._run_click_send_request(
         "127.0.0.1",
         502,
+        1.0,
         1,
         "X",
         addresses,
@@ -422,6 +425,27 @@ def test_run_click_send_request_sparse_writes_are_split_by_gap(monkeypatch: pyte
 
     assert result.ok is True
     assert writes == [("X001", list(range(16))), ("X021", 16)]
+
+
+@pytest.mark.parametrize("instruction", ["send", "receive"])
+def test_a_request_to_a_silent_click_gives_up_after_timeout_ms(instruction: str):
+    # A request tries four times, so the default of 1000 ms takes 4 seconds.
+    status = {"success": Bool("Ok"), "error": Bool("Error"), "exception_response": Int("Code")}
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        peer = ModbusTcpTarget("peer", "127.0.0.1", port=silent.getsockname()[1], timeout_ms=50)
+        shared = {"target": peer, "remote_start": "DS1", **status}
+        with Program(strict=False) as logic:
+            with rung():
+                if instruction == "send":
+                    send(sending=Bool("Busy"), source=Int("Data"), **shared)
+                else:
+                    receive(receiving=Bool("Busy"), dest=Int("Data"), **shared)
+        plc = PLC(logic, dt=0.010)
+        deadline = time.monotonic() + 3
+        while not plc.current_state.tags.get("Error") and time.monotonic() < deadline:
+            plc.step()
+            time.sleep(0.01)
+    assert plc.current_state.tags["Error"] is True
 
 
 @pytest.mark.parametrize("instruction", ["send", "receive"])

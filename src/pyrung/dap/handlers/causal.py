@@ -29,6 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pyrung.dap.waiting import known_name, view_locked
+
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
 _COMMANDS = ("cause", "why")
@@ -100,8 +102,11 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
         raise adapter.DAPAdapterError(str(e)) from e
 
     with adapter._state_lock:
-        runner = adapter._require_runner_locked()
+        view = view_locked(adapter)
+    runner = view.runner
 
+    # A CLICK address asks about the tag at it, as in the Console.
+    tag = known_name(view, pq.tag) or pq.tag
     try:
         if pq.command == "why":
             from pyrung.dap.console import why_question
@@ -109,9 +114,9 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             tags, scan = why_question([t.strip() for t in pq.tag.split(",") if t.strip()])
             if not tags:
                 raise adapter.DAPAdapterError("why requires at least one tag")
-            answer = runner.why(*tags, scan=scan)
+            answer = runner.why(*(known_name(view, tag) or tag for tag in tags), scan=scan)
         else:
-            answer = runner.cause(pq.tag, scan=pq.scan)
+            answer = runner.cause(tag, scan=pq.scan)
     except ValueError as e:
         raise adapter.DAPAdapterError(str(e)) from e
 
@@ -124,5 +129,5 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
     if answer is None:
         from pyrung.dap.console import why_no_change
 
-        body["reason"] = why_no_change(runner, pq.tag, pq.scan)
+        body["reason"] = why_no_change(runner, tag, pq.scan)
     return body, []

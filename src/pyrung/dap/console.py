@@ -18,12 +18,14 @@ from itertools import pairwise
 from typing import Any
 
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME, WRITABLE_SYSTEM_TAG_NAMES
+from pyrung.core.tag import TagType
 from pyrung.core.time_mode import run_for_deadline
 from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_ended_body
 
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
 from pyrung.dap.grammar import Slot
+from pyrung.dap.waiting import known_name, live_value, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -201,16 +203,20 @@ def format_literal(value: bool | int | float | str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _tag_named(adapter: Any, typed: str) -> str:
+    """Return the tag at *typed* when it is a CLICK address, or *typed* itself."""
+    return known_name(view_locked(adapter), typed) or typed
+
+
 @register("get", usage="get <tag> [tag2 ...]", group="data")
 def _cmd_get(adapter: Any, expression: str) -> ConsoleResult:
     names = tag_arguments(expression)
     if not names:
         raise adapter.DAPAdapterError("Usage: get <tag> [tag2 ...]")
-    runner = adapter._require_runner_locked()
-    missing = object()
+    missing, view = object(), view_locked(adapter)
     lines: list[str] = []
     for name in names:
-        value = runner.live_value(name, missing)
+        value = live_value(view, name, missing)
         if value is missing:
             raise adapter.DAPAdapterError(f"Unknown tag '{name}'.")
         lines.append(f"{name} = {value!r}")
@@ -903,6 +909,7 @@ def _now_at_scan(adapter: Any) -> int:
 @register("cause", usage="cause <tag>[@scan]", group="analysis")
 def _cmd_cause(adapter: Any, expression: str) -> ConsoleResult:
     tag, scan = _parse_tag_spec("cause", _one_word(adapter, expression))
+    tag = _tag_named(adapter, tag)
     runner = adapter._require_runner_locked()
     try:
         answer = runner.cause(tag, scan=scan)
@@ -974,6 +981,7 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         tags, scan = why_question(name_words(expression)[1:])
         if not tags:
             raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...][@scan]")
+        tags = [_tag_named(adapter, tag) for tag in tags]
         answer = adapter._require_runner_locked().why(*tags, scan=scan)
     except ValueError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
@@ -1220,21 +1228,41 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
     forms = runner.program.simplified()
 
     if names:
-        tag_name = unquote_name(_one_word(adapter, expression))
+        tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
         form = forms.get(tag_name)
         if form is None:
-            if tag_name not in {n for n in runner.program.dataview().tags}:
+            known = known_name(view_locked(adapter), tag_name) is not None
+            if not known and tag_name not in runner.program.dataview().tags:
                 raise adapter.DAPAdapterError(f"Unknown tag '{tag_name}'.")
             raise adapter.DAPAdapterError(
                 f"'{tag_name}' is not a terminal tag. Only terminals have simplified forms."
             )
+        if form.expr is None:
+            return ConsoleResult(str(form))
         stats = f"  ({form.writer_count} writer(s), {form.pivot_count} pivot(s) resolved, depth {form.depth})"
         return ConsoleResult(f"{_format_simplified_form(form)}\n{stats}")
 
     if not forms:
         return ConsoleResult("No terminal tags found")
-    lines = [_format_simplified_form(form) for form in forms.values()]
+    lines = [_format_simplified_form(form) for form in forms.values() if form.expr is not None]
+    numbers: list[str] = []
+    others: list[str] = []
+    for name in (name for name, form in forms.items() if form.expr is None):
+        tag = runner._tag_known_or_reached(name)
+        is_number = tag is not None and tag.type is not TagType.BOOL
+        (numbers if is_number else others).append(name)
+    if numbers:
+        lines.append(f"{len(numbers)} number(s) without a form: {_first_names(numbers)}")
+    if others:
+        lines.append(f"{len(others)} bit(s) without a form: {_first_names(others)}")
+    if numbers or others:
+        lines.append("simplified <tag> says why a tag has no form.")
     return ConsoleResult(f"{len(forms)} terminal(s):\n" + "\n".join(lines))
+
+
+def _first_names(names: list[str], limit: int = 20) -> str:
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
 
 
 # ---------------------------------------------------------------------------
@@ -1244,7 +1272,7 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("monitor", usage="monitor <tag>", group="data")
 def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = unquote_name(_one_word(adapter, expression))
+    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
     runner = adapter._require_runner_locked()
     monitor_id_ref: dict[str, int] = {"id": 0}
     handle = runner.monitor(
@@ -1267,7 +1295,7 @@ def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
 
 @register("unmonitor", usage="unmonitor <tag>", group="data")
 def _cmd_unmonitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = unquote_name(_one_word(adapter, expression))
+    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
     target_id = None
     for mid, meta in adapter._monitor_meta.items():
         if meta.tag == tag_name:
