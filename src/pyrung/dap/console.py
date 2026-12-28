@@ -25,7 +25,7 @@ from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_e
 # grammar.py reads this registry, but only from inside command_grammar() — so
 # importing it here at module level does not cycle.
 from pyrung.dap.grammar import Slot
-from pyrung.dap.waiting import known_name, live_value, view_locked
+from pyrung.dap.waiting import asked_name, known_name, live_value, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -981,7 +981,8 @@ def _cmd_why(adapter: Any, expression: str) -> ConsoleResult:
         tags, scan = why_question(name_words(expression)[1:])
         if not tags:
             raise adapter.DAPAdapterError("Usage: why <tag> [tag2 ...][@scan]")
-        tags = [_tag_named(adapter, tag) for tag in tags]
+        view = view_locked(adapter)
+        tags = [asked_name(view, tag) for tag in tags]
         answer = adapter._require_runner_locked().why(*tags, scan=scan)
     except ValueError as exc:
         raise adapter.DAPAdapterError(str(exc)) from exc
@@ -1272,7 +1273,7 @@ def _first_names(names: list[str], limit: int = 20) -> str:
 
 @register("monitor", usage="monitor <tag>", group="data")
 def _cmd_monitor(adapter: Any, expression: str) -> ConsoleResult:
-    tag_name = _tag_named(adapter, unquote_name(_one_word(adapter, expression)))
+    tag_name = asked_name(view_locked(adapter), unquote_name(_one_word(adapter, expression)))
     runner = adapter._require_runner_locked()
     monitor_id_ref: dict[str, int] = {"id": 0}
     handle = runner.monitor(

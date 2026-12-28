@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from pyrung.dap.adapter import DAPAdapter
+from tests.dap.test_adapter import _drain_messages, _wait_for_stop_reason
 from tests.dap.test_console import _send_request, _single_response
 
 #: ``fill()`` reaches Rq1 to Rq3 as a range, and ``copy()`` reaches Tbl1 to Tbl5 with a pointer.
@@ -110,6 +111,16 @@ def test_a_name_that_the_program_does_not_have_is_refused(session: _Session, nam
     assert session.ask(f"assert {name} == 0") == unknown
     assert session.ask(f"run until {name} == 0 within 5") == unknown
     assert session.ask(f"{name} == 0", "watch") == unknown
+    assert session.ask(f"why Dest {name}") == f"Unknown tag '{name}'."
+    assert session.ask(f"monitor {name}") == f"Unknown tag '{name}'."
+    assert session.ask(f"unmonitor {name}") == f"No monitor on {name}"
+    for command, arguments in (
+        ("pyrungCausal", {"query": f"why:{name}"}),
+        ("pyrungAddMonitor", {"tag": name}),
+    ):
+        answer = session.request(command, **arguments)
+        assert (answer["success"], answer["message"]) == (False, f"Unknown tag '{name}'.")
+    assert session.request("pyrungListMonitors")["body"]["monitors"] == []
 
 
 def test_the_commands_take_a_click_address(mapped: _Session) -> None:
@@ -130,3 +141,103 @@ def test_the_commands_take_a_click_address(mapped: _Session) -> None:
     assert mapped.ask("monitor DS2") == "Monitor added: Rq2 (id=1)"
     assert mapped.ask("unmonitor DS2") == "Monitor removed: Rq2"
     assert mapped.ask("get DS99") == "Unknown tag 'DS99'."
+
+
+#: No rung uses Spare or Rq5, and DS50 is an address with no tag.
+UNUSED = MAPPED.replace(
+    "mapping = TagMap({", 'Spare = Bool("Spare")\nmapping = TagMap({Spare: blocks.c[7], '
+)
+
+
+@pytest.mark.parametrize(
+    ("typed", "name"), [("Spare", "Spare"), ("C7", "Spare"), ("DS50", "DS50"), ("Rq5", "Rq5")]
+)
+def test_why_and_monitor_take_a_tag_that_no_rung_uses(
+    tmp_path: Path, typed: str, name: str
+) -> None:
+    session = _Session(tmp_path, UNUSED)
+    answer = session.ask(f"why {typed}")
+    assert answer.startswith(f"{name} = ") and "no rung writes it" in answer
+    assert session.request("pyrungCausal", query=f"why:{typed}")["success"]
+    assert session.ask(f"monitor {typed}") == f"Monitor added: {name} (id=1)"
+    assert session.request("pyrungAddMonitor", tag=typed)["body"]["tag"] == name
+
+
+LABELS = """\
+from pyrung import PLC, Int, Program, copy, rung
+
+State = Int("State", choices={0: "IDLE", 5: "HELD"})
+
+with Program() as logic:
+    with rung():
+        copy(5, State)
+
+runner = PLC(logic, dt=0.010)
+"""
+
+
+class TestConditionsReadAsTheWatchDoes:
+    def _break(self, session: _Session, condition: str, **more: Any) -> dict[str, Any]:
+        line = 1 + LABELS.splitlines().index("    with rung():")
+        return session.request(
+            "setBreakpoints",
+            source={"path": str(session.script)},
+            breakpoints=[{"line": line, "condition": condition, **more}],
+        )["body"]["breakpoints"][0]
+
+    def test_a_breakpoint(self, tmp_path: Path) -> None:
+        session = _Session(tmp_path, LABELS)
+        assert self._break(session, "State == IDLE")["verified"]
+        assert session.ask("run 3").startswith("Ran 3 scan(s)")
+        assert self._break(session, "State == HELD")["verified"]
+        assert session.ask("run 3").startswith("Ran 1 scan(s)")
+
+    def test_a_logpoint(self, tmp_path: Path) -> None:
+        session = _Session(tmp_path, LABELS)
+        session.ask("step")  # State is IDLE until the first scan has run.
+
+        def lines_logged(condition: str) -> int:
+            assert self._break(session, condition, logMessage="here")["verified"]
+            assert session.ask("run 3").startswith("Ran 3 scan(s)")
+            _drain_messages(session.out)
+            session.adapter._drain_internal_events()
+            return sum(
+                message.get("event") == "output" and message["body"]["output"] == "here\n"
+                for message in _drain_messages(session.out)
+            )
+
+        assert lines_logged("State == IDLE") == 0
+        assert lines_logged("State == HELD") == 3
+
+    def test_a_data_breakpoint(self, tmp_path: Path) -> None:
+        session = _Session(tmp_path, LABELS)
+        session.ask("monitor State")
+
+        def set_condition(condition: str) -> dict[str, Any]:
+            breakpoints = [{"dataId": "tag:State", "condition": condition}]
+            answer = session.request("setDataBreakpoints", breakpoints=breakpoints)
+            return answer["body"]["breakpoints"][0]
+
+        assert set_condition("Nope != 0") == {
+            "verified": False,
+            "message": "Unknown tag or memory reference: Nope",
+        }
+        assert set_condition("State == HELD")["verified"]
+        session.request("continue")
+        assert _wait_for_stop_reason(session.adapter, session.out, reason="data breakpoint")
+
+    @pytest.mark.parametrize(
+        ("condition", "message"),
+        [
+            ("Nope != 0", "Unknown tag or memory reference: Nope"),
+            ("State == HELDD", "HELDD is not a choice of State. Its choices are IDLE, HELD."),
+        ],
+    )
+    def test_a_typing_mistake_is_refused(
+        self, tmp_path: Path, condition: str, message: str
+    ) -> None:
+        session = _Session(tmp_path, LABELS)
+        for more in ({}, {"logMessage": "here"}):
+            answer = self._break(session, condition, **more)
+            assert (answer["verified"], answer["message"]) == (False, message)
+        assert session.ask("State == 0", "watch") == "True"

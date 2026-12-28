@@ -179,6 +179,26 @@ def known_name(view: ProgramView, typed: str) -> str | None:
     return None
 
 
+def asked_name(view: ProgramView, typed: str) -> str:
+    """Return the tag that a question or a monitor on *typed* is about, or refuse a typo.
+
+    A tag that no rung uses counts, and so does any CLICK address of a program with a
+    TagMap.  "No rung writes it" is a true answer about both.
+    """
+    name = known_name(view, typed)
+    if name is not None:
+        return name
+    if view.tag_named(typed) is not None or view.address_of(typed) is not None:
+        return typed
+    if view.mapped and display_address(typed) is not None:
+        return view.name_at(typed) or typed
+    try:
+        view.runner._refuse_unknown_names((typed,))
+    except KeyError:
+        raise unknown(typed) from None
+    return typed
+
+
 def live_value(view: ProgramView, typed: str, missing: Any) -> Any:
     """Return the value that the next scan reads for *typed*, or *missing* for an unknown name."""
     value = view.runner.live_value(typed, missing)

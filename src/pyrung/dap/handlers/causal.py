@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from pyrung.dap.waiting import known_name, view_locked
+from pyrung.dap.waiting import asked_name, known_name, view_locked
 
 HandlerResult = tuple[dict[str, Any], list[tuple[str, dict[str, Any] | None]]]
 
@@ -114,7 +114,7 @@ def on_pyrung_causal(adapter: Any, args: dict[str, Any]) -> HandlerResult:
             tags, scan = why_question([t.strip() for t in pq.tag.split(",") if t.strip()])
             if not tags:
                 raise adapter.DAPAdapterError("why requires at least one tag")
-            answer = runner.why(*(known_name(view, tag) or tag for tag in tags), scan=scan)
+            answer = runner.why(*(asked_name(view, tag) for tag in tags), scan=scan)
         else:
             answer = runner.cause(tag, scan=pq.scan)
     except ValueError as e:
