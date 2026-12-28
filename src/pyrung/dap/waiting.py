@@ -169,8 +169,9 @@ def _names_a_tag(runner: Any, name: str) -> bool:
 def known_name(view: ProgramView, typed: str) -> str | None:
     """Return the tag that *typed*, a tag name or a CLICK address, names, or None.
 
-    Every command that reads a tag looks it up here.  The lookup knows a slot that a rung
-    reaches through a range or a pointer, also before a scan stores the slot.
+    The commands that read a tag's value and the ones that ask why it has the value look it up
+    here.  The lookup knows a slot that a rung reaches through a range or a pointer, also
+    before a scan stores the slot.
     """
     for name in (typed, view.name_at(typed)):
         if name is not None and _names_a_tag(view.runner, name):

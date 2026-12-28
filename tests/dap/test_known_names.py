@@ -120,6 +120,12 @@ def test_the_commands_take_a_click_address(mapped: _Session) -> None:
     assert mapped.ask("DS2 > 6, X001", "watch") == "True"
     assert mapped.ask("why DS2") == mapped.ask("why Rq2")
     assert mapped.ask("cause DS2") == mapped.ask("cause Rq2")
+    for command in ("why", "cause"):
+        by_address, by_name = (
+            mapped.request("pyrungCausal", query=f"{command}:{name}")["body"]
+            for name in ("DS2", "Rq2")
+        )
+        assert by_address["ok"] and by_address["chain"] == by_name["chain"]
     assert mapped.ask("simplified DS2") == mapped.ask("simplified Rq2")
     assert mapped.ask("monitor DS2") == "Monitor added: Rq2 (id=1)"
     assert mapped.ask("unmonitor DS2") == "Monitor removed: Rq2"

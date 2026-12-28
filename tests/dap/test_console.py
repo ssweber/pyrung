@@ -814,7 +814,35 @@ class TestSimplifiedVerb:
 
         resp, _ = _repl(adapter, out, "simplified")
         lines = resp["body"]["result"].splitlines()
-        assert lines == ["2 terminal(s):", "Light = Button", "  permissives: Button", text]
+        assert lines == [
+            "2 terminal(s):",
+            "Light = Button",
+            "  permissives: Button",
+            "1 number(s) without a form: Counter",
+            "simplified <tag> says why a tag has no form.",
+        ]
+
+    def test_the_list_names_the_first_tags_without_a_form(self, tmp_path: Path):
+        out = io.BytesIO()
+        adapter = DAPAdapter(in_stream=io.BytesIO(), out_stream=out)
+        script = _write_script(
+            tmp_path,
+            "logic.py",
+            "from pyrung import PLC, Block, Bool, Program, TagType, copy, fill, rung\n"
+            "with Program() as logic:\n"
+            "    with rung(Bool('Go')):\n"
+            "        fill(1, Block('N', TagType.INT, 1, 25).select(1, 25))\n"
+            "        copy(Bool('Go'), Bool('Copied'))\n"
+            "runner = PLC(logic)\n",
+        )
+        _send_request(adapter, out, seq=1, command="launch", arguments={"program": str(script)})
+        resp, _ = _repl(adapter, out, "simplified")
+        head, numbers, bits, last = resp["body"]["result"].splitlines()
+        assert head == "26 terminal(s):"
+        assert numbers.startswith("25 number(s) without a form: N1, ")
+        assert numbers.endswith(" and 5 more")
+        assert bits == "1 bit(s) without a form: Copied"
+        assert last == "simplified <tag> says why a tag has no form."
 
     def test_simplified_non_terminal(self, tmp_path: Path):
         adapter, out = _setup(tmp_path)

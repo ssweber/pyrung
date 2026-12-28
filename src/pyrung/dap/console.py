@@ -18,6 +18,7 @@ from itertools import pairwise
 from typing import Any
 
 from pyrung.core.system_points import SYSTEM_TAGS_BY_NAME, WRITABLE_SYSTEM_TAG_NAMES
+from pyrung.core.tag import TagType
 from pyrung.core.time_mode import run_for_deadline
 from pyrung.dap.execution_flow import in_stop, restart_from_stop_locked, scans_ended_body
 
@@ -1216,8 +1217,6 @@ def _cmd_structures(adapter: Any, expression: str) -> ConsoleResult:
 
 
 def _format_simplified_form(form: Any) -> str:
-    if form.expr is None:
-        return str(form)
     permissives = ", ".join(form.permissives) or "none"
     return f"{form}\n  permissives: {permissives}"
 
@@ -1245,10 +1244,25 @@ def _cmd_simplified(adapter: Any, expression: str) -> ConsoleResult:
 
     if not forms:
         return ConsoleResult("No terminal tags found")
-    # The tags without a form come last.
-    shown = sorted(forms.values(), key=lambda form: form.expr is None)
-    lines = [_format_simplified_form(form) for form in shown]
+    lines = [_format_simplified_form(form) for form in forms.values() if form.expr is not None]
+    numbers: list[str] = []
+    others: list[str] = []
+    for name in (name for name, form in forms.items() if form.expr is None):
+        tag = runner._tag_known_or_reached(name)
+        is_number = tag is not None and tag.type is not TagType.BOOL
+        (numbers if is_number else others).append(name)
+    if numbers:
+        lines.append(f"{len(numbers)} number(s) without a form: {_first_names(numbers)}")
+    if others:
+        lines.append(f"{len(others)} bit(s) without a form: {_first_names(others)}")
+    if numbers or others:
+        lines.append("simplified <tag> says why a tag has no form.")
     return ConsoleResult(f"{len(forms)} terminal(s):\n" + "\n".join(lines))
+
+
+def _first_names(names: list[str], limit: int = 20) -> str:
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
 
 
 # ---------------------------------------------------------------------------
