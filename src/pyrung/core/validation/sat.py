@@ -4,8 +4,8 @@ A thin public surface over the interval/domain solver that already lives in
 :mod:`pyrung.core.validation._common`:
 
 * :func:`conjunction_satisfiable` — is the AND of leaf Conditions feasible?
-* :func:`negate_leaf` — the logical complement of a leaf Condition (Condition-level
-  twin of ``simplified._negate``'s atom flips).
+* :func:`negate_leaf` — the logical complement of a leaf Condition.  It leaves out NaN,
+  which ``simplified._negate`` does not.
 * :func:`disjunction_tautological` — is ``Or(*terms)`` provably always-true?  Proven
   by De Morgan onto the conjunction solver, so no disjunction reasoning is needed in
   the domain machinery.
@@ -49,9 +49,8 @@ def conjunction_satisfiable(conditions: Iterable[Condition]) -> bool:
     return _conjunction_satisfiable(conditions)
 
 
-# Complementary comparison classes — the Condition-level twin of
-# ``simplified._negate``'s atom-form flips.  Symmetric, so one dict covers both
-# directions.
+# Complementary comparison classes.  The dict holds both directions.  For a Real, an order
+# pair leaves out NaN, because both of its compares are off then.
 _COMPARE_COMPLEMENT: dict[type, type] = {
     CompareEq: CompareNe,
     CompareNe: CompareEq,

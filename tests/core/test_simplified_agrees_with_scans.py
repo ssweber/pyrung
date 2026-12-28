@@ -1,8 +1,9 @@
 """simplified() against real scans, on small random programs.
 
 Each program holds coils, latches, resets, branches, subroutine calls and early returns.  It
-also holds number compares, a Real that can be NaN, and pointers.  For every combination of the
-Bool inputs, a scan from power-up has to leave each tag as its form says.
+also holds number compares, a Real that can be NaN, pointers, counters, shifts and rungs that
+are never on.  For every combination of the Bool inputs, a scan from power-up has to leave each
+tag as its form says.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from pyrung import (
     PLC,
     Block,
     Bool,
+    Counter,
     Int,
     Or,
     Program,
@@ -28,11 +30,14 @@ from pyrung import (
     branch,
     call,
     copy,
+    count_down,
+    count_up,
     latch,
     out,
     reset,
     return_early,
     rung,
+    shift,
     subroutine,
 )
 from pyrung.core.analysis.simplified import And, Atom, Const, Expr
@@ -50,11 +55,15 @@ N, PTR, LEVEL = NUMBERS
 STEP = Int("Step")
 #: Two blocks past the size where the program graph lists what a pointer writes.
 BIT, TABLE = Block("Bit", TagType.BOOL, 1, 2000), Block("Table", TagType.INT, 1, 3000)
-#: The rungs write all of these bits and never read the last three.
-READ = [Bool("P"), Bool("Q"), Bool("R"), BIT[1], BIT[2]]
+#: The coils write all of these bits.  No rung reads the last three.
+WRITTEN_AND_READ = [Bool("P"), Bool("Q"), Bool("R"), BIT[1], BIT[2]]
 UNREAD = [Bool("X"), Bool("Y"), Bool("Z", default=True)]
-BITS = READ + UNREAD
-WRITTEN = {tag.name: tag for tag in [*BITS, BIT[3], BIT[4], STEP, TABLE[1], TABLE[2], TABLE[3]]}
+BITS = WRITTEN_AND_READ + UNREAD
+UP, DOWN = Counter("Up"), Counter("Down")
+READ = [*WRITTEN_AND_READ, UP.Done, DOWN.Done]
+OTHERS = [BIT[3], BIT[4], STEP, TABLE[1], TABLE[2], TABLE[3]]
+OTHERS += [bit for counter in (UP, DOWN) for bit in (counter.CU, counter.CD, counter.Done)]
+WRITTEN = {tag.name: tag for tag in BITS + OTHERS}
 SUBROUTINES = ("first", "second")
 ORDER = {
     "eq": operator.eq,
@@ -95,7 +104,26 @@ def _write(pick: random.Random) -> None:
         copy(pick.choice(INPUTS), pick.choice([BIT[PTR], BIT[PTR + 1]]))
 
 
+def _box(pick: random.Random) -> None:
+    """Write a counter or a shift.  Both also work while their rung is off."""
+    conditions = [_contact(pick) for _ in range(pick.randint(0, 1))]
+    if pick.random() < 0.4:
+        tag = pick.choice(INPUTS)
+        conditions += [tag, ~tag]
+    kind = pick.random()
+    with rung(*conditions):
+        if kind < 0.4:
+            count_down(DOWN, pick.choice([0, 1, 5])).reset(pick.choice(INPUTS))
+        elif kind < 0.7:
+            count_up(UP, pick.choice([0, 1])).down(pick.choice(INPUTS)).reset(pick.choice(INPUTS))
+        else:
+            shift(BIT.select(1, 3)).clock(pick.choice(INPUTS)).reset(pick.choice(INPUTS))
+
+
 def _rung(pick: random.Random, calls: Sequence[str]) -> None:
+    if pick.random() < 0.15:
+        _box(pick)
+        return
     with rung(*(_contact(pick) for _ in range(pick.randint(0, 2)))):
         for _ in range(pick.randint(1, 3)):
             kind = pick.random()

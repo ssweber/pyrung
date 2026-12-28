@@ -24,7 +24,7 @@ from pyrung.core.analysis.pdg import (
 from pyrung.core.analysis.sp_tree import SPLeaf, SPNode, SPSeries
 from pyrung.core.analysis.write_sites import instruction_write_targets
 from pyrung.core.condition import AllCondition, AnyCondition
-from pyrung.core.expression import Expression, TagExpr, may_be_float
+from pyrung.core.expression import Expression, TagExpr, is_randint_tag, may_be_float
 from pyrung.core.instruction.base import Instruction
 from pyrung.core.instruction.coils import (
     LatchInstruction,
@@ -340,10 +340,14 @@ def _condition_to_expr(condition: Any) -> Expr:
     return Atom(cls_name, "xic", unsupported=condition)
 
 
-def _reads_through_a_pointer(condition: Condition) -> bool:
+def _reads_an_unnamed_value(condition: Condition, reads: Iterable[str]) -> bool:
+    """Return whether *condition* reads through a pointer or draws a ``randint()``.
+
+    The text of a form doesn't say which slot or which draw it reads.
+    """
     found: list[Any] = []
     _visit_indirect_refs(condition, found.append, set(), found.append)
-    return bool(found)
+    return bool(found) or any(is_randint_tag(name) for name in reads)
 
 
 @lru_cache(maxsize=4096)
@@ -416,6 +420,7 @@ def _ote_resolvable(graph: ProgramGraph) -> frozenset[str]:
 _MAX_ATOMS = 200
 _MAX_LEVELS = 50
 _TOO_LONG = "It is too long to show."
+_TOO_MANY_CALLS = "The program calls its subroutines too many times to work it out."
 #: The most rungs that repeated calls may run again, and the most calls inside each other.
 _MAX_RERUNS = 2000
 _MAX_CALLS = 50
@@ -594,6 +599,11 @@ class _Scan:
         self._place = ""
         self._calls: list[str] = []
         self._reruns = 0
+        self._nodes_in: dict[str, list[int]] = {}
+        for index, node in enumerate(graph.rung_nodes):
+            if node.subroutine is not None:
+                self._nodes_in.setdefault(node.subroutine, []).append(index)
+        self._written: dict[str, set[str]] = {}
         #: The ids of the rungs and coils that have run.
         self._ran: set[int] = set()
         #: How the last writes of a tag share a parent (see ``_drive``).
@@ -630,7 +640,8 @@ class _Scan:
             )
         atom = _condition_to_expr(condition)
         assert isinstance(atom, Atom)
-        if atom.unsupported is not None or _reads_through_a_pointer(condition):
+        reads = _extract_reads_from_condition(condition, {})
+        if atom.unsupported is not None or _reads_an_unnamed_value(condition, reads):
             shown = render_condition(condition)
             problem = f"A form can't show the condition {shown} in {self._place}."
             return _Signal(atom, problem=problem)
@@ -646,7 +657,6 @@ class _Scan:
             if value.problem in ("", _TOO_LONG):
                 value = replace(value, pivot_count=value.pivot_count + 1, depth=value.depth + 1)
                 return value if atom.form == "xic" else _not(value)
-        reads = _extract_reads_from_condition(condition, {})
         return _Signal(atom, reads={name: self._writes[name] for name in reads})
 
     def _run_instruction(
@@ -678,11 +688,12 @@ class _Scan:
         if power == _OFF:
             return
         if self._reruns > _MAX_RERUNS or len(self._calls) > _MAX_CALLS:
-            pointed = set().union(*self._pointed.values())
-            for tag_name in self._graph.writers_of.keys() | pointed:
+            # Skip every later call too, because one could run a skipped rung again.
+            self._reruns = _MAX_RERUNS + 1
+            for tag_name in self._written_by(name):
                 self._writes[tag_name] += 1
-                self.held[tag_name] = replace(_ON, problem=_TOO_LONG)
-            self._siblings.clear()
+                self._siblings.pop(tag_name, None)
+                self.held[tag_name] = replace(_ON, problem=_TOO_MANY_CALLS)
             return
         if name in self._calls:
             power = replace(power, problem=f"Subroutine '{name}' calls itself.")
@@ -690,6 +701,19 @@ class _Scan:
             self._calls.append(name)
             self._run_rungs(name, self._program.subroutines.get(name, []), power)
             self._calls.pop()
+
+    def _written_by(self, subroutine: str) -> set[str]:
+        """Return the tags that *subroutine* and the subroutines it calls can write."""
+        if subroutine not in self._written:
+            nodes = self._graph.rung_nodes
+            reached = [subroutine]
+            names: set[str] = set()
+            for name in reached:
+                for index in self._nodes_in.get(name, ()):
+                    names |= nodes[index].writes | self._pointed.get(index, set())
+                    reached += [each for each in nodes[index].calls if each not in reached]
+            self._written[subroutine] = names
+        return self._written[subroutine]
 
     def _run_loop(self, loop: ForLoopInstruction, node: int) -> None:
         """Run the body once.  Its writes have no expression, because each pass can differ."""
@@ -716,11 +740,13 @@ class _Scan:
                     for name in self._graph.rung_nodes[node].writes
                     if self._graph.tag_positions(name, [target.block])
                 }
+        # Some instructions also write while their rung is off, such as a counter.
+        off = self._live == _OFF or (power == _OFF and instr.is_inert_when_disabled())
         written = _Signal(Const(True), problem=f"{dsl_call(instr)} writes it in {self._place}.")
         for name in (names | faults) - {besides}:
             self._writes[name] += 1
             self._siblings.pop(name, None)
-            if power != _OFF:
+            if not off:
                 self.held[name] = written
 
     def _drive(self, tag: Tag, coil: Instruction, parent: _Signal, own: _Signal) -> None:

@@ -8,7 +8,16 @@ from collections.abc import Callable
 
 import pytest
 
-from pyrung import call, forloop, return_early, subroutine
+from pyrung import (
+    Counter,
+    call,
+    count_down,
+    forloop,
+    randint,
+    return_early,
+    shift,
+    subroutine,
+)
 from pyrung.core import (
     PLC,
     Block,
@@ -759,6 +768,60 @@ def test_no_form_for_a_bit_that_a_pointer_can_reach() -> None:
     assert _reason(body, "C5") == "C5 has no simplified form. copy() writes it in main rung 2."
 
 
+@pytest.mark.parametrize("through_a_coil", [False, True])
+def test_no_form_for_what_a_box_writes_while_its_rung_is_off(through_a_coil: bool) -> None:
+    A, B, Never = Bool("A"), Bool("B"), Bool("Never")
+    Bits, Down = Block("Bits", TagType.BOOL, 1, 4), Counter("Down")
+    with Program(strict=False) as prog:
+        with rung(A):
+            latch(Bits[1])
+        with rung(A, ~A):
+            out(Never)
+        for box in ("counter", "shift"):
+            with rung(*([Never] if through_a_coil else [A, ~A])):
+                if box == "counter":
+                    count_down(Down, 5).reset(Bool("C"))
+                else:
+                    shift(Bits.select(1, 4)).clock(Bool("C")).reset(B)
+
+    forms = simplified_forms(prog)
+    done, first = Down.Done.name, Bits[1].name
+    assert str(forms[done]) == (
+        f"{done} has no simplified form. count_down() writes it in main rung 3."
+    )
+    assert str(forms[first]) == f"{first} has no simplified form. shift() writes it in main rung 4."
+    plc = PLC(prog)
+    plc.patch({"A": True, "B": True})
+    plc.step()
+    assert plc.current_state.tags[done] is True
+    assert plc.current_state.tags[first] is False
+
+
+def test_a_box_in_a_subroutine_that_never_runs_writes_nothing() -> None:
+    A, Down = Bool("A"), Counter("Down")
+    with Program(strict=False) as prog:
+        with rung(A, ~A):
+            call("never")
+        with subroutine("never", strict=False):
+            with rung(A):
+                count_down(Down, 5).reset(Bool("C"))
+
+    done = Down.Done.name
+    assert str(simplified_forms(prog)[done]) == f"{done} = False"
+
+
+def test_no_form_with_a_randint() -> None:
+    """Each randint() draws its own number, so two of them can't share a name in a form."""
+
+    def body(A: Bool, T: Bool) -> None:
+        with rung(Int("N") == randint(1, 6)):
+            out(T)
+
+    assert _reason(body).startswith(
+        "T has no simplified form. A form can't show the condition N =="
+    )
+
+
 def test_a_pointer_write_leaves_the_other_forms() -> None:
     DS, Ptr = Block("DS", TagType.INT, 1, 3000), Int("Ptr")
 
@@ -818,19 +881,28 @@ def _nested_calls(count: int) -> None:
         (_chain, 600, "End", "End = P599"),
         (_latches, 500, "Alarm", "Alarm has no simplified form. It is too long to show."),
         (_calls, 260, "Motor", "Motor has no simplified form. It is too long to show."),
-        (_nested_calls, 11, "Deep", "Deep has no simplified form. It is too long to show."),
+        (
+            _nested_calls,
+            11,
+            "Deep",
+            "Deep has no simplified form. "
+            "The program calls its subroutines too many times to work it out.",
+        ),
     ],
 )
 def test_a_long_form_is_not_shown_and_leaves_the_others(
     body: Callable[[int], None], count: int, tag: str, text: str
 ) -> None:
     with Program(strict=False) as prog:
+        with rung(Bool("B")):
+            out(Bool("Above"))
         body(count)
         with rung(Bool("A")):
             out(Bool("T"))
 
     forms = simplified_forms(prog)
     assert str(forms[tag]) == text
+    assert str(forms["Above"]) == "Above = B"
     assert str(forms["T"]) == "T = A"
 
 
