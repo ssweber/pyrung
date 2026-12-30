@@ -9,7 +9,7 @@ without touching its registers.  The same client code talks
 to pyrung's soft PLC (:class:`SimServer`, the default) or to a real CLICK
 running the exported program; only the endpoint differs.
 
-Pacing is wall-clock.  See ``tests/conformance/AGENTS.md`` for the protocol.
+Pacing is wall-clock.  See ``tests/conformance/HARNESS.md`` for the protocol.
 """
 
 from __future__ import annotations

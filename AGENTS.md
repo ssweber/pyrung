@@ -133,7 +133,7 @@ src/pyrung/
 
 - `editors/vscode/pyrung-debug/AGENTS.md` — VS Code extension event architecture, key files, packaging. Plain JS with no dependencies, so no `npm install`
 - `docs/AGENTS.md` — Documentation tone and style, API design decisions, technical details
-- `tests/conformance/AGENTS.md` — Conformance suite protocol, groups and manifest, register layout, wire pacing, coverage checklist
+- `tests/conformance/AGENTS.md` — How to write a conformance case: groups, reset, slots, manifest. It says when to read `HARNESS.md`, `RUNNING.md` and `CHECKLIST.md` beside it
 - `tests/fuzz/reproducers/AGENTS.md` — Fuzz reproducer workflow
 
 ## Docs Index

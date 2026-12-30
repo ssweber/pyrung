@@ -27,7 +27,7 @@ The first version of this note proposed a model of each instruction and a case g
 
 ## After the release: tidy the suite, do not rebuild it
 
-1. **The checklist becomes data.** It is 173 hand-ticked lines in `tests/conformance/AGENTS.md` (135 ticked,
+1. **The checklist becomes data.** It is 173 hand-ticked lines in `tests/conformance/CHECKLIST.md` (135 ticked,
    38 open, five sections). Each line becomes a rule with a sentence, a state and the cases that prove it.
    A test checks every named case exists. The report reads the file. No case changes, so nothing reruns.
 2. **Each case names its subject.** A case's hash covers its exported rows, starting at the comment row
