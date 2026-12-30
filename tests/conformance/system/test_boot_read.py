@@ -6,7 +6,7 @@ Math), or trip the watchdog, so it holds its long loops for a second, by when th
 fired.  It stays above ``flag_scan`` in the program, because that case needs no Math below its op
 on the scan, and a scan count is a Math.
 
-``boot_read`` needs a person; ``tests/conformance/AGENTS.md`` has the procedure.  A run writes
+``boot_read`` needs a person; ``tests/conformance/RUNNING.md`` has the procedure.  A run writes
 sentinels and reads what the previous boot's first scan found.  Its fields are ranges: what it
 reads depends on the steps taken before the run, so the harness prints the reading and asserts
 none.
@@ -269,7 +269,7 @@ boot_group = Group(
                 "Result2": between(0, 1),
                 "Result3": between(0, 1),
             },
-            probe="what a boot keeps: run after each boot step (AGENTS.md)",
+            probe="what a boot keeps: run after each boot step (RUNNING.md)",
         ),
         case(
             "A rung true on the first scan: what acted (Result1, by bit), SD9 on the first scan "
@@ -541,7 +541,7 @@ def test_rtc_set():
     ],
 )
 def test_what_survives_reads_through_a_boot(engine, boot, battery, after):
-    # The hardware ladder, run, booted, and run again, as AGENTS.md's procedure does.
+    # The hardware ladder, run, booted, and run again, as RUNNING.md's procedure does.
     (survives,) = [x for x in boot_group.cases if x.id == "what_survives"]
     slot = make_slot(1, name=boot_group.title)
     with Program(strict=False) as logic:

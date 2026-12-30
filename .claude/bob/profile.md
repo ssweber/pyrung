@@ -117,19 +117,17 @@ to the fold-check tool, include that fix in every train that runs the `test` sta
 - Worktree venvs use Python 3.14, so a branch is timed on the same interpreter as its base.
   `worktree new` sets this up through `worktree_setup` in config.toml.
 - Time base and branch on the same interpreter. The main checkout's venv is Python 3.13 and the
-  worktrees' are 3.14, and a base timed in one against a branch timed in the other is skewed
-  (2026-11-08: "dev 95 s" was 75 s on 3.14).
+  worktrees' are 3.14, and a base timed in one against a branch timed in the other is skewed.
 - Read a gating pytest's exit code directly. Piping it through `tail` without `pipefail` hides a
   fold-check session failure behind "N passed" (train14, 2026-11-08: an undeclared mismatch from a
   strict xfail). A strict xfail whose run fold-check compares wraps that run in
   `fold_check.deliberate()` when fold-check is installed.
 - The orchestrator runs `mergeq.py next` with `UV_PYTHON=3.14` set. A gate's fresh venv otherwise picks the
-  newest Python on the machine. On 2026-11-25 that was CPython 3.15.2, which has no pyyaml wheel, so the docs stage
-  failed while building pyyaml from source.
+  newest Python on the machine, which may have no wheel for a package that a stage needs.
 - One heavy job machine-wide (the queue's lock); up to ~5 builders iterating on targeted tests in
   parallel. `test` and `fold` take 6 of the 8 cores (`PYTEST_WORKERS`, peak 2.9 GB).
 - Stage commands, timeouts and presets are in `.claude/bob/config.toml`; measured
-  durations are in each job's `done/<id>.json` (a full train should now take ~39 min, was 96).
+  durations are in each job's `done/<id>.json`.
 - Only a jit change runs the `fold` stage (user, 2026-11-07, for iteration speed). A jit change
   touches `scan_trace.py`, `compiled_run.py`, `rung_firings.py`, `kernel.py`,
   `tests/fold_check.py`, or how timers, counters or clocks compute. A branch that only uses
@@ -138,8 +136,7 @@ to the fold-check tool, include that fix in every train that runs the `test` sta
   - A train holding a jit branch gates on `train-jit`. Every other train gates on `train`, which
     has no `fold` but runs `fold-new` on the files the train adds.
 - A branch landing outside a train still gates on the `test` stage if it changes anything under
-  `src/`: a codegen fix gated without the `test` stage turned two `tests/core`
-  tests red on dev once, and it stayed red until the next `test` run (2026-11-02).
+  `src/`. A codegen fix can break tests in `tests/core`.
 - Never run `make test-fuzz` in an orchestration session.
 - Reviewers run scratch scripts and `node --test` only as
   `R --timeout N -- <command>` (the plugin's `run.py`); the hook refuses the bare form
@@ -160,9 +157,7 @@ to the fold-check tool, include that fix in every train that runs the `test` sta
 - A branch that adds or changes a conformance case, or changes what an instruction computes, adds
   `conf` to its own gate (`--stages lint,docs,fold-new,conf`). In-process cases run on
   fixed 10 ms scans. The soft PLC runs wall-clock scans of 10-40 ms and builds the apart groups
-  into one program. Train 23 (2026-11-10) found three failures only there, after five branches
-  were READY on `fast`: a confirmed flasher case broken by longer scans, a case whose one-scan tick
-  equalled its preset, and a case needing its part alone.
+  into one program, so some failures show up only there.
 - A train or branch that changes only conformance cases (`tests/conformance/`, plus comment or
   docstring text under `src/`) gates on `lint,docs,fold-new,conf,conf-cp`. Add `test` when it
   changes `src/pyrung/conformance/`. Soundness and hypothesis never read those files, and
@@ -177,9 +172,7 @@ must be re-pasted before a round, so batch case-layout changes.
 When a reading asks pyrung for an odd rule, suspect the paste before you build the rule. An odd rule
 is one that treats a register differently from a constant, or makes a value nobody would type
 behave strangely. First check that laddercodec writes that instruction the way CLICK's editor does.
-If you can't settle it, tell the user before building the rule. From 2026-11-05 to 2026-11-11,
-pyrung's drums held a DS step preset per step, and a DS preset of 0 never ended its step. Both rules
-came from drums that laddercodec had mis-encoded.
+If you can't settle it, tell the user before building the rule.
 
 ## Gotcha
 

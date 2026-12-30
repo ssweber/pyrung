@@ -793,7 +793,7 @@ def fixed_scan_note(part: str | None) -> str | None:
         f"Part {part} runs in fixed scan mode: in the CLICK software turn fixed scan on "
         f"(SC202) and set the scan time (SD13) to {ms} ms, write the project to the PLC, and "
         f"run `make test-conformance PLC=...`. "
-        'See tests/conformance/AGENTS.md, "Fixed scan part".'
+        'See tests/conformance/RUNNING.md, "Fixed scan part".'
     )
 
 

@@ -42,7 +42,7 @@ All PLC methods accept Tag objects as the primary interface. String keys work to
 
 ## Key technical details
 
-- **Scan evaluation:** don't describe a rung as evaluated row by row, or as left to right and top to bottom.
+- **Scan evaluation:** don't describe a rung as evaluated row by row, or as left to right and top to bottom. The one exception is the approved sentence, as `concepts.md` and `branches.md` use it: "A rung is commonly said to be evaluated left to right, top to bottom. It's a little more nuanced than that."
   - Each instruction evaluates only the path from the rail to its own inputs.
   - A box evaluates its enable and all its pins together, before it writes.
   - A path segment already evaluated (the trunk, or a branch's own contacts) is reused by later instructions that share it.
