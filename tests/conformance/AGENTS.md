@@ -19,8 +19,18 @@ Add `GROUP=name[,name...]` (or `--conformance-group`, or env `PYRUNG_CONFORMANCE
 ## Other files
 
 - `HARNESS.md`: read it before you change the runner, the wire protocol, the soft PLC or the P1AM-200 target.
-- `RUNNING.md`: read it before you add a group, export the suite, or run it on a real CLICK.
+- `RUNNING.md`: read it before you add a group, add a case to a part with memory of its own (`manifest_apart.toml`, `OWNED_APART`), export the suite, run `make conformance-workspace`, or run the suite on a real CLICK.
 - `CHECKLIST.md`: search it before you add a case, to see which cases already cover a rule.
+
+## Before you run anything against a real CLICK
+
+`RUNNING.md` has the details.
+
+- **Part `modbus_raw` writes outside its own memory.** It writes X and C coils and sets the PLC's date. Never run it on a CLICK whose memory matters. When that part is loaded, a plain `make test-conformance PLC=...` runs it.
+- `PYRUNG_CONFORMANCE_OUTPUTS=1` lets `modbus_raw` turn on Y outputs. `PYRUNG_CONFORMANCE_STOP=1` lets it stop the PLC.
+- **Run `boot_read` with `GROUP=boot_read`.** Without it, the run also runs `rtc_set`, which moves the PLC's clock.
+- **`for_signed` (part `follow2_for`) stops the PLC on a 200 ms watchdog.** Raise the watchdog first, and set it back after the run.
+- `make conformance-workspace WORKSPACE=dir` replaces `src/plc/` in that folder.
 
 ## Where things live
 
@@ -133,7 +143,7 @@ An edge contact goes first on its rung (`edges()` puts it there), on the rail, s
 
 ## Timer-paced tests
 
-No case depends on how long a scan takes. The same case runs on a CLICK with scans of about 1 ms, in-process with scans of 10 ms, and on the soft PLC with scans of 10 to 40 ms.
+A timer case must not depend on one scan length. The same case runs on a CLICK with scans of about 1 ms, in-process with scans of 10 ms, and on the soft PLC with scans of 10 to 40 ms. Each part does assume a longest scan, 50 ms for most parts (see "Scan-time limit" in `HARNESS.md`).
 
 - A case that must catch a certain time advances its steps on the timer's own `Acc` and `Done` (`Acc >= X`, `Acc < Y`). It does not use a scan count or a window of an ms clock.
 - Keep each preset well above 40 ms. One scan of the soft PLC can be that long.
