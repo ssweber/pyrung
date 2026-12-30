@@ -30,6 +30,7 @@ Add `GROUP=name[,name...]` (or `--conformance-group`, or env `PYRUNG_CONFORMANCE
 - `PYRUNG_CONFORMANCE_OUTPUTS=1` lets `modbus_raw` turn on Y outputs. `PYRUNG_CONFORMANCE_STOP=1` lets it stop the PLC.
 - **Run `boot_read` with `GROUP=boot_read`.** Without it, the run also runs `rtc_set`, which moves the PLC's clock.
 - **`for_signed` (part `follow2_for`) stops the PLC on a 200 ms watchdog.** Raise the watchdog first, and set it back after the run.
+- **`past_write` (part `copy`) and `past_clean` (part `follow_values`) write past the DD bank, at DD1531, in a plain run.** `past_clean` overwrites whatever is there. On a CLICK whose memory matters, delete their call rungs from main first.
 - `make conformance-workspace WORKSPACE=dir` replaces `src/plc/` in that folder.
 
 ## Where things live
